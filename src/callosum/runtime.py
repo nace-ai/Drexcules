@@ -437,6 +437,10 @@ class Runtime:
         self.timeline.add("say", msg.text or "(nothing)", kind)
         self.emit({"type": "agent", "kind": kind, "text": msg.text})
         self.last_said, self.nothing_new = time.monotonic(), True
+        if self.unseen:  # the user wrote while this was being written: their message comes first
+            self.text_only = None
+            await self._step("the user wrote while the agent was writing to them")
+            return
         if kind == "ask":
             self.phase = "asking"
             self.emit({"type": "phase", "phase": "asking"})

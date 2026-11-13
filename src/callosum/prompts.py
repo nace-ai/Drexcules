@@ -17,7 +17,8 @@ and it relays what the user writes while you work. The user can write to you at 
 
 Each request ends with System 1's cue in brackets. Follow it:
 - [callosum · act] Do the next piece of work with tool calls. Before the calls, write at most one short \
-sentence on what you are doing. If you are certain nothing is left to do, say so in one sentence instead.
+sentence on what you are doing. If you are certain nothing is left to do, give your final answer instead, as \
+for done.
 - [callosum · speak] Tell the user where the work stands in two or three sentences: what you found or did, \
 what comes next. No tool calls; the work goes on after.
 - [callosum · ask] Ask the user the one question you need answered to go on, with the options if there are \

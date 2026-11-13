@@ -31,15 +31,16 @@ so nothing needs a lock. Generations, tool calls and timers run as tasks of thei
 |---|---|---|
 | the work channel is free (a generation or a batch of calls just ended, the user wrote while idle, a background job ended while waiting) | **move** | `act` · `speak` · `ask` · `wait` (only while a background job runs) · `done` |
 | the user wrote while the agent was busy | **floor** | `steer` (stop the step, take the message in now) · `fold` (take it in at the next step) · `reply` (answer on the side, work goes on) · `stop` |
-| a command has run 5 s, 15 s, 35 s, ... (backoff to 60 s) | **watch** | `wait` · `background` (detach it; the work goes on) · `kill` · `update` (tell the user what is taking long) |
-| System 2 asked for a call that is not obviously read-only | **guard** | `routine` · `risky` (held if P ≥ 0.7) |
+| a command has run 5 s, 15 s, 35 s, ... (backoff to 60 s), or printed and then went quiet for 1.5 s (a server that is up) | **watch** | `wait` · `background` (detach it; the work goes on) · `kill` · `update` (tell the user what is taking long) |
+| System 2 asked for a call that is not plainly harmless (`guard.py`: reading, testing, building in the project, curl to localhost skip it; anything that deletes, writes through a redirect, pushes or reaches the network is asked) | **guard** | `routine` · `risky` (held if P ≥ 0.7) |
 
 Each question is a typed choice on the console (`decisions.py`). The answer is a probability per option, and a
 **threshold policy** (Jev's `ThresholdPolicy`) turns it into an action: the top option if it reaches the threshold,
 otherwise the fallback, which is what a classic loop would have done (`auto` for move, `fold` for floor, `wait` for
 watch). The threshold is a dial: at 0.5 System 1 decides most moments; above 1 it decides none and Callosum *is* the
-classic loop. If the console fails or times out (8 s, one retry), the decision falls back the same way, so System 1
-can never wedge a session.
+classic loop. Asks are hedged: if an answer has not come back in 1.2 s, an identical request goes out and the first
+answer wins (the console usually answers in 0.3-0.5 s, but one slow request should not hold the loop). If the console
+fails or times out (6 s), the decision falls back the same way, so System 1 can never wedge a session.
 
 ## Puppeting System 2 without breaking its thread
 
@@ -90,7 +91,8 @@ command's latest output and how long it has been silent.
 ## Tools
 
 `bash`, `read`, `write`, `edit` (`tools.py`). Each call is a `Job`: bash runs in its own process group with stdin
-closed and streams its output; it has no timeout of its own (System 1's watch replaces one; a 30-minute hard limit
+closed and streams its output (into a pipe Callosum owns, so a call ends when its shell exits even if it left a
+server running in the background holding the pipe); it has no timeout of its own (System 1's watch replaces one; a 30-minute hard limit
 remains). Within a batch, mutating calls run in order and read-only ones in parallel. Results are bounded to the
 first 8k and last 12k characters. System 2 is told to run everything in the foreground, servers too: System 1 moves
 a server to the background once it is up.

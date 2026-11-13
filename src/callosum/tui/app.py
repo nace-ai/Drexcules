@@ -30,6 +30,7 @@ MUTED = "#6b7280"
 OK = "#34d399"
 BAD = "#f87171"
 OPTION_COLORS = {
+    "answer": "#a78bfa",
     "act": "#60a5fa",
     "speak": "#34d399",
     "ask": "#fbbf24",
@@ -49,6 +50,7 @@ OPTION_COLORS = {
     "hold": "#f87171",
 }
 KIND_LABEL = {
+    "answer": "answer",
     "act": "act",
     "auto": "your call",
     "speak": "speak",
@@ -118,7 +120,7 @@ class StepView(Static):
     def __init__(self, kind: str, at: float) -> None:
         super().__init__(classes="step")
         self.kind, self.at, self.body, self.thinking = kind, at, "", False
-        self.cancelled = False
+        self.cancelled = self.done = False
         self.redraw()
 
     def redraw(self) -> None:
@@ -130,6 +132,8 @@ class StepView(Static):
             t.append("cancelled", style=f"italic {BAD}")
         elif self.body.strip():
             t.append(self.body.strip(), style="#d1d5db")
+        elif self.done:
+            t.append("(calls only)", style=MUTED)
         else:
             t.append("thinking…" if self.thinking else "writing…", style=f"italic {MUTED}")
         self.update(t)
@@ -163,7 +167,8 @@ class ToolView(Static):
             t.append("✓ " if self.ok else "✗ ", style=OK if self.ok else BAD)
         t.append(f"{self.tool_name:<5} ", style="bold #e5e7eb")
         summary = self.summary.replace("\n", " ⏎ ")
-        t.append(summary[:110] + ("…" if len(summary) > 110 else ""), style="#cbd5e1")
+        room = max(30, (self.size.width or 120) - 28)
+        t.append(summary[:room] + ("…" if len(summary) > room else ""), style="#cbd5e1")
         tag = {
             "killed": "  killed by System 1" if "System 1" in self.output else "  stopped",
             "refused": "  held by System 1",
@@ -199,7 +204,7 @@ class DecisionView(Static):
             t.append("  ↺ unsure: fallback", style=MUTED)
         if e["latency_ms"]:
             t.append(f"  {e['latency_ms']:.0f}ms", style=MUTED)
-        t.append(f"\n      {e['moment'][:100]}", style="#4b5563")
+        t.append(f"\n      {' '.join(e['moment'].split())[:100]}", style="#4b5563")
         self.update(t)
 
 
@@ -376,6 +381,7 @@ class CallosumApp(App):
         elif t == "s2_done":
             if (view := self.steps.get(e["id"])) is not None:
                 view.body = e["text"] if e["calls"] else ""
+                view.done = True
                 view.redraw()
                 if not e["calls"] and e["text"].strip():
                     view.display = False  # a text-only step is a message: it shows in the conversation
@@ -390,8 +396,9 @@ class CallosumApp(App):
                 bubble.body += " *(cancelled)*"
                 bubble.redraw()
         elif t == "agent":
-            if e["kind"] in ("act", "auto", "error"):
-                self.mount_in("#conversation", Bubble("agent", e["kind"], e["text"]))
+            if e["kind"] in ("act", "auto", "error"):  # a work step that only wrote: its answer to the user
+                kind = "error" if e["kind"] == "error" else "answer"
+                self.mount_in("#conversation", Bubble("agent", kind, e["text"]))
         elif t == "tool_start":
             view = ToolView(e)
             self.tools[e["id"]] = view

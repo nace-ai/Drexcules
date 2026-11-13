@@ -184,7 +184,11 @@ async def test_a_message_written_during_the_last_step_is_not_dropped(make_runtim
             return say("Done.")
         return bash("echo first")
 
-    for threshold in (0.5, 2.0):  # Callosum and the classic loop
+    for threshold, at in (
+        (0.5, 0.75),
+        (2.0, 0.75),
+        (0.5, 1.1),
+    ):  # Callosum and the classic loop; during the final answer
         runtime, provider, _, events = make_runtime(
             lambda name, state: {"move": {"act": 0.9}, "floor": {"fold": 0.9}}.get(name, {"routine": 1.0}),
             script,
@@ -192,7 +196,7 @@ async def test_a_message_written_during_the_last_step_is_not_dropped(make_runtim
             threshold=threshold,
         )
         runtime.say("implement it")
-        await asyncio.sleep(0.75)  # during the second generation
+        await asyncio.sleep(at)  # during the second generation, or the done generation after it
         runtime.say("it should also accept days")
         await asyncio.wait_for(runtime.wait_idle(), 10)
         assert any("also accept days" in cue(m) for m, _ in provider.requests), threshold

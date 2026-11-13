@@ -111,7 +111,7 @@ async def one(task: dict, mode: str, rep: int, model: str, port: int, out: Path,
                 proc.kill()
                 err = b"eval timeout"
         events = [json.loads(line) for line in events_path.read_text().splitlines() if line.startswith("{")]
-        env = {**os.environ, "EVENTS": str(events_path), "TASK": str(ROOT / "tasks" / task["name"])}
+        env = {**os.environ, "EVENTS": str(events_path), "TASK": str(ROOT / "tasks" / task["name"]), "PORT": str(port)}
         check = await asyncio.create_subprocess_shell(
             task["check"], cwd=work, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
         )
