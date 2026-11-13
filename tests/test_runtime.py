@@ -172,3 +172,28 @@ async def test_user_stop_ends_the_work(make_runtime):
     messages, _ = provider.requests[-1]
     check_thread(messages)
     assert "stopped you" in str(messages[-1])
+
+
+async def test_a_message_written_during_the_last_step_is_not_dropped(make_runtime):
+    """The user adds a requirement while System 2 writes what would be its final answer: the run goes on."""
+
+    def script(messages, choice):
+        if "also accept days" in cue(messages):
+            return bash("echo days added") if choice == "auto" else say("Added days.")
+        if any("echo first" in str(m) for m in messages[1:]):
+            return say("Done.")
+        return bash("echo first")
+
+    for threshold in (0.5, 2.0):  # Callosum and the classic loop
+        runtime, provider, _, events = make_runtime(
+            lambda name, state: {"move": {"act": 0.9}, "floor": {"fold": 0.9}}.get(name, {"routine": 1.0}),
+            script,
+            delay=0.3,
+            threshold=threshold,
+        )
+        runtime.say("implement it")
+        await asyncio.sleep(0.75)  # during the second generation
+        runtime.say("it should also accept days")
+        await asyncio.wait_for(runtime.wait_idle(), 10)
+        assert any("also accept days" in cue(m) for m, _ in provider.requests), threshold
+        assert events[-1]["type"] == "finished"

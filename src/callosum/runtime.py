@@ -108,6 +108,7 @@ class Runtime:
         self.baseline = self.settings.classic  # started as the classic loop: its prompt, no cues, no System 1
         self.thread: list[Message] = [SystemMessage(content=prompts.system_prompt(cwd, classic=self.baseline))]
         self.inbox: list[str] = []
+        self.unseen = 0  # messages the user wrote mid-work that are in the inbox, not yet sent to System 2
         self.timeline = Timeline()
         self.toolbox = Toolbox(cwd, on_output=self._on_output)
         self.jobs: dict[str, Job] = {}
@@ -281,6 +282,7 @@ class Runtime:
         if not self.busy:  # between steps, waiting on background jobs
             self.timeline.add("user", text, "while the agent waited")
             self.inbox.append(prompts.FOLD_NOTE.format(text=text))
+            self.unseen += 1
             self.phase = "working"
             await self._step("the user has just written")
             return
@@ -294,6 +296,7 @@ class Runtime:
         match decision.action:
             case "fold":
                 self.inbox.append(prompts.FOLD_NOTE.format(text=text))
+                self.unseen += 1
             case "reply":
                 self._launch_side("reply", text)
             case "steer":
@@ -315,19 +318,26 @@ class Runtime:
             self.inbox.append("[callosum] The step budget for this request is spent: stop here.")
             self._launch("done")
             return
+        if self.unseen:  # never finish past a message System 2 has not seen yet: it may change the work
+            self.text_only, self.text_only_streak = None, 0
         if self.text_only_streak >= 2:  # System 2 twice found nothing left to do: its answer stands
             self._finish()
             return
         allowed = ["act", "speak", "ask", "done"]
         if any(j.status == "running" and not j.attached for j in self.jobs.values()):
             allowed.insert(3, "wait")
-        if self.nothing_new:
+        if self.nothing_new or self.unseen:
             allowed.remove("speak")
+        if self.unseen:
+            allowed.remove("done")
         fallback = "done" if self.text_only else "auto"
         now = (
             f"The agent's work channel is free: {why}. Steps since the user's latest message: {self.steps}, over "
             f"{ago(time.monotonic() - self.request_at)}. {self._heard()}{self._background()}{self._latest_output()}"
         )
+        if self.unseen:
+            now += "\nThe agent has not yet seen what the user wrote while it worked: it goes in with the next step."
+
         spec = None
         if self.settings.speculate and not self.settings.classic and fallback != "done":
             cue = UserMessage(content="\n\n".join([*self.inbox, prompts.CUES["act"]]))
@@ -342,6 +352,7 @@ class Runtime:
                 self.counts["act"] = self.counts.get("act", 0) + 1
                 self.thread.append(cue)
                 self.inbox.clear()
+                self.unseen = 0
                 self.gen = (spec_id, "act", task)
                 self.emit({"type": "s2_start", "id": spec_id, "kind": "act"})
                 return
@@ -362,6 +373,7 @@ class Runtime:
         if content := "\n\n".join(x for x in [*self.inbox, cue] if x):  # the classic loop may end on tool results
             self.thread.append(UserMessage(content=content))
         self.inbox.clear()
+        self.unseen = 0
         gen_id = new_id()
         task = self._spawn(self._generate(gen_id, kind, list(self.thread), prompts.TOOL_CHOICE[kind], _GenDone))
         self.gen = (gen_id, kind, task)
