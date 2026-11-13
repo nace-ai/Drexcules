@@ -20,6 +20,18 @@ from typing import Any
 import httpx
 
 from callosum import names
+from callosum.llm.base import (
+    TRANSIENT_ERRORS,
+    Completed,
+    ProviderError,
+    ProviderRequest,
+    ReasoningChunk,
+    StreamItem,
+    TextChunk,
+    image_base64,
+    missing_image_note,
+    sse_lines,
+)
 from callosum.llm.messages import (
     AssistantMessage,
     ImagePart,
@@ -34,18 +46,6 @@ from callosum.llm.messages import (
 )
 from callosum.llm.prices import priced
 from callosum.llm.registry import Endpoint
-from callosum.llm.base import (
-    TRANSIENT_ERRORS,
-    Completed,
-    ProviderError,
-    ProviderRequest,
-    ReasoningChunk,
-    StreamItem,
-    TextChunk,
-    image_base64,
-    missing_image_note,
-    sse_lines,
-)
 from callosum.llm.repair import parse_arguments
 
 RETRY_WAITS_S = (2.0, 8.0, 20.0)

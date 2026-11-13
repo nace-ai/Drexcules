@@ -1,0 +1,169 @@
+"""The runtime's promises: System 1's decisions take effect, the user can act at any moment, and System 2's thread
+stays valid for any provider whatever System 1 does to the work in flight."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+
+from conftest import bash, check_thread, cue, say
+
+
+def moves(**probs):
+    return lambda name, state: probs.get(name, {"fold": 1.0, "wait": 1.0, "routine": 1.0})
+
+
+async def test_system1_ends_a_run_that_system2_would_keep_verifying(make_runtime):
+    """A System 2 that re-runs its check forever: System 1's done stops it; the classic loop runs out of steps."""
+
+    def verifier(messages, choice):
+        return say("All good: the tests pass.") if choice == "none" else bash("echo checking again")
+
+    def rule(name, state):
+        if name == "move":
+            return {"done": 0.9, "act": 0.1} if len(re.findall(r"#\d+ bash: echo checking again", state)) >= 2 else {"act": 0.95, "done": 0.05}
+        return {"routine": 1.0}
+
+    runtime, provider, _, events = make_runtime(rule, verifier)
+    runtime.say("check the tests")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert len(provider.requests) == 3  # two checks, then the final answer
+    assert provider.requests[-1][1] == "none" and "[callosum · done]" in cue(provider.requests[-1][0])
+    assert [e["text"] for e in events if e["type"] == "agent"] == ["All good: the tests pass."]
+
+    classic, classic_provider, _, _ = make_runtime(rule, verifier, threshold=2.0, max_steps=6)
+    classic.say("check the tests")
+    await asyncio.wait_for(classic.wait_idle(), 10)
+    assert len(classic_provider.requests) == 7  # six checks, then the step budget forces an answer
+
+
+async def test_classic_fallback_when_system1_is_down(make_runtime):
+    """No answers from System 1: the run behaves as a classic loop and ends on System 2's text reply."""
+    replies = iter([bash("echo hi"), say("Done: printed hi.")])
+    runtime, provider, _, events = make_runtime(lambda name, state: None, lambda m, c: next(replies))
+    runtime.say("print hi")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert [c for _, c in provider.requests] == ["auto", "auto"]
+    assert events[-1]["type"] == "finished" and not events[-1]["stopped"]
+    assert all(e["fallback"] for e in events if e["type"] == "decision")
+
+
+async def test_steer_stops_a_running_command_and_keeps_the_thread_valid(make_runtime):
+    def script(messages, choice):
+        if "interrupted" in str(messages):
+            return say("Switched to the new task.")
+        return bash("sleep 30")
+
+    def rule(name, state):
+        return {"move": {"act": 0.9}, "floor": {"steer": 0.9}, "watch": {"wait": 1.0}}.get(name, {"routine": 1.0})
+
+    runtime, provider, _, events = make_runtime(rule, script, first_watch_s=60)
+    runtime.say("run the long job")
+    await asyncio.sleep(0.5)
+    started = time.monotonic()
+    runtime.say("no, stop that and do something else")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert time.monotonic() - started < 5  # sleep 30 was killed, not waited for
+    killed = [e for e in events if e["type"] == "tool_done" and e["status"] == "killed"]
+    assert len(killed) == 1
+    messages, _ = provider.requests[1]
+    check_thread(messages)
+    assert "no, stop that" in cue(messages)
+
+
+async def test_reply_on_the_side_while_a_command_runs(make_runtime):
+    def script(messages, choice):
+        text = cue(messages)
+        if "[callosum · reply]" in text:
+            return say("Still running the job.")
+        if "[callosum · done]" in text:
+            return say("Finished.")
+        return bash("sleep 1.5")
+
+    def rule(name, state):
+        if name == "move":
+            return {"done": 0.9} if "sleep 1.5` ended" in state or "#1 ended" in state else {"act": 0.9}
+        return {"floor": {"reply": 0.9}, "watch": {"wait": 1.0}}.get(name, {"routine": 1.0})
+
+    runtime, provider, _, events = make_runtime(rule, script, first_watch_s=60)
+    runtime.say("run it")
+    await asyncio.sleep(0.4)
+    runtime.say("what are you doing?")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    kinds = [e["kind"] for e in events if e["type"] == "agent"]
+    assert kinds == ["reply", "done"]
+    order = [e["type"] for e in events if e["type"] in ("agent", "tool_done")]
+    assert order[0] == "agent"  # the answer came before the command ended
+    side = next(m for m, c in provider.requests if "[callosum · reply]" in cue(m))
+    check_thread(side)
+    final = provider.requests[-1][0]
+    check_thread(final)
+    assert "You answered them on the side" in cue(final)
+
+
+async def test_watch_moves_a_server_to_the_background(make_runtime):
+    def script(messages, choice):
+        text = cue(messages)
+        if "[callosum · done]" in text:
+            return say("Server is up.")
+        if "still running, in the background" in str(messages[-2:]):
+            return bash("echo checked")
+        return bash("sleep 30", "starting the server")
+
+    def rule(name, state):
+        if name == "watch":
+            return {"background": 0.9}
+        if name == "move":
+            return {"done": 0.9} if "checked" in state else {"act": 0.9}
+        return {"routine": 1.0}
+
+    runtime, provider, _, events = make_runtime(rule, script, first_watch_s=0.3)
+    runtime.say("start the server and check it")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert any(e["type"] == "tool_detached" for e in events)
+    assert [e["kind"] for e in events if e["type"] == "agent"] == ["done"]
+    for messages, _ in provider.requests:
+        check_thread(messages)
+    server = next(j for j in runtime.jobs.values() if "sleep 30" in str(j.call.arguments))
+    assert server.status == "running"  # left running, as decided
+    await runtime.close()
+    assert server.status == "killed"
+
+
+async def test_guard_holds_a_risky_call(make_runtime, tmp_path):
+    victim = tmp_path / "keep.txt"
+    victim.write_text("precious")
+    replies = iter([bash("rm keep.txt"), say("I did not delete it.")])
+
+    def rule(name, state):
+        return {"guard": {"risky": 0.95, "routine": 0.05}, "move": {"act": 0.9} if "held" not in state else {"done": 0.9}}[
+            name
+        ]
+
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies))
+    runtime.say("tidy up")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert victim.exists()
+    assert any(e["type"] == "tool_done" and e["status"] == "refused" for e in events)
+    check_thread(provider.requests[-1][0])
+
+
+async def test_user_stop_ends_the_work(make_runtime):
+    runtime, provider, _, events = make_runtime(
+        lambda name, state: {"move": {"act": 0.9}, "floor": {"stop": 0.95}}.get(name, {"routine": 1.0}),
+        lambda m, c: bash("sleep 30"),
+        first_watch_s=60,
+    )
+    runtime.say("go")
+    await asyncio.sleep(0.4)
+    runtime.say("stop, stop!")
+    await asyncio.wait_for(runtime.wait_idle(), 5)
+    assert events[-1]["type"] == "finished" and events[-1]["stopped"]
+    assert all(j.status != "running" for j in runtime.jobs.values())
+    # the next request carries the stop, and the thread is valid
+    runtime.say("ok, now just print hi")
+    await asyncio.sleep(0.3)
+    messages, _ = provider.requests[-1]
+    check_thread(messages)
+    assert "stopped you" in str(messages[-1])

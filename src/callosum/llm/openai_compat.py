@@ -17,6 +17,18 @@ import httpx
 
 from callosum import names
 from callosum.ids import new_id
+from callosum.llm.base import (
+    TRANSIENT_ERRORS,
+    Completed,
+    ProviderError,
+    ProviderRequest,
+    ReasoningChunk,
+    StreamItem,
+    TextChunk,
+    image_base64,
+    missing_image_note,
+    sse_lines,
+)
 from callosum.llm.messages import (
     AssistantMessage,
     ImagePart,
@@ -30,18 +42,6 @@ from callosum.llm.messages import (
 )
 from callosum.llm.prices import priced
 from callosum.llm.registry import Endpoint
-from callosum.llm.base import (
-    TRANSIENT_ERRORS,
-    Completed,
-    ProviderError,
-    ProviderRequest,
-    ReasoningChunk,
-    StreamItem,
-    TextChunk,
-    image_base64,
-    missing_image_note,
-    sse_lines,
-)
 from callosum.llm.repair import (
     ThinkSplitter,
     extract_text_tool_calls,

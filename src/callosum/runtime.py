@@ -71,6 +71,7 @@ class _SideDone:
     kind: str
     text: str
     message: AssistantMessage
+    context: str = ""
 
 
 @dataclass
@@ -117,7 +118,7 @@ class Runtime:
         self.steps = 0
         self.text_only: str | None = None  # the kind of the latest work step when it wrote text only, nothing since
         self.text_only_streak = 0
-        self.just_spoke = False  # the latest thing the agent did was talk to the user
+        self.nothing_new = True  # no work since the agent last talked to the user (or since the request)
         self.request_at = time.monotonic()
         self.last_said: float | None = None
         self.decisions: list[Decision] = []
@@ -269,7 +270,7 @@ class Runtime:
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
-            self.phase, self.just_spoke = "working", False
+            self.phase, self.nothing_new = "working", True
             self.idle.clear()
             await self._step("the user has just written")
             return
@@ -316,7 +317,7 @@ class Runtime:
         allowed = ["act", "speak", "ask", "done"]
         if any(j.status == "running" and not j.attached for j in self.jobs.values()):
             allowed.insert(3, "wait")
-        if self.just_spoke:
+        if self.nothing_new:
             allowed.remove("speak")
         fallback = "done" if self.text_only else "auto"
         now = (
@@ -343,7 +344,9 @@ class Runtime:
         self.gen = (gen_id, kind, task)
         self.emit({"type": "s2_start", "id": gen_id, "kind": kind})
 
-    async def _generate(self, gen_id: str, kind: str, messages: list[Message], choice: str, done, text: str = "") -> None:
+    async def _generate(
+        self, gen_id: str, kind: str, messages: list[Message], choice: str, done, text: str = "", context: str = ""
+    ) -> None:
         message = await self.s2.generate(
             messages,
             SPECS,
@@ -354,7 +357,7 @@ class Runtime:
         if done is _GenDone:
             await self.queue.put(_GenDone(gen_id, kind, message))
         else:
-            await self.queue.put(_SideDone(gen_id, kind, text, message))
+            await self.queue.put(_SideDone(gen_id, kind, text, message, context))
 
     async def _on_gen_done(self, event: _GenDone) -> None:
         if self.gen is None or self.gen[0] != event.id:
@@ -384,12 +387,12 @@ class Runtime:
         if msg.tool_calls:
             if msg.text.strip():
                 self.timeline.add("step", msg.text, kind)
-            self.text_only, self.text_only_streak, self.just_spoke = None, 0, False
+            self.text_only, self.text_only_streak, self.nothing_new = None, 0, False
             await self._start_batch(msg)
             return
         self.timeline.add("say", msg.text or "(nothing)", kind)
         self.emit({"type": "agent", "kind": kind, "text": msg.text})
-        self.last_said, self.just_spoke = time.monotonic(), True
+        self.last_said, self.nothing_new = time.monotonic(), True
         if kind == "ask":
             self.phase = "asking"
             self.emit({"type": "phase", "phase": "asking"})
@@ -548,7 +551,10 @@ class Runtime:
     def _fork(self) -> list[Message]:
         messages = list(self.thread)
         for job in self.batch:
-            content = job.result.content if (job.result and job.attached) else "[still running]"
+            if job.result and job.attached:
+                content = job.result.content
+            else:
+                content = f"[still running, {ago(job.elapsed)} so far; its output so far:\n{job.tail(3000).strip() or '(none)'}]"
             messages.append(ToolResultMessage(result=ToolResult(call_id=job.call.id, tool_name=job.call.name,
                                                                 status="ok", content=content)))
         return messages
@@ -562,7 +568,10 @@ class Runtime:
         messages = [*self._fork(), UserMessage(content="\n\n".join([*self.inbox, cue]))]
         side_id = new_id()
         self.counts[kind] = self.counts.get(kind, 0) + 1
-        self.sides[side_id] = self._spawn(self._generate(side_id, kind, messages, "none", _SideDone, text))
+        running = [j for j in self.batch if j.status == "running"]
+        context = (f"while `{summary(running[0].call)[:120]}` was still running" if running
+                   else "while you were writing your next step" if self.gen else "between your steps")
+        self.sides[side_id] = self._spawn(self._generate(side_id, kind, messages, "none", _SideDone, text, context))
         self.emit({"type": "s2_start", "id": side_id, "kind": kind})
 
     def _on_side_done(self, event: _SideDone) -> None:
@@ -577,7 +586,7 @@ class Runtime:
         self.timeline.add("say", msg.text, event.kind)
         self.last_said = time.monotonic()
         note = prompts.REPLIED_NOTE if event.kind == "reply" else prompts.UPDATED_NOTE
-        self.inbox.append(note.format(text=event.text, reply=msg.text.strip()))
+        self.inbox.append(note.format(text=event.text, reply=msg.text.strip(), context=event.context))
 
     # ------------------------------------------------------------------ ending
     async def _halt(self, why: str, everything: bool = False) -> None:

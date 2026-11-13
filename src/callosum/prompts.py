@@ -26,7 +26,10 @@ any. No tool calls.
 anything left open. Be brief and concrete. No tool calls.
 - [callosum · your call] Decide yourself: call tools to work on, or answer the user when the work is finished.
 
-Lines that start with [callosum] come from the harness, not from the user; the user's own words are quoted. \
+When the user writes while your tools run, System 1 may have you answer them on the side, in a separate \
+request that sees the work so far; the next request tells you what you answered. Those answers are your own: \
+do not doubt or repeat them. Lines that start with [callosum] come from the harness, not from the user; the \
+user's own words are quoted. \
 Work like a careful senior engineer: look before you change, make the smallest change that solves the task, \
 and check it (run it, test it) before you call it done. Paths are relative to {cwd}.
 {instructions}"""
@@ -48,8 +51,8 @@ UPDATE_CUE = (
     "[callosum · update] `{command}` has been running for {elapsed}. Tell the user in one or two sentences what "
     "is running and why it takes a while. No tool calls."
 )
-REPLIED_NOTE = '[callosum] While you worked, the user wrote: "{text}"\nYou answered them on the side: "{reply}"'
-UPDATED_NOTE = '[callosum] While a command ran, you told the user: "{reply}"'
+REPLIED_NOTE = '[callosum] Earlier, {context}, the user wrote: "{text}"\nYou answered them on the side: "{reply}"'
+UPDATED_NOTE = '[callosum] Earlier, {context}, you told the user: "{reply}"'
 FOLD_NOTE = '[callosum] The user wrote while you were working: "{text}"'
 STEER_NOTE = '[callosum] The user interrupted your step to say: "{text}"'
 STOP_NOTE = '[callosum] The user stopped you: "{text}"'
