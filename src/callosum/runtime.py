@@ -41,6 +41,7 @@ QUIET_S = 1.5  # a command that printed and then went this long without output g
 class Settings:
     threshold: float = 0.5  # how sure System 1 must be to decide; above 1 it never does (the classic loop)
     guard_threshold: float = 0.7  # P(risky) at which a call is held
+    done_threshold: float = 0.7  # ending wrongly costs more than one more step: below this, System 2 makes the call
     max_steps: int = 120  # System 2 work steps per request
     first_watch_s: float = 5.0
     max_watch_s: float = 60.0
@@ -237,6 +238,8 @@ class Runtime:
         else:
             asked = await self.s1.ask(self.timeline.render(now), {name: question(name, allowed)})
             choice, probs = threshold_choice(asked.answers.get(name), self.settings.threshold)
+            if choice == "done" and probs["done"] < max(self.settings.done_threshold, self.settings.threshold):
+                choice = None
             if choice is not None and choice not in allowed:
                 choice = None
             decision = Decision(
