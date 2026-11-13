@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import datetime
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -52,7 +53,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def journal_path() -> Path:
-    folder = Path(names.HOME).expanduser() / "sessions"
+    folder = Path(os.environ.get("CALLOSUM_HOME") or names.HOME).expanduser() / "sessions"
     folder.mkdir(parents=True, exist_ok=True)
     return folder / f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{new_id()[:6]}.jsonl"
 

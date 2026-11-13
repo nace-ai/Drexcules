@@ -37,7 +37,10 @@ so nothing needs a lock. Generations, tool calls and timers run as tasks of thei
 Each question is a typed choice on the console (`decisions.py`). The answer is a probability per option, and a
 **threshold policy** (Jev's `ThresholdPolicy`) turns it into an action: the top option if it reaches the threshold,
 otherwise the fallback, which is what a classic loop would have done (`auto` for move, `fold` for floor, `wait` for
-watch). The threshold is a dial: at 0.5 System 1 decides most moments; above 1 it decides none and Callosum *is* the
+watch). Finishing has its own, higher bar (0.7): ending a run wrongly costs more than one more step, so an
+unsure `done` leaves the call to System 2, which goes on if its last check showed the work is not finished. (In an
+eval run, System 1 said done at 0.55 after a `sed` rename that had silently matched nothing; System 2's final answer
+itself said the rename had not happened.) The threshold is a dial: at 0.5 System 1 decides most moments; above 1 it decides none and Callosum *is* the
 classic loop. Asks are hedged: if an answer has not come back in 1.2 s, an identical request goes out and the first
 answer wins (the console usually answers in 0.3-0.5 s, but one slow request should not hold the loop). If the console
 fails or times out (6 s), the decision falls back the same way, so System 1 can never wedge a session.
@@ -119,5 +122,4 @@ src/callosum/
   llm/              provider layer copied from intern (Anthropic, OpenAI-compatible, OpenAI Responses), prices
   cli.py            headless (`-p`, `--json`, `--say`) and the TUI
   tui/              Textual app: conversation, System 2's work, System 1's decisions
-evals/              tasks, the runner, results
 ```

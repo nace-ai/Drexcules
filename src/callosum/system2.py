@@ -2,13 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
 
 from callosum.llm.anthropic import AnthropicProvider
-from callosum.llm.base import Completed, ProviderError, ProviderRequest, ReasoningChunk, StreamItem, TextChunk, ToolSpec
+from callosum.llm.base import (
+    Billed,
+    Completed,
+    ProviderError,
+    ProviderRequest,
+    ReasoningChunk,
+    StreamItem,
+    TextChunk,
+    ToolSpec,
+)
 from callosum.llm.messages import AssistantMessage, Message, Usage
 from callosum.llm.openai_compat import OpenAICompatProvider
 from callosum.llm.openai_responses import OpenAIResponsesProvider
@@ -36,7 +46,8 @@ class System2:
     api: str = "openai"
     max_output_tokens: int = 16_000
     effort: str | None = None
-    usage: Usage = field(default_factory=Usage)
+    usage: Usage = field(default_factory=Usage)  # everything billed, cancelled generations included
+    cancelled: Usage = field(default_factory=Usage)  # the part spent on generations cancelled before they ended
     calls: int = 0
 
     async def generate(
@@ -58,6 +69,7 @@ class System2:
         )
         self.calls += 1
         message: AssistantMessage | None = None
+        billed = Usage()
         try:
             item: StreamItem
             async for item in self.provider.stream(request):
@@ -65,8 +77,14 @@ class System2:
                     on_text(item.text)
                 elif isinstance(item, ReasoningChunk) and on_reasoning:
                     on_reasoning(item.text)
+                elif isinstance(item, Billed):
+                    billed = item.usage
                 elif isinstance(item, Completed):
                     message = item.message
+        except asyncio.CancelledError:  # a dropped speculation or a stopped step: its input is billed all the same
+            self.usage = self.usage + billed
+            self.cancelled = self.cancelled + billed
+            raise
         except ProviderError as e:
             message = AssistantMessage(stop="error", error=str(e), model=self.ref)
         message = message or AssistantMessage(stop="error", error="the stream ended without a reply", model=self.ref)

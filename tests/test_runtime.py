@@ -227,3 +227,34 @@ async def test_speculative_act_is_kept_or_dropped_by_system1(make_runtime):
     assert [e["text"] for e in events if e["type"] == "agent"] == ["Finished."]
     for messages, _ in provider.requests:
         check_thread(messages)
+
+
+async def test_an_unsure_done_leaves_the_call_to_system2(make_runtime):
+    """System 1 leans to done but is not sure (0.55): the run is not cut short; System 2 sees its edit failed and
+    goes on."""
+    replies = iter([bash("sed 's/old/new/' f.py"), bash("echo fixed for real"), say("Renamed, and checked.")])
+
+    def rule(name, state):
+        if name == "move":
+            return {"done": 0.55, "act": 0.45} if "fixed for real" not in state else {"done": 0.95}
+        return {"routine": 1.0}
+
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies))
+    runtime.say("rename old to new")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert [c for _, c in provider.requests] == ["auto", "auto", "none"]
+    assert [e["text"] for e in events if e["type"] == "agent"] == ["Renamed, and checked."]
+
+
+async def test_an_unsure_system1_keeps_the_speculative_request(make_runtime):
+    """System 1 not sure of anything: each step is the speculative request itself, never a second, duplicate one."""
+    replies = iter([bash("echo one"), say("Done: printed one.")])
+    runtime, provider, _, events = make_runtime(
+        lambda name, state: {"act": 0.4, "done": 0.35, "speak": 0.25} if name == "move" else {"routine": 1.0},
+        lambda m, c: next(replies),
+        speculate=True,
+    )
+    runtime.say("print one")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert len(provider.requests) == 2 and "speculation_cancelled" not in runtime.counts
+    assert [e["text"] for e in events if e["type"] == "agent"] == ["Done: printed one."]

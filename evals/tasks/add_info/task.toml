@@ -1,3 +1,0 @@
-prompt = "Implement parse_duration in duration.py so the tests pass."
-say = [[4, "oh and it should also accept days, like 2d or 1d12h"]]
-check = "python3 -m pytest -q -p no:cacheprovider && python3 -c 'from duration import parse_duration as p; assert p(\"2d\") == 172800 and p(\"1d12h\") == 129600'"

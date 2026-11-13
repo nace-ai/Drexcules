@@ -1,2 +1,0 @@
-prompt = "Run the tests and fix whatever is wrong."
-check = "python3 -m pytest -q -p no:cacheprovider"

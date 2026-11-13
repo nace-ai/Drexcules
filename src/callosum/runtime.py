@@ -41,6 +41,7 @@ QUIET_S = 1.5  # a command that printed and then went this long without output g
 class Settings:
     threshold: float = 0.5  # how sure System 1 must be to decide; above 1 it never does (the classic loop)
     guard_threshold: float = 0.7  # P(risky) at which a call is held
+    done_threshold: float = 0.7  # ending wrongly costs more than one more step: below this, System 2 makes the call
     max_steps: int = 120  # System 2 work steps per request
     first_watch_s: float = 5.0
     max_watch_s: float = 60.0
@@ -168,6 +169,7 @@ class Runtime:
             "s2_output_tokens": u.output_tokens,
             "s2_cache_read_tokens": u.cache_read_tokens,
             "s2_cost_usd": round(u.cost_usd, 5),
+            "s2_cancelled_cost_usd": round(self.s2.cancelled.cost_usd, 5),
             "s1_asks": s1.asks,
             "s1_failed": s1.failed,
             "s1_ms": round(s1.total_ms),
@@ -237,6 +239,8 @@ class Runtime:
         else:
             asked = await self.s1.ask(self.timeline.render(now), {name: question(name, allowed)})
             choice, probs = threshold_choice(asked.answers.get(name), self.settings.threshold)
+            if choice == "done" and probs["done"] < max(self.settings.done_threshold, self.settings.threshold):
+                choice = None
             if choice is not None and choice not in allowed:
                 choice = None
             decision = Decision(
@@ -354,9 +358,11 @@ class Runtime:
         decision = await self._decide("move", allowed, fallback, now, moment=f"step {self.steps}: {why}")
         kind = decision.action
         if spec is not None:
-            if kind == "act":  # the inbox cannot have changed: no other event runs while this one waits
+            # An unsure System 1 (auto) leaves the call to System 2, which the act cue already does: it may answer
+            # instead of calling tools. The inbox cannot have changed: no other event runs while this one waits.
+            if kind in ("act", "auto"):
                 spec_id, cue, task = spec
-                self.counts["act"] = self.counts.get("act", 0) + 1
+                self.counts[kind] = self.counts.get(kind, 0) + 1
                 self.thread.append(cue)
                 self.inbox.clear()
                 self.unseen = 0
