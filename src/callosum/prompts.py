@@ -105,7 +105,13 @@ def instructions(cwd: Path) -> str:
     return ""
 
 
-def system_prompt(cwd: Path, classic: bool = False) -> str:
+THINK_IN_WRITING = (
+    "\nYou have no hidden reasoning in this session: when the next step is not obvious, reason in your text before "
+    "the calls (what you know, what you suspect, what you will check); keep a routine step to a line."
+)
+
+
+def system_prompt(cwd: Path, classic: bool = False, thinking: bool = True) -> str:
     os_name = f"{platform.system()} {platform.release()}"
     try:
         branch = subprocess.run(
@@ -115,6 +121,7 @@ def system_prompt(cwd: Path, classic: bool = False) -> str:
             os_name += f", git branch {branch}"
     except (OSError, subprocess.SubprocessError):
         pass
-    return (CLASSIC if classic else SYSTEM).format(
-        cwd=cwd, os=os_name, date=datetime.date.today().isoformat(), instructions=instructions(cwd)
+    text = (CLASSIC if classic else SYSTEM).format(
+        cwd=cwd, os=os_name, date=datetime.date.today().isoformat(), instructions=""
     )
+    return text.rstrip("\n") + ("" if thinking else THINK_IN_WRITING) + "\n" + instructions(cwd)

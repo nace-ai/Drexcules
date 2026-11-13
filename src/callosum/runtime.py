@@ -107,7 +107,9 @@ class Runtime:
         self._emit = emit
         self.journal = journal.open("a") if journal else None
         self.baseline = self.settings.classic  # started as the classic loop: its prompt, no cues, no System 1
-        self.thread: list[Message] = [SystemMessage(content=prompts.system_prompt(cwd, classic=self.baseline))]
+        self.thread: list[Message] = [
+            SystemMessage(content=prompts.system_prompt(cwd, classic=self.baseline, thinking=s2.thinking))
+        ]
         self.inbox: list[str] = []
         self.unseen = 0  # messages the user wrote mid-work that are in the inbox, not yet sent to System 2
         self.timeline = Timeline()

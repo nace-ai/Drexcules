@@ -39,6 +39,12 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--threshold", type=float, default=0.5, help="how sure System 1 must be to decide (default 0.5)")
     p.add_argument("--classic", action="store_true", help="System 1 decides nothing but the guard: a classic loop")
     p.add_argument("--effort", help="System 2's reasoning effort (low, medium, high, ...)")
+    p.add_argument(
+        "--thinking",
+        choices=["on", "off"],
+        default="on",
+        help="System 2's hidden reasoning; off: it reasons in its visible text when a step needs it (faster)",
+    )
     p.add_argument("--cwd", type=Path, default=Path.cwd())
     p.add_argument("--max-steps", type=int, default=120)
     p.add_argument(
@@ -66,7 +72,7 @@ def build(args: argparse.Namespace, emit) -> Runtime:
     )
     return Runtime(
         system1_from_env(args.system1),
-        system2_from_ref(args.model, effort=args.effort),
+        system2_from_ref(args.model, effort=args.effort, thinking=args.thinking == "on"),
         args.cwd.resolve(),
         settings,
         emit=emit,
