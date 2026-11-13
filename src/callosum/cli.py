@@ -11,6 +11,7 @@ from pathlib import Path
 
 from callosum import __version__, names
 from callosum.ids import new_id
+from callosum.llm.registry import ConfigError
 from callosum.runtime import Runtime, Settings
 from callosum.system1.client import from_env as system1_from_env
 from callosum.system2 import from_ref as system2_from_ref
@@ -137,8 +138,12 @@ async def headless(args: argparse.Namespace) -> int:
 
 def main() -> None:
     args = parser().parse_args()
-    if args.headless:
-        sys.exit(asyncio.run(headless(args)))
+    try:  # a missing key or unknown model is one line on the terminal, not a crash inside the TUI
+        if args.headless:
+            sys.exit(asyncio.run(headless(args)))
+        runtime = build(args, None)
+    except ConfigError as e:
+        sys.exit(f"callosum: {e}")
     from callosum.tui.app import CallosumApp
 
-    CallosumApp(args).run()
+    CallosumApp(args, runtime).run()
