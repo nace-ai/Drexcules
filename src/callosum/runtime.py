@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import time
 import traceback
 from collections.abc import Callable
@@ -26,6 +25,7 @@ from pathlib import Path
 
 from callosum import prompts
 from callosum.decisions import FLOOR, WATCH, Decision, question, threshold_choice
+from callosum.guard import plainly_safe
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, Message, SystemMessage, ToolResult, ToolResultMessage, UserMessage
 from callosum.state import Timeline, ago
@@ -35,11 +35,6 @@ from callosum.tools import READ_ONLY, SPECS, Job, Toolbox, summary
 
 # A bash command that only looks: no redirection, no chaining, no substitution, and a reading program first.
 QUIET_S = 1.5  # a command that printed and then went this long without output gets an early watch
-
-SAFE_COMMAND = re.compile(
-    r"^\s*(ls|cat|head|tail|wc|grep|rg|find|pwd|echo|which|file|stat|tree|du|df|env|date|uname|"
-    r"git (status|diff|log|show|branch|blame|grep|ls-files|rev-parse))\b[^;&|<>`$]*$"
-)
 
 
 @dataclass
@@ -459,7 +454,7 @@ class Runtime:
     # ------------------------------------------------------------------ tools
     def _needs_guard(self, job_call) -> bool:
         if job_call.name == "bash":
-            return not SAFE_COMMAND.match(str(job_call.arguments.get("command", "")))
+            return not plainly_safe(str(job_call.arguments.get("command", "")), self.cwd)
         if job_call.name in ("write", "edit"):
             path = self.toolbox.path(job_call.arguments.get("path", "")).resolve()
             return not path.is_relative_to(self.cwd.resolve())
