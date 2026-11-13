@@ -24,6 +24,7 @@ import httpx
 from callosum import names
 from callosum.llm.base import (
     TRANSIENT_ERRORS,
+    Billed,
     Completed,
     ProviderError,
     ProviderRequest,
@@ -296,6 +297,7 @@ class AnthropicProvider:
             match event.get("type"):
                 case "message_start":
                     reply.usage.update((event.get("message") or {}).get("usage") or {})
+                    yield Billed(usage=priced(_usage(reply.usage), self.endpoint.ref))
                 case "content_block_start":
                     block = event.get("content_block") or {}
                     started = _Block(type=block.get("type", ""), id=block.get("id", ""), name=block.get("name", ""))

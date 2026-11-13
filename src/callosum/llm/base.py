@@ -10,7 +10,7 @@ from typing import Literal, Protocol
 import httpx
 from pydantic import BaseModel, Field, JsonValue
 
-from callosum.llm.messages import AssistantMessage, ImagePart, Message
+from callosum.llm.messages import AssistantMessage, ImagePart, Message, Usage
 from callosum.llm.profile import Compat, Sampling
 
 
@@ -49,7 +49,15 @@ class Completed(BaseModel):
     message: AssistantMessage
 
 
-StreamItem = TextChunk | ReasoningChunk | Completed
+class Billed(BaseModel):
+    """What the request has cost so far, as soon as the provider says (its input): a generation cancelled before
+    `Completed` is still billed for it."""
+
+    kind: Literal["billed"] = "billed"
+    usage: Usage
+
+
+StreamItem = TextChunk | ReasoningChunk | Billed | Completed
 
 
 # Network failures worth a retry. OSError covers what httpx lets through unwrapped, such as an

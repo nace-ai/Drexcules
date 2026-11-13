@@ -122,5 +122,4 @@ src/callosum/
   llm/              provider layer copied from intern (Anthropic, OpenAI-compatible, OpenAI Responses), prices
   cli.py            headless (`-p`, `--json`, `--say`) and the TUI
   tui/              Textual app: conversation, System 2's work, System 1's decisions
-evals/              tasks, the runner, results
 ```

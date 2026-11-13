@@ -169,6 +169,7 @@ class Runtime:
             "s2_output_tokens": u.output_tokens,
             "s2_cache_read_tokens": u.cache_read_tokens,
             "s2_cost_usd": round(u.cost_usd, 5),
+            "s2_cancelled_cost_usd": round(self.s2.cancelled.cost_usd, 5),
             "s1_asks": s1.asks,
             "s1_failed": s1.failed,
             "s1_ms": round(s1.total_ms),

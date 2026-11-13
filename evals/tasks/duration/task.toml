@@ -1,2 +1,0 @@
-prompt = "Implement parse_duration in duration.py so the tests pass."
-check = "python3 -m pytest -q -p no:cacheprovider"

@@ -34,7 +34,7 @@ Medians; Claude Haiku 5.5 (3 runs per task) / Claude Sonnet 5.5 (2 runs per task
 | user says "forget the benchmark, fix the bug instead" during a 40 s script: time until it stops | 35.5 s / 36.6 s (the script runs out) | **0.4 s / 0.4 s** |
 | tests hang on an infinite loop: time to fixed | 128 s / 129 s (the timeout) | **42.5 s / 23.4 s** (System 1 kills it) |
 | four ordinary tasks: pass rate | 12/12 · 8/8 | 12/12 · 8/8 |
-| four ordinary tasks: System 2 cost, wall time | baseline | +26% / +7% cost, +2.2 s / +0.7 s per task |
+| four ordinary tasks: System 2 cost, wall time | baseline | +38% / +19% cost, +2.2 s / +0.7 s per task |
 
 ## Install
 
@@ -90,8 +90,8 @@ Details, invariants and the code map: [docs/design.md](docs/design.md).
 
 ## Results
 
-Run with `uv run python evals/run.py` (tasks in `evals/tasks/`) from frozen commit `7bcdb47`, Nov 13 2026; raw
-events in `evals/final/`. 40/40 runs pass in both modes.
+Measured with a small eval runner kept out of this repo, from frozen commit `7bcdb47`, Nov 13 2026. 40/40 runs
+pass in both modes.
 
 | task | what it tests |
 |---|---|
@@ -149,9 +149,13 @@ events in `evals/final/`. 40/40 runs pass in both modes.
   against 2: Callosum has System 2 start the server in the foreground and lets System 1 background it, where the
   classic prompt has it start, sleep and check with `&` in one call.) So on this evidence, owning the *move* buys nothing on short tasks; owning the
   *events* buys everything. Longer tasks, where an update or a question to the user has real value, are untested.
-- **It costs a little on ordinary tasks**: +0.7 to +2.2 s per task (a done decision, and guard checks on commands
-  that are not plainly safe) and +7% (Sonnet) to +26% (Haiku) System 2 cost, mostly the speculative `act` request
-  that is dropped when System 1 says done (System 2 calls are counted when they start).
+- **It costs more on short tasks**: +0.7 to +2.2 s per task (a done decision, and guard checks on commands that are
+  not plainly safe) and +19% (Sonnet) to +38% (Haiku) System 2 cost on the four ordinary tasks. Most of it is fixed
+  per run, not per step: the speculative `act` request dropped when System 1 says done (it re-sends the whole
+  context; about a third of the gap), a system prompt ~390 tokens longer, and extra requests where Callosum does
+  more (an answer on the side, a server started in the foreground then backgrounded). The tables above count what
+  was measured at the time, which left out the dropped speculation; the percentages here add it back, estimated
+  as the input cost of the run's final request. Callosum now counts it (`s2_cancelled_cost_usd`).
 - **Rename (Haiku) is slower in Callosum by chance, not by System 1**: in 2 of 3 runs System 2 wrote `sed
   's/\bname\b/...'`, a silent no-op on macOS, and had to redo it; System 1 saw the failed check and kept it working
   (act 0.94 and 0.67). An earlier build finished one such run at done 0.55; finishing now needs 0.7.
