@@ -24,17 +24,18 @@ means for the work in flight.
 
 ## What it does that a classic agent loop cannot
 
-Same System 2, same tools, same tasks. The classic loop is Callosum with System 1 switched off (`--classic`): a
-standard agent prompt, a 120 s command timeout, and the run ends when the model replies without a tool call.
-Medians; Claude Haiku 5.5 (3 runs per task) / Claude Sonnet 5.5 (2 runs per task).
+Same System 2, same tools. The classic loop is Callosum with System 1 switched off (`--classic`): a standard agent
+prompt, a 120 s command timeout, and the run ends when the model replies without a tool call. Small scripted
+scenarios; medians, Claude Haiku 5.5 (3 runs) / Claude Sonnet 5.5 (2 runs).
 
 | scenario | classic loop | Callosum |
 |---|---|---|
 | user asks "how is it going?" during a 30 s test run: time to an answer | 26.4 s / 27.2 s (after the tests end) | **1.6 s / 1.5 s** (tests keep running) |
 | user says "forget the benchmark, fix the bug instead" during a 40 s script: time until it stops | 35.5 s / 36.6 s (the script runs out) | **0.4 s / 0.4 s** |
 | tests hang on an infinite loop: time to fixed | 128 s / 129 s (the timeout) | **42.5 s / 23.4 s** (System 1 kills it) |
-| four ordinary tasks: pass rate | 12/12 · 8/8 | 12/12 · 8/8 |
-| four ordinary tasks: System 2 cost, wall time | baseline | +38% / +19% cost, +2.2 s / +0.7 s per task |
+
+On real coding tasks (SWE-bench Verified, [below](#swe-bench-verified)) it solves about as many as the classic loop
+with the same model, in **a third to a half less time** and at **a quarter to a third less** System 2 cost.
 
 ## Install
 
@@ -85,85 +86,38 @@ give it code that hangs (**kill**, once the output has been silent too long).
 - **A threshold dial.** System 1's top choice is taken only when it reaches the threshold (0.5 by default; 0.7
   to finish); otherwise the decision falls back to what the classic loop would do. Above 1, Callosum is the
   classic loop. If the console fails, the same fallback applies: System 1 cannot wedge a session.
-- **Speculation.** While System 1 decides a move, System 2's `act` generation has already started; it is kept
-  when System 1 says act (most of the time) and cancelled otherwise.
+- **Speculation.** While System 1 decides a move, System 2's `act` generation has already started. It serves
+  act, an unsure System 1 (the act cue leaves the call to System 2) and done (if System 2 answers, that is the
+  final answer, with no second generation; if it calls tools, it has declined); it is cancelled only for the
+  other moves. A cache breakpoint before the cue keeps a cancelled request cheap.
 
 Details, invariants and the code map: [docs/design.md](docs/design.md).
 
-## Results
+## SWE-bench Verified
 
-Measured with a small eval runner kept out of this repo, from frozen commit `7bcdb47`, Nov 13 2026. 40/40 runs
-pass in both modes.
+Ten tasks of the SWE-bench Verified fast subset in [harness_eval](https://github.com/nace-ai/harness_eval)
+(six repos, from rarely to always solved in earlier runs), each run in a fresh sandboxed checkout and graded by
+the official harness on the hidden tests. Claude Haiku 5.5 (medium effort), 2 runs per task and arm, Nov 13 2026,
+all four arms on build `6de8c59`; each pair ran side by side. The classic loop is the same build with `--classic`.
 
-| task | what it tests |
-|---|---|
-| calc_bug, duration, rename, server | ordinary work: fix a bug, implement a function to tests, rename across files, start a server and check it |
-| hang | the test suite hangs (an infinite loop in the code under test) |
-| status | the user asks "how is it going so far?" 7 s into a 30 s test script |
-| steer | the user changes the task 6 s into a 40 s benchmark run |
-| add_info | the user adds a requirement ("also accept days") 4 s into the task |
+| System 2 | loop | passed | total wall time | System 2 cost | System 2 rounds |
+|---|---|---|---|---|---|
+| thinking on | **Callosum** | 13/20 | **1316 s (−32%)** | **$0.140 (−24%)** | **224 (−30%)** |
+| thinking on | classic | 14/20 | 1941 s | $0.185 | 318 |
+| thinking off (`--thinking off`) | **Callosum** | 11/20 | **1224 s (−49%)** | **$0.133 (−32%)** | **305 (−24%)** |
+| thinking off | classic | 11/20 | 2404 s | $0.194 | 403 |
 
-**Claude Haiku 5.5**, 3 runs per task (medians; `answer`: seconds from the user's mid-run message to a reply;
-`react`: to the work changing course)
-
-| task | mode | pass | wall s | S2 calls | S2 $ | S1 asks | answer s | react s |
-|---|---|---|---|---|---|---|---|---|
-| calc_bug | callosum / classic | 3/3 · 3/3 | 4.7 · 4.3 | 5 · 4 | .0008 · .0006 | 4 | | |
-| duration | callosum / classic | 3/3 · 3/3 | 6.6 · 5.6 | 5 · 4 | .0010 · .0009 | 4 | | |
-| rename | callosum / classic | 3/3 · 3/3 | 10.6 · 4.9 | 5 · 3 | .0012 · .0007 | 6 | | |
-| server | callosum / classic | 3/3 · 3/3 | 7.7 · 4.4 | 5 · 2 | .0007 · .0004 | 6 | | |
-| hang | callosum / classic | 3/3 · 3/3 | **42.5** · 128.1 | 5 · 5 | .0010 · .0011 | 8 | | |
-| status | callosum / classic | 3/3 · 3/3 | 32.6 · 33.4 | 4 · 3 | .0004 · .0004 | 6 | **1.6** · 26.4 | **0.4** · 25.1 |
-| steer | callosum / classic | 3/3 · 3/3 | **11.7** · 45.9 | 6 · 5 | .0009 · .0009 | 7 | **5.7** · 39.9 | **0.4** · 35.5 |
-| add_info | callosum / classic | 3/3 · 3/3 | 11.1 · 8.8 | 6 · 5 | .0015 · .0014 | 7 | 7.1 · 4.8 | 1.3 · 1.1 |
-
-**Claude Sonnet 5.5**, 2 runs per task
-
-| task | mode | pass | wall s | S2 calls | S2 $ | S1 asks | answer s | react s |
-|---|---|---|---|---|---|---|---|---|
-| calc_bug | callosum / classic | 2/2 · 2/2 | 6.0 · 6.4 | 5 · 5 | .0115 · .0120 | 4 | | |
-| duration | callosum / classic | 2/2 · 2/2 | 5.8 · 4.6 | 4 · 3 | .0126 · .0107 | 4 | | |
-| rename | callosum / classic | 2/2 · 2/2 | 5.3 · 4.2 | 4 · 3 | .0099 · .0084 | 4 | | |
-| server | callosum / classic | 2/2 · 2/2 | 6.7 · 5.8 | 4 · 3 | .0077 · .0078 | 5 | | |
-| hang | callosum / classic | 2/2 · 2/2 | **23.4** · 129.2 | 5 · 5.5 | .0147 · .0151 | 7 | | |
-| status | callosum / classic | 2/2 · 2/2 | 33.1 · 34.2 | 4 · 2.5 | .0076 · .0059 | 6 | **1.5** · 27.2 | **0.3** · 25.9 |
-| steer | callosum / classic | 2/2 · 2/2 | **11.5** · 46.4 | 5.5 · 4 | .0139 · .0132 | 6 | **5.5** · 40.4 | **0.4** · 36.6 |
-| add_info | callosum / classic | 2/2 · 2/2 | 12.6 · 11.4 | 5.5 · 4.5 | .0235 · .0193 | 8 | 8.6 · 5.1 | 1.2 · 1.7 |
-
-**What System 1 decided** (both models; 0.35-0.45 s median per decision, p90 under 0.7 s)
-
-| question | decisions | actions |
-|---|---|---|
-| move | 151 | act 110, done 41 |
-| floor | 15 | steer 6, reply 5, fold 4 |
-| watch | 37 | wait 25, kill 5, background 5, wait (no confident answer) 2 |
-| guard | 30 | run 30 |
-
-### What we found
-
-- **The gains are all in what System 2 cannot see.** A message that arrives while a command runs, a command that
-  hangs, a server that is up and should be left running: System 2 is not generating at those moments, so it cannot
-  decide anything about them. System 1 can, and that is where every large difference above comes from (answers in
-  1.5 s instead of 26 s, course changes in 0.4 s instead of 36 s, hangs cleared in 23-43 s instead of 128 s).
-- **On ordinary single-channel work, System 1's moves ratify what System 2 would do.** Across 151 move decisions it
-  chose only `act` and `done`; it never chose `speak` or `ask` on these short tasks, and its runs took the same
-  number of System 2 steps as the classic loop's, give or take one. (The exception is server with Haiku, 4 steps
-  against 2: Callosum has System 2 start the server in the foreground and lets System 1 background it, where the
-  classic prompt has it start, sleep and check with `&` in one call.) So on this evidence, owning the *move* buys nothing on short tasks; owning the
-  *events* buys everything. Longer tasks, where an update or a question to the user has real value, are untested.
-- **It costs more on short tasks**: +0.7 to +2.2 s per task (a done decision, and guard checks on commands that are
-  not plainly safe) and +19% (Sonnet) to +38% (Haiku) System 2 cost on the four ordinary tasks. Most of it is fixed
-  per run, not per step: the speculative `act` request dropped when System 1 says done (it re-sends the whole
-  context; about a third of the gap), a system prompt ~390 tokens longer, and extra requests where Callosum does
-  more (an answer on the side, a server started in the foreground then backgrounded). The tables above count what
-  was measured at the time, which left out the dropped speculation; the percentages here add it back, estimated
-  as the input cost of the run's final request. Callosum now counts it (`s2_cancelled_cost_usd`).
-- **Rename (Haiku) is slower in Callosum by chance, not by System 1**: in 2 of 3 runs System 2 wrote `sed
-  's/\bname\b/...'`, a silent no-op on macOS, and had to redo it; System 1 saw the failed check and kept it working
-  (act 0.94 and 0.67). An earlier build finished one such run at done 0.55; finishing now needs 0.7.
-- **One message was taken badly**: "oh and it should also accept days" is split about evenly between fold and steer
-  (0.52 / 0.47). Either is acceptable, and the requirement was met in every run, but it shows how close some calls are.
-
+- **Same results, sooner.** Pass rates are within one task of each other; with 2 runs per task that is noise
+  (single tasks swing between rounds). Callosum takes 32-49% less time and spends 24-32% less on System 2, mostly
+  because it needs fewer rounds: System 1, not the model, decides when the work is done. Its own decisions
+  (~0.35 s each) run while System 2 generates, so they cost almost no time.
+- **Turning thinking off slows the classic loop, not Callosum.** Without hidden reasoning the classic loop needs 27%
+  more rounds and 24% more time; Callosum is about as fast as with it, as if System 1's decisions stand in for the
+  reasoning the model's own loop spends on what to do next.
+- **Where it loses.** django-12308, every round: System 1 judges the work finished once the existing tests pass,
+  before an edge case (a value JSON cannot encode) is handled; System 2 declines `done` once, then finishes
+  without it. Judging "checked" against edge cases nobody listed is the open problem.
+- **Not counted:** System 1's own asks (drex on the Nace console, 10-35 per task).
 
 ## Limits
 
@@ -171,7 +125,7 @@ pass in both modes.
 - No context compaction yet: a very long session will hit System 2's context limit.
 - The guard is a check, not a sandbox. Commands that only read, test or build in the project run directly;
   everything else is judged by System 1 and held only when it is ≥ 0.7 sure the call is risky.
-- Eight small tasks are evidence for the full-duplex behaviour, not a benchmark of coding ability.
+- The SWE-bench sample is 10 tasks × 2 runs: a difference of one or two passes is within noise.
 
 ## Credits
 
