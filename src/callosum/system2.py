@@ -66,6 +66,7 @@ class System2:
         tool_choice: str,
         on_text: Callable[[str], None] | None = None,
         on_reasoning: Callable[[str], None] | None = None,
+        retries: int = 2,
     ) -> AssistantMessage:
         request = ProviderRequest(
             model=self.model,
@@ -99,6 +100,12 @@ class System2:
             message = AssistantMessage(stop="error", error=str(e), model=self.ref)
         message = message or AssistantMessage(stop="error", error="the stream ended without a reply", model=self.ref)
         self.usage = self.usage + message.usage
+        if tool_choice == "none" and message.tool_calls:
+            # Some providers do not always enforce `none` (Fireworks' streaming DeepSeek, 13 Nov 2026: ~1 in 4).
+            # Ask again (the same request, so the prompt cache serves it); in the end keep the text, drop the calls.
+            if retries:
+                return await self.generate(messages, tools, tool_choice, on_text, on_reasoning, retries - 1)
+            message = message.model_copy(update={"tool_calls": [], "invalid_tool_calls": []})
         return message
 
 
