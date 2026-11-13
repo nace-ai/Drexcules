@@ -51,8 +51,11 @@ UPDATE_CUE = (
     "[callosum · update] `{command}` has been running for {elapsed}. Tell the user in one or two sentences what "
     "is running and why it takes a while. No tool calls."
 )
-REPLIED_NOTE = '[callosum] Earlier, {context}, the user wrote: "{text}"\nYou answered them on the side: "{reply}"'
-UPDATED_NOTE = '[callosum] Earlier, {context}, you told the user: "{reply}"'
+REPLIED_NOTE = (
+    '[callosum] For your record, nothing to act on: {context}, the user asked "{text}" and you answered them on the '
+    'side, correctly for that moment: "{reply}". That exchange is complete.'
+)
+UPDATED_NOTE = '[callosum] For your record, nothing to act on: {context}, you told the user: "{reply}"'
 FOLD_NOTE = '[callosum] The user wrote while you were working: "{text}"'
 STEER_NOTE = '[callosum] The user interrupted your step to say: "{text}"'
 STOP_NOTE = '[callosum] The user stopped you: "{text}"'

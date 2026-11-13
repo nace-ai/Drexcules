@@ -99,7 +99,7 @@ async def test_reply_on_the_side_while_a_command_runs(make_runtime):
     check_thread(side)
     final = provider.requests[-1][0]
     check_thread(final)
-    assert "You answered them on the side" in cue(final)
+    assert "answered them on the side" in cue(final)
 
 
 async def test_watch_moves_a_server_to_the_background(make_runtime):

@@ -1,0 +1,68 @@
+Screen {
+    background: #0b0c10;
+    color: #e5e7eb;
+}
+#header {
+    height: 1;
+    background: #14161c;
+    padding: 0 1;
+}
+#body {
+    height: 1fr;
+}
+#left {
+    width: 42%;
+    border-right: tall #a78bfa 40%;
+}
+#right {
+    width: 1fr;
+}
+.title {
+    height: 1;
+    padding: 0 1;
+    background: #11131a;
+}
+#conversation {
+    height: 1fr;
+    padding: 0 1;
+}
+#work {
+    height: 3fr;
+    padding: 0 1;
+    border-bottom: solid #262a33;
+}
+#decisions {
+    height: 2fr;
+    padding: 0 1;
+}
+#input {
+    border: tall #f5a524 50%;
+    background: #11131a;
+    margin: 0 0;
+}
+#input:focus {
+    border: tall #f5a524;
+}
+.bubble {
+    margin: 1 0 0 0;
+    padding: 0 1;
+}
+.bubble.user {
+    border-left: thick #e5e7eb 60%;
+}
+.bubble.agent {
+    border-left: thick #f5a524;
+    background: #12141a;
+}
+.step {
+    margin: 1 0 0 0;
+}
+.tool {
+    margin: 0;
+}
+.decision {
+    margin: 0;
+}
+.finished {
+    margin: 1 0 0 0;
+}

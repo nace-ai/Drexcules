@@ -47,6 +47,8 @@ class Settings:
     max_steps: int = 120  # System 2 work steps per request
     first_watch_s: float = 8.0
     max_watch_s: float = 60.0
+    speculate: bool = True  # start System 2's act while System 1 decides; keep it if System 1 says act
+    classic_timeout_s: float = 120.0  # the classic loop's fixed command timeout (Claude Code's default)
 
     @property
     def classic(self) -> bool:
@@ -324,8 +326,25 @@ class Runtime:
             f"The agent's work channel is free: {why}. Steps since the user's latest message: {self.steps}, over "
             f"{ago(time.monotonic() - self.request_at)}. {self._heard()}{self._background()}{self._latest_output()}"
         )
+        spec = None
+        if self.settings.speculate and not self.settings.classic and fallback != "done":
+            cue = UserMessage(content="\n\n".join([*self.inbox, prompts.CUES["act"]]))
+            spec_id = new_id()
+            task = self._spawn(self._generate(spec_id, "act", [*self.thread, cue], "auto", _GenDone))
+            spec = (spec_id, cue, task)
         decision = await self._decide("move", allowed, fallback, now, moment=f"step {self.steps}: {why}")
         kind = decision.action
+        if spec is not None:
+            if kind == "act":  # the inbox cannot have changed: no other event runs while this one waits
+                spec_id, cue, task = spec
+                self.counts["act"] = self.counts.get("act", 0) + 1
+                self.thread.append(cue)
+                self.inbox.clear()
+                self.gen = (spec_id, "act", task)
+                self.emit({"type": "s2_start", "id": spec_id, "kind": "act"})
+                return
+            spec[2].cancel()
+            self.counts["speculation_cancelled"] = self.counts.get("speculation_cancelled", 0) + 1
         if kind == "wait":
             self.phase = "waiting"
             self.emit({"type": "phase", "phase": "waiting"})
@@ -522,6 +541,14 @@ class Runtime:
             return
         if job.proc is None:  # still queued behind an earlier call of its batch
             self._watch_in(job, job.next_watch_s)
+            return
+        if self.settings.classic:  # no watching in the classic loop: a fixed timeout
+            if job.elapsed >= self.settings.classic_timeout_s:
+                await job.kill(f"the {self.settings.classic_timeout_s:.0f}s command timeout")
+                self._tool_done_event(job)
+                await self._flush(step=True)
+            else:
+                self._watch_in(job, min(5.0, self.settings.classic_timeout_s - job.elapsed + 0.05))
             return
         tail = job.tail(1200).strip() or "(no output yet)"
         now = (f"Command #{job.number} `{summary(job.call)[:600]}` has been running for {ago(job.elapsed)}; the "
