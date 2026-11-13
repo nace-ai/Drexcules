@@ -32,7 +32,7 @@ so nothing needs a lock. Generations, tool calls and timers run as tasks of thei
 | the work channel is free (a generation or a batch of calls just ended, the user wrote while idle, a background job ended while waiting) | **move** | `act` · `speak` · `ask` · `wait` (only while a background job runs) · `done` |
 | the user wrote while the agent was busy | **floor** | `steer` (stop the step, take the message in now) · `fold` (take it in at the next step) · `reply` (answer on the side, work goes on) · `stop` |
 | a command has run 5 s, 15 s, 35 s, ... (backoff to 60 s), or printed and then went quiet for 1.5 s (a server that is up) | **watch** | `wait` · `background` (detach it; the work goes on) · `kill` · `update` (tell the user what is taking long) |
-| System 2 asked for a call that is not plainly harmless (`guard.py`: reading, testing, building in the project, curl to localhost skip it; anything that deletes, writes through a redirect, pushes or reaches the network is asked) | **guard** | `routine` · `risky` (held if P ≥ 0.7) |
+| System 2 asked for a call that is not plainly harmless (`guard.py` parses the command, quotes, heredocs and substitutions included: reading, testing, building, writing where the write tool may (the project, the temp dir), curl to localhost and programs in `$CALLOSUM_ALLOW` skip it; arbitrary code such as `python -c`, deleting outside the temp dir, writing elsewhere, pushing or reaching the network is asked) | **guard** | `routine` · `risky` (held if P ≥ 0.7) |
 
 Each question is a typed choice on the console (`decisions.py`). The answer is a probability per option, and a
 **threshold policy** (Jev's `ThresholdPolicy`) turns it into an action: the top option if it reaches the threshold,
@@ -54,7 +54,8 @@ becomes a *constraint on the next request*:
 | move | System 2 request |
 |---|---|
 | `act` | `tool_choice: auto` + the cue `[callosum · act]` |
-| `speak` / `ask` / `done` | `tool_choice: none` + `[callosum · speak]` (etc.) |
+| `speak` / `ask` | `tool_choice: none` + `[callosum · speak]` (etc.) |
+| `done` | `tool_choice: auto` + `[callosum · done]`: answer, or decline by doing what the user asked for that is still missing; after two declines in a request, `tool_choice: none` + `[callosum · done · now]` |
 | `auto` (fallback) | `tool_choice: auto` + `[callosum · your call]` |
 | `wait` | no request |
 
@@ -74,6 +75,16 @@ Invariants the runtime keeps (tested in `tests/test_runtime.py`):
    `update` forks a snapshot: the thread so far, a provisional result for each running call carrying its output so
    far, and the question. The answer goes to the user at once; the main thread learns of it through a note in its
    next user message ("for your record, nothing to act on: ... you answered ...").
+
+## System 2 may decline `done`
+
+System 1 sees the whole session but does not write the code; System 2 does, and sometimes knows that a step the
+user asked for (reproduce the bug, rerun the check, cover edge cases) is still missing when System 1 judges the work
+finished. On SWE-bench Verified that cost a task: System 1 said done at 0.79 once the existing tests passed; System
+2's own final answer said it had not written the reproduction script the task asked for, and the hidden tests
+failed. So `done` lets System 2 decline, and only by doing work: with tool calls, not an argument. Twice per
+request; then done is final, so System 1 can still stop a System 2 that would re-check forever. A headless run with
+nobody to answer (`-p` without `--say`) does not offer System 1 the `ask` move.
 
 ## Speculation
 

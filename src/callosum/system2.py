@@ -46,9 +46,16 @@ class System2:
     api: str = "openai"
     max_output_tokens: int = 16_000
     effort: str | None = None
+    thinking: bool = True  # False: no hidden reasoning; System 2 reasons in its visible text when it needs to
     usage: Usage = field(default_factory=Usage)  # everything billed, cancelled generations included
     cancelled: Usage = field(default_factory=Usage)  # the part spent on generations cancelled before they ended
     calls: int = 0
+
+    def _extra(self, tool_choice: str) -> dict:
+        extra: dict = {"tool_choice": _tool_choice(self.api, tool_choice)}
+        if not self.thinking and self.api == "anthropic":
+            extra["thinking"] = {"type": "disabled"}  # the same for every request: the prompt cache keeps working
+        return extra
 
     async def generate(
         self,
@@ -65,7 +72,7 @@ class System2:
             max_output_tokens=self.max_output_tokens,
             reasoning_effort=self.effort,
             reasoning_replay=True,
-            compat=Compat(extra_body={"tool_choice": _tool_choice(self.api, tool_choice)}),
+            compat=Compat(extra_body=self._extra(tool_choice)),
         )
         self.calls += 1
         message: AssistantMessage | None = None
@@ -92,7 +99,9 @@ class System2:
         return message
 
 
-def from_ref(ref: str | None = None, env: dict[str, str] | None = None, effort: str | None = None) -> System2:
+def from_ref(
+    ref: str | None = None, env: dict[str, str] | None = None, effort: str | None = None, thinking: bool = True
+) -> System2:
     env = dict(os.environ if env is None else env)
     ref = ref or env.get("CALLOSUM_SYSTEM2") or DEFAULT_MODEL
     endpoint = resolve_endpoint(ref, env)
@@ -103,4 +112,6 @@ def from_ref(ref: str | None = None, env: dict[str, str] | None = None, effort: 
         provider = OpenAIResponsesProvider(endpoint)
     else:
         provider = OpenAICompatProvider(endpoint)
-    return System2(provider=provider, ref=endpoint.ref, model=endpoint.model, api=endpoint.api, effort=effort)
+    return System2(
+        provider=provider, ref=endpoint.ref, model=endpoint.model, api=endpoint.api, effort=effort, thinking=thinking
+    )

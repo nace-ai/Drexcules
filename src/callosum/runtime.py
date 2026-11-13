@@ -34,6 +34,7 @@ from callosum.system2 import System2
 from callosum.tools import READ_ONLY, SPECS, Job, Toolbox, summary
 
 # A bash command that only looks: no redirection, no chaining, no substitution, and a reading program first.
+MAX_DECLINES = 2  # times per request System 2 may answer `done` with more work before done is final
 QUIET_S = 1.5  # a command that printed and then went this long without output gets an early watch
 
 
@@ -41,6 +42,9 @@ QUIET_S = 1.5  # a command that printed and then went this long without output g
 class Settings:
     threshold: float = 0.5  # how sure System 1 must be to decide; above 1 it never does (the classic loop)
     guard_threshold: float = 0.7  # P(risky) at which a call is held
+    # False for a headless run nobody watches (`-p` with no scripted user): no ask, speak or update moves, and
+    # System 1's state does not count how long the user has gone without news.
+    user_present: bool = True
     done_threshold: float = 0.7  # ending wrongly costs more than one more step: below this, System 2 makes the call
     max_steps: int = 120  # System 2 work steps per request
     first_watch_s: float = 5.0
@@ -105,7 +109,9 @@ class Runtime:
         self._emit = emit
         self.journal = journal.open("a") if journal else None
         self.baseline = self.settings.classic  # started as the classic loop: its prompt, no cues, no System 1
-        self.thread: list[Message] = [SystemMessage(content=prompts.system_prompt(cwd, classic=self.baseline))]
+        self.thread: list[Message] = [
+            SystemMessage(content=prompts.system_prompt(cwd, classic=self.baseline, thinking=s2.thinking))
+        ]
         self.inbox: list[str] = []
         self.unseen = 0  # messages the user wrote mid-work that are in the inbox, not yet sent to System 2
         self.timeline = Timeline()
@@ -121,6 +127,7 @@ class Runtime:
         self.steps = 0
         self.text_only: str | None = None  # the kind of the latest work step when it wrote text only, nothing since
         self.text_only_streak = 0
+        self.declined = 0  # times System 2 answered a done cue with more work, this request
         self.nothing_new = True  # no work since the agent last talked to the user (or since the request)
         self.request_at = time.monotonic()
         self.last_said: float | None = None
@@ -259,6 +266,8 @@ class Runtime:
         return decision
 
     def _heard(self) -> str:
+        if not self.settings.user_present:
+            return ""
         if self.last_said is None or self.last_said < self.request_at:
             return f"The user has heard nothing from the agent since their latest message ({ago(time.monotonic() - self.request_at)} ago)."
         return f"The user last heard from the agent {ago(time.monotonic() - self.last_said)} ago."
@@ -284,6 +293,7 @@ class Runtime:
         if self.phase in ("idle", "asking"):
             if self.phase == "idle":
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
+                self.declined = 0
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
@@ -327,17 +337,17 @@ class Runtime:
         self.phase = "working"
         if self.steps >= self.settings.max_steps:
             self.inbox.append("[callosum] The step budget for this request is spent: stop here.")
-            self._launch("done")
+            self._launch("done", final=True)
             return
         if self.unseen:  # never finish past a message System 2 has not seen yet: it may change the work
             self.text_only, self.text_only_streak = None, 0
         if self.text_only_streak >= 2:  # System 2 twice found nothing left to do: its answer stands
             self._finish()
             return
-        allowed = ["act", "speak", "ask", "done"]
+        allowed = ["act", "speak", "ask", "done"] if self.settings.user_present else ["act", "done"]
         if any(j.status == "running" and not j.attached for j in self.jobs.values()):
             allowed.insert(3, "wait")
-        if self.nothing_new or self.unseen:
+        if (self.nothing_new or self.unseen) and "speak" in allowed:
             allowed.remove("speak")
         if self.unseen:
             allowed.remove("done")
@@ -358,16 +368,20 @@ class Runtime:
         decision = await self._decide("move", allowed, fallback, now, moment=f"step {self.steps}: {why}")
         kind = decision.action
         if spec is not None:
-            # An unsure System 1 (auto) leaves the call to System 2, which the act cue already does: it may answer
-            # instead of calling tools. The inbox cannot have changed: no other event runs while this one waits.
-            if kind in ("act", "auto"):
+            # The speculative act generation serves three moves. act: as is. auto (System 1 unsure): the act cue
+            # already leaves the call to System 2, which may answer instead of calling tools. done: if System 2
+            # answers, that is the final answer, with no second generation; if it calls tools, it declines done by
+            # doing what is missing (MAX_DECLINES, after which done is final). The inbox cannot have changed: no
+            # other event runs while this one waits.
+            if kind in ("act", "auto") or (kind == "done" and self.declined < MAX_DECLINES):
                 spec_id, cue, task = spec
                 self.counts[kind] = self.counts.get(kind, 0) + 1
                 self.thread.append(cue)
                 self.inbox.clear()
                 self.unseen = 0
-                self.gen = (spec_id, "act", task)
-                self.emit({"type": "s2_start", "id": spec_id, "kind": "act"})
+                as_kind = "done" if kind == "done" else "act"
+                self.gen = (spec_id, as_kind, task)
+                self.emit({"type": "s2_start", "id": spec_id, "kind": as_kind})
                 return
             spec[2].cancel()
             self.counts["speculation_cancelled"] = self.counts.get("speculation_cancelled", 0) + 1
@@ -380,15 +394,18 @@ class Runtime:
             return
         self._launch(kind)
 
-    def _launch(self, kind: str) -> None:
+    def _launch(self, kind: str, final: bool = False) -> None:
         self.counts[kind] = self.counts.get(kind, 0) + 1
         cue = "" if self.baseline and kind == "auto" else prompts.CUES[kind]
+        choice = prompts.TOOL_CHOICE[kind]
+        if kind == "done" and (final or self.declined >= MAX_DECLINES):  # System 2 has objected enough: finish
+            cue, choice = prompts.CUES["done_final"], "none"
         if content := "\n\n".join(x for x in [*self.inbox, cue] if x):  # the classic loop may end on tool results
             self.thread.append(UserMessage(content=content))
         self.inbox.clear()
         self.unseen = 0
         gen_id = new_id()
-        task = self._spawn(self._generate(gen_id, kind, list(self.thread), prompts.TOOL_CHOICE[kind], _GenDone))
+        task = self._spawn(self._generate(gen_id, kind, list(self.thread), choice, _GenDone))
         self.gen = (gen_id, kind, task)
         self.emit({"type": "s2_start", "id": gen_id, "kind": kind})
 
@@ -410,8 +427,9 @@ class Runtime:
     async def _on_gen_done(self, event: _GenDone) -> None:
         if self.gen is None or self.gen[0] != event.id:
             return  # a generation stopped by a steer or a stop
+        kind = self.gen[1]  # what System 1 made of it: a speculative act may serve as done
         self.gen = None
-        msg, kind = event.message, event.kind
+        msg = event.message
         self.emit(
             {
                 "type": "s2_done",
@@ -435,6 +453,10 @@ class Runtime:
                 f"[callosum] Your call to {bad.name} had unparsable arguments ({bad.error}); it did not run."
             )
         if msg.tool_calls:
+            if kind == "done":  # System 2 declined to finish: it does what it says is still missing
+                self.declined += 1
+                self.counts["done_declined"] = self.counts.get("done_declined", 0) + 1
+                self.timeline.add("note", "asked to finish, the agent went on working instead")
             if msg.text.strip():
                 self.timeline.add("step", msg.text, kind)
             self.text_only, self.text_only_streak, self.nothing_new = None, 0, False
@@ -631,11 +653,8 @@ class Runtime:
             f"Command #{job.number} `{summary(job.call)[:600]}` has been running for {ago(job.elapsed)}; the "
             f"agent is waiting for it. {seen}\n{self._heard()}"
         )
-        allowed = (
-            list(WATCH)
-            if self.last_said is None or time.monotonic() - self.last_said > 30
-            else ["wait", "background", "kill"]
-        )
+        quiet = self.last_said is not None and time.monotonic() - self.last_said <= 30
+        allowed = list(WATCH) if self.settings.user_present and not quiet else ["wait", "background", "kill"]
         d = await self._decide(
             "watch", allowed, "wait", now, moment=f"#{job.number} running {ago(job.elapsed)}", subject=job.call.id
         )

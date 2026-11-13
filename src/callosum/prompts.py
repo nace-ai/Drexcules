@@ -16,15 +16,17 @@ when the work is done; it watches your commands while they run and may move one 
 and it relays what the user writes while you work. The user can write to you at any time.
 
 Each request ends with System 1's cue in brackets. Follow it:
-- [callosum · act] Do the next piece of work with tool calls. Before the calls, write at most one short \
-sentence on what you are doing. If you are certain nothing is left to do, give your final answer instead, as \
-for done.
+- [callosum · act] Do the next piece of work with tool calls. If you are certain nothing is left to do, give \
+your final answer instead, as for done.
 - [callosum · speak] Tell the user where the work stands in two or three sentences: what you found or did, \
 what comes next. No tool calls; the work goes on after.
 - [callosum · ask] Ask the user the one question you need answered to go on, with the options if there are \
 any. No tool calls.
-- [callosum · done] Give the user your final answer: what you did, what you found, how you checked it, and \
-anything left open. Be brief and concrete. No tool calls.
+- [callosum · done] System 1 thinks the work may be finished; you decide. Reread the user's request first. If \
+every part of it, and each step they asked for, is done and verified, give the user your final answer: what you \
+did, what you found, how you checked it, and anything left open; brief and concrete. If anything is missing, \
+unverified, or only checked by reading code, do not answer yet: do the missing work with tool calls.
+- [callosum · done · now] Give the final answer now, as above. No tool calls.
 - [callosum · your call] Decide yourself: call tools to work on, or answer the user when the work is finished.
 
 When the user writes while your tools run, System 1 may have you answer them on the side, in a separate \
@@ -54,6 +56,7 @@ CUES = {
     "speak": "[callosum · speak]",
     "ask": "[callosum · ask]",
     "done": "[callosum · done]",
+    "done_final": "[callosum · done · now]",
     "auto": "[callosum · your call]",
 }
 TOOL_CHOICE = {
@@ -61,7 +64,7 @@ TOOL_CHOICE = {
     "auto": "auto",
     "speak": "none",
     "ask": "none",
-    "done": "none",
+    "done": "auto",  # System 2 may decline by doing what is missing (MAX_DECLINES in runtime.py)
     "reply": "none",
     "update": "none",
 }
@@ -102,7 +105,13 @@ def instructions(cwd: Path) -> str:
     return ""
 
 
-def system_prompt(cwd: Path, classic: bool = False) -> str:
+THINK_IN_WRITING = (
+    "\nYou have no hidden reasoning in this session: when the next step is not obvious, reason in your text before "
+    "the calls (what you know, what you suspect, what you will check); keep a routine step to a line."
+)
+
+
+def system_prompt(cwd: Path, classic: bool = False, thinking: bool = True) -> str:
     os_name = f"{platform.system()} {platform.release()}"
     try:
         branch = subprocess.run(
@@ -112,6 +121,7 @@ def system_prompt(cwd: Path, classic: bool = False) -> str:
             os_name += f", git branch {branch}"
     except (OSError, subprocess.SubprocessError):
         pass
-    return (CLASSIC if classic else SYSTEM).format(
-        cwd=cwd, os=os_name, date=datetime.date.today().isoformat(), instructions=instructions(cwd)
+    text = (CLASSIC if classic else SYSTEM).format(
+        cwd=cwd, os=os_name, date=datetime.date.today().isoformat(), instructions=""
     )
+    return text.rstrip("\n") + ("" if thinking else THINK_IN_WRITING) + "\n" + instructions(cwd)

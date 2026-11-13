@@ -75,7 +75,9 @@ give it code that hangs (**kill**, once the output has been silent too long).
 ```
 
 - **Moves become request constraints, not thread edits.** `act` sends `tool_choice: auto` with an `[callosum ·
-  act]` cue; `speak`/`ask`/`done` send `tool_choice: none` with their cue; `wait` sends nothing. Every tool call
+  act]` cue; `speak`/`ask` send `tool_choice: none` with their cue; `done` asks for the final answer but lets
+  System 2 decline by doing what the user asked for and is still missing (twice per request at most); `wait` sends
+  nothing. Every tool call
   gets its result before the next assistant message (a placeholder for a backgrounded command, whose real output
   arrives later as a note), and every request ends with a single user message carrying what happened since.
 - **Side replies fork.** Your mid-work question is answered from a snapshot of the thread plus each running

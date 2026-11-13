@@ -1,8 +1,10 @@
 """Adapter for Anthropic's native Messages API, with prompt caching.
 
-Each request marks three cache breakpoints: the system prompt (which, in Anthropic's order, also covers
-the tool definitions), the end of the previous request and the end of this one. A turn then reads
-everything the previous turn sent from the cache and pays full price only for what is new.
+Each request marks up to four cache breakpoints: the system prompt (which, in Anthropic's order, also covers
+the tool definitions), the end of the previous request, the end of this one, and, when this request's last turn
+ends with a short note after its tool results (Callosum's cue), the end of those results. A turn then reads
+everything the previous turn sent from the cache and pays full price only for what is new; and requests that
+differ only in that last note (a speculative generation and the one that replaces it) share the cache.
 
 Signed thinking replays to the model that wrote it. A thinking block is bound to the conversation before
 it; when the harness changes that history (compaction, shortened tool output), the request asks the API
@@ -158,6 +160,9 @@ def mark_cache(system: list[Block], wire: list[WireMessage]) -> None:
     for index in ends:
         if index >= 0:
             wire[index]["content"][-1]["cache_control"] = CACHE
+    last = wire[-1]["content"] if wire else []
+    if len(last) >= 2 and last[-1].get("type") == "text" and last[-2].get("type") == "tool_result":
+        last[-2]["cache_control"] = CACHE  # the fourth: everything but the closing note
 
 
 def _usage(raw: dict[str, Any]) -> Usage:
