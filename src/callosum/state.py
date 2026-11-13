@@ -10,7 +10,7 @@ FULL_ENTRIES = 24
 FULL_PREVIEW = 900
 SHORT_PREVIEW = 160
 MAX_CHARS = 60_000  # about 15k tokens; drex reads 131k+, but less is faster and as accurate for these choices
-USER_CHARS = 2_000
+USER_CHARS = 12_000  # the user's words are what every decision is judged against
 
 
 def clock(seconds: float) -> str:

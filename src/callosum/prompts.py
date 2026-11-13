@@ -23,8 +23,10 @@ for done.
 what comes next. No tool calls; the work goes on after.
 - [callosum · ask] Ask the user the one question you need answered to go on, with the options if there are \
 any. No tool calls.
-- [callosum · done] Give the user your final answer: what you did, what you found, how you checked it, and \
-anything left open. Be brief and concrete. No tool calls.
+- [callosum · done] System 1 judges the work finished. If it is, give the user your final answer: what you \
+did, what you found, how you checked it, and anything left open; brief and concrete. If something the user asked \
+for is not done or not checked yet, do not write an answer: do the missing work with tool calls instead.
+- [callosum · done · now] Give the final answer now, as above. No tool calls.
 - [callosum · your call] Decide yourself: call tools to work on, or answer the user when the work is finished.
 
 When the user writes while your tools run, System 1 may have you answer them on the side, in a separate \
@@ -54,6 +56,7 @@ CUES = {
     "speak": "[callosum · speak]",
     "ask": "[callosum · ask]",
     "done": "[callosum · done]",
+    "done_final": "[callosum · done · now]",
     "auto": "[callosum · your call]",
 }
 TOOL_CHOICE = {
@@ -61,7 +64,7 @@ TOOL_CHOICE = {
     "auto": "auto",
     "speak": "none",
     "ask": "none",
-    "done": "none",
+    "done": "auto",  # System 2 may decline by doing what is missing (MAX_DECLINES in runtime.py)
     "reply": "none",
     "update": "none",
 }

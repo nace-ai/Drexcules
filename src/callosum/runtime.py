@@ -34,6 +34,7 @@ from callosum.system2 import System2
 from callosum.tools import READ_ONLY, SPECS, Job, Toolbox, summary
 
 # A bash command that only looks: no redirection, no chaining, no substitution, and a reading program first.
+MAX_DECLINES = 2  # times per request System 2 may answer `done` with more work before done is final
 QUIET_S = 1.5  # a command that printed and then went this long without output gets an early watch
 
 
@@ -122,6 +123,7 @@ class Runtime:
         self.steps = 0
         self.text_only: str | None = None  # the kind of the latest work step when it wrote text only, nothing since
         self.text_only_streak = 0
+        self.declined = 0  # times System 2 answered a done cue with more work, this request
         self.nothing_new = True  # no work since the agent last talked to the user (or since the request)
         self.request_at = time.monotonic()
         self.last_said: float | None = None
@@ -285,6 +287,7 @@ class Runtime:
         if self.phase in ("idle", "asking"):
             if self.phase == "idle":
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
+                self.declined = 0
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
@@ -328,7 +331,7 @@ class Runtime:
         self.phase = "working"
         if self.steps >= self.settings.max_steps:
             self.inbox.append("[callosum] The step budget for this request is spent: stop here.")
-            self._launch("done")
+            self._launch("done", final=True)
             return
         if self.unseen:  # never finish past a message System 2 has not seen yet: it may change the work
             self.text_only, self.text_only_streak = None, 0
@@ -381,15 +384,18 @@ class Runtime:
             return
         self._launch(kind)
 
-    def _launch(self, kind: str) -> None:
+    def _launch(self, kind: str, final: bool = False) -> None:
         self.counts[kind] = self.counts.get(kind, 0) + 1
         cue = "" if self.baseline and kind == "auto" else prompts.CUES[kind]
+        choice = prompts.TOOL_CHOICE[kind]
+        if kind == "done" and (final or self.declined >= MAX_DECLINES):  # System 2 has objected enough: finish
+            cue, choice = prompts.CUES["done_final"], "none"
         if content := "\n\n".join(x for x in [*self.inbox, cue] if x):  # the classic loop may end on tool results
             self.thread.append(UserMessage(content=content))
         self.inbox.clear()
         self.unseen = 0
         gen_id = new_id()
-        task = self._spawn(self._generate(gen_id, kind, list(self.thread), prompts.TOOL_CHOICE[kind], _GenDone))
+        task = self._spawn(self._generate(gen_id, kind, list(self.thread), choice, _GenDone))
         self.gen = (gen_id, kind, task)
         self.emit({"type": "s2_start", "id": gen_id, "kind": kind})
 
@@ -436,6 +442,10 @@ class Runtime:
                 f"[callosum] Your call to {bad.name} had unparsable arguments ({bad.error}); it did not run."
             )
         if msg.tool_calls:
+            if kind == "done":  # System 2 declined to finish: it does what it says is still missing
+                self.declined += 1
+                self.counts["done_declined"] = self.counts.get("done_declined", 0) + 1
+                self.timeline.add("note", "asked to finish, the agent went on working instead")
             if msg.text.strip():
                 self.timeline.add("step", msg.text, kind)
             self.text_only, self.text_only_streak, self.nothing_new = None, 0, False

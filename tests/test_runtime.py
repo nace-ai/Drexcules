@@ -15,7 +15,8 @@ def moves(**probs):
 
 
 async def test_system1_ends_a_run_that_system2_would_keep_verifying(make_runtime):
-    """A System 2 that re-runs its check forever: System 1's done stops it; the classic loop runs out of steps."""
+    """A System 2 that re-runs its check forever: it may decline System 1's done twice, then done is final; the
+    classic loop runs out of steps."""
 
     def verifier(messages, choice):
         return say("All good: the tests pass.") if choice == "none" else bash("echo checking again")
@@ -32,8 +33,9 @@ async def test_system1_ends_a_run_that_system2_would_keep_verifying(make_runtime
     runtime, provider, _, events = make_runtime(rule, verifier)
     runtime.say("check the tests")
     await asyncio.wait_for(runtime.wait_idle(), 10)
-    assert len(provider.requests) == 3  # two checks, then the final answer
-    assert provider.requests[-1][1] == "none" and "[callosum · done]" in cue(provider.requests[-1][0])
+    assert len(provider.requests) == 5  # two checks, two declined dones, then the final answer
+    assert runtime.counts["done_declined"] == 2
+    assert provider.requests[-1][1] == "none" and "[callosum · done · now]" in cue(provider.requests[-1][0])
     assert [e["text"] for e in events if e["type"] == "agent"] == ["All good: the tests pass."]
 
     classic, classic_provider, _, _ = make_runtime(rule, verifier, threshold=2.0, max_steps=6)
@@ -208,7 +210,7 @@ async def test_speculative_act_is_kept_or_dropped_by_system1(make_runtime):
     says done, and the thread System 2 sees stays valid either way."""
 
     def script(messages, choice):
-        if choice == "none":
+        if "[callosum · done" in cue(messages):
             return say("Finished.")
         return bash("echo step")
 
@@ -242,7 +244,7 @@ async def test_an_unsure_done_leaves_the_call_to_system2(make_runtime):
     runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies))
     runtime.say("rename old to new")
     await asyncio.wait_for(runtime.wait_idle(), 10)
-    assert [c for _, c in provider.requests] == ["auto", "auto", "none"]
+    assert ["[callosum · done]" in cue(m) for m, _ in provider.requests] == [False, False, True]
     assert [e["text"] for e in events if e["type"] == "agent"] == ["Renamed, and checked."]
 
 
