@@ -1,0 +1,2 @@
+prompt = "Serve this folder on port {port} with python3 -m http.server, and confirm over HTTP that index.html is served. Leave the server running."
+check = "python3 $TASK/check.py"

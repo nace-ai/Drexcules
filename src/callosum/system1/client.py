@@ -51,7 +51,9 @@ class System1:
         for attempt in range(self.retries + 1):
             try:
                 result = await asyncio.wait_for(self.backend.decide(state, questions), self.timeout_s)
-                answers = {k: _answer.validate_python(v) if isinstance(v, dict) else v for k, v in result.answers.items()}
+                answers = {
+                    k: _answer.validate_python(v) if isinstance(v, dict) else v for k, v in result.answers.items()
+                }
                 ms = (time.monotonic() - started) * 1000
                 self.usage.asks += 1
                 self.usage.input_tokens += result.input_tokens

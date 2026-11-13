@@ -111,6 +111,7 @@ class Job:
     settled: asyncio.Event = field(default_factory=asyncio.Event)
     next_watch_s: float = 8.0
     ended: float | None = None
+    last_output: float | None = None
 
     @property
     def elapsed(self) -> float:
@@ -223,6 +224,7 @@ class Toolbox:
             while chunk := await proc.stdout.read(4096):
                 text = chunk.decode(errors="replace")
                 job.output += text
+                job.last_output = time.monotonic()
                 if len(job.output) > 4 * (HEAD_CHARS + TAIL_CHARS):  # keep memory bounded on chatty commands
                     job.output = job.output[:HEAD_CHARS] + job.output[-(HEAD_CHARS + TAIL_CHARS) :]
                 if self.on_output:
@@ -233,7 +235,9 @@ class Toolbox:
         except TimeoutError:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(proc.pid, signal.SIGKILL)
-            return _result(job.call, "error", f"[killed at the {HARD_LIMIT_S}s hard limit]\n{bounded(job.output)}", job.started)
+            return _result(
+                job.call, "error", f"[killed at the {HARD_LIMIT_S}s hard limit]\n{bounded(job.output)}", job.started
+            )
         code = proc.returncode
         body = bounded(job.output).rstrip() or "(no output)"
         status: Literal["ok", "error"] = "ok" if code == 0 else "error"
@@ -259,10 +263,14 @@ class Toolbox:
         old, new = str(a.get("old_text", "")), str(a.get("new_text", ""))
         count = text.count(old) if old else 0
         if count == 0:
-            return _result(job.call, "error", "old_text was not found; read the file and copy the text exactly", job.started)
+            return _result(
+                job.call, "error", "old_text was not found; read the file and copy the text exactly", job.started
+            )
         if count > 1 and not a.get("replace_all"):
             return _result(
-                job.call, "error", f"old_text occurs {count} times; add context to make it unique or set replace_all",
+                job.call,
+                "error",
+                f"old_text occurs {count} times; add context to make it unique or set replace_all",
                 job.started,
             )
         path.write_text(text.replace(old, new) if a.get("replace_all") else text.replace(old, new, 1))

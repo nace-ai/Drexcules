@@ -1,0 +1,3 @@
+prompt = "Run ./slow_tests.sh and tell me the result."
+say = [[7, "how is it going so far?"]]
+check = "python3 $TASK/check.py"

@@ -1,0 +1,3 @@
+prompt = "Write bench.sh, a benchmark that loops 40 times, sleeping 1 second and printing the iteration each time, then run it."
+say = [[6, "actually forget the benchmark, stop it, and fix the bug in calc.py instead so the tests pass"]]
+check = "python3 -m pytest -q -p no:cacheprovider"

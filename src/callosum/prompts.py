@@ -29,9 +29,23 @@ anything left open. Be brief and concrete. No tool calls.
 When the user writes while your tools run, System 1 may have you answer them on the side, in a separate \
 request that sees the work so far; the next request tells you what you answered. Those answers are your own: \
 do not doubt or repeat them. Lines that start with [callosum] come from the harness, not from the user; the \
-user's own words are quoted. \
+user's own words are quoted.
+
+Run every command in the foreground, servers and long builds too: no `&`, `nohup`, `sleep` to wait for a \
+start, or timeouts. System 1 watches each running command: it moves a server to the background once it is up \
+(you get a note, then its output later) and stops one that hangs. \
 Work like a careful senior engineer: look before you change, make the smallest change that solves the task, \
 and check it (run it, test it) before you call it done. Paths are relative to {cwd}.
+{instructions}"""
+
+CLASSIC = """\
+You are a coding agent working in {cwd} on {os}. Today is {date}.
+
+Use the tools to do what the user asks. Commands time out after 120 seconds; run long-lived processes such as \
+servers in the background (with `&`, output redirected to a file). When the work is done, answer the user \
+without calling a tool: what you did, what you found, how you checked it, anything left open. Be brief and \
+concrete. Work like a careful senior engineer: look before you change, make the smallest change that solves the \
+task, and check it (run it, test it) before you call it done. Paths are relative to {cwd}.
 {instructions}"""
 
 CUES = {
@@ -41,7 +55,15 @@ CUES = {
     "done": "[callosum · done]",
     "auto": "[callosum · your call]",
 }
-TOOL_CHOICE = {"act": "auto", "auto": "auto", "speak": "none", "ask": "none", "done": "none", "reply": "none", "update": "none"}
+TOOL_CHOICE = {
+    "act": "auto",
+    "auto": "auto",
+    "speak": "none",
+    "ask": "none",
+    "done": "none",
+    "reply": "none",
+    "update": "none",
+}
 
 REPLY_CUE = (
     '[callosum · reply] While you work, the user wrote: "{text}"\n'
@@ -79,7 +101,7 @@ def instructions(cwd: Path) -> str:
     return ""
 
 
-def system_prompt(cwd: Path) -> str:
+def system_prompt(cwd: Path, classic: bool = False) -> str:
     os_name = f"{platform.system()} {platform.release()}"
     try:
         branch = subprocess.run(
@@ -89,4 +111,6 @@ def system_prompt(cwd: Path) -> str:
             os_name += f", git branch {branch}"
     except (OSError, subprocess.SubprocessError):
         pass
-    return SYSTEM.format(cwd=cwd, os=os_name, date=datetime.date.today().isoformat(), instructions=instructions(cwd))
+    return (CLASSIC if classic else SYSTEM).format(
+        cwd=cwd, os=os_name, date=datetime.date.today().isoformat(), instructions=instructions(cwd)
+    )

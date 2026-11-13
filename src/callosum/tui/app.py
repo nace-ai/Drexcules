@@ -30,13 +30,34 @@ MUTED = "#6b7280"
 OK = "#34d399"
 BAD = "#f87171"
 OPTION_COLORS = {
-    "act": "#60a5fa", "speak": "#34d399", "ask": "#fbbf24", "wait": "#64748b", "done": "#a78bfa", "auto": "#9ca3af",
-    "steer": "#fb923c", "fold": "#64748b", "reply": "#34d399", "stop": "#f87171",
-    "background": "#22d3ee", "kill": "#f87171", "update": "#34d399",
-    "routine": "#34d399", "risky": "#f87171", "run": "#34d399", "hold": "#f87171",
+    "act": "#60a5fa",
+    "speak": "#34d399",
+    "ask": "#fbbf24",
+    "wait": "#64748b",
+    "done": "#a78bfa",
+    "auto": "#9ca3af",
+    "steer": "#fb923c",
+    "fold": "#64748b",
+    "reply": "#34d399",
+    "stop": "#f87171",
+    "background": "#22d3ee",
+    "kill": "#f87171",
+    "update": "#34d399",
+    "routine": "#34d399",
+    "risky": "#f87171",
+    "run": "#34d399",
+    "hold": "#f87171",
 }
-KIND_LABEL = {"act": "act", "auto": "your call", "speak": "speak", "ask": "ask", "done": "done", "reply": "reply",
-              "update": "update", "error": "error"}
+KIND_LABEL = {
+    "act": "act",
+    "auto": "your call",
+    "speak": "speak",
+    "ask": "ask",
+    "done": "done",
+    "reply": "reply",
+    "update": "update",
+    "error": "error",
+}
 BAR = 28
 THRESHOLDS = [0.5, 0.7, 0.9, 2.0]
 
@@ -78,7 +99,9 @@ class Bubble(Static):
             head = Text("you", style=f"bold {USER_COLOR}")
         else:
             head = Text("callosum", style=f"bold {S2_COLOR}")
-            head.append(f" · {KIND_LABEL.get(self.kind, self.kind)}", style=color(self.kind) if self.kind != "error" else BAD)
+            head.append(
+                f" · {KIND_LABEL.get(self.kind, self.kind)}", style=color(self.kind) if self.kind != "error" else BAD
+            )
         from rich.console import Group
 
         body = Markdown(self.body or "…") if self.who != "user" else Text(self.body)
@@ -141,7 +164,10 @@ class ToolView(Static):
         t.append(f"{self.tool_name:<5} ", style="bold #e5e7eb")
         summary = self.summary.replace("\n", " ⏎ ")
         t.append(summary[:110] + ("…" if len(summary) > 110 else ""), style="#cbd5e1")
-        tag = {"killed": "  killed by System 1" if "System 1" in self.output else "  stopped", "refused": "  held by System 1"}
+        tag = {
+            "killed": "  killed by System 1" if "System 1" in self.output else "  stopped",
+            "refused": "  held by System 1",
+        }
         t.append(f"  {elapsed:.1f}s", style=MUTED)
         if self.detached:
             t.append("  ↷ background", style=OPTION_COLORS["background"])
@@ -201,13 +227,20 @@ class CallosumApp(App):
         yield Static(id="header")
         with Horizontal(id="body"):
             with Vertical(id="left"):
-                yield Static(Text.assemble(("CONVERSATION", "bold"), ("  you can write at any time", MUTED)), classes="title")
+                yield Static(
+                    Text.assemble(("CONVERSATION", "bold"), ("  you can write at any time", MUTED)), classes="title"
+                )
                 yield VerticalScroll(id="conversation")
                 yield Input(placeholder="› write to the agent, any time (esc stops the work)", id="input")
             with Vertical(id="right"):
-                yield Static(Text.assemble(("SYSTEM 2", f"bold {S2_COLOR}"), ("  generates: the work", MUTED)), classes="title")
+                yield Static(
+                    Text.assemble(("SYSTEM 2", f"bold {S2_COLOR}"), ("  generates: the work", MUTED)), classes="title"
+                )
                 yield VerticalScroll(id="work")
-                yield Static(Text.assemble(("SYSTEM 1", f"bold {S1_COLOR}"), ("  decides: every move, live", MUTED)), classes="title")
+                yield Static(
+                    Text.assemble(("SYSTEM 1", f"bold {S1_COLOR}"), ("  decides: every move, live", MUTED)),
+                    classes="title",
+                )
                 yield VerticalScroll(id="decisions")
         yield Footer()
 
@@ -260,8 +293,11 @@ class CallosumApp(App):
     def set_threshold(self, value: float) -> None:
         assert self.runtime is not None
         self.runtime.settings.threshold = value
-        self.notify("System 1 decides nothing but the guard: the classic loop" if value > 1
-                    else f"System 1 decides when it is at least {value:.0%} sure")
+        self.notify(
+            "System 1 decides nothing but the guard: the classic loop"
+            if value > 1
+            else f"System 1 decides when it is at least {value:.0%} sure"
+        )
         self.draw_header()
 
     # ------------------------------------------------------------------ drawing
@@ -280,8 +316,12 @@ class CallosumApp(App):
             θ = rt.settings.threshold
             t.append("   θ ", style=MUTED)
             t.append("classic loop" if θ > 1 else f"{θ:.2f}", style="#e5e7eb")
-            phase = {"idle": ("idle", MUTED), "working": ("working", OK), "waiting": ("waiting on a job", "#22d3ee"),
-                     "asking": ("waiting for you", "#fbbf24")}.get(rt.phase, (rt.phase, MUTED))
+            phase = {
+                "idle": ("idle", MUTED),
+                "working": ("working", OK),
+                "waiting": ("waiting on a job", "#22d3ee"),
+                "asking": ("waiting for you", "#fbbf24"),
+            }.get(rt.phase, (rt.phase, MUTED))
             s2 = rt.s2.usage
             t.append("    ● ", style=phase[1])
             t.append(phase[0], style=phase[1])
@@ -366,8 +406,11 @@ class CallosumApp(App):
                 view.detached = True
                 view.redraw()
         elif t == "finished":
-            note = Text(f"── {'stopped' if e['stopped'] else 'finished'} · {e['steps']} steps · {e['elapsed']:.0f}s · "
-                        f"S2 ${e['s2_cost_usd']:.4f} · S1 {e['s1_asks']} asks", style=MUTED)
+            note = Text(
+                f"── {'stopped' if e['stopped'] else 'finished'} · {e['steps']} steps · {e['elapsed']:.0f}s · "
+                f"S2 ${e['s2_cost_usd']:.4f} · S1 {e['s1_asks']} asks",
+                style=MUTED,
+            )
             self.mount_in("#work", Static(note, classes="finished"))
         elif t == "error":
             self.mount_in("#conversation", Bubble("agent", "error", e["text"]))

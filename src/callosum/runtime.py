@@ -45,7 +45,7 @@ class Settings:
     threshold: float = 0.5  # how sure System 1 must be to decide; above 1 it never does (the classic loop)
     guard_threshold: float = 0.7  # P(risky) at which a call is held
     max_steps: int = 120  # System 2 work steps per request
-    first_watch_s: float = 8.0
+    first_watch_s: float = 5.0
     max_watch_s: float = 60.0
     speculate: bool = True  # start System 2's act while System 1 decides; keep it if System 1 says act
     classic_timeout_s: float = 120.0  # the classic loop's fixed command timeout (Claude Code's default)
@@ -105,7 +105,8 @@ class Runtime:
         self.settings = settings or Settings()
         self._emit = emit
         self.journal = journal.open("a") if journal else None
-        self.thread: list[Message] = [SystemMessage(content=prompts.system_prompt(cwd))]
+        self.baseline = self.settings.classic  # started as the classic loop: its prompt, no cues, no System 1
+        self.thread: list[Message] = [SystemMessage(content=prompts.system_prompt(cwd, classic=self.baseline))]
         self.inbox: list[str] = []
         self.timeline = Timeline()
         self.toolbox = Toolbox(cwd, on_output=self._on_output)
@@ -253,7 +254,8 @@ class Runtime:
     def _background(self) -> str:
         running = [j for j in self.jobs.values() if j.status == "running" and not j.attached]
         return "".join(
-            f"\nBackground job #{j.number} `{summary(j.call)[:200]}` is still running ({ago(j.elapsed)})." for j in running
+            f"\nBackground job #{j.number} `{summary(j.call)[:200]}` is still running ({ago(j.elapsed)})."
+            for j in running
         )
 
     def _latest_output(self) -> str:
@@ -356,7 +358,9 @@ class Runtime:
 
     def _launch(self, kind: str) -> None:
         self.counts[kind] = self.counts.get(kind, 0) + 1
-        self.thread.append(UserMessage(content="\n\n".join([*self.inbox, prompts.CUES[kind]])))
+        cue = "" if self.baseline and kind == "auto" else prompts.CUES[kind]
+        if content := "\n\n".join(x for x in [*self.inbox, cue] if x):  # the classic loop may end on tool results
+            self.thread.append(UserMessage(content=content))
         self.inbox.clear()
         gen_id = new_id()
         task = self._spawn(self._generate(gen_id, kind, list(self.thread), prompts.TOOL_CHOICE[kind], _GenDone))
@@ -402,7 +406,9 @@ class Runtime:
         self.thread.append(msg)
         self.steps += 1
         for bad in msg.invalid_tool_calls:
-            self.inbox.append(f"[callosum] Your call to {bad.name} had unparsable arguments ({bad.error}); it did not run.")
+            self.inbox.append(
+                f"[callosum] Your call to {bad.name} had unparsable arguments ({bad.error}); it did not run."
+            )
         if msg.tool_calls:
             if msg.text.strip():
                 self.timeline.add("step", msg.text, kind)
@@ -436,10 +442,12 @@ class Runtime:
         return False
 
     async def _start_batch(self, msg: AssistantMessage) -> None:
-        risky = [c for c in msg.tool_calls if self._needs_guard(c)]
+        risky = [] if self.settings.classic else [c for c in msg.tool_calls if self._needs_guard(c)]
         held: dict[str, float] = {}
         if risky:
-            questions = {f"call_{i}": question("guard", call=f"{c.name}: {summary(c)[:1500]}") for i, c in enumerate(risky)}
+            questions = {
+                f"call_{i}": question("guard", call=f"{c.name}: {summary(c)[:1500]}") for i, c in enumerate(risky)
+            }
             now = "The agent is about to run:\n" + "\n".join(f"- {c.name}: {summary(c)[:1500]}" for c in risky)
             asked = await self.s1.ask(self.timeline.render(now), questions)
             for i, c in enumerate(risky):
@@ -468,8 +476,12 @@ class Runtime:
                 job = Job(call=call, number=0)
                 job.finish(
                     "refused",
-                    ToolResult(call_id=call.id, tool_name=call.name, status="refused",
-                               content=prompts.REFUSED_RESULT.format(p=held[call.id])),
+                    ToolResult(
+                        call_id=call.id,
+                        tool_name=call.name,
+                        status="refused",
+                        content=prompts.REFUSED_RESULT.format(p=held[call.id]),
+                    ),
                 )
             else:
                 job = self.toolbox.start(call, None if call.name in READ_ONLY else previous, self._job_done)
@@ -479,9 +491,19 @@ class Runtime:
                     self._watch_in(job, self.settings.first_watch_s)
             self.jobs[call.id] = job
             self.batch.append(job)
-            self.timeline.add("call", summary(call), f"#{job.number} {call.name}" if job.number else f"held {call.name}")
-            self.emit({"type": "tool_start", "id": call.id, "number": job.number, "name": call.name,
-                       "summary": summary(call), "held": call.id in held})
+            self.timeline.add(
+                "call", summary(call), f"#{job.number} {call.name}" if job.number else f"held {call.name}"
+            )
+            self.emit(
+                {
+                    "type": "tool_start",
+                    "id": call.id,
+                    "number": job.number,
+                    "name": call.name,
+                    "summary": summary(call),
+                    "held": call.id in held,
+                }
+            )
             if call.id in held:
                 self._tool_done_event(job)
         await self._flush(step=True)
@@ -499,11 +521,21 @@ class Runtime:
         if r is None or job.call.id in self._reported:
             return
         self._reported.add(job.call.id)
-        self.emit({"type": "tool_done", "id": job.call.id, "status": job.status, "ok": r.status == "ok",
-                   "elapsed": round(job.elapsed, 2), "content": r.content[-4000:], "attached": job.attached})
+        self.emit(
+            {
+                "type": "tool_done",
+                "id": job.call.id,
+                "status": job.status,
+                "ok": r.status == "ok",
+                "elapsed": round(job.elapsed, 2),
+                "content": r.content[-4000:],
+                "attached": job.attached,
+            }
+        )
         verb = {"done": "ended", "killed": "was stopped", "refused": "was held"}[job.status]
-        self.timeline.add("result", r.content, f"#{job.number} {verb} ({r.status}) after {ago(job.elapsed)}, "
-                          f"{len(r.content):,} chars")
+        self.timeline.add(
+            "result", r.content, f"#{job.number} {verb} ({r.status}) after {ago(job.elapsed)}, {len(r.content):,} chars"
+        )
 
     async def _on_tool_done(self, job: Job) -> None:
         if job.status != "done":
@@ -514,8 +546,11 @@ class Runtime:
             return
         r = job.result
         assert r is not None
-        self.inbox.append(prompts.JOB_ENDED_NOTE.format(number=job.number, command=summary(job.call)[:200],
-                                                        elapsed=ago(job.elapsed), content=r.content))
+        self.inbox.append(
+            prompts.JOB_ENDED_NOTE.format(
+                number=job.number, command=summary(job.call)[:200], elapsed=ago(job.elapsed), content=r.content
+            )
+        )
         if self.phase == "waiting":
             await self._step(f"background job #{job.number} has just ended")
 
@@ -529,8 +564,12 @@ class Runtime:
             if job.attached and job.result is not None:
                 result = job.result
             else:
-                result = ToolResult(call_id=job.call.id, tool_name=job.call.name, status="ok",
-                                    content=prompts.DETACHED_RESULT.format(number=job.number))
+                result = ToolResult(
+                    call_id=job.call.id,
+                    tool_name=job.call.name,
+                    status="ok",
+                    content=prompts.DETACHED_RESULT.format(number=job.number),
+                )
             self.thread.append(ToolResultMessage(result=result))
         self.batch = []
         if step:
@@ -550,12 +589,25 @@ class Runtime:
             else:
                 self._watch_in(job, min(5.0, self.settings.classic_timeout_s - job.elapsed + 0.05))
             return
-        tail = job.tail(1200).strip() or "(no output yet)"
-        now = (f"Command #{job.number} `{summary(job.call)[:600]}` has been running for {ago(job.elapsed)}; the "
-               f"agent is waiting for it. Its latest output:\n{tail}\n{self._heard()}")
-        allowed = list(WATCH) if self.last_said is None or time.monotonic() - self.last_said > 30 else ["wait", "background", "kill"]
-        d = await self._decide("watch", allowed, "wait", now, moment=f"#{job.number} running {ago(job.elapsed)}",
-                               subject=job.call.id)
+        tail = job.tail(1200).strip()
+        if job.last_output is None:
+            seen = "It has printed nothing so far."
+        else:
+            seen = f"Its latest output, the last of it {ago(time.monotonic() - job.last_output)} ago:\n{tail}"
+        if "| tail" in summary(job.call) or "| head" in summary(job.call):
+            seen += "\n(Its output goes through tail or head, so it shows only once the command ends.)"
+        now = (
+            f"Command #{job.number} `{summary(job.call)[:600]}` has been running for {ago(job.elapsed)}; the "
+            f"agent is waiting for it. {seen}\n{self._heard()}"
+        )
+        allowed = (
+            list(WATCH)
+            if self.last_said is None or time.monotonic() - self.last_said > 30
+            else ["wait", "background", "kill"]
+        )
+        d = await self._decide(
+            "watch", allowed, "wait", now, moment=f"#{job.number} running {ago(job.elapsed)}", subject=job.call.id
+        )
         if job.status != "running":
             return
         match d.action:
@@ -582,8 +634,11 @@ class Runtime:
                 content = job.result.content
             else:
                 content = f"[still running, {ago(job.elapsed)} so far; its output so far:\n{job.tail(3000).strip() or '(none)'}]"
-            messages.append(ToolResultMessage(result=ToolResult(call_id=job.call.id, tool_name=job.call.name,
-                                                                status="ok", content=content)))
+            messages.append(
+                ToolResultMessage(
+                    result=ToolResult(call_id=job.call.id, tool_name=job.call.name, status="ok", content=content)
+                )
+            )
         return messages
 
     def _launch_side(self, kind: str, text: str, job: Job | None = None) -> None:
@@ -596,8 +651,13 @@ class Runtime:
         side_id = new_id()
         self.counts[kind] = self.counts.get(kind, 0) + 1
         running = [j for j in self.batch if j.status == "running"]
-        context = (f"while `{summary(running[0].call)[:120]}` was still running" if running
-                   else "while you were writing your next step" if self.gen else "between your steps")
+        context = (
+            f"while `{summary(running[0].call)[:120]}` was still running"
+            if running
+            else "while you were writing your next step"
+            if self.gen
+            else "between your steps"
+        )
         self.sides[side_id] = self._spawn(self._generate(side_id, kind, messages, "none", _SideDone, text, context))
         self.emit({"type": "s2_start", "id": side_id, "kind": kind})
 
@@ -605,8 +665,17 @@ class Runtime:
         if self.sides.pop(event.id, None) is None:
             return
         msg = event.message
-        self.emit({"type": "s2_done", "id": event.id, "kind": event.kind, "text": msg.text, "calls": [],
-                   "error": msg.error, "usage": msg.usage.model_dump()})
+        self.emit(
+            {
+                "type": "s2_done",
+                "id": event.id,
+                "kind": event.kind,
+                "text": msg.text,
+                "calls": [],
+                "error": msg.error,
+                "usage": msg.usage.model_dump(),
+            }
+        )
         if msg.error or not msg.text.strip():
             return
         self.emit({"type": "agent", "kind": event.kind, "text": msg.text})
@@ -629,8 +698,17 @@ class Runtime:
                 if job.attached:
                     self._tool_done_event(job)
                 else:
-                    self.emit({"type": "tool_done", "id": job.call.id, "status": "killed", "ok": False,
-                               "elapsed": round(job.elapsed, 2), "content": why, "attached": False})
+                    self.emit(
+                        {
+                            "type": "tool_done",
+                            "id": job.call.id,
+                            "status": "killed",
+                            "ok": False,
+                            "elapsed": round(job.elapsed, 2),
+                            "content": why,
+                            "attached": False,
+                        }
+                    )
         if everything:
             for side_id, task in list(self.sides.items()):
                 task.cancel()
@@ -641,6 +719,13 @@ class Runtime:
     def _finish(self, stopped: bool = False) -> None:
         self.phase = "idle"
         self.text_only, self.text_only_streak = None, 0
-        self.emit({"type": "finished", "stopped": stopped, "steps": self.steps,
-                   "elapsed": round(time.monotonic() - self.request_at, 2), **self.stats()})
+        self.emit(
+            {
+                "type": "finished",
+                "stopped": stopped,
+                "steps": self.steps,
+                "elapsed": round(time.monotonic() - self.request_at, 2),
+                **self.stats(),
+            }
+        )
         self.idle.set()

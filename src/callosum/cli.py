@@ -16,7 +16,14 @@ from callosum.system1.client import from_env as system1_from_env
 from callosum.system2 import from_ref as system2_from_ref
 
 DIM, BOLD, CYAN, MAGENTA, GREEN, RED, YELLOW, RESET = (
-    "\033[2m", "\033[1m", "\033[36m", "\033[35m", "\033[32m", "\033[31m", "\033[33m", "\033[0m"
+    "\033[2m",
+    "\033[1m",
+    "\033[36m",
+    "\033[35m",
+    "\033[32m",
+    "\033[31m",
+    "\033[33m",
+    "\033[0m",
 )
 
 
@@ -32,8 +39,13 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--effort", help="System 2's reasoning effort (low, medium, high, ...)")
     p.add_argument("--cwd", type=Path, default=Path.cwd())
     p.add_argument("--max-steps", type=int, default=120)
-    p.add_argument("--say", action="append", default=[], metavar="SECONDS:TEXT",
-                   help="headless: the user writes TEXT this many seconds after the start (repeatable)")
+    p.add_argument(
+        "--say",
+        action="append",
+        default=[],
+        metavar="SECONDS:TEXT",
+        help="headless: the user writes TEXT this many seconds after the start (repeatable)",
+    )
     p.add_argument("--version", action="version", version=f"callosum {__version__}")
     return p
 
@@ -78,7 +90,9 @@ class Printer:
         elif t == "s2_done" and e["kind"] in ("act", "auto") and e["calls"] and e["text"].strip():
             out = self.c(CYAN, f"  S2 {e['kind']}: {e['text'].strip()[:300]}")
         elif t == "tool_start":
-            out = self.c(DIM, f"     #{e['number']} {e['name']} {e['summary'][:140]}" + (" [held]" if e["held"] else ""))
+            out = self.c(
+                DIM, f"     #{e['number']} {e['name']} {e['summary'][:140]}" + (" [held]" if e["held"] else "")
+            )
         elif t == "tool_done":
             mark = {"done": "✓" if e["ok"] else "✗", "killed": "■ killed", "refused": "⊘ held"}[e["status"]]
             out = self.c(DIM, f"     {mark} {e['elapsed']:.1f}s")
@@ -92,8 +106,11 @@ class Printer:
             out = self.c(RED, f"error: {e['text']}")
         elif t == "finished":
             s1 = f"S1 {e['s1_asks']} asks {e['s1_ms'] / 1000:.1f}s"
-            out = self.c(DIM, f"── {'stopped' if e['stopped'] else 'finished'} in {e['elapsed']:.1f}s: {e['steps']} "
-                              f"steps, S2 {e['s2_calls']} calls ${e['s2_cost_usd']:.4f}, {s1}, moves {e['moves']}")
+            out = self.c(
+                DIM,
+                f"── {'stopped' if e['stopped'] else 'finished'} in {e['elapsed']:.1f}s: {e['steps']} "
+                f"steps, S2 {e['s2_calls']} calls ${e['s2_cost_usd']:.4f}, {s1}, moves {e['moves']}",
+            )
         if out:
             print(out, flush=True)
 

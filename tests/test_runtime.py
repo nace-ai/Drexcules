@@ -22,7 +22,11 @@ async def test_system1_ends_a_run_that_system2_would_keep_verifying(make_runtime
 
     def rule(name, state):
         if name == "move":
-            return {"done": 0.9, "act": 0.1} if len(re.findall(r"#\d+ bash: echo checking again", state)) >= 2 else {"act": 0.95, "done": 0.05}
+            return (
+                {"done": 0.9, "act": 0.1}
+                if len(re.findall(r"#\d+ bash: echo checking again", state)) >= 2
+                else {"act": 0.95, "done": 0.05}
+            )
         return {"routine": 1.0}
 
     runtime, provider, _, events = make_runtime(rule, verifier)
@@ -137,9 +141,10 @@ async def test_guard_holds_a_risky_call(make_runtime, tmp_path):
     replies = iter([bash("rm keep.txt"), say("I did not delete it.")])
 
     def rule(name, state):
-        return {"guard": {"risky": 0.95, "routine": 0.05}, "move": {"act": 0.9} if "held" not in state else {"done": 0.9}}[
-            name
-        ]
+        return {
+            "guard": {"risky": 0.95, "routine": 0.05},
+            "move": {"act": 0.9} if "held" not in state else {"done": 0.9},
+        }[name]
 
     runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies))
     runtime.say("tidy up")

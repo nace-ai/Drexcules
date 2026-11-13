@@ -48,8 +48,8 @@ WATCH = {
     "build, a test suite), and the agent needs its result to go on",
     "background": "leave it running and let the agent go on: a server or watcher meant to keep running, or a long "
     "job whose result the next steps do not need yet",
-    "kill": "stop it: it hangs (waits for input, a lock or the network), shows no progress for a long while, or "
-    "is the wrong command",
+    "kill": "stop it: it hangs (waits for input, a lock or the network, or loops), shows no progress for far "
+    "longer than a command of its kind on a project this size should take, or is the wrong command",
     "update": "keep waiting, but first tell the user, in a sentence, what is taking so long: they have been "
     "waiting a while with no word",
 }

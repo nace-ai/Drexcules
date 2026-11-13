@@ -45,7 +45,9 @@ class Entry:
         if self.kind == "call":
             return f"{at}   {self.label}: {_clip(self.text, 400 if full else 160)}"
         if self.kind == "result":
-            return f"{at}   {self.label}\n{_indent(_clip(self.text, n))}" if self.text.strip() else f"{at}   {self.label}"
+            return (
+                f"{at}   {self.label}\n{_indent(_clip(self.text, n))}" if self.text.strip() else f"{at}   {self.label}"
+            )
         if self.kind == "say":
             return f'{at} agent → user ({self.label}): "{_clip(self.text, n)}"'
         return f"{at} [harness] {_clip(self.text, n)}"
