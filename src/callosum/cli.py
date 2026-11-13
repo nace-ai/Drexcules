@@ -59,7 +59,11 @@ def journal_path() -> Path:
 
 
 def build(args: argparse.Namespace, emit) -> Runtime:
-    settings = Settings(threshold=2.0 if args.classic else args.threshold, max_steps=args.max_steps)
+    settings = Settings(
+        threshold=2.0 if args.classic else args.threshold,
+        max_steps=args.max_steps,
+        can_ask=not (getattr(args, "headless", None) and not args.say),  # `-p` alone: nobody will answer
+    )
     return Runtime(
         system1_from_env(args.system1),
         system2_from_ref(args.model, effort=args.effort),

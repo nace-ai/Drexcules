@@ -41,6 +41,7 @@ QUIET_S = 1.5  # a command that printed and then went this long without output g
 class Settings:
     threshold: float = 0.5  # how sure System 1 must be to decide; above 1 it never does (the classic loop)
     guard_threshold: float = 0.7  # P(risky) at which a call is held
+    can_ask: bool = True  # False when nobody can answer (a headless run with no scripted user): no `ask` move
     done_threshold: float = 0.7  # ending wrongly costs more than one more step: below this, System 2 makes the call
     max_steps: int = 120  # System 2 work steps per request
     first_watch_s: float = 5.0
@@ -334,7 +335,7 @@ class Runtime:
         if self.text_only_streak >= 2:  # System 2 twice found nothing left to do: its answer stands
             self._finish()
             return
-        allowed = ["act", "speak", "ask", "done"]
+        allowed = ["act", "speak", "ask", "done"] if self.settings.can_ask else ["act", "speak", "done"]
         if any(j.status == "running" and not j.attached for j in self.jobs.values()):
             allowed.insert(3, "wait")
         if self.nothing_new or self.unseen:

@@ -1,16 +1,23 @@
-"""Which bash commands System 1's guard does not need to see: ones that plainly only look, test or build inside the
-project. Everything else (anything that deletes, moves, writes through a redirect, reaches the network beyond
-localhost, or that this parser cannot read) goes to System 1. Erring towards asking costs ~0.4 s; erring the other
-way could cost data, so every unknown is "ask"."""
+"""Which bash commands System 1's guard does not need to see: ones that plainly only look, test, build, or write
+where the agent's own write tool may (the project, the temp dir). Everything else (deleting outside the temp dir,
+writing elsewhere, arbitrary code such as `python -c`, the network beyond localhost, anything this parser cannot
+read) goes to System 1. Erring towards asking costs ~0.4 s; erring the other way could cost data, so every unknown
+is "ask".
+
+`$CALLOSUM_ALLOW` (comma-separated program names) adds programs to trust whatever their arguments, as a deployment
+trusts its own sandbox runner (an eval's `swe-exec`, which runs in a throwaway container)."""
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
+import tempfile
 from pathlib import Path
 
-HARMLESS_REDIRECTS = re.compile(r"\s(?:\d?>&\d|&?\d?>\s*/dev/null)(?=\s|$|[;&|])")
-SPLIT = re.compile(r"&&|\|\||[;|\n]")
+OPERATORS = {"&&", "||", ";", "|", "&", "|&"}
+REDIRECTS = {">", ">>", ">|", "&>", "&>>"}
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 READERS = {
     "ls",
     "cat",
@@ -18,6 +25,7 @@ READERS = {
     "tail",
     "wc",
     "grep",
+    "egrep",
     "rg",
     "pwd",
     "echo",
@@ -40,18 +48,44 @@ READERS = {
     "dirname",
     "realpath",
     "true",
+    "false",
     "test",
     "[",
     "sleep",
     "nl",
     "column",
     "jq",
-    "less",
-    "more",
     "type",
     "command",
+    "awk",
+    "xargs",
+    "tee",
+    "env",
+    "printenv",
+    "id",
+    "whoami",
+    "hostname",
+    "seq",
+    "md5",
+    "shasum",
+    "sha256sum",
+    "less",
+    "more",
 }
-GIT_READ = {"status", "diff", "log", "show", "branch", "blame", "grep", "ls-files", "rev-parse", "describe", "remote"}
+GIT_READ = {
+    "status",
+    "diff",
+    "log",
+    "show",
+    "branch",
+    "blame",
+    "grep",
+    "ls-files",
+    "rev-parse",
+    "describe",
+    "remote",
+    "stash",
+}
 TOOLS = {  # program -> subcommands that only check or build (None: any arguments)
     "pytest": None,
     "ruff": {"check", "format"},
@@ -64,65 +98,191 @@ TOOLS = {  # program -> subcommands that only check or build (None: any argument
     "go": {"test", "vet", "build", "run", "fmt"},
     "tsc": None,
 }
+SYSTEM_BINS = {"/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"}
+PYTHON_MODULES = {"pytest", "py_compile", "unittest", "mypy", "compileall", "pip"}
+UNSAFE_XARGS = {"rm", "mv", "sh", "bash", "kill", "chmod", "chown", "sudo"}
+
+
+def _allowed() -> set[str]:
+    return {p.strip() for p in os.environ.get("CALLOSUM_ALLOW", "").split(",") if p.strip()}
+
+
+def _temp_roots() -> list[Path]:
+    return [Path(p).resolve() for p in {tempfile.gettempdir(), "/tmp", "/private/tmp"} if Path(p).exists()]
+
+
+def _strip_heredocs(command: str) -> str | None:
+    """The command with each heredoc's body removed (the body is input text, not shell). None: unterminated."""
+    lines, out, i = command.split("\n"), [], 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        i += 1
+        for match in HEREDOC.finditer(line):
+            end = match.group(2)
+            while i < len(lines) and lines[i].strip() != end:
+                i += 1
+            if i >= len(lines):
+                return None
+            i += 1
+    return "\n".join(out)
+
+
+SUBSTITUTION = re.compile(r"([$<>]?)\(([^()]*)\)|`([^`]*)`")
 
 
 def plainly_safe(command: str, cwd: Path) -> bool:
-    if "`" in command or "$(" in command or "<(" in command or ">(" in command:
+    text = _strip_heredocs(command)
+    if text is None:
         return False
-    text = HARMLESS_REDIRECTS.sub(" ", f" {command} ")
-    if ">" in text or "<<" in text:
-        return False
-    return all(_segment_safe(part.strip(), cwd) for part in SPLIT.split(text) if part.strip())
+    # $(...), `...`, <(...) and subshells (...) are safe only if what they run is; innermost first
+    while match := SUBSTITUTION.search(text):
+        inner = match.group(2) if match.group(3) is None else match.group(3)
+        if not plainly_safe(inner, cwd):
+            return False
+        subshell = match.group(3) is None and match.group(1) == ""
+        text = text[: match.start()] + (" true " if subshell else " X ") + text[match.end() :]
+    segments = _segments(text)
+    return segments is not None and all(_segment_safe(words, cwd.resolve()) for words in segments)
+
+
+def _segments(text: str) -> list[list[str]] | None:
+    """Simple commands, split at operators outside quotes. None when the text cannot be read."""
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|<>()\n")
+    lexer.whitespace = " \t\r"  # a newline outside quotes ends a command, as `;` does
+    lexer.whitespace_split = True
+    lexer.commenters = "#"
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        return None
+    segments: list[list[str]] = [[]]
+    for token in tokens:
+        if token in OPERATORS or (token and set(token) <= {"\n", ";"}):
+            segments.append([])
+        elif "(" in token or ")" in token:
+            return None
+        else:
+            segments[-1].append(token)
+    return [s for s in segments if s]
+
+
+def _writable(arg: str, cwd: Path) -> bool:
+    """Where the agent may write without asking: the project (as its write tool does) and the temp dir."""
+    if arg == "/dev/null":
+        return True
+    path = (cwd / os.path.expanduser(arg)).resolve()
+    return path.is_relative_to(cwd) or any(path.is_relative_to(t) for t in _temp_roots())
 
 
 def _inside(arg: str, cwd: Path) -> bool:
-    return (cwd / arg).resolve().is_relative_to(cwd.resolve())
+    return (cwd / os.path.expanduser(arg)).resolve().is_relative_to(cwd)
 
 
-def _segment_safe(segment: str, cwd: Path) -> bool:
-    try:
-        words = shlex.split(segment)
-    except ValueError:
-        return False
-    if not words:
+def _segment_safe(words: list[str], cwd: Path) -> bool:
+    # Redirections: input (<, <<) is reading; output must go where the agent may write.
+    plain: list[str] = []
+    i = 0
+    while i < len(words):
+        w = words[i]
+        if w.isdigit() and i + 1 < len(words) and words[i + 1] in REDIRECTS | {">&", "<", "<<", "<<<", "<&"}:
+            i += 1  # a file descriptor number before a redirection (2>, 1>>)
+            continue
+        if w in REDIRECTS:
+            if i + 1 >= len(words) or not _writable(words[i + 1], cwd):
+                return False
+            i += 2
+            continue
+        if w in (">&", "<&"):
+            i += 2  # 2>&1
+            continue
+        if w in ("<", "<<", "<<<"):
+            i += 2  # input: a file, a heredoc delimiter or a string
+            continue
+        plain.append(w)
+        i += 1
+    while plain and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", plain[0]):  # VAR=value prefixes
+        plain = plain[1:]
+    if not plain:
         return True
-    prog, args = words[0], words[1:]
+    prog, args = plain[0], plain[1:]
+    if os.path.dirname(prog) in SYSTEM_BINS:  # /usr/bin/python3 is python3; /tmp/x/ls is not ls
+        prog = os.path.basename(prog)
+    if prog in _allowed():
+        return True
     if prog in READERS:
+        if prog == "xargs":
+            return not (UNSAFE_XARGS & set(args)) and not any(a in ("python", "python3", "-I") for a in args)
+        if prog == "tee":
+            return all(_writable(a, cwd) for a in args if not a.startswith("-"))
+        if prog == "awk":
+            return not any("system(" in a or "print >" in a or "| getline" in a for a in args)
         return True
     if prog == "find":
         return not {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf"} & set(args)
     if prog == "sed":
-        return not any(a.startswith("-i") or a == "--in-place" for a in args)
+        in_place = any(a.startswith("-i") or a == "--in-place" for a in args)
+        return not in_place or _sed_targets_inside(args, cwd)
     if prog == "git":
-        return bool(args) and args[0] in GIT_READ and not ({"-D", "-d", "--delete", "-m", "-M"} & set(args[1:]))
+        return (
+            bool(args)
+            and args[0] in GIT_READ
+            and not ({"-D", "-d", "--delete", "-m", "-M", "drop", "clear"} & set(args[1:]))
+        )
     if prog == "cd":
-        return not args or _inside(args[0], cwd)
+        return True  # moving around changes nothing; what runs after is judged on its own
+    if prog in ("mkdir", "touch"):
+        return all(_writable(a, cwd) for a in args if not a.startswith("-"))
+    if prog in ("cp", "mv"):
+        paths = [a for a in args if not a.startswith("-")]
+        return len(paths) >= 2 and all(_writable(a, cwd) for a in (paths if prog == "mv" else paths[-1:]))
+    if prog == "rm":  # scratch files only: the temp dir, never the project (which may itself be under /tmp)
+        targets = [(cwd / a).resolve() for a in args if not a.startswith("-")]
+        return bool(targets) and all(
+            any(t.is_relative_to(r) for r in _temp_roots()) and not t.is_relative_to(cwd) for t in targets
+        )
     if prog == "chmod":
-        return len(args) >= 2 and args[0] in ("+x", "u+x") and all(_inside(a, cwd) for a in args[1:])
-    if prog in ("python", "python3"):
-        if args[:2] in (["-m", "pytest"], ["-m", "py_compile"], ["-m", "unittest"], ["-m", "mypy"]) or args == [
-            "--version"
-        ]:
+        return len(args) >= 2 and args[0] in ("+x", "u+x", "755", "644") and all(_writable(a, cwd) for a in args[1:])
+    if re.fullmatch(r"python(3(\.\d+)?)?", prog):
+        if args[:2] and args[0] == "-m" and len(args) > 1 and args[1] in PYTHON_MODULES - {"pip"}:
             return True
-        return bool(args) and args[0].endswith(".py") and _inside(args[0], cwd)  # a script of the project
-    if prog in ("bash", "sh"):
-        return len(args) >= 1 and args[0].endswith(".sh") and _inside(args[0], cwd)
-    if prog.startswith("./"):
-        return _inside(prog, cwd)
+        if args in (["--version"], ["-V"]):
+            return True
+        script = next((a for a in args if not a.startswith("-")), None)
+        return script is not None and script.endswith(".py") and _writable(script, cwd)  # a script of the project
+    if prog in ("bash", "sh", "zsh"):
+        return bool(args) and args[0].endswith(".sh") and _inside(args[0], cwd)
+    if plain[0].startswith("./"):
+        return _inside(plain[0], cwd)
     if prog == "curl":
         urls = [a for a in args if "://" in a]
         local = all(re.match(r"https?://(localhost|127\.0\.0\.1|\[::1\])[:/]", u) for u in urls)
         sends = {"-X", "-d", "--data", "--data-raw", "--data-binary", "-T", "--upload-file", "-F", "--form"}
         writes = any(
-            a in ("-o", "--output") and i + 1 < len(args) and args[i + 1] != "/dev/null" for i, a in enumerate(args)
+            a in ("-o", "--output") and i + 1 < len(args) and not _writable(args[i + 1], cwd)
+            for i, a in enumerate(args)
         )
         return bool(urls) and local and not (sends & set(args)) and not writes
     if prog == "uv" and args[:1] == ["run"]:
         rest = list(args[1:])
         while rest and rest[0].startswith("-"):
             rest.pop(0)
-        return bool(rest) and _segment_safe(shlex.join(rest), cwd)
+        return bool(rest) and _segment_safe(rest, cwd)
     if prog in TOOLS:
         subs = TOOLS[prog]
         return subs is None or (bool(args) and args[0] in subs)
     return False
+
+
+def _sed_targets_inside(args: list[str], cwd: Path) -> bool:
+    """`sed -i` edits files in place: fine inside the project, as the edit tool does."""
+    words, scripted, skip = [], False, False
+    for a in args:
+        if skip:
+            skip = False
+        elif a in ("-e", "-f", "--expression", "--file"):
+            scripted, skip = True, True
+        elif a and not a.startswith("-"):
+            words.append(a)
+    files = words if scripted else words[1:]  # without -e the first word is the script
+    return bool(files) and all(_inside(f, cwd) for f in files)
