@@ -15,8 +15,7 @@ def moves(**probs):
 
 
 async def test_system1_ends_a_run_that_system2_would_keep_verifying(make_runtime):
-    """A System 2 that re-runs its check forever: it may decline System 1's done twice, then done is final; the
-    classic loop runs out of steps."""
+    """A System 2 that re-runs its check forever: System 1's done stops it; the classic loop runs out of steps."""
 
     def verifier(messages, choice):
         return say("All good: the tests pass.") if choice == "none" else bash("echo checking again")
@@ -33,9 +32,8 @@ async def test_system1_ends_a_run_that_system2_would_keep_verifying(make_runtime
     runtime, provider, _, events = make_runtime(rule, verifier)
     runtime.say("check the tests")
     await asyncio.wait_for(runtime.wait_idle(), 10)
-    assert len(provider.requests) == 5  # two checks, two declined dones, then the final answer
-    assert runtime.counts["done_declined"] == 2
-    assert provider.requests[-1][1] == "none" and "[callosum · done · now]" in cue(provider.requests[-1][0])
+    assert len(provider.requests) == 3  # two checks, then the final answer
+    assert provider.requests[-1][1] == "none" and "[callosum · done]" in cue(provider.requests[-1][0])
     assert [e["text"] for e in events if e["type"] == "agent"] == ["All good: the tests pass."]
 
     classic, classic_provider, _, _ = make_runtime(rule, verifier, threshold=2.0, max_steps=6)
@@ -205,13 +203,12 @@ async def test_a_message_written_during_the_last_step_is_not_dropped(make_runtim
         assert events[-1]["type"] == "finished"
 
 
-async def test_speculation_serves_act_and_done_without_extra_generations(make_runtime):
-    """System 2's act starts while System 1 decides. On act it is the step; on done, if System 2 answers, it is the
-    final answer: every generation is used, none is sent twice, and each thread System 2 sees is valid."""
+async def test_speculative_act_is_kept_or_dropped_by_system1(make_runtime):
+    """System 2's next step starts while System 1 decides: kept when System 1 says act (no extra request), dropped
+    when it says done, and the thread System 2 sees stays valid either way."""
 
     def script(messages, choice):
-        done_work = len(re.findall(r"echo step", str(messages[1:])))
-        return say("Finished.") if done_work >= 2 else bash("echo step")  # after two calls it is finished
+        return say("Finished.") if choice == "none" else bash("echo step")
 
     def rule(name, state):
         if name == "move":
@@ -221,27 +218,12 @@ async def test_speculation_serves_act_and_done_without_extra_generations(make_ru
     runtime, provider, _, events = make_runtime(rule, script, speculate=True)
     runtime.say("go")
     await asyncio.wait_for(runtime.wait_idle(), 10)
-    assert len(provider.requests) == 3 and "speculation_cancelled" not in runtime.counts
-    assert [(e["kind"], e["text"]) for e in events if e["type"] == "agent"] == [("done", "Finished.")]
+    assert len([e for e in events if e["type"] == "s2_start" and e["kind"] == "act"]) == 2
+    assert runtime.counts.get("speculation_cancelled") == 1  # the one started before System 1 said done
+    assert len(provider.requests) == 4  # 2 kept acts + 1 dropped speculation + the final answer
+    assert [e["text"] for e in events if e["type"] == "agent"] == ["Finished."]
     for messages, _ in provider.requests:
         check_thread(messages)
-
-
-async def test_an_unsure_done_leaves_the_call_to_system2(make_runtime):
-    """System 1 leans to done but is not sure (0.55): the run is not cut short; System 2 sees its edit failed and
-    goes on."""
-    replies = iter([bash("sed 's/old/new/' f.py"), bash("echo fixed for real"), say("Renamed, and checked.")])
-
-    def rule(name, state):
-        if name == "move":
-            return {"done": 0.55, "act": 0.45} if "fixed for real" not in state else {"done": 0.95}
-        return {"routine": 1.0}
-
-    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies))
-    runtime.say("rename old to new")
-    await asyncio.wait_for(runtime.wait_idle(), 10)
-    assert ["[callosum · done]" in cue(m) for m, _ in provider.requests] == [False, False, True]
-    assert [e["text"] for e in events if e["type"] == "agent"] == ["Renamed, and checked."]
 
 
 async def test_an_unsure_system1_keeps_the_speculative_request(make_runtime):

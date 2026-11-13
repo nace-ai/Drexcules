@@ -34,7 +34,6 @@ from callosum.system2 import System2
 from callosum.tools import READ_ONLY, SPECS, Job, Toolbox, summary
 
 # A bash command that only looks: no redirection, no chaining, no substitution, and a reading program first.
-MAX_DECLINES = 2  # times per request System 2 may answer `done` with more work before done is final
 QUIET_S = 1.5  # a command that printed and then went this long without output gets an early watch
 
 
@@ -45,7 +44,6 @@ class Settings:
     # False for a headless run nobody watches (`-p` with no scripted user): no ask, speak or update moves, and
     # System 1's state does not count how long the user has gone without news.
     user_present: bool = True
-    done_threshold: float = 0.7  # ending wrongly costs more than one more step: below this, System 2 makes the call
     max_steps: int = 120  # System 2 work steps per request
     first_watch_s: float = 5.0
     max_watch_s: float = 60.0
@@ -127,7 +125,6 @@ class Runtime:
         self.steps = 0
         self.text_only: str | None = None  # the kind of the latest work step when it wrote text only, nothing since
         self.text_only_streak = 0
-        self.declined = 0  # times System 2 answered a done cue with more work, this request
         self.nothing_new = True  # no work since the agent last talked to the user (or since the request)
         self.request_at = time.monotonic()
         self.last_said: float | None = None
@@ -246,8 +243,6 @@ class Runtime:
         else:
             asked = await self.s1.ask(self.timeline.render(now), {name: question(name, allowed)})
             choice, probs = threshold_choice(asked.answers.get(name), self.settings.threshold)
-            if choice == "done" and probs["done"] < max(self.settings.done_threshold, self.settings.threshold):
-                choice = None
             if choice is not None and choice not in allowed:
                 choice = None
             decision = Decision(
@@ -293,7 +288,6 @@ class Runtime:
         if self.phase in ("idle", "asking"):
             if self.phase == "idle":
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
-                self.declined = 0
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
@@ -337,7 +331,7 @@ class Runtime:
         self.phase = "working"
         if self.steps >= self.settings.max_steps:
             self.inbox.append("[callosum] The step budget for this request is spent: stop here.")
-            self._launch("done", final=True)
+            self._launch("done")
             return
         if self.unseen:  # never finish past a message System 2 has not seen yet: it may change the work
             self.text_only, self.text_only_streak = None, 0
@@ -361,27 +355,27 @@ class Runtime:
 
         spec = None
         if self.settings.speculate and not self.settings.classic and fallback != "done":
-            cue = UserMessage(content="\n\n".join([*self.inbox, prompts.CUES["act"]]))
+            cue = UserMessage(content="\n\n".join(self.inbox)) if self.inbox else None  # carrying on needs no cue
             spec_id = new_id()
-            task = self._spawn(self._generate(spec_id, "act", [*self.thread, cue], "auto", _GenDone))
+            task = self._spawn(
+                self._generate(spec_id, "act", [*self.thread, *([cue] if cue else [])], "auto", _GenDone)
+            )
             spec = (spec_id, cue, task)
         decision = await self._decide("move", allowed, fallback, now, moment=f"step {self.steps}: {why}")
         kind = decision.action
         if spec is not None:
-            # The speculative act generation serves three moves. act: as is. auto (System 1 unsure): the act cue
-            # already leaves the call to System 2, which may answer instead of calling tools. done: if System 2
-            # answers, that is the final answer, with no second generation; if it calls tools, it declines done by
-            # doing what is missing (MAX_DECLINES, after which done is final). The inbox cannot have changed: no
-            # other event runs while this one waits.
-            if kind in ("act", "auto") or (kind == "done" and self.declined < MAX_DECLINES):
+            # The speculative generation serves act and an unsure System 1 (auto): with no cue, System 2 carries on
+            # or answers, as in its own loop. Any other move (done included) cancels it. The inbox cannot have
+            # changed: no other event runs while this one waits.
+            if kind in ("act", "auto"):
                 spec_id, cue, task = spec
                 self.counts[kind] = self.counts.get(kind, 0) + 1
-                self.thread.append(cue)
+                if cue:
+                    self.thread.append(cue)
                 self.inbox.clear()
                 self.unseen = 0
-                as_kind = "done" if kind == "done" else "act"
-                self.gen = (spec_id, as_kind, task)
-                self.emit({"type": "s2_start", "id": spec_id, "kind": as_kind})
+                self.gen = (spec_id, "act", task)
+                self.emit({"type": "s2_start", "id": spec_id, "kind": "act"})
                 return
             spec[2].cancel()
             self.counts["speculation_cancelled"] = self.counts.get("speculation_cancelled", 0) + 1
@@ -394,12 +388,12 @@ class Runtime:
             return
         self._launch(kind)
 
-    def _launch(self, kind: str, final: bool = False) -> None:
+    def _launch(self, kind: str) -> None:
         self.counts[kind] = self.counts.get(kind, 0) + 1
-        cue = "" if self.baseline and kind == "auto" else prompts.CUES[kind]
+        # Carrying on (act, auto) adds no message of its own: the thread then grows exactly as a classic agent's,
+        # so a provider that drops earlier reasoning after each user turn (Anthropic, DeepSeek) keeps its cache.
+        cue = "" if kind in ("act", "auto") else prompts.CUES[kind]
         choice = prompts.TOOL_CHOICE[kind]
-        if kind == "done" and (final or self.declined >= MAX_DECLINES):  # System 2 has objected enough: finish
-            cue, choice = prompts.CUES["done_final"], "none"
         if content := "\n\n".join(x for x in [*self.inbox, cue] if x):  # the classic loop may end on tool results
             self.thread.append(UserMessage(content=content))
         self.inbox.clear()
@@ -453,10 +447,6 @@ class Runtime:
                 f"[callosum] Your call to {bad.name} had unparsable arguments ({bad.error}); it did not run."
             )
         if msg.tool_calls:
-            if kind == "done":  # System 2 declined to finish: it does what it says is still missing
-                self.declined += 1
-                self.counts["done_declined"] = self.counts.get("done_declined", 0) + 1
-                self.timeline.add("note", "asked to finish, the agent went on working instead")
             if msg.text.strip():
                 self.timeline.add("step", msg.text, kind)
             self.text_only, self.text_only_streak, self.nothing_new = None, 0, False

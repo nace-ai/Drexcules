@@ -22,3 +22,27 @@ async def test_a_cancelled_generation_is_still_counted():
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
     assert s2.usage.cost_usd == 0.03 and s2.cancelled.cost_usd == 0.03
+
+
+class IgnoresNone:
+    """A provider that answers with a tool call whatever tool_choice says."""
+
+    def __init__(self):
+        self.calls = 0
+
+    async def stream(self, request):
+        from callosum.llm.messages import ToolCall
+
+        self.calls += 1
+        yield Completed(
+            message=AssistantMessage(text="Done: fixed.", tool_calls=[ToolCall(id="x", name="bash", arguments={})])
+        )
+
+
+async def test_tool_choice_none_holds_even_when_the_provider_ignores_it():
+    """A no-tools request (a final answer, a reply on the side) never comes back with calls the runtime would run."""
+    provider = IgnoresNone()
+    s2 = System2(provider=provider, ref="fake/s2", model="s2")
+    message = await s2.generate([], [], "none")
+    assert message.tool_calls == [] and message.text == "Done: fixed."
+    assert provider.calls == 3  # asked, then asked again twice

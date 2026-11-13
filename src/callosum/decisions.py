@@ -15,17 +15,15 @@ from dataclasses import dataclass, field
 from callosum.system1.protocol import ChoiceAnswer, ChoiceQuestion
 
 MOVES = {
-    "act": "work on with tools: the request is not met yet, the latest change has not been checked (run, tested "
-    "or read back), or a step the user explicitly asked for (such as reproducing the problem, rerunning a check or "
-    "covering edge cases) has not been done, and there is a next step to take",
+    "act": "work on with tools: the request is not met yet, or the latest change has not been checked (run, "
+    "tested or read back), and there is a next step to take",
     "speak": "tell the user where things stand, then keep working: they have heard nothing for many steps or "
     "minutes, or the work reached a milestone or a finding they should hear before it goes on",
     "ask": "stop and ask the user: going on needs a decision, a permission or facts only the user has, or the "
     "request is ambiguous in a way that changes the work",
     "wait": "do nothing until a background job ends: the next step needs its result",
-    "done": "give the final answer: every part of the request is met and checked, including each step the user "
-    "explicitly asked for, or it cannot be met and the agent knows why; more steps would only re-check what is "
-    "already shown",
+    "done": "give the final answer: the request is met and checked, or it cannot be met and the agent knows why; "
+    "more steps would only re-check what is already shown",
 }
 MOVE_INSTRUCTIONS = (
     "The state is a coding agent's session: the user's requests, the work so far (oldest first), and NOW, the "
