@@ -244,3 +244,17 @@ async def test_an_unsure_done_leaves_the_call_to_system2(make_runtime):
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert [c for _, c in provider.requests] == ["auto", "auto", "none"]
     assert [e["text"] for e in events if e["type"] == "agent"] == ["Renamed, and checked."]
+
+
+async def test_an_unsure_system1_keeps_the_speculative_request(make_runtime):
+    """System 1 not sure of anything: each step is the speculative request itself, never a second, duplicate one."""
+    replies = iter([bash("echo one"), say("Done: printed one.")])
+    runtime, provider, _, events = make_runtime(
+        lambda name, state: {"act": 0.4, "done": 0.35, "speak": 0.25} if name == "move" else {"routine": 1.0},
+        lambda m, c: next(replies),
+        speculate=True,
+    )
+    runtime.say("print one")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert len(provider.requests) == 2 and "speculation_cancelled" not in runtime.counts
+    assert [e["text"] for e in events if e["type"] == "agent"] == ["Done: printed one."]

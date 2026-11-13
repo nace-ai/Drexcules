@@ -358,9 +358,11 @@ class Runtime:
         decision = await self._decide("move", allowed, fallback, now, moment=f"step {self.steps}: {why}")
         kind = decision.action
         if spec is not None:
-            if kind == "act":  # the inbox cannot have changed: no other event runs while this one waits
+            # An unsure System 1 (auto) leaves the call to System 2, which the act cue already does: it may answer
+            # instead of calling tools. The inbox cannot have changed: no other event runs while this one waits.
+            if kind in ("act", "auto"):
                 spec_id, cue, task = spec
-                self.counts["act"] = self.counts.get("act", 0) + 1
+                self.counts[kind] = self.counts.get(kind, 0) + 1
                 self.thread.append(cue)
                 self.inbox.clear()
                 self.unseen = 0
