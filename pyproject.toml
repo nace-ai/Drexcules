@@ -31,13 +31,14 @@ dev = [
 ]
 
 [tool.ruff]
+extend-exclude = ["evals/tasks"]
 line-length = 120
 target-version = "py312"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "ASYNC"]
-ignore = ["RUF001", "RUF002", "RUF003"]
+ignore = ["RUF001", "RUF002", "RUF003", "E501", "RUF012"]  # the formatter owns line length
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

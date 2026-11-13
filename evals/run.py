@@ -76,8 +76,12 @@ def metrics(events: list[dict], task: dict) -> dict:
     return out
 
 
+LOCKS: dict[str, asyncio.Lock] = {}
+
+
 async def one(task: dict, mode: str, rep: int, model: str, port: int, out: Path, sem: asyncio.Semaphore) -> dict:
-    async with sem:
+    # runs of one task never overlap: System 2 may `pkill bench.sh` and hit another run's process
+    async with LOCKS.setdefault(task["name"], asyncio.Lock()), sem:
         work = Path(tempfile.mkdtemp(prefix="callosum-eval-"))
         shutil.copytree(ROOT / "tasks" / task["name"] / "repo", work, dirs_exist_ok=True)
         events_path = out.parent / f"{out.stem}-{task['name']}-{mode}-{rep}.events.jsonl"
@@ -129,7 +133,7 @@ async def one(task: dict, mode: str, rep: int, model: str, port: int, out: Path,
         print(
             f"{mark} {task['name']:<9} {mode:<8} #{rep} {result.get('wall') or 0:6.1f}s "
             f"S2 {result.get('s2_calls')} calls ${result.get('s2_cost_usd') or 0:.4f}  S1 {result.get('s1_asks')} asks"
-            f"{'  answer %.1fs' % result['answer_latency'] if result.get('answer_latency') is not None else ''}",
+            + "".join(f"  {k} {result[k + '_latency']:.1f}s" for k in ("answer", "react") if result.get(k + "_latency")),
             flush=True,
         )
         shutil.rmtree(work, ignore_errors=True)
@@ -146,6 +150,9 @@ def table(results: list[dict]) -> str:
     def f(x, fmt):
         return "–" if x is None else format(x, fmt)
 
+    def m(rs, key, fmt):
+        return f(med(r.get(key) for r in rs), fmt)
+
     rows = [
         "| task | mode | pass | wall s (median) | S2 calls | S2 $ | S2 out tok | S1 asks | answer s | react s |",
         "|---|---|---|---|---|---|---|---|---|---|",
@@ -157,10 +164,9 @@ def table(results: list[dict]) -> str:
             if not rs:
                 continue
             rows.append(
-                f"| {t} | {mode} | {sum(r['pass'] for r in rs)}/{len(rs)} | {f(med(r.get('wall') for r in rs), '.1f')} | "
-                f"{f(med(r.get('s2_calls') for r in rs), '.1f')} | {f(med(r.get('s2_cost_usd') for r in rs), '.4f')} | "
-                f"{f(med(r.get('s2_output_tokens') for r in rs), '.0f')} | {f(med(r.get('s1_asks') for r in rs), '.0f')} | "
-                f"{f(med(r.get('answer_latency') for r in rs), '.1f')} | {f(med(r.get('react_latency') for r in rs), '.1f')} |"
+                f"| {t} | {mode} | {sum(r['pass'] for r in rs)}/{len(rs)} | {m(rs, 'wall', '.1f')} | "
+                f"{m(rs, 's2_calls', '.1f')} | {m(rs, 's2_cost_usd', '.4f')} | {m(rs, 's2_output_tokens', '.0f')} | "
+                f"{m(rs, 's1_asks', '.0f')} | {m(rs, 'answer_latency', '.1f')} | {m(rs, 'react_latency', '.1f')} |"
             )
     for mode in MODES:
         rs = [r for r in results if r["mode"] == mode]
