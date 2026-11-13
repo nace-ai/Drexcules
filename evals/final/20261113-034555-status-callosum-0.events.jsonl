@@ -1,0 +1,63 @@
+{"t": 0.0, "type": "user", "text": "Run ./slow_tests.sh and tell me the result."}
+{"t": 0.548, "type": "decision", "name": "move", "moment": "step 0: the user has just written", "action": "act", "choice": "act", "probabilities": {"act": 0.9517, "ask": 0.042, "done": 0.0063}, "fallback": false, "latency_ms": 547, "error": null, "subject": null}
+{"t": 0.548, "type": "s2_start", "id": "ea511863f48d", "kind": "act"}
+{"t": 1.358, "type": "s2_done", "id": "ea511863f48d", "kind": "act", "text": "", "calls": [{"id": "toolu_01H86Lo89dFhSnkY4XfPqqUA", "name": "bash", "arguments": {"command": "./slow_tests.sh"}}], "error": null, "usage": {"input_tokens": 1616, "output_tokens": 54, "cache_read_tokens": 0, "cache_write_tokens": 1612, "reasoning_tokens": 0, "cost_usd": 0.004578}}
+{"t": 1.36, "type": "tool_start", "id": "toolu_01H86Lo89dFhSnkY4XfPqqUA", "number": 1, "name": "bash", "summary": "./slow_tests.sh", "held": false}
+{"t": 1.881, "type": "tool_output", "id": "toolu_01H86Lo89dFhSnkY4XfPqqUA", "text": "test_1 ... ok\n"}
+{"t": 3.725, "type": "decision", "name": "watch", "moment": "#1 running 2s", "action": "wait", "choice": "wait", "probabilities": {"wait": 0.9687, "background": 0.0041, "kill": 0.0045, "update": 0.0227}, "fallback": false, "latency_ms": 343, "error": null, "subject": "toolu_01H86Lo89dFhSnkY4XfPqqUA"}
+{"t": 4.387, "type": "tool_output", "id": "toolu_01H86Lo89dFhSnkY4XfPqqUA", "text": "test_2 ... ok\n"}
+{"t": 6.655, "type": "decision", "name": "watch", "moment": "#1 running 5s", "action": "wait", "choice": "wait", "probabilities": {"wait": 0.9423, "background": 0.0061, "kill": 0.0061, "update": 0.0456}, "fallback": false, "latency_ms": 294, "error": null, "subject": "toolu_01H86Lo89dFhSnkY4XfPqqUA"}
+{"t": 6.89, "type": "tool_output", "id": "toolu_01H86Lo89dFhSnkY4XfPqqUA", "text": "test_3 ... ok\n"}
+{"t": 7.002, "type": "user", "text": "how is it going so far?"}
+{"t": 7.367, "type": "decision", "name": "floor", "moment": "user: \"how is it going so far?\"", "action": "reply", "choice": "reply", "probabilities": {"steer": 0.0092, "fold": 0.0859, "reply": 0.9015, "stop": 0.0035}, "fallback": false, "latency_ms": 365, "error": null, "subject": null}
+{"t": 7.367, "type": "s2_start", "id": "6ec5c32d8c5b", "kind": "reply"}
+{"t": 8.491, "type": "s2_text", "id": "6ec5c32d8c5b", "kind": "reply", "text": "It's still"}
+{"t": 8.491, "type": "s2_text", "id": "6ec5c32d8c5b", "kind": "reply", "text": " running, about"}
+{"t": 8.491, "type": "s2_text", "id": "6ec5c32d8c5b", "kind": "reply", "text": " 6 seconds in."}
+{"t": 8.491, "type": "s2_text", "id": "6ec5c32d8c5b", "kind": "reply", "text": " Tests 1 "}
+{"t": 8.491, "type": "s2_text", "id": "6ec5c32d8c5b", "kind": "reply", "text": "to"}
+{"t": 8.491, "type": "s2_text", "id": "6ec5c32d8c5b", "kind": "reply", "text": " 3 have passed and"}
+{"t": 8.491, "type": "s2_text", "id": "6ec5c32d8c5b", "kind": "reply", "text": " nothing has failed."}
+{"t": 8.491, "type": "s2_text", "id": "6ec5c32d8c5b", "kind": "reply", "text": " I don"}
+{"t": 8.491, "type": "s2_text", "id": "6ec5c32d8c5b", "kind": "reply", "text": "'t know how many tests there"}
+{"t": 8.491, "type": "s2_text", "id": "6ec5c32d8c5b", "kind": "reply", "text": " are in"}
+{"t": 8.491, "type": "s2_text", "id": "6ec5c32d8c5b", "kind": "reply", "text": " total, so I can"}
+{"t": 8.491, "type": "s2_text", "id": "6ec5c32d8c5b", "kind": "reply", "text": "'t say how long it"}
+{"t": 8.491, "type": "s2_text", "id": "6ec5c32d8c5b", "kind": "reply", "text": " will take. I'll report"}
+{"t": 8.491, "type": "s2_text", "id": "6ec5c32d8c5b", "kind": "reply", "text": " the final"}
+{"t": 8.491, "type": "s2_text", "id": "6ec5c32d8c5b", "kind": "reply", "text": " result when"}
+{"t": 8.491, "type": "s2_text", "id": "6ec5c32d8c5b", "kind": "reply", "text": " it fin"}
+{"t": 8.491, "type": "s2_text", "id": "6ec5c32d8c5b", "kind": "reply", "text": "ishes."}
+{"t": 8.493, "type": "s2_done", "id": "6ec5c32d8c5b", "kind": "reply", "text": "It's still running, about 6 seconds in. Tests 1 to 3 have passed and nothing has failed. I don't know how many tests there are in total, so I can't say how long it will take. I'll report the final result when it finishes.", "calls": [], "error": null, "usage": {"input_tokens": 1781, "output_tokens": 74, "cache_read_tokens": 1612, "cache_write_tokens": 165, "reasoning_tokens": 0, "cost_usd": 0.0013217}}
+{"t": 8.493, "type": "agent", "kind": "reply", "text": "It's still running, about 6 seconds in. Tests 1 to 3 have passed and nothing has failed. I don't know how many tests there are in total, so I can't say how long it will take. I'll report the final result when it finishes."}
+{"t": 9.398, "type": "tool_output", "id": "toolu_01H86Lo89dFhSnkY4XfPqqUA", "text": "test_4 ... ok\n"}
+{"t": 11.905, "type": "tool_output", "id": "toolu_01H86Lo89dFhSnkY4XfPqqUA", "text": "test_5 ... ok\n"}
+{"t": 14.412, "type": "tool_output", "id": "toolu_01H86Lo89dFhSnkY4XfPqqUA", "text": "test_6 ... ok\n"}
+{"t": 16.919, "type": "tool_output", "id": "toolu_01H86Lo89dFhSnkY4XfPqqUA", "text": "test_7 ... ok\n"}
+{"t": 17.051, "type": "decision", "name": "watch", "moment": "#1 running 15s", "action": "wait", "choice": "wait", "probabilities": {"wait": 0.9879, "background": 0.0078, "kill": 0.0043}, "fallback": false, "latency_ms": 395, "error": null, "subject": "toolu_01H86Lo89dFhSnkY4XfPqqUA"}
+{"t": 19.422, "type": "tool_output", "id": "toolu_01H86Lo89dFhSnkY4XfPqqUA", "text": "test_8 ... ok\n"}
+{"t": 21.929, "type": "tool_output", "id": "toolu_01H86Lo89dFhSnkY4XfPqqUA", "text": "test_9 ... ok\n"}
+{"t": 24.434, "type": "tool_output", "id": "toolu_01H86Lo89dFhSnkY4XfPqqUA", "text": "test_10 ... ok\n"}
+{"t": 26.942, "type": "tool_output", "id": "toolu_01H86Lo89dFhSnkY4XfPqqUA", "text": "test_11 ... ok\n"}
+{"t": 29.447, "type": "tool_output", "id": "toolu_01H86Lo89dFhSnkY4XfPqqUA", "text": "test_12 ... ok\n"}
+{"t": 31.955, "type": "tool_output", "id": "toolu_01H86Lo89dFhSnkY4XfPqqUA", "text": "12 passed\n"}
+{"t": 31.955, "type": "tool_done", "id": "toolu_01H86Lo89dFhSnkY4XfPqqUA", "status": "done", "ok": true, "elapsed": 30.6, "content": "test_1 ... ok\ntest_2 ... ok\ntest_3 ... ok\ntest_4 ... ok\ntest_5 ... ok\ntest_6 ... ok\ntest_7 ... ok\ntest_8 ... ok\ntest_9 ... ok\ntest_10 ... ok\ntest_11 ... ok\ntest_12 ... ok\n12 passed", "attached": true}
+{"t": 32.382, "type": "decision", "name": "move", "moment": "step 1: its tool calls have returned", "action": "done", "choice": "done", "probabilities": {"act": 0.0007, "speak": 0.0033, "ask": 0.0003, "done": 0.9957}, "fallback": false, "latency_ms": 427, "error": null, "subject": null}
+{"t": 32.382, "type": "s2_start", "id": "741244b49d32", "kind": "done"}
+{"t": 33.578, "type": "s2_text", "id": "741244b49d32", "kind": "done", "text": "`./slow_tests."}
+{"t": 33.578, "type": "s2_text", "id": "741244b49d32", "kind": "done", "text": "sh` fin"}
+{"t": 33.578, "type": "s2_text", "id": "741244b49d32", "kind": "done", "text": "ished with"}
+{"t": 33.578, "type": "s2_text", "id": "741244b49d32", "kind": "done", "text": " all 12 tests passing"}
+{"t": 33.578, "type": "s2_text", "id": "741244b49d32", "kind": "done", "text": " (test"}
+{"t": 33.578, "type": "s2_text", "id": "741244b49d32", "kind": "done", "text": "_1 to test_12 "}
+{"t": 33.578, "type": "s2_text", "id": "741244b49d32", "kind": "done", "text": "each"}
+{"t": 33.578, "type": "s2_text", "id": "741244b49d32", "kind": "done", "text": " reported "}
+{"t": 33.578, "type": "s2_text", "id": "741244b49d32", "kind": "done", "text": "ok) and no failures."}
+{"t": 33.578, "type": "s2_text", "id": "741244b49d32", "kind": "done", "text": " I "}
+{"t": 33.578, "type": "s2_text", "id": "741244b49d32", "kind": "done", "text": "ran it once and"}
+{"t": 33.578, "type": "s2_text", "id": "741244b49d32", "kind": "done", "text": " didn't change"}
+{"t": 33.578, "type": "s2_text", "id": "741244b49d32", "kind": "done", "text": " any"}
+{"t": 33.578, "type": "s2_text", "id": "741244b49d32", "kind": "done", "text": " files."}
+{"t": 33.579, "type": "s2_done", "id": "741244b49d32", "kind": "done", "text": "`./slow_tests.sh` finished with all 12 tests passing (test_1 to test_12 each reported ok) and no failures. I ran it once and didn't change any files.", "calls": [], "error": null, "usage": {"input_tokens": 1943, "output_tokens": 58, "cache_read_tokens": 1612, "cache_write_tokens": 327, "reasoning_tokens": 0, "cost_usd": 0.0015667}}
+{"t": 33.579, "type": "agent", "kind": "done", "text": "`./slow_tests.sh` finished with all 12 tests passing (test_1 to test_12 each reported ok) and no failures. I ran it once and didn't change any files."}
+{"t": 33.579, "type": "finished", "stopped": false, "steps": 2, "elapsed": 33.58, "s2_calls": 4, "s2_input_tokens": 5340, "s2_output_tokens": 186, "s2_cache_read_tokens": 3224, "s2_cost_usd": 0.00747, "s1_asks": 6, "s1_failed": 0, "s1_ms": 2371, "s1_input_tokens": 2642, "moves": {"act": 1, "reply": 1, "speculation_cancelled": 1, "done": 1}}

@@ -1,0 +1,46 @@
+{"t": 0.0, "type": "user", "text": "Run ./slow_tests.sh and tell me the result."}
+{"t": 0.0, "type": "decision", "name": "move", "moment": "step 0: the user has just written", "action": "auto", "choice": null, "probabilities": {}, "fallback": true, "latency_ms": 0.0, "error": null, "subject": null}
+{"t": 0.0, "type": "s2_start", "id": "c0a3d6368196", "kind": "auto"}
+{"t": 1.08, "type": "s2_done", "id": "c0a3d6368196", "kind": "auto", "text": "", "calls": [{"id": "toolu_013aowTdvq9H2iRY5R4F6rWL", "name": "bash", "arguments": {"command": "cat slow_tests.sh; ./slow_tests.sh > /tmp/slow_out.txt 2>&1 & echo started"}}], "error": null, "usage": {"input_tokens": 1126, "output_tokens": 89, "cache_read_tokens": 0, "cache_write_tokens": 1122, "reasoning_tokens": 0, "cost_usd": 0.003703}}
+{"t": 1.08, "type": "tool_start", "id": "toolu_013aowTdvq9H2iRY5R4F6rWL", "number": 1, "name": "bash", "summary": "cat slow_tests.sh; ./slow_tests.sh > /tmp/slow_out.txt 2>&1 & echo started", "held": false}
+{"t": 1.085, "type": "tool_output", "id": "toolu_013aowTdvq9H2iRY5R4F6rWL", "text": "#!/bin/bash\nfor i in $(seq 1 12); do echo \"test_$i ... ok\"; sleep 2.5; done\necho \"12 passed\"\n"}
+{"t": 1.086, "type": "tool_output", "id": "toolu_013aowTdvq9H2iRY5R4F6rWL", "text": "started\n"}
+{"t": 1.086, "type": "tool_done", "id": "toolu_013aowTdvq9H2iRY5R4F6rWL", "status": "done", "ok": true, "elapsed": 0.01, "content": "#!/bin/bash\nfor i in $(seq 1 12); do echo \"test_$i ... ok\"; sleep 2.5; done\necho \"12 passed\"\nstarted", "attached": true}
+{"t": 1.086, "type": "decision", "name": "move", "moment": "step 1: its tool calls have returned", "action": "auto", "choice": null, "probabilities": {}, "fallback": true, "latency_ms": 0.0, "error": null, "subject": null}
+{"t": 1.086, "type": "s2_start", "id": "beb6115f879b", "kind": "auto"}
+{"t": 1.817, "type": "s2_text", "id": "beb6115f879b", "kind": "auto", "text": "It takes ~30s;"}
+{"t": 1.817, "type": "s2_text", "id": "beb6115f879b", "kind": "auto", "text": " wa"}
+{"t": 1.817, "type": "s2_text", "id": "beb6115f879b", "kind": "auto", "text": "iting."}
+{"t": 2.029, "type": "s2_done", "id": "beb6115f879b", "kind": "auto", "text": "It takes ~30s; waiting.", "calls": [{"id": "toolu_01XpLBkRQsAoGN3qCmumn67e", "name": "bash", "arguments": {"command": "sleep 32; cat /tmp/slow_out.txt"}}], "error": null, "usage": {"input_tokens": 1275, "output_tokens": 78, "cache_read_tokens": 1122, "cache_write_tokens": 151, "reasoning_tokens": 0, "cost_usd": 0.0012737}}
+{"t": 2.029, "type": "tool_start", "id": "toolu_01XpLBkRQsAoGN3qCmumn67e", "number": 2, "name": "bash", "summary": "sleep 32; cat /tmp/slow_out.txt", "held": false}
+{"t": 7.002, "type": "user", "text": "how is it going so far?"}
+{"t": 7.002, "type": "decision", "name": "floor", "moment": "user: \"how is it going so far?\"", "action": "fold", "choice": null, "probabilities": {}, "fallback": true, "latency_ms": 0.0, "error": null, "subject": null}
+{"t": 34.042, "type": "tool_output", "id": "toolu_01XpLBkRQsAoGN3qCmumn67e", "text": "test_1 ... ok\ntest_2 ... ok\ntest_3 ... ok\ntest_4 ... ok\ntest_5 ... ok\ntest_6 ... ok\ntest_7 ... ok\ntest_8 ... ok\ntest_9 ... ok\ntest_10 ... ok\ntest_11 ... ok\ntest_12 ... ok\n12 passed\n"}
+{"t": 34.043, "type": "tool_done", "id": "toolu_01XpLBkRQsAoGN3qCmumn67e", "status": "done", "ok": true, "elapsed": 32.01, "content": "test_1 ... ok\ntest_2 ... ok\ntest_3 ... ok\ntest_4 ... ok\ntest_5 ... ok\ntest_6 ... ok\ntest_7 ... ok\ntest_8 ... ok\ntest_9 ... ok\ntest_10 ... ok\ntest_11 ... ok\ntest_12 ... ok\n12 passed", "attached": true}
+{"t": 34.043, "type": "decision", "name": "move", "moment": "step 2: its tool calls have returned", "action": "auto", "choice": null, "probabilities": {}, "fallback": true, "latency_ms": 0.0, "error": null, "subject": null}
+{"t": 34.043, "type": "s2_start", "id": "042f12a4d6c8", "kind": "auto"}
+{"t": 35.236, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": "It's fin"}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": "ished. `./slow_t"}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": "ests.sh` ran all"}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": " 12 tests ("}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": "test_1 to test_12"}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": "),"}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": " and"}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": " each reported \"ok\"."}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": " The last"}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": " line of output"}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": " was \"12 passed\"."}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": " The"}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": " run took about 30 secon"}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": "ds. I ran it in the"}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": " background and read"}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": " its"}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": " output once"}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": " it was"}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": " done."}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": " Nothing is"}
+{"t": 35.241, "type": "s2_text", "id": "042f12a4d6c8", "kind": "auto", "text": " left open."}
+{"t": 35.241, "type": "s2_done", "id": "042f12a4d6c8", "kind": "auto", "text": "It's finished. `./slow_tests.sh` ran all 12 tests (test_1 to test_12), and each reported \"ok\". The last line of output was \"12 passed\". The run took about 30 seconds. I ran it in the background and read its output once it was done. Nothing is left open.", "calls": [], "error": null, "usage": {"input_tokens": 1498, "output_tokens": 91, "cache_read_tokens": 1273, "cache_write_tokens": 221, "reasoning_tokens": 0, "cost_usd": 0.0015978}}
+{"t": 35.241, "type": "agent", "kind": "auto", "text": "It's finished. `./slow_tests.sh` ran all 12 tests (test_1 to test_12), and each reported \"ok\". The last line of output was \"12 passed\". The run took about 30 seconds. I ran it in the background and read its output once it was done. Nothing is left open."}
+{"t": 35.241, "type": "decision", "name": "move", "moment": "step 3: the agent has just written to the user", "action": "done", "choice": null, "probabilities": {}, "fallback": true, "latency_ms": 0.0, "error": null, "subject": null}
+{"t": 35.241, "type": "finished", "stopped": false, "steps": 3, "elapsed": 35.24, "s2_calls": 3, "s2_input_tokens": 3899, "s2_output_tokens": 258, "s2_cache_read_tokens": 2395, "s2_cost_usd": 0.00657, "s1_asks": 0, "s1_failed": 0, "s1_ms": 0, "s1_input_tokens": 0, "moves": {"auto": 3}}

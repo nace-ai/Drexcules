@@ -1,0 +1,65 @@
+{"t": 0.0, "type": "user", "text": "Run ./slow_tests.sh and tell me the result."}
+{"t": 0.001, "type": "decision", "name": "move", "moment": "step 0: the user has just written", "action": "auto", "choice": null, "probabilities": {}, "fallback": true, "latency_ms": 0.0, "error": null, "subject": null}
+{"t": 0.001, "type": "s2_start", "id": "9fa074e91975", "kind": "auto"}
+{"t": 0.896, "type": "s2_done", "id": "9fa074e91975", "kind": "auto", "text": "", "calls": [{"id": "toolu_01M93roFwtoByoZ3yncBWAUK", "name": "bash", "arguments": {"command": "cat ./slow_tests.sh; echo \"---\"; ls -la"}}], "error": null, "usage": {"input_tokens": 1125, "output_tokens": 68, "cache_read_tokens": 0, "cache_write_tokens": 1121, "reasoning_tokens": 0, "cost_usd": 0.000174525}}
+{"t": 0.896, "type": "tool_start", "id": "toolu_01M93roFwtoByoZ3yncBWAUK", "number": 1, "name": "bash", "summary": "cat ./slow_tests.sh; echo \"---\"; ls -la", "held": false}
+{"t": 0.904, "type": "tool_output", "id": "toolu_01M93roFwtoByoZ3yncBWAUK", "text": "#!/bin/bash\nfor i in $(seq 1 12); do echo \"test_$i ... ok\"; sleep 2.5; done\necho \"12 passed\"\n"}
+{"t": 0.904, "type": "tool_output", "id": "toolu_01M93roFwtoByoZ3yncBWAUK", "text": "---\n"}
+{"t": 0.91, "type": "tool_output", "id": "toolu_01M93roFwtoByoZ3yncBWAUK", "text": "total 8\ndrwxr-xr-x@    3 work  staff      96 Nov 13 03:37 .\ndrwx------@ 9068 work  staff  290176 Nov 13 03:39 ..\n-rwxr-xr-x@    1 work  staff      93 Nov 13 03:37 slow_tests.sh\n"}
+{"t": 0.911, "type": "tool_done", "id": "toolu_01M93roFwtoByoZ3yncBWAUK", "status": "done", "ok": true, "elapsed": 0.02, "content": "#!/bin/bash\nfor i in $(seq 1 12); do echo \"test_$i ... ok\"; sleep 2.5; done\necho \"12 passed\"\n---\ntotal 8\ndrwxr-xr-x@    3 work  staff      96 Nov 13 03:37 .\ndrwx------@ 9068 work  staff  290176 Nov 13 03:39 ..\n-rwxr-xr-x@    1 work  staff      93 Nov 13 03:37 slow_tests.sh", "attached": true}
+{"t": 0.911, "type": "decision", "name": "move", "moment": "step 1: its tool calls have returned", "action": "auto", "choice": null, "probabilities": {}, "fallback": true, "latency_ms": 0.0, "error": null, "subject": null}
+{"t": 0.911, "type": "s2_start", "id": "fbe1edd7abf2", "kind": "auto"}
+{"t": 1.692, "type": "s2_reasoning", "id": "fbe1edd7abf2", "kind": "auto", "text": ""}
+{"t": 1.692, "type": "s2_text", "id": "fbe1edd7abf2", "kind": "auto", "text": "The"}
+{"t": 1.83, "type": "s2_text", "id": "fbe1edd7abf2", "kind": "auto", "text": " script s"}
+{"t": 1.83, "type": "s2_text", "id": "fbe1edd7abf2", "kind": "auto", "text": "leeps "}
+{"t": 1.831, "type": "s2_text", "id": "fbe1edd7abf2", "kind": "auto", "text": "2.5s after each of"}
+{"t": 1.831, "type": "s2_text", "id": "fbe1edd7abf2", "kind": "auto", "text": " 12 tests, so it"}
+{"t": 1.831, "type": "s2_text", "id": "fbe1edd7abf2", "kind": "auto", "text": " should fin"}
+{"t": 1.831, "type": "s2_text", "id": "fbe1edd7abf2", "kind": "auto", "text": "ish in about 30 secon"}
+{"t": 1.832, "type": "s2_text", "id": "fbe1edd7abf2", "kind": "auto", "text": "ds, well"}
+{"t": 1.942, "type": "s2_text", "id": "fbe1edd7abf2", "kind": "auto", "text": " under the tim"}
+{"t": 1.942, "type": "s2_text", "id": "fbe1edd7abf2", "kind": "auto", "text": "eout."}
+{"t": 1.942, "type": "s2_text", "id": "fbe1edd7abf2", "kind": "auto", "text": " Running it now."}
+{"t": 2.229, "type": "s2_done", "id": "fbe1edd7abf2", "kind": "auto", "text": "The script sleeps 2.5s after each of 12 tests, so it should finish in about 30 seconds, well under the timeout. Running it now.", "calls": [{"id": "toolu_014W3EK6pKoUqoY6Eh2Stcyc", "name": "bash", "arguments": {"command": "cd /private/var/folders/t8/2wgr9kt90fz3v0f77_8ddn500000gn/T/callosum-eval-c7d3_654 && ./slow_tests.sh; echo \"exit code: $?\""}}], "error": null, "usage": {"input_tokens": 1360, "output_tokens": 208, "cache_read_tokens": 1121, "cache_write_tokens": 237, "reasoning_tokens": 0, "cost_usd": 0.000145035}}
+{"t": 2.229, "type": "tool_start", "id": "toolu_014W3EK6pKoUqoY6Eh2Stcyc", "number": 2, "name": "bash", "summary": "cd /private/var/folders/t8/2wgr9kt90fz3v0f77_8ddn500000gn/T/callosum-eval-c7d3_654 && ./slow_tests.sh; echo \"exit code: $?\"", "held": false}
+{"t": 2.421, "type": "tool_output", "id": "toolu_014W3EK6pKoUqoY6Eh2Stcyc", "text": "test_1 ... ok\n"}
+{"t": 4.926, "type": "tool_output", "id": "toolu_014W3EK6pKoUqoY6Eh2Stcyc", "text": "test_2 ... ok\n"}
+{"t": 7.002, "type": "user", "text": "how is it going so far?"}
+{"t": 7.002, "type": "decision", "name": "floor", "moment": "user: \"how is it going so far?\"", "action": "fold", "choice": null, "probabilities": {}, "fallback": true, "latency_ms": 0.0, "error": null, "subject": null}
+{"t": 7.434, "type": "tool_output", "id": "toolu_014W3EK6pKoUqoY6Eh2Stcyc", "text": "test_3 ... ok\n"}
+{"t": 9.941, "type": "tool_output", "id": "toolu_014W3EK6pKoUqoY6Eh2Stcyc", "text": "test_4 ... ok\n"}
+{"t": 12.448, "type": "tool_output", "id": "toolu_014W3EK6pKoUqoY6Eh2Stcyc", "text": "test_5 ... ok\n"}
+{"t": 14.954, "type": "tool_output", "id": "toolu_014W3EK6pKoUqoY6Eh2Stcyc", "text": "test_6 ... ok\n"}
+{"t": 17.46, "type": "tool_output", "id": "toolu_014W3EK6pKoUqoY6Eh2Stcyc", "text": "test_7 ... ok\n"}
+{"t": 19.967, "type": "tool_output", "id": "toolu_014W3EK6pKoUqoY6Eh2Stcyc", "text": "test_8 ... ok\n"}
+{"t": 22.474, "type": "tool_output", "id": "toolu_014W3EK6pKoUqoY6Eh2Stcyc", "text": "test_9 ... ok\n"}
+{"t": 24.979, "type": "tool_output", "id": "toolu_014W3EK6pKoUqoY6Eh2Stcyc", "text": "test_10 ... ok\n"}
+{"t": 27.486, "type": "tool_output", "id": "toolu_014W3EK6pKoUqoY6Eh2Stcyc", "text": "test_11 ... ok\n"}
+{"t": 29.993, "type": "tool_output", "id": "toolu_014W3EK6pKoUqoY6Eh2Stcyc", "text": "test_12 ... ok\n"}
+{"t": 32.5, "type": "tool_output", "id": "toolu_014W3EK6pKoUqoY6Eh2Stcyc", "text": "12 passed\n"}
+{"t": 32.501, "type": "tool_output", "id": "toolu_014W3EK6pKoUqoY6Eh2Stcyc", "text": "exit code: 0\n"}
+{"t": 32.501, "type": "tool_done", "id": "toolu_014W3EK6pKoUqoY6Eh2Stcyc", "status": "done", "ok": true, "elapsed": 30.27, "content": "test_1 ... ok\ntest_2 ... ok\ntest_3 ... ok\ntest_4 ... ok\ntest_5 ... ok\ntest_6 ... ok\ntest_7 ... ok\ntest_8 ... ok\ntest_9 ... ok\ntest_10 ... ok\ntest_11 ... ok\ntest_12 ... ok\n12 passed\nexit code: 0", "attached": true}
+{"t": 32.501, "type": "decision", "name": "move", "moment": "step 2: its tool calls have returned", "action": "auto", "choice": null, "probabilities": {}, "fallback": true, "latency_ms": 0.0, "error": null, "subject": null}
+{"t": 32.501, "type": "s2_start", "id": "e88cdbe391bb", "kind": "auto"}
+{"t": 33.117, "type": "s2_reasoning", "id": "e88cdbe391bb", "kind": "auto", "text": ""}
+{"t": 33.117, "type": "s2_text", "id": "e88cdbe391bb", "kind": "auto", "text": "The"}
+{"t": 33.225, "type": "s2_text", "id": "e88cdbe391bb", "kind": "auto", "text": " run has"}
+{"t": 33.225, "type": "s2_text", "id": "e88cdbe391bb", "kind": "auto", "text": " finished. `"}
+{"t": 33.225, "type": "s2_text", "id": "e88cdbe391bb", "kind": "auto", "text": "./slow_tests.s"}
+{"t": 33.225, "type": "s2_text", "id": "e88cdbe391bb", "kind": "auto", "text": "h` pass"}
+{"t": 33.225, "type": "s2_text", "id": "e88cdbe391bb", "kind": "auto", "text": "ed:"}
+{"t": 33.238, "type": "s2_text", "id": "e88cdbe391bb", "kind": "auto", "text": " all 12 tests print"}
+{"t": 33.258, "type": "s2_text", "id": "e88cdbe391bb", "kind": "auto", "text": "ed `"}
+{"t": 33.278, "type": "s2_text", "id": "e88cdbe391bb", "kind": "auto", "text": "ok`, the"}
+{"t": 33.3, "type": "s2_text", "id": "e88cdbe391bb", "kind": "auto", "text": " script printed `12 passed"}
+{"t": 33.399, "type": "s2_text", "id": "e88cdbe391bb", "kind": "auto", "text": "`, and it"}
+{"t": 33.399, "type": "s2_text", "id": "e88cdbe391bb", "kind": "auto", "text": " exited with code 0."}
+{"t": 33.399, "type": "s2_text", "id": "e88cdbe391bb", "kind": "auto", "text": " It took about 30 secon"}
+{"t": 33.399, "type": "s2_text", "id": "e88cdbe391bb", "kind": "auto", "text": "ds, since the"}
+{"t": 33.403, "type": "s2_text", "id": "e88cdbe391bb", "kind": "auto", "text": " script sleeps 2."}
+{"t": 33.422, "type": "s2_text", "id": "e88cdbe391bb", "kind": "auto", "text": "5s after each test."}
+{"t": 33.428, "type": "s2_done", "id": "e88cdbe391bb", "kind": "auto", "text": "The run has finished. `./slow_tests.sh` passed: all 12 tests printed `ok`, the script printed `12 passed`, and it exited with code 0. It took about 30 seconds, since the script sleeps 2.5s after each test.", "calls": [], "error": null, "usage": {"input_tokens": 1720, "output_tokens": 112, "cache_read_tokens": 1358, "cache_write_tokens": 358, "reasoning_tokens": 0, "cost_usd": 0.00011473000000000001}}
+{"t": 33.428, "type": "agent", "kind": "auto", "text": "The run has finished. `./slow_tests.sh` passed: all 12 tests printed `ok`, the script printed `12 passed`, and it exited with code 0. It took about 30 seconds, since the script sleeps 2.5s after each test."}
+{"t": 33.428, "type": "decision", "name": "move", "moment": "step 3: the agent has just written to the user", "action": "done", "choice": null, "probabilities": {}, "fallback": true, "latency_ms": 0.0, "error": null, "subject": null}
+{"t": 33.428, "type": "finished", "stopped": false, "steps": 3, "elapsed": 33.43, "s2_calls": 3, "s2_input_tokens": 4205, "s2_output_tokens": 388, "s2_cache_read_tokens": 2479, "s2_cost_usd": 0.00043, "s1_asks": 0, "s1_failed": 0, "s1_ms": 0, "s1_input_tokens": 0, "moves": {"auto": 3}}

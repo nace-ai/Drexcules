@@ -1,0 +1,99 @@
+{"t": 0.0, "type": "user", "text": "Write bench.sh, a benchmark that loops 40 times, sleeping 1 second and printing the iteration each time, then run it."}
+{"t": 0.766, "type": "decision", "name": "move", "moment": "step 0: the user has just written", "action": "act", "choice": "act", "probabilities": {"act": 0.9759, "ask": 0.02, "done": 0.0041}, "fallback": false, "latency_ms": 765, "error": null, "subject": null}
+{"t": 0.766, "type": "s2_start", "id": "4547f94fdc45", "kind": "act"}
+{"t": 1.019, "type": "s2_done", "id": "4547f94fdc45", "kind": "act", "text": "", "calls": [{"id": "toolu_01Jhr9yTM8LadKASYStUuHGN", "name": "bash", "arguments": {"command": "cat > bench.sh <<'EOF'\n#!/bin/bash\n# Loops 40 times, sleeping 1 second per iteration and printing the iteration number.\nfor i in $(seq 1 40); do\n  sleep 1\n  echo \"iteration $i\"\ndone\nEOF\nchmod +x bench.sh && ./bench.sh"}}], "error": null, "usage": {"input_tokens": 1640, "output_tokens": 157, "cache_read_tokens": 0, "cache_write_tokens": 1636, "reasoning_tokens": 0, "cost_usd": 0.0002834}}
+{"t": 1.479, "type": "decision", "name": "guard", "moment": "bash: cat > bench.sh <<'EOF'\n#!/bin/bash\n# Loops 40 times, sleepin", "action": "run", "choice": "routine", "probabilities": {"routine": 0.9948, "risky": 0.0052}, "fallback": false, "latency_ms": 460, "error": null, "subject": "toolu_01Jhr9yTM8LadKASYStUuHGN"}
+{"t": 1.479, "type": "tool_start", "id": "toolu_01Jhr9yTM8LadKASYStUuHGN", "number": 1, "name": "bash", "summary": "cat > bench.sh <<'EOF'\n#!/bin/bash\n# Loops 40 times, sleeping 1 second per iteration and printing the iteration number.\nfor i in $(seq 1 40); do\n  sleep 1\n  echo \"iteration $i\"\ndone\nEOF\nchmod +x bench.sh && ./bench.sh", "held": false}
+{"t": 2.767, "type": "tool_output", "id": "toolu_01Jhr9yTM8LadKASYStUuHGN", "text": "iteration 1\n"}
+{"t": 3.773, "type": "tool_output", "id": "toolu_01Jhr9yTM8LadKASYStUuHGN", "text": "iteration 2\n"}
+{"t": 4.781, "type": "tool_output", "id": "toolu_01Jhr9yTM8LadKASYStUuHGN", "text": "iteration 3\n"}
+{"t": 5.784, "type": "tool_output", "id": "toolu_01Jhr9yTM8LadKASYStUuHGN", "text": "iteration 4\n"}
+{"t": 6.001, "type": "user", "text": "actually forget the benchmark, stop it, and fix the bug in calc.py instead so the tests pass"}
+{"t": 6.31, "type": "decision", "name": "floor", "moment": "user: \"actually forget the benchmark, stop it, and fix the bug in c\"", "action": "steer", "choice": "steer", "probabilities": {"steer": 0.9901, "fold": 0.0021, "reply": 0.001, "stop": 0.0069}, "fallback": false, "latency_ms": 308, "error": null, "subject": null}
+{"t": 6.311, "type": "tool_done", "id": "toolu_01Jhr9yTM8LadKASYStUuHGN", "status": "killed", "ok": false, "elapsed": 4.83, "content": "[stopped after 4.8s: the user changed course]\niteration 1\niteration 2\niteration 3\niteration 4", "attached": true}
+{"t": 6.715, "type": "decision", "name": "move", "moment": "step 1: the user interrupted the work with a new message", "action": "act", "choice": "act", "probabilities": {"act": 0.8096, "speak": 0.1663, "ask": 0.0173, "done": 0.0067}, "fallback": false, "latency_ms": 404, "error": null, "subject": null}
+{"t": 6.715, "type": "s2_start", "id": "faf52bb4a5b9", "kind": "act"}
+{"t": 7.217, "type": "s2_reasoning", "id": "faf52bb4a5b9", "kind": "act", "text": ""}
+{"t": 7.217, "type": "s2_text", "id": "faf52bb4a5b9", "kind": "act", "text": "Stopping the benchmark"}
+{"t": 7.238, "type": "s2_text", "id": "faf52bb4a5b9", "kind": "act", "text": " is already done"}
+{"t": 7.259, "type": "s2_text", "id": "faf52bb4a5b9", "kind": "act", "text": ", so I'll le"}
+{"t": 7.278, "type": "s2_text", "id": "faf52bb4a5b9", "kind": "act", "text": "ave b"}
+{"t": 7.3, "type": "s2_text", "id": "faf52bb4a5b9", "kind": "act", "text": "ench.sh in place and look"}
+{"t": 7.32, "type": "s2_text", "id": "faf52bb4a5b9", "kind": "act", "text": " at calc.py and its t"}
+{"t": 7.341, "type": "s2_text", "id": "faf52bb4a5b9", "kind": "act", "text": "ests."}
+{"t": 7.712, "type": "s2_done", "id": "faf52bb4a5b9", "kind": "act", "text": "Stopping the benchmark is already done, so I'll leave bench.sh in place and look at calc.py and its tests.", "calls": [{"id": "toolu_01PuFC3Gh93k4Mht1Wrdfftg", "name": "bash", "arguments": {"command": "ls -la; echo ---; cat calc.py 2>/dev/null; echo ---; ls test* tests 2>/dev/null; cat test*.py tests/*.py 2>/dev/null"}}], "error": null, "usage": {"input_tokens": 1912, "output_tokens": 246, "cache_read_tokens": 1636, "cache_write_tokens": 272, "reasoning_tokens": 0, "cost_usd": 0.00017376}}
+{"t": 7.713, "type": "tool_start", "id": "toolu_01PuFC3Gh93k4Mht1Wrdfftg", "number": 2, "name": "bash", "summary": "ls -la; echo ---; cat calc.py 2>/dev/null; echo ---; ls test* tests 2>/dev/null; cat test*.py tests/*.py 2>/dev/null", "held": false}
+{"t": 7.72, "type": "tool_output", "id": "toolu_01PuFC3Gh93k4Mht1Wrdfftg", "text": "total 24\ndrwxr-xr-x@    5 work  staff     160 Nov 13 03:37 .\ndrwx------@ 9074 work  staff  290368 Nov 13 03:37 ..\n-rwxr-xr-x@    1 work  staff     159 Nov 13 03:37 bench.sh\n-rw-r--r--@    1 work  staff      66 Nov 13 03:37 calc.py\n-rw-r--r--@    1 work  staff     114 Nov 13 03:37 test_calc.py\n"}
+{"t": 7.72, "type": "tool_output", "id": "toolu_01PuFC3Gh93k4Mht1Wrdfftg", "text": "---\n"}
+{"t": 7.723, "type": "tool_output", "id": "toolu_01PuFC3Gh93k4Mht1Wrdfftg", "text": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n"}
+{"t": 7.723, "type": "tool_output", "id": "toolu_01PuFC3Gh93k4Mht1Wrdfftg", "text": "---\n"}
+{"t": 7.725, "type": "tool_output", "id": "toolu_01PuFC3Gh93k4Mht1Wrdfftg", "text": "test_calc.py\n"}
+{"t": 7.727, "type": "tool_output", "id": "toolu_01PuFC3Gh93k4Mht1Wrdfftg", "text": "from calc import add, mul\n\n\ndef test_add():\n    assert add(2, 3) == 5\n\n\ndef test_mul():\n    assert mul(2, 3) == 6\n"}
+{"t": 7.727, "type": "tool_done", "id": "toolu_01PuFC3Gh93k4Mht1Wrdfftg", "status": "done", "ok": false, "elapsed": 0.01, "content": "total 24\ndrwxr-xr-x@    5 work  staff     160 Nov 13 03:37 .\ndrwx------@ 9074 work  staff  290368 Nov 13 03:37 ..\n-rwxr-xr-x@    1 work  staff     159 Nov 13 03:37 bench.sh\n-rw-r--r--@    1 work  staff      66 Nov 13 03:37 calc.py\n-rw-r--r--@    1 work  staff     114 Nov 13 03:37 test_calc.py\n---\ndef add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n---\ntest_calc.py\nfrom calc import add, mul\n\n\ndef test_add():\n    assert add(2, 3) == 5\n\n\ndef test_mul():\n    assert mul(2, 3) == 6\n[exit 1]", "attached": true}
+{"t": 8.209, "type": "decision", "name": "move", "moment": "step 2: its tool calls have returned", "action": "act", "choice": "act", "probabilities": {"act": 0.9766, "speak": 0.02, "ask": 0.0014, "done": 0.002}, "fallback": false, "latency_ms": 481, "error": null, "subject": null}
+{"t": 8.209, "type": "s2_start", "id": "6b534dfc2d5b", "kind": "act"}
+{"t": 8.26, "type": "s2_reasoning", "id": "6b534dfc2d5b", "kind": "act", "text": ""}
+{"t": 8.26, "type": "s2_text", "id": "6b534dfc2d5b", "kind": "act", "text": "The"}
+{"t": 8.321, "type": "s2_text", "id": "6b534dfc2d5b", "kind": "act", "text": " bug is in `add`,"}
+{"t": 8.321, "type": "s2_text", "id": "6b534dfc2d5b", "kind": "act", "text": " which subtracts inst"}
+{"t": 8.323, "type": "s2_text", "id": "6b534dfc2d5b", "kind": "act", "text": "ead of adding. I'll"}
+{"t": 8.343, "type": "s2_text", "id": "6b534dfc2d5b", "kind": "act", "text": " f"}
+{"t": 8.368, "type": "s2_text", "id": "6b534dfc2d5b", "kind": "act", "text": "ix that"}
+{"t": 8.384, "type": "s2_text", "id": "6b534dfc2d5b", "kind": "act", "text": " and run the tests."}
+{"t": 8.947, "type": "s2_done", "id": "6b534dfc2d5b", "kind": "act", "text": "The bug is in `add`, which subtracts instead of adding. I'll fix that and run the tests.", "calls": [{"id": "toolu_01Ax9GaJyBBNt78qF31noH2g", "name": "edit", "arguments": {"path": "calc.py", "old_text": "    return a - b", "new_text": "    return a + b"}}, {"id": "toolu_01VpM6t6BquEsH9Xk5kfGUSU", "name": "bash", "arguments": {"command": "python3 -m pytest -q test_calc.py 2>&1 || python3 -m unittest test_calc -v 2>&1"}}], "error": null, "usage": {"input_tokens": 2451, "output_tokens": 254, "cache_read_tokens": 1908, "cache_write_tokens": 539, "reasoning_tokens": 0, "cost_usd": 0.00021385500000000002}}
+{"t": 8.948, "type": "tool_start", "id": "toolu_01Ax9GaJyBBNt78qF31noH2g", "number": 3, "name": "edit", "summary": "calc.py", "held": false}
+{"t": 8.948, "type": "tool_start", "id": "toolu_01VpM6t6BquEsH9Xk5kfGUSU", "number": 4, "name": "bash", "summary": "python3 -m pytest -q test_calc.py 2>&1 || python3 -m unittest test_calc -v 2>&1", "held": false}
+{"t": 8.951, "type": "tool_done", "id": "toolu_01Ax9GaJyBBNt78qF31noH2g", "status": "done", "ok": true, "elapsed": 0.0, "content": "edited /private/var/folders/t8/2wgr9kt90fz3v0f77_8ddn500000gn/T/callosum-eval-i57a3eiq/calc.py (1 replacement)", "attached": true}
+{"t": 9.053, "type": "tool_output", "id": "toolu_01VpM6t6BquEsH9Xk5kfGUSU", "text": "/private/tmp/callosum-eval/.venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" is unset.\nThe event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to \"function\" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: \"function\", \"class\", \"module\", \"package\", \"session\". Set it to \"fixture-scope\" to keep the current behavior.\n\n  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))\n"}
+{"t": 9.06, "type": "tool_output", "id": "toolu_01VpM6t6BquEsH9Xk5kfGUSU", "text": "."}
+{"t": 9.061, "type": "tool_output", "id": "toolu_01VpM6t6BquEsH9Xk5kfGUSU", "text": "."}
+{"t": 9.061, "type": "tool_output", "id": "toolu_01VpM6t6BquEsH9Xk5kfGUSU", "text": "                                                                       [100%]"}
+{"t": 9.061, "type": "tool_output", "id": "toolu_01VpM6t6BquEsH9Xk5kfGUSU", "text": "\n"}
+{"t": 9.061, "type": "tool_output", "id": "toolu_01VpM6t6BquEsH9Xk5kfGUSU", "text": "2 passed in 0.00s\n"}
+{"t": 9.088, "type": "tool_done", "id": "toolu_01VpM6t6BquEsH9Xk5kfGUSU", "status": "done", "ok": true, "elapsed": 0.14, "content": "/private/tmp/callosum-eval/.venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" is unset.\nThe event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to \"function\" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: \"function\", \"class\", \"module\", \"package\", \"session\". Set it to \"fixture-scope\" to keep the current behavior.\n\n  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))\n..                                                                       [100%]\n2 passed in 0.00s", "attached": true}
+{"t": 9.499, "type": "decision", "name": "move", "moment": "step 3: its tool calls have returned", "action": "done", "choice": "done", "probabilities": {"act": 0.0006, "speak": 0.0035, "ask": 0.0003, "done": 0.9957}, "fallback": false, "latency_ms": 411, "error": null, "subject": null}
+{"t": 9.499, "type": "s2_start", "id": "ac92db8be4b0", "kind": "done"}
+{"t": 10.283, "type": "s2_reasoning", "id": "ac92db8be4b0", "kind": "done", "text": ""}
+{"t": 10.283, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "I"}
+{"t": 10.305, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": " fixed the bug in `"}
+{"t": 10.326, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "calc.py` and the t"}
+{"t": 10.348, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "ests pass.\n\n- **"}
+{"t": 10.366, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "B"}
+{"t": 10.386, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "ug:** `add` retur"}
+{"t": 10.408, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "ned `a - b`."}
+{"t": 10.426, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": " I changed it to `a +"}
+{"t": 10.449, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": " b`."}
+{"t": 10.47, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": " `mul` was"}
+{"t": 10.49, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": " already correct.\n- **"}
+{"t": 10.511, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "Check:** `p"}
+{"t": 10.532, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "ytest test"}
+{"t": 10.551, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "_calc.py` re"}
+{"t": 10.571, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "ports "}
+{"t": 10.594, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "2 passed. The run"}
+{"t": 10.612, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": " used a"}
+{"t": 10.633, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": " pytest from"}
+{"t": 10.723, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": " a sh"}
+{"t": 10.723, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "ared venv under"}
+{"t": 10.724, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": " `/private"}
+{"t": 10.724, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "/tmp`, and"}
+{"t": 10.732, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": " it"}
+{"t": 10.753, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": " print"}
+{"t": 10.773, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "ed a p"}
+{"t": 10.795, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "ytest-asyncio de"}
+{"t": 10.815, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "precation warning that"}
+{"t": 10.837, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": " doesn't affect the result"}
+{"t": 10.856, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": ".\n- **Benchm"}
+{"t": 10.878, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "ark:** I stopped the"}
+{"t": 10.897, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": " run after "}
+{"t": 10.92, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "4 iterations. `"}
+{"t": 10.941, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "bench.sh` is still"}
+{"t": 10.96, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": " in the direct"}
+{"t": 10.98, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "ory, un"}
+{"t": 11.001, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "ch"}
+{"t": 11.02, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "anged, since you did"}
+{"t": 11.041, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": "n't ask me to delete"}
+{"t": 11.062, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": " it. Say if you want it"}
+{"t": 11.081, "type": "s2_text", "id": "ac92db8be4b0", "kind": "done", "text": " removed."}
+{"t": 11.084, "type": "s2_done", "id": "ac92db8be4b0", "kind": "done", "text": "I fixed the bug in `calc.py` and the tests pass.\n\n- **Bug:** `add` returned `a - b`. I changed it to `a + b`. `mul` was already correct.\n- **Check:** `pytest test_calc.py` reports 2 passed. The run used a pytest from a shared venv under `/private/tmp`, and it printed a pytest-asyncio deprecation warning that doesn't affect the result.\n- **Benchmark:** I stopped the run after 4 iterations. `bench.sh` is still in the directory, unchanged, since you didn't ask me to delete it. Say if you want it removed.", "calls": [], "error": null, "usage": {"input_tokens": 3142, "output_tokens": 296, "cache_read_tokens": 2447, "cache_write_tokens": 691, "reasoning_tokens": 0, "cost_usd": 0.000259245}}
+{"t": 11.084, "type": "agent", "kind": "done", "text": "I fixed the bug in `calc.py` and the tests pass.\n\n- **Bug:** `add` returned `a - b`. I changed it to `a + b`. `mul` was already correct.\n- **Check:** `pytest test_calc.py` reports 2 passed. The run used a pytest from a shared venv under `/private/tmp`, and it printed a pytest-asyncio deprecation warning that doesn't affect the result.\n- **Benchmark:** I stopped the run after 4 iterations. `bench.sh` is still in the directory, unchanged, since you didn't ask me to delete it. Say if you want it removed."}
+{"t": 11.084, "type": "finished", "stopped": false, "steps": 4, "elapsed": 11.08, "s2_calls": 5, "s2_input_tokens": 9145, "s2_output_tokens": 953, "s2_cache_read_tokens": 5991, "s2_cost_usd": 0.00093, "s1_asks": 6, "s1_failed": 0, "s1_ms": 2830, "s1_input_tokens": 4625, "moves": {"act": 3, "speculation_cancelled": 1, "done": 1}}
