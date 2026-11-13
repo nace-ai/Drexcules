@@ -1,0 +1,610 @@
+"""The runtime: an event loop whose decisions belong to System 1.
+
+There are no turns. Events arrive (the user wrote, System 2 finished writing, a tool ended, a command has run for a
+while) and at each one System 1 is asked a typed question; a threshold policy turns its probabilities into an action:
+start a System 2 generation of some kind, run a call, wait, detach or kill a command, answer the user on the side,
+stop. System 2 only ever generates what it is asked for.
+
+Everything that changes the runtime's state happens in one task (`_loop`), one event at a time. Generations, tools and
+timers run as tasks of their own and post events back, so nothing needs a lock.
+
+System 2's thread stays a valid, append-only conversation for any provider: every assistant message with tool calls
+is followed by a result for each call (a placeholder for a detached one), and every request ends with a user message
+that carries what happened since (user messages, notes) and System 1's cue.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import time
+import traceback
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from callosum import prompts
+from callosum.decisions import FLOOR, WATCH, Decision, question, threshold_choice
+from callosum.ids import new_id
+from callosum.llm.messages import AssistantMessage, Message, SystemMessage, ToolResult, ToolResultMessage, UserMessage
+from callosum.state import Timeline, ago
+from callosum.system1.client import System1
+from callosum.system2 import System2
+from callosum.tools import READ_ONLY, SPECS, Job, Toolbox, summary
+
+# A bash command that only looks: no redirection, no chaining, no substitution, and a reading program first.
+SAFE_COMMAND = re.compile(
+    r"^\s*(ls|cat|head|tail|wc|grep|rg|find|pwd|echo|which|file|stat|tree|du|df|env|date|uname|"
+    r"git (status|diff|log|show|branch|blame|grep|ls-files|rev-parse))\b[^;&|<>`$]*$"
+)
+
+
+@dataclass
+class Settings:
+    threshold: float = 0.5  # how sure System 1 must be to decide; above 1 it never does (the classic loop)
+    guard_threshold: float = 0.7  # P(risky) at which a call is held
+    max_steps: int = 120  # System 2 work steps per request
+    first_watch_s: float = 8.0
+    max_watch_s: float = 60.0
+
+    @property
+    def classic(self) -> bool:
+        return self.threshold > 1
+
+
+@dataclass
+class _UserSaid:
+    text: str
+
+
+@dataclass
+class _GenDone:
+    id: str
+    kind: str
+    message: AssistantMessage
+
+
+@dataclass
+class _SideDone:
+    id: str
+    kind: str
+    text: str
+    message: AssistantMessage
+
+
+@dataclass
+class _ToolDone:
+    job: Job
+
+
+@dataclass
+class _WatchDue:
+    job: Job
+
+
+@dataclass
+class _Stop:
+    why: str
+
+
+class Runtime:
+    def __init__(
+        self,
+        s1: System1,
+        s2: System2,
+        cwd: Path,
+        settings: Settings | None = None,
+        emit: Callable[[dict], None] | None = None,
+        journal: Path | None = None,
+    ) -> None:
+        self.s1, self.s2, self.cwd = s1, s2, cwd
+        self.settings = settings or Settings()
+        self._emit = emit
+        self.journal = journal.open("a") if journal else None
+        self.thread: list[Message] = [SystemMessage(content=prompts.system_prompt(cwd))]
+        self.inbox: list[str] = []
+        self.timeline = Timeline()
+        self.toolbox = Toolbox(cwd, on_output=self._on_output)
+        self.jobs: dict[str, Job] = {}
+        self.batch: list[Job] = []
+        self.gen: tuple[str, str, asyncio.Task] | None = None
+        self.sides: dict[str, asyncio.Task] = {}
+        self.phase = "idle"  # idle | working | waiting | asking
+        self.queue: asyncio.Queue = asyncio.Queue()
+        self.idle = asyncio.Event()
+        self.idle.set()
+        self.steps = 0
+        self.text_only: str | None = None  # the kind of the latest work step when it wrote text only, nothing since
+        self.text_only_streak = 0
+        self.just_spoke = False  # the latest thing the agent did was talk to the user
+        self.request_at = time.monotonic()
+        self.last_said: float | None = None
+        self.decisions: list[Decision] = []
+        self.counts: dict[str, int] = {}
+        self._reported: set[str] = set()
+        self._task: asyncio.Task | None = None
+
+    # ------------------------------------------------------------------ public
+    def start(self) -> None:
+        self._task = asyncio.get_running_loop().create_task(self._loop())
+
+    def say(self, text: str) -> None:
+        if text.strip():
+            self.idle.clear()
+            self.queue.put_nowait(_UserSaid(text.strip()))
+
+    def interrupt(self, why: str = "the user pressed stop") -> None:
+        self.queue.put_nowait(_Stop(why))
+
+    async def wait_idle(self) -> None:
+        while True:
+            await self.idle.wait()
+            await asyncio.sleep(0.05)
+            if self.idle.is_set() and self.queue.empty():
+                return
+
+    async def close(self) -> None:
+        await self._halt("the session closed", everything=True)
+        if self._task:
+            self._task.cancel()
+        if self.journal:
+            self.journal.write(json.dumps({"type": "thread", "messages": [m.model_dump() for m in self.thread]}) + "\n")
+            self.journal.close()
+            self.journal = None
+
+    @property
+    def busy(self) -> bool:
+        return self.gen is not None or bool(self.batch)
+
+    def stats(self) -> dict:
+        u, s1 = self.s2.usage, self.s1.usage
+        return {
+            "s2_calls": self.s2.calls,
+            "s2_input_tokens": u.input_tokens,
+            "s2_output_tokens": u.output_tokens,
+            "s2_cache_read_tokens": u.cache_read_tokens,
+            "s2_cost_usd": round(u.cost_usd, 5),
+            "s1_asks": s1.asks,
+            "s1_failed": s1.failed,
+            "s1_ms": round(s1.total_ms),
+            "s1_input_tokens": s1.input_tokens,
+            "moves": dict(self.counts),
+        }
+
+    # ------------------------------------------------------------------ plumbing
+    def emit(self, event: dict) -> None:
+        event = {"t": round(time.monotonic() - self.timeline.start, 3), **event}
+        if self.journal:
+            self.journal.write(json.dumps(event, default=str) + "\n")
+            self.journal.flush()
+        if self._emit:
+            self._emit(event)
+
+    def _on_output(self, job: Job, text: str) -> None:
+        self.emit({"type": "tool_output", "id": job.call.id, "text": text})
+
+    def _spawn(self, coro) -> asyncio.Task:
+        return asyncio.get_running_loop().create_task(coro)
+
+    async def _loop(self) -> None:
+        while True:
+            event = await self.queue.get()
+            try:
+                await self._handle(event)
+            except Exception as e:  # the session must survive a bug in one handler
+                self.emit({"type": "error", "text": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()})
+                await self._halt("an internal error", everything=False)
+                self._finish(stopped=True)
+
+    async def _handle(self, event: object) -> None:
+        match event:
+            case _UserSaid(text=text):
+                await self._on_user(text)
+            case _GenDone():
+                await self._on_gen_done(event)
+            case _SideDone():
+                self._on_side_done(event)
+            case _ToolDone(job=job):
+                await self._on_tool_done(job)
+            case _WatchDue(job=job):
+                await self._on_watch(job)
+            case _Stop(why=why):
+                if self.phase != "idle" or self.sides:
+                    self.inbox.append(prompts.STOP_NOTE.format(text=f"({why})"))
+                    self.timeline.add("note", f"stopped: {why}")
+                    await self._halt(why, everything=True)
+                    self._finish(stopped=True)
+
+    # ------------------------------------------------------------------ System 1
+    async def _decide(
+        self, name: str, allowed: list[str], fallback: str, now: str, moment: str, subject: str | None = None
+    ) -> Decision:
+        if self.settings.classic:
+            decision = Decision(name, moment, fallback, fallback=True, subject=subject)
+        else:
+            asked = await self.s1.ask(self.timeline.render(now), {name: question(name, allowed)})
+            choice, probs = threshold_choice(asked.answers.get(name), self.settings.threshold)
+            if choice is not None and choice not in allowed:
+                choice = None
+            decision = Decision(
+                name,
+                moment,
+                choice or fallback,
+                choice=max(probs, key=lambda k: probs[k]) if probs else None,
+                probabilities={k: round(v, 4) for k, v in probs.items()},
+                fallback=choice is None,
+                latency_ms=round(asked.latency_ms),
+                error=asked.error,
+                subject=subject,
+            )
+        self.decisions.append(decision)
+        self.emit(decision.event())
+        return decision
+
+    def _heard(self) -> str:
+        if self.last_said is None or self.last_said < self.request_at:
+            return f"The user has heard nothing from the agent since their latest message ({ago(time.monotonic() - self.request_at)} ago)."
+        return f"The user last heard from the agent {ago(time.monotonic() - self.last_said)} ago."
+
+    def _background(self) -> str:
+        running = [j for j in self.jobs.values() if j.status == "running" and not j.attached]
+        return "".join(
+            f"\nBackground job #{j.number} `{summary(j.call)[:200]}` is still running ({ago(j.elapsed)})." for j in running
+        )
+
+    def _latest_output(self) -> str:
+        for m in reversed(self.thread):
+            if isinstance(m, AssistantMessage):
+                calls = "; ".join(f"{c.name}: {summary(c)[:160]}" for c in m.tool_calls)
+                text = m.text.strip()[-2500:] or "(no text)"
+                return f"\nThe agent's latest step wrote: {text}" + (f"\nand called: {calls}" if calls else "")
+        return ""
+
+    # ------------------------------------------------------------------ the user
+    async def _on_user(self, text: str) -> None:
+        self.emit({"type": "user", "text": text})
+        if self.phase in ("idle", "asking"):
+            if self.phase == "idle":
+                self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
+            self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
+            self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
+            self.phase, self.just_spoke = "working", False
+            self.idle.clear()
+            await self._step("the user has just written")
+            return
+        if not self.busy:  # between steps, waiting on background jobs
+            self.timeline.add("user", text, "while the agent waited")
+            self.inbox.append(prompts.FOLD_NOTE.format(text=text))
+            self.phase = "working"
+            await self._step("the user has just written")
+            return
+        doing = "was writing its next step"
+        running = [j for j in self.batch if j.status == "running" and j.attached]
+        if running:
+            doing = "was running " + ", ".join(f"`{summary(j.call)[:120]}` ({ago(j.elapsed)})" for j in running)
+        now = f'While the agent {doing}, the user wrote: "{text}"\n{self._heard()}'
+        decision = await self._decide("floor", list(FLOOR), "fold", now, moment=f'user: "{text[:60]}"')
+        self.timeline.add("user", text, f"written while the agent worked; taken as {decision.action}")
+        match decision.action:
+            case "fold":
+                self.inbox.append(prompts.FOLD_NOTE.format(text=text))
+            case "reply":
+                self._launch_side("reply", text)
+            case "steer":
+                self.inbox.append(prompts.STEER_NOTE.format(text=text))
+                await self._halt("the user changed course")
+                self.phase = "working"
+                await self._step("the user interrupted the work with a new message")
+            case "stop":
+                self.inbox.append(prompts.STOP_NOTE.format(text=text))
+                await self._halt("the user stopped the work", everything=True)
+                self._finish(stopped=True)
+
+    # ------------------------------------------------------------------ moves
+    async def _step(self, why: str) -> None:
+        if self.busy or self.phase not in ("working", "waiting"):
+            return
+        self.phase = "working"
+        if self.steps >= self.settings.max_steps:
+            self.inbox.append("[callosum] The step budget for this request is spent: stop here.")
+            self._launch("done")
+            return
+        if self.text_only_streak >= 2:  # System 2 twice found nothing left to do: its answer stands
+            self._finish()
+            return
+        allowed = ["act", "speak", "ask", "done"]
+        if any(j.status == "running" and not j.attached for j in self.jobs.values()):
+            allowed.insert(3, "wait")
+        if self.just_spoke:
+            allowed.remove("speak")
+        fallback = "done" if self.text_only else "auto"
+        now = (
+            f"The agent's work channel is free: {why}. Steps since the user's latest message: {self.steps}, over "
+            f"{ago(time.monotonic() - self.request_at)}. {self._heard()}{self._background()}{self._latest_output()}"
+        )
+        decision = await self._decide("move", allowed, fallback, now, moment=f"step {self.steps}: {why}")
+        kind = decision.action
+        if kind == "wait":
+            self.phase = "waiting"
+            self.emit({"type": "phase", "phase": "waiting"})
+            return
+        if kind == "done" and self.text_only:
+            self._finish()  # its latest step already answered the user
+            return
+        self._launch(kind)
+
+    def _launch(self, kind: str) -> None:
+        self.counts[kind] = self.counts.get(kind, 0) + 1
+        self.thread.append(UserMessage(content="\n\n".join([*self.inbox, prompts.CUES[kind]])))
+        self.inbox.clear()
+        gen_id = new_id()
+        task = self._spawn(self._generate(gen_id, kind, list(self.thread), prompts.TOOL_CHOICE[kind], _GenDone))
+        self.gen = (gen_id, kind, task)
+        self.emit({"type": "s2_start", "id": gen_id, "kind": kind})
+
+    async def _generate(self, gen_id: str, kind: str, messages: list[Message], choice: str, done, text: str = "") -> None:
+        message = await self.s2.generate(
+            messages,
+            SPECS,
+            choice,
+            on_text=lambda t: self.emit({"type": "s2_text", "id": gen_id, "kind": kind, "text": t}),
+            on_reasoning=lambda t: self.emit({"type": "s2_reasoning", "id": gen_id, "kind": kind, "text": t}),
+        )
+        if done is _GenDone:
+            await self.queue.put(_GenDone(gen_id, kind, message))
+        else:
+            await self.queue.put(_SideDone(gen_id, kind, text, message))
+
+    async def _on_gen_done(self, event: _GenDone) -> None:
+        if self.gen is None or self.gen[0] != event.id:
+            return  # a generation stopped by a steer or a stop
+        self.gen = None
+        msg, kind = event.message, event.kind
+        self.emit(
+            {
+                "type": "s2_done",
+                "id": event.id,
+                "kind": kind,
+                "text": msg.text,
+                "calls": [c.model_dump() for c in msg.tool_calls],
+                "error": msg.error,
+                "usage": msg.usage.model_dump(),
+            }
+        )
+        if msg.error or msg.stop == "error":
+            self.timeline.add("note", f"System 2 failed: {msg.error}")
+            self.emit({"type": "agent", "kind": "error", "text": f"System 2 failed: {msg.error}"})
+            self._finish(stopped=True)
+            return
+        self.thread.append(msg)
+        self.steps += 1
+        for bad in msg.invalid_tool_calls:
+            self.inbox.append(f"[callosum] Your call to {bad.name} had unparsable arguments ({bad.error}); it did not run.")
+        if msg.tool_calls:
+            if msg.text.strip():
+                self.timeline.add("step", msg.text, kind)
+            self.text_only, self.text_only_streak, self.just_spoke = None, 0, False
+            await self._start_batch(msg)
+            return
+        self.timeline.add("say", msg.text or "(nothing)", kind)
+        self.emit({"type": "agent", "kind": kind, "text": msg.text})
+        self.last_said, self.just_spoke = time.monotonic(), True
+        if kind == "ask":
+            self.phase = "asking"
+            self.emit({"type": "phase", "phase": "asking"})
+            self.idle.set()
+            return
+        if kind == "done":
+            self._finish()
+            return
+        if kind in ("act", "auto"):
+            self.text_only, self.text_only_streak = kind, self.text_only_streak + 1
+        else:
+            self.text_only = None
+        await self._step("the agent has just written to the user")
+
+    # ------------------------------------------------------------------ tools
+    def _needs_guard(self, job_call) -> bool:
+        if job_call.name == "bash":
+            return not SAFE_COMMAND.match(str(job_call.arguments.get("command", "")))
+        if job_call.name in ("write", "edit"):
+            path = self.toolbox.path(job_call.arguments.get("path", "")).resolve()
+            return not path.is_relative_to(self.cwd.resolve())
+        return False
+
+    async def _start_batch(self, msg: AssistantMessage) -> None:
+        risky = [c for c in msg.tool_calls if self._needs_guard(c)]
+        held: dict[str, float] = {}
+        if risky:
+            questions = {f"call_{i}": question("guard", call=f"{c.name}: {summary(c)[:1500]}") for i, c in enumerate(risky)}
+            now = "The agent is about to run:\n" + "\n".join(f"- {c.name}: {summary(c)[:1500]}" for c in risky)
+            asked = await self.s1.ask(self.timeline.render(now), questions)
+            for i, c in enumerate(risky):
+                answer = asked.answers.get(f"call_{i}")
+                probs = dict(getattr(answer, "probabilities", {}) or {})
+                p = probs.get("risky", 0.0)
+                hold = p >= self.settings.guard_threshold
+                if hold:
+                    held[c.id] = p
+                d = Decision(
+                    "guard",
+                    f"{c.name}: {summary(c)[:60]}",
+                    "hold" if hold else "run",
+                    choice=getattr(answer, "choice", None),
+                    probabilities={k: round(v, 4) for k, v in probs.items()},
+                    fallback=answer is None,
+                    latency_ms=round(asked.latency_ms),
+                    error=asked.error,
+                    subject=c.id,
+                )
+                self.decisions.append(d)
+                self.emit(d.event())
+        previous: Job | None = None
+        for call in msg.tool_calls:
+            if call.id in held:
+                job = Job(call=call, number=0)
+                job.finish(
+                    "refused",
+                    ToolResult(call_id=call.id, tool_name=call.name, status="refused",
+                               content=prompts.REFUSED_RESULT.format(p=held[call.id])),
+                )
+            else:
+                job = self.toolbox.start(call, None if call.name in READ_ONLY else previous, self._job_done)
+                if call.name not in READ_ONLY:
+                    previous = job
+                if call.name == "bash":
+                    self._watch_in(job, self.settings.first_watch_s)
+            self.jobs[call.id] = job
+            self.batch.append(job)
+            self.timeline.add("call", summary(call), f"#{job.number} {call.name}" if job.number else f"held {call.name}")
+            self.emit({"type": "tool_start", "id": call.id, "number": job.number, "name": call.name,
+                       "summary": summary(call), "held": call.id in held})
+            if call.id in held:
+                self._tool_done_event(job)
+        await self._flush(step=True)
+
+    def _job_done(self, job: Job) -> None:
+        self.queue.put_nowait(_ToolDone(job))
+
+    def _watch_in(self, job: Job, delay: float) -> None:
+        job.next_watch_s = delay
+        asyncio.get_running_loop().call_later(delay, lambda: self.queue.put_nowait(_WatchDue(job)))
+
+    def _tool_done_event(self, job: Job) -> None:
+        """Report a call's end once, to the UI and to System 1's timeline."""
+        r = job.result
+        if r is None or job.call.id in self._reported:
+            return
+        self._reported.add(job.call.id)
+        self.emit({"type": "tool_done", "id": job.call.id, "status": job.status, "ok": r.status == "ok",
+                   "elapsed": round(job.elapsed, 2), "content": r.content[-4000:], "attached": job.attached})
+        verb = {"done": "ended", "killed": "was stopped", "refused": "was held"}[job.status]
+        self.timeline.add("result", r.content, f"#{job.number} {verb} ({r.status}) after {ago(job.elapsed)}, "
+                          f"{len(r.content):,} chars")
+
+    async def _on_tool_done(self, job: Job) -> None:
+        if job.status != "done":
+            return
+        self._tool_done_event(job)
+        if job.attached:
+            await self._flush(step=True)
+            return
+        r = job.result
+        assert r is not None
+        self.inbox.append(prompts.JOB_ENDED_NOTE.format(number=job.number, command=summary(job.call)[:200],
+                                                        elapsed=ago(job.elapsed), content=r.content))
+        if self.phase == "waiting":
+            await self._step(f"background job #{job.number} has just ended")
+
+    async def _flush(self, step: bool) -> None:
+        """Once no attached call of the batch is running, its results join the thread, and the next move is due."""
+        if not self.batch or any(j.status == "running" and j.attached for j in self.batch):
+            return
+        for job in self.batch:
+            if job.attached:
+                self._tool_done_event(job)  # its own event may still be queued; System 1 must see the result now
+            if job.attached and job.result is not None:
+                result = job.result
+            else:
+                result = ToolResult(call_id=job.call.id, tool_name=job.call.name, status="ok",
+                                    content=prompts.DETACHED_RESULT.format(number=job.number))
+            self.thread.append(ToolResultMessage(result=result))
+        self.batch = []
+        if step:
+            await self._step("its tool calls have returned")
+
+    async def _on_watch(self, job: Job) -> None:
+        if job.status != "running" or not job.attached or job not in self.batch:
+            return
+        if job.proc is None:  # still queued behind an earlier call of its batch
+            self._watch_in(job, job.next_watch_s)
+            return
+        tail = job.tail(1200).strip() or "(no output yet)"
+        now = (f"Command #{job.number} `{summary(job.call)[:600]}` has been running for {ago(job.elapsed)}; the "
+               f"agent is waiting for it. Its latest output:\n{tail}\n{self._heard()}")
+        allowed = list(WATCH) if self.last_said is None or time.monotonic() - self.last_said > 30 else ["wait", "background", "kill"]
+        d = await self._decide("watch", allowed, "wait", now, moment=f"#{job.number} running {ago(job.elapsed)}",
+                               subject=job.call.id)
+        if job.status != "running":
+            return
+        match d.action:
+            case "wait" | "update":
+                if d.action == "update" and not self.sides:
+                    self._launch_side("update", summary(job.call), job)
+                self._watch_in(job, min(job.next_watch_s * 2, self.settings.max_watch_s))
+            case "background":
+                job.attached = False
+                job.settled.set()
+                self.timeline.add("note", f"System 1 moved command #{job.number} to the background")
+                self.emit({"type": "tool_detached", "id": job.call.id, "number": job.number})
+                await self._flush(step=True)
+            case "kill":
+                await job.kill("System 1 stopped it: it looked stuck or wrong")
+                self._tool_done_event(job)
+                await self._flush(step=True)
+
+    # ------------------------------------------------------------------ the side channel
+    def _fork(self) -> list[Message]:
+        messages = list(self.thread)
+        for job in self.batch:
+            content = job.result.content if (job.result and job.attached) else "[still running]"
+            messages.append(ToolResultMessage(result=ToolResult(call_id=job.call.id, tool_name=job.call.name,
+                                                                status="ok", content=content)))
+        return messages
+
+    def _launch_side(self, kind: str, text: str, job: Job | None = None) -> None:
+        if kind == "reply":
+            cue = prompts.REPLY_CUE.format(text=text)
+        else:
+            assert job is not None
+            cue = prompts.UPDATE_CUE.format(command=summary(job.call)[:200], elapsed=ago(job.elapsed))
+        messages = [*self._fork(), UserMessage(content="\n\n".join([*self.inbox, cue]))]
+        side_id = new_id()
+        self.counts[kind] = self.counts.get(kind, 0) + 1
+        self.sides[side_id] = self._spawn(self._generate(side_id, kind, messages, "none", _SideDone, text))
+        self.emit({"type": "s2_start", "id": side_id, "kind": kind})
+
+    def _on_side_done(self, event: _SideDone) -> None:
+        if self.sides.pop(event.id, None) is None:
+            return
+        msg = event.message
+        self.emit({"type": "s2_done", "id": event.id, "kind": event.kind, "text": msg.text, "calls": [],
+                   "error": msg.error, "usage": msg.usage.model_dump()})
+        if msg.error or not msg.text.strip():
+            return
+        self.emit({"type": "agent", "kind": event.kind, "text": msg.text})
+        self.timeline.add("say", msg.text, event.kind)
+        self.last_said = time.monotonic()
+        note = prompts.REPLIED_NOTE if event.kind == "reply" else prompts.UPDATED_NOTE
+        self.inbox.append(note.format(text=event.text, reply=msg.text.strip()))
+
+    # ------------------------------------------------------------------ ending
+    async def _halt(self, why: str, everything: bool = False) -> None:
+        """Stop the work in flight: the generation, the attached calls (their results say why), and with
+        `everything` the background jobs and side replies too."""
+        if self.gen is not None:
+            self.gen[2].cancel()
+            self.emit({"type": "s2_cancelled", "id": self.gen[0]})
+            self.gen = None
+        for job in list(self.jobs.values()):
+            if job.status == "running" and (job.attached or everything):
+                await job.kill(why)
+                if job.attached:
+                    self._tool_done_event(job)
+                else:
+                    self.emit({"type": "tool_done", "id": job.call.id, "status": "killed", "ok": False,
+                               "elapsed": round(job.elapsed, 2), "content": why, "attached": False})
+        if everything:
+            for side_id, task in list(self.sides.items()):
+                task.cancel()
+                self.emit({"type": "s2_cancelled", "id": side_id})
+            self.sides.clear()
+        await self._flush(step=False)
+
+    def _finish(self, stopped: bool = False) -> None:
+        self.phase = "idle"
+        self.text_only, self.text_only_streak = None, 0
+        self.emit({"type": "finished", "stopped": stopped, "steps": self.steps,
+                   "elapsed": round(time.monotonic() - self.request_at, 2), **self.stats()})
+        self.idle.set()

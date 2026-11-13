@@ -1,0 +1,85 @@
+"""System 1 as the runtime uses it: one ask, timed and counted. An ask that fails returns no answers, and the
+decision falls back to what a classic agent loop would do; Callosum degrades, it does not stop."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import time
+from dataclasses import dataclass, field
+
+from pydantic import SecretStr, TypeAdapter
+
+from callosum.system1.protocol import Answer, DecisionBackend, DecisionsApiBackend, Question
+
+CONSOLE_URL = "https://console.nace.ai/v1"
+DEFAULT_MODEL = "drex-latest"
+_answer = TypeAdapter(Answer)
+
+
+@dataclass
+class System1Usage:
+    asks: int = 0
+    failed: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    total_ms: float = 0.0
+    cost_usd: float = 0.0
+
+
+@dataclass
+class Asked:
+    answers: dict[str, Answer]
+    latency_ms: float
+    error: str | None = None
+
+
+@dataclass
+class System1:
+    backend: DecisionBackend
+    timeout_s: float = 8.0
+    retries: int = 1
+    usage: System1Usage = field(default_factory=System1Usage)
+
+    @property
+    def name(self) -> str:
+        return self.backend.name.split(":", 1)[-1]
+
+    async def ask(self, state: str, questions: dict[str, Question]) -> Asked:
+        started = time.monotonic()
+        error = None
+        for attempt in range(self.retries + 1):
+            try:
+                result = await asyncio.wait_for(self.backend.decide(state, questions), self.timeout_s)
+                answers = {k: _answer.validate_python(v) if isinstance(v, dict) else v for k, v in result.answers.items()}
+                ms = (time.monotonic() - started) * 1000
+                self.usage.asks += 1
+                self.usage.input_tokens += result.input_tokens
+                self.usage.output_tokens += result.output_tokens
+                self.usage.cost_usd += result.cost_usd
+                self.usage.total_ms += ms
+                return Asked(answers, ms)
+            except Exception as e:  # any failure is a missing answer; the caller falls back
+                error = f"{type(e).__name__}: {e}"[:300]
+                if attempt < self.retries:
+                    await asyncio.sleep(0.5)
+        self.usage.failed += 1
+        return Asked({}, (time.monotonic() - started) * 1000, error)
+
+
+def from_env(model: str | None = None, env: dict[str, str] | None = None) -> System1:
+    """The console's drex models (`$DREX_API_KEY`, `$DREX_BASE_URL`), or OpenRouter's Decisions API when the model
+    is written `decisions:<model>` (`$OPENROUTER_API_KEY`)."""
+    env = dict(os.environ if env is None else env)
+    model = model or env.get("CALLOSUM_SYSTEM1") or DEFAULT_MODEL
+    if model.startswith("decisions:"):
+        key = env.get("OPENROUTER_API_KEY")
+        if not key:
+            raise SystemExit("System 1 on OpenRouter's Decisions API needs $OPENROUTER_API_KEY")
+        return System1(DecisionsApiBackend("https://openrouter.ai/api/v1", SecretStr(key), [model.split(":", 1)[1]]))
+    key = env.get("DREX_API_KEY") or env.get("NACE_API_KEY")
+    if not key:
+        raise SystemExit("System 1 needs a key for the Nace console in $DREX_API_KEY (or $NACE_API_KEY)")
+    base = env.get("DREX_BASE_URL")
+    url = f"{base.rstrip('/')}/v1" if base else CONSOLE_URL
+    return System1(DecisionsApiBackend(url, SecretStr(key), [model]))

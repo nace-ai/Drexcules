@@ -1,0 +1,85 @@
+"""System 1's view of the session: a timeline the runtime keeps, rendered by code into one text state for every ask.
+The newest entries are shown in full, older ones shorter, the oldest dropped to fit; the user's own words are kept."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+
+FULL_ENTRIES = 24
+FULL_PREVIEW = 900
+SHORT_PREVIEW = 160
+MAX_CHARS = 60_000  # about 15k tokens; drex reads 131k+, but less is faster and as accurate for these choices
+USER_CHARS = 2_000
+
+
+def clock(seconds: float) -> str:
+    seconds = max(int(seconds), 0)
+    return f"{seconds // 60:02d}:{seconds % 60:02d}"
+
+
+def ago(seconds: float) -> str:
+    seconds = int(seconds)
+    return f"{seconds}s" if seconds < 90 else f"{seconds // 60}m{seconds % 60:02d}s"
+
+
+def _clip(text: str, n: int) -> str:
+    text = text.strip()
+    return text if len(text) <= n else f"{text[: n // 3]} … {text[-(n - n // 3) :]}"
+
+
+@dataclass
+class Entry:
+    t: float
+    kind: str  # user | step | call | result | say | note
+    text: str
+    label: str = ""
+
+    def render(self, start: float, full: bool) -> str:
+        at = f"[{clock(self.t - start)}]"
+        n = FULL_PREVIEW if full else SHORT_PREVIEW
+        if self.kind == "user":
+            return f'{at} USER{f" ({self.label})" if self.label else ""}: "{_clip(self.text, USER_CHARS)}"'
+        if self.kind == "step":
+            return f"{at} agent{f' ({self.label})' if self.label else ''}: {_clip(self.text, n) or '(no text)'}"
+        if self.kind == "call":
+            return f"{at}   {self.label}: {_clip(self.text, 400 if full else 160)}"
+        if self.kind == "result":
+            return f"{at}   {self.label}\n{_indent(_clip(self.text, n))}" if self.text.strip() else f"{at}   {self.label}"
+        if self.kind == "say":
+            return f'{at} agent → user ({self.label}): "{_clip(self.text, n)}"'
+        return f"{at} [harness] {_clip(self.text, n)}"
+
+
+def _indent(text: str) -> str:
+    return "\n".join(f"      | {line}" for line in text.splitlines()[:40])
+
+
+@dataclass
+class Timeline:
+    start: float = field(default_factory=time.monotonic)
+    entries: list[Entry] = field(default_factory=list)
+
+    def add(self, kind: str, text: str, label: str = "") -> None:
+        self.entries.append(Entry(time.monotonic(), kind, text, label))
+
+    def render(self, now: str) -> str:
+        users = [e for e in self.entries if e.kind == "user"][-6:]
+        head = "THE USER'S MESSAGES (oldest first)\n" + (
+            "\n".join(f'- "{_clip(e.text, USER_CHARS)}"' for e in users) or "- (none yet)"
+        )
+        lines: list[str] = []
+        size = 0
+        shown = 0
+        for i, entry in enumerate(reversed(self.entries)):
+            text = entry.render(self.start, full=i < FULL_ENTRIES)
+            if size + len(text) > MAX_CHARS:
+                break
+            lines.append(text)
+            size += len(text) + 1
+            shown += 1
+        cut = len(self.entries) - shown
+        work = "\n".join(reversed(lines)) or "(nothing yet)"
+        if cut:
+            work = f"[... {cut} earlier entries not shown ...]\n{work}"
+        return f"{head}\n\nTHE SESSION SO FAR (oldest first; mm:ss since it started)\n{work}\n\nNOW\n{now}"

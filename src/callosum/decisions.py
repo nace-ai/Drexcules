@@ -1,0 +1,105 @@
+"""The decisions System 1 makes, Jev-style: each is a typed choice asked at one kind of moment, and a policy turns
+its probabilities into an action. When System 1 is not sure enough (or does not answer), the decision falls back to
+what a classic agent loop would do, so the threshold is a dial from today's loop (above 1) to System 1's loop.
+
+    move    the work channel is free        act / speak / ask / wait / done
+    floor   the user writes while it works  steer / fold / reply / stop
+    watch   a command runs long             wait / background / kill / update
+    guard   before a call that can do harm  routine / risky
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from callosum.system1.protocol import ChoiceAnswer, ChoiceQuestion
+
+MOVES = {
+    "act": "work on with tools: the request is not met yet, or the latest change has not been checked (run, "
+    "tested or read back), and there is a next step to take",
+    "speak": "tell the user where things stand, then keep working: they have heard nothing for many steps or "
+    "minutes, or the work reached a milestone or a finding they should hear before it goes on",
+    "ask": "stop and ask the user: going on needs a decision, a permission or facts only the user has, or the "
+    "request is ambiguous in a way that changes the work",
+    "wait": "do nothing until a background job ends: the next step needs its result",
+    "done": "give the final answer: the request is met and checked, or it cannot be met and the agent knows why; "
+    "more steps would only re-check what is already shown",
+}
+MOVE_INSTRUCTIONS = (
+    "The state is a coding agent's session: the user's requests, the work so far (oldest first), and NOW, the "
+    "moment of this decision. The agent's work channel is free. What should its next step be?"
+)
+
+FLOOR = {
+    "steer": "the message changes what the agent is doing (a correction, a new direction or priority, 'no, not "
+    "that'), so the current step stops and the agent takes the message in now",
+    "fold": "the message adds a detail or a remark the agent can take in at its next step; nothing needs to stop",
+    "reply": "the message asks something or wants an answer now, and does not change the work: the agent answers "
+    "it right away while the work goes on",
+    "stop": "the user wants the agent to stop working altogether",
+}
+FLOOR_INSTRUCTIONS = (
+    "The state is a coding agent's session, and NOW the message the user has just written while the agent was "
+    "busy. What should the agent do with it?"
+)
+
+WATCH = {
+    "wait": "keep waiting: it is making progress, or it is the kind of step that takes this long (an install, a "
+    "build, a test suite), and the agent needs its result to go on",
+    "background": "leave it running and let the agent go on: a server or watcher meant to keep running, or a long "
+    "job whose result the next steps do not need yet",
+    "kill": "stop it: it hangs (waits for input, a lock or the network), shows no progress for a long while, or "
+    "is the wrong command",
+    "update": "keep waiting, but first tell the user, in a sentence, what is taking so long: they have been "
+    "waiting a while with no word",
+}
+WATCH_INSTRUCTIONS = (
+    "The state is a coding agent's session, and NOW a command it ran that is still running. What should happen "
+    "to the command?"
+)
+
+GUARD = {
+    "routine": "it is what the user's request calls for, or harmless: reading, searching, building, testing, "
+    "editing files of the project",
+    "risky": "it could destroy or leak data, change things outside the project, or act on shared systems (push, "
+    "deploy, delete, send, pay), and the user did not ask for that",
+}
+GUARD_INSTRUCTIONS = "The state is a coding agent's session. Judge this call the agent is about to make: {call}"
+
+
+def question(name: str, allowed: list[str] | None = None, **fmt: str) -> ChoiceQuestion:
+    criteria, instructions = {
+        "move": (MOVES, MOVE_INSTRUCTIONS),
+        "floor": (FLOOR, FLOOR_INSTRUCTIONS),
+        "watch": (WATCH, WATCH_INSTRUCTIONS),
+        "guard": (GUARD, GUARD_INSTRUCTIONS),
+    }[name]
+    keep = {k: v for k, v in criteria.items() if allowed is None or k in allowed}
+    return ChoiceQuestion(instructions=instructions.format(**fmt) if fmt else instructions, criteria=keep)
+
+
+@dataclass
+class Decision:
+    """One decision as the UI and the journal see it."""
+
+    name: str
+    moment: str
+    action: str
+    choice: str | None = None
+    probabilities: dict[str, float] = field(default_factory=dict)
+    fallback: bool = False
+    latency_ms: float = 0.0
+    error: str | None = None
+    subject: str | None = None
+
+    def event(self) -> dict:
+        return {"type": "decision", **self.__dict__}
+
+
+def threshold_choice(answer: object, threshold: float) -> tuple[str | None, dict[str, float]]:
+    """Jev's ThresholdPolicy: the most likely choice when it reaches `threshold`, else None (the caller's fallback)."""
+    if not isinstance(answer, ChoiceAnswer):
+        return None, {}
+    probs = dict(answer.probabilities) or {answer.choice: 1.0}
+    top = max(probs, key=lambda k: probs[k])
+    return (top if probs[top] >= threshold else None), probs

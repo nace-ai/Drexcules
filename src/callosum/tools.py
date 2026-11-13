@@ -1,0 +1,269 @@
+"""System 2's tools, run as jobs: every call starts at once, streams its output, and can be killed or detached
+(left running in the background) by System 1 while it runs. No call has a fixed timeout: System 1 watches it."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import signal
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
+
+from callosum.llm.base import ToolSpec
+from callosum.llm.messages import ToolCall, ToolResult
+
+HEAD_CHARS = 8_000
+TAIL_CHARS = 12_000
+READ_LINES = 2_000
+HARD_LIMIT_S = 30 * 60  # shortcut: a job nobody kills still ends here; make it a setting if anyone needs longer
+
+SPECS = [
+    ToolSpec(
+        name="bash",
+        description="Run a shell command in the working directory (bash -c). Output is stdout and stderr together. "
+        "There is no timeout: a command that runs long is watched and may be moved to the background or stopped. "
+        "stdin is closed, so never run anything that waits for input.",
+        parameters={
+            "type": "object",
+            "properties": {"command": {"type": "string", "description": "The command line."}},
+            "required": ["command"],
+        },
+    ),
+    ToolSpec(
+        name="read",
+        description="Read a text file, with line numbers. Use offset and limit for long files.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "offset": {"type": "integer", "description": "First line, 1-based."},
+                "limit": {"type": "integer", "description": f"Lines to read (default {READ_LINES})."},
+            },
+            "required": ["path"],
+        },
+    ),
+    ToolSpec(
+        name="write",
+        description="Create or overwrite a file with the given content (parent folders are created).",
+        parameters={
+            "type": "object",
+            "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
+            "required": ["path", "content"],
+        },
+    ),
+    ToolSpec(
+        name="edit",
+        description="Replace exact text in a file. old_text must occur exactly once unless replace_all is true.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "old_text": {"type": "string"},
+                "new_text": {"type": "string"},
+                "replace_all": {"type": "boolean"},
+            },
+            "required": ["path", "old_text", "new_text"],
+        },
+    ),
+]
+READ_ONLY = frozenset({"read"})
+
+JobStatus = Literal["running", "done", "killed", "refused"]
+
+
+def bounded(text: str) -> str:
+    if len(text) <= HEAD_CHARS + TAIL_CHARS:
+        return text
+    cut = len(text) - HEAD_CHARS - TAIL_CHARS
+    return f"{text[:HEAD_CHARS]}\n[... {cut:,} characters cut ...]\n{text[-TAIL_CHARS:]}"
+
+
+def summary(call: ToolCall) -> str:
+    """One line a person (and System 1) reads for a call."""
+    a = call.arguments
+    if call.name == "bash":
+        return str(a.get("command", ""))
+    if call.name == "read":
+        extra = f" from line {a['offset']}" if a.get("offset") else ""
+        return f"{a.get('path', '')}{extra}"
+    if call.name == "write":
+        return f"{a.get('path', '')} ({len(str(a.get('content', '')))} chars)"
+    if call.name == "edit":
+        return f"{a.get('path', '')}"
+    return ", ".join(f"{k}={str(v)[:60]}" for k, v in a.items())
+
+
+@dataclass
+class Job:
+    call: ToolCall
+    number: int
+    started: float = field(default_factory=time.monotonic)
+    status: JobStatus = "running"
+    attached: bool = True
+    output: str = ""
+    result: ToolResult | None = None
+    task: asyncio.Task | None = None
+    proc: asyncio.subprocess.Process | None = None
+    settled: asyncio.Event = field(default_factory=asyncio.Event)
+    next_watch_s: float = 8.0
+    ended: float | None = None
+
+    @property
+    def elapsed(self) -> float:
+        return (self.ended or time.monotonic()) - self.started
+
+    def tail(self, chars: int = 1_500) -> str:
+        return self.output[-chars:]
+
+    def finish(self, status: JobStatus, result: ToolResult) -> None:
+        self.status, self.result, self.ended = status, result, time.monotonic()
+        self.settled.set()
+
+    async def kill(self, why: str) -> None:
+        """Stop the job now; its result is what it printed so far and why it was stopped."""
+        if self.status != "running":
+            return
+        if self.proc is not None and self.proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(self.proc.pid, signal.SIGTERM)
+            try:
+                await asyncio.wait_for(self.proc.wait(), 2.0)
+            except TimeoutError:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(self.proc.pid, signal.SIGKILL)
+        if self.task is not None:
+            self.task.cancel()
+        text = f"[stopped after {self.elapsed:.1f}s: {why}]\n{bounded(self.output)}".rstrip()
+        self.finish("killed", _result(self.call, "error", text, self.started))
+
+
+def _result(call: ToolCall, status: Literal["ok", "error", "refused"], content: str, started: float) -> ToolResult:
+    return ToolResult(
+        call_id=call.id,
+        tool_name=call.name,
+        status=status,
+        content=content,
+        duration_ms=int((time.monotonic() - started) * 1000),
+    )
+
+
+class Toolbox:
+    """Runs calls in `cwd`. Calls that change things (bash, write, edit) of one batch run one after another, in
+    order; a detached job no longer holds the next one back. Reads run at once."""
+
+    def __init__(self, cwd: Path, on_output: Callable[[Job, str], None] | None = None) -> None:
+        self.cwd = cwd
+        self.on_output = on_output
+        self._count = 0
+
+    def start(self, call: ToolCall, after: Job | None, done: Callable[[Job], None]) -> Job:
+        self._count += 1
+        job = Job(call=call, number=self._count)
+
+        async def run() -> None:
+            if after is not None:
+                await after.settled.wait()
+                job.started = time.monotonic()
+            try:
+                result = await self._run(job)
+            except asyncio.CancelledError:
+                return
+            except Exception as e:  # a tool's own failure is a result the model reads
+                result = _result(call, "error", f"{type(e).__name__}: {e}", job.started)
+            if job.status == "running":
+                job.finish("done", result)
+                done(job)
+
+        job.task = asyncio.get_running_loop().create_task(run())
+        return job
+
+    def path(self, raw: object) -> Path:
+        p = Path(str(raw)).expanduser()
+        return p if p.is_absolute() else self.cwd / p
+
+    async def _run(self, job: Job) -> ToolResult:
+        call, a = job.call, job.call.arguments
+        if call.name == "bash":
+            return await self._bash(job, str(a.get("command", "")))
+        if call.name == "read":
+            return self._read(job, self.path(a.get("path", "")), a.get("offset"), a.get("limit"))
+        if call.name == "write":
+            path = self.path(a.get("path", ""))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            content = str(a.get("content", ""))
+            existed = path.exists()
+            path.write_text(content)
+            verb = "overwrote" if existed else "created"
+            return _result(call, "ok", f"{verb} {path} ({content.count(chr(10)) + 1} lines)", job.started)
+        if call.name == "edit":
+            return self._edit(job, self.path(a.get("path", "")), a)
+        return _result(call, "error", f"unknown tool {call.name!r}; the tools are bash, read, write, edit", job.started)
+
+    async def _bash(self, job: Job, command: str) -> ToolResult:
+        proc = await asyncio.create_subprocess_exec(
+            "bash",
+            "-c",
+            command,
+            cwd=self.cwd,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True,
+            env={**os.environ, "TERM": "dumb", "PAGER": "cat", "GIT_PAGER": "cat", "GIT_EDITOR": "true"},
+        )
+        job.proc = proc
+        assert proc.stdout is not None
+
+        async def pump() -> None:
+            assert proc.stdout is not None
+            while chunk := await proc.stdout.read(4096):
+                text = chunk.decode(errors="replace")
+                job.output += text
+                if len(job.output) > 4 * (HEAD_CHARS + TAIL_CHARS):  # keep memory bounded on chatty commands
+                    job.output = job.output[:HEAD_CHARS] + job.output[-(HEAD_CHARS + TAIL_CHARS) :]
+                if self.on_output:
+                    self.on_output(job, text)
+
+        try:
+            await asyncio.wait_for(asyncio.gather(pump(), proc.wait()), HARD_LIMIT_S)
+        except TimeoutError:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            return _result(job.call, "error", f"[killed at the {HARD_LIMIT_S}s hard limit]\n{bounded(job.output)}", job.started)
+        code = proc.returncode
+        body = bounded(job.output).rstrip() or "(no output)"
+        status: Literal["ok", "error"] = "ok" if code == 0 else "error"
+        return _result(job.call, status, f"{body}\n[exit {code}]" if code else body, job.started)
+
+    def _read(self, job: Job, path: Path, offset: object, limit: object) -> ToolResult:
+        if not path.is_file():
+            return _result(job.call, "error", f"no file at {path}", job.started)
+        lines = path.read_text(errors="replace").splitlines()
+        start = max(int(offset or 1), 1)
+        count = max(int(limit or READ_LINES), 1)
+        chunk = lines[start - 1 : start - 1 + count]
+        body = "\n".join(f"{n:>6}\t{line[:2000]}" for n, line in enumerate(chunk, start))
+        more = len(lines) - (start - 1 + len(chunk))
+        if more > 0:
+            body += f"\n[{more} more lines; read on with offset={start + len(chunk)}]"
+        return _result(job.call, "ok", bounded(body) or "(empty file)", job.started)
+
+    def _edit(self, job: Job, path: Path, a: dict) -> ToolResult:
+        if not path.is_file():
+            return _result(job.call, "error", f"no file at {path}", job.started)
+        text = path.read_text()
+        old, new = str(a.get("old_text", "")), str(a.get("new_text", ""))
+        count = text.count(old) if old else 0
+        if count == 0:
+            return _result(job.call, "error", "old_text was not found; read the file and copy the text exactly", job.started)
+        if count > 1 and not a.get("replace_all"):
+            return _result(
+                job.call, "error", f"old_text occurs {count} times; add context to make it unique or set replace_all",
+                job.started,
+            )
+        path.write_text(text.replace(old, new) if a.get("replace_all") else text.replace(old, new, 1))
+        return _result(job.call, "ok", f"edited {path} ({count} replacement{'s' if count > 1 else ''})", job.started)

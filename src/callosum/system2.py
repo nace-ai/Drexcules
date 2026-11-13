@@ -1,0 +1,88 @@
+"""System 2: the generator. It writes what System 1's move asks for, through intern's provider adapters."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from callosum.llm.anthropic import AnthropicProvider
+from callosum.llm.base import Completed, ProviderError, ProviderRequest, ReasoningChunk, StreamItem, TextChunk, ToolSpec
+from callosum.llm.messages import AssistantMessage, Message, Usage
+from callosum.llm.openai_compat import OpenAICompatProvider
+from callosum.llm.openai_responses import OpenAIResponsesProvider
+from callosum.llm.profile import Compat
+from callosum.llm.registry import resolve_endpoint
+
+DEFAULT_MODEL = "anthropic/claude-sonnet-5-5"
+
+
+class Provider(Protocol):
+    def stream(self, request: ProviderRequest): ...  # AsyncIterator[StreamItem]
+
+
+def _tool_choice(api: str, choice: str) -> object:
+    if api == "anthropic":
+        return {"type": "any" if choice == "required" else choice}
+    return choice
+
+
+@dataclass
+class System2:
+    provider: Provider
+    ref: str
+    model: str
+    api: str = "openai"
+    max_output_tokens: int = 16_000
+    effort: str | None = None
+    usage: Usage = field(default_factory=Usage)
+    calls: int = 0
+
+    async def generate(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec],
+        tool_choice: str,
+        on_text: Callable[[str], None] | None = None,
+        on_reasoning: Callable[[str], None] | None = None,
+    ) -> AssistantMessage:
+        request = ProviderRequest(
+            model=self.model,
+            messages=messages,
+            tools=tools,
+            max_output_tokens=self.max_output_tokens,
+            reasoning_effort=self.effort,
+            reasoning_replay=True,
+            compat=Compat(extra_body={"tool_choice": _tool_choice(self.api, tool_choice)}),
+        )
+        self.calls += 1
+        message: AssistantMessage | None = None
+        try:
+            item: StreamItem
+            async for item in self.provider.stream(request):
+                if isinstance(item, TextChunk) and on_text:
+                    on_text(item.text)
+                elif isinstance(item, ReasoningChunk) and on_reasoning:
+                    on_reasoning(item.text)
+                elif isinstance(item, Completed):
+                    message = item.message
+        except ProviderError as e:
+            message = AssistantMessage(stop="error", error=str(e), model=self.ref)
+        message = message or AssistantMessage(stop="error", error="the stream ended without a reply", model=self.ref)
+        self.usage = self.usage + message.usage
+        return message
+
+
+def from_ref(ref: str | None = None, env: dict[str, str] | None = None, effort: str | None = None) -> System2:
+    env = dict(os.environ if env is None else env)
+    ref = ref or env.get("CALLOSUM_SYSTEM2") or DEFAULT_MODEL
+    endpoint = resolve_endpoint(ref, env)
+    provider: Provider
+    if endpoint.api == "anthropic":
+        provider = AnthropicProvider(endpoint)
+    elif endpoint.api == "responses":
+        provider = OpenAIResponsesProvider(endpoint)
+    else:
+        provider = OpenAICompatProvider(endpoint)
+    return System2(provider=provider, ref=endpoint.ref, model=endpoint.model, api=endpoint.api, effort=effort)

@@ -1,0 +1,127 @@
+"""`callosum` opens the terminal UI; `callosum -p "task"` runs headless and prints the session as it happens."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import datetime
+import json
+import sys
+from pathlib import Path
+
+from callosum import __version__, names
+from callosum.ids import new_id
+from callosum.runtime import Runtime, Settings
+from callosum.system1.client import from_env as system1_from_env
+from callosum.system2 import from_ref as system2_from_ref
+
+DIM, BOLD, CYAN, MAGENTA, GREEN, RED, YELLOW, RESET = (
+    "\033[2m", "\033[1m", "\033[36m", "\033[35m", "\033[32m", "\033[31m", "\033[33m", "\033[0m"
+)
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="callosum", description="An agent harness whose loop belongs to System 1.")
+    p.add_argument("prompt", nargs="?", help="a first message (the TUI sends it at start)")
+    p.add_argument("-p", "--print", dest="headless", metavar="TASK", help="run TASK headless and print the session")
+    p.add_argument("--json", action="store_true", help="headless: print every event as a JSON line")
+    p.add_argument("--model", "-m", help="System 2, as provider/model (default $CALLOSUM_SYSTEM2 or Claude Sonnet 5.5)")
+    p.add_argument("--system1", help="System 1 decision model on the console (default drex-latest)")
+    p.add_argument("--threshold", type=float, default=0.5, help="how sure System 1 must be to decide (default 0.5)")
+    p.add_argument("--classic", action="store_true", help="System 1 decides nothing but the guard: a classic loop")
+    p.add_argument("--effort", help="System 2's reasoning effort (low, medium, high, ...)")
+    p.add_argument("--cwd", type=Path, default=Path.cwd())
+    p.add_argument("--max-steps", type=int, default=120)
+    p.add_argument("--say", action="append", default=[], metavar="SECONDS:TEXT",
+                   help="headless: the user writes TEXT this many seconds after the start (repeatable)")
+    p.add_argument("--version", action="version", version=f"callosum {__version__}")
+    return p
+
+
+def journal_path() -> Path:
+    folder = Path(names.HOME).expanduser() / "sessions"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{new_id()[:6]}.jsonl"
+
+
+def build(args: argparse.Namespace, emit) -> Runtime:
+    settings = Settings(threshold=2.0 if args.classic else args.threshold, max_steps=args.max_steps)
+    return Runtime(
+        system1_from_env(args.system1),
+        system2_from_ref(args.model, effort=args.effort),
+        args.cwd.resolve(),
+        settings,
+        emit=emit,
+        journal=journal_path(),
+    )
+
+
+class Printer:
+    """The headless view: the conversation, System 2's steps and System 1's decisions, one line each."""
+
+    def __init__(self, color: bool) -> None:
+        self.color = color
+        self.streaming: str | None = None
+
+    def c(self, code: str, text: str) -> str:
+        return f"{code}{text}{RESET}" if self.color else text
+
+    def __call__(self, e: dict) -> None:
+        t = e["type"]
+        out = None
+        if t == "user":
+            out = self.c(BOLD, f"you › {e['text']}")
+        elif t == "decision":
+            probs = " ".join(f"{k} {v:.2f}" for k, v in sorted(e["probabilities"].items(), key=lambda kv: -kv[1]))
+            tag = " (fallback)" if e["fallback"] else ""
+            out = self.c(MAGENTA, f"  S1 {e['name']:<5} → {e['action']}{tag}  [{probs}] {e['latency_ms']:.0f}ms")
+        elif t == "s2_done" and e["kind"] in ("act", "auto") and e["calls"] and e["text"].strip():
+            out = self.c(CYAN, f"  S2 {e['kind']}: {e['text'].strip()[:300]}")
+        elif t == "tool_start":
+            out = self.c(DIM, f"     #{e['number']} {e['name']} {e['summary'][:140]}" + (" [held]" if e["held"] else ""))
+        elif t == "tool_done":
+            mark = {"done": "✓" if e["ok"] else "✗", "killed": "■ killed", "refused": "⊘ held"}[e["status"]]
+            out = self.c(DIM, f"     {mark} {e['elapsed']:.1f}s")
+        elif t == "tool_detached":
+            out = self.c(YELLOW, f"     ↷ #{e['number']} moved to the background")
+        elif t == "agent":
+            out = self.c(GREEN if e["kind"] != "error" else RED, f"agent ({e['kind']}) › {e['text'].strip()}")
+        elif t == "s2_cancelled":
+            out = self.c(YELLOW, "  S2 generation cancelled")
+        elif t == "error":
+            out = self.c(RED, f"error: {e['text']}")
+        elif t == "finished":
+            s1 = f"S1 {e['s1_asks']} asks {e['s1_ms'] / 1000:.1f}s"
+            out = self.c(DIM, f"── {'stopped' if e['stopped'] else 'finished'} in {e['elapsed']:.1f}s: {e['steps']} "
+                              f"steps, S2 {e['s2_calls']} calls ${e['s2_cost_usd']:.4f}, {s1}, moves {e['moves']}")
+        if out:
+            print(out, flush=True)
+
+
+async def headless(args: argparse.Namespace) -> int:
+    emit = (lambda e: print(json.dumps(e, default=str), flush=True)) if args.json else Printer(sys.stdout.isatty())
+    runtime = build(args, emit)
+    runtime.start()
+    runtime.say(args.headless)
+    scheduled = []
+    for item in args.say:
+        seconds, _, text = item.partition(":")
+
+        async def later(s: float = float(seconds), t: str = text) -> None:
+            await asyncio.sleep(s)
+            runtime.say(t)
+
+        scheduled.append(asyncio.create_task(later()))
+    await asyncio.gather(*scheduled)
+    await runtime.wait_idle()
+    await runtime.close()
+    return 0
+
+
+def main() -> None:
+    args = parser().parse_args()
+    if args.headless:
+        sys.exit(asyncio.run(headless(args)))
+    from callosum.tui.app import CallosumApp
+
+    CallosumApp(args).run()
