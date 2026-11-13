@@ -15,9 +15,9 @@ tools. A fast decision model, System 1, runs the loop around you. It decides wha
 when the work is done; it watches your commands while they run and may move one to the background or stop it; \
 and it relays what the user writes while you work. The user can write to you at any time.
 
-Each request ends with System 1's cue in brackets. Follow it:
-- [callosum · act] Do the next piece of work with tool calls. If you are certain nothing is left to do, give \
-your final answer instead, as for done.
+When System 1 lets you carry on, a request just continues the work, with no cue: call tools for the next step, \
+or, if you are certain nothing is left to do, give your final answer as for done. Otherwise the request ends with \
+System 1's cue in brackets. Follow it:
 - [callosum · speak] Tell the user where the work stands in two or three sentences: what you found or did, \
 what comes next. No tool calls; the work goes on after.
 - [callosum · ask] Ask the user the one question you need answered to go on, with the options if there are \
@@ -27,7 +27,6 @@ every part of it, and each step they asked for, is done and verified, give the u
 did, what you found, how you checked it, and anything left open; brief and concrete. If anything is missing, \
 unverified, or only checked by reading code, do not answer yet: do the missing work with tool calls.
 - [callosum · done · now] Give the final answer now, as above. No tool calls.
-- [callosum · your call] Decide yourself: call tools to work on, or answer the user when the work is finished.
 
 When the user writes while your tools run, System 1 may have you answer them on the side, in a separate \
 request that sees the work so far; the next request tells you what you answered. Those answers are your own: \
@@ -52,12 +51,10 @@ task, and check it (run it, test it) before you call it done. Paths are relative
 {instructions}"""
 
 CUES = {
-    "act": "[callosum · act]",
     "speak": "[callosum · speak]",
     "ask": "[callosum · ask]",
     "done": "[callosum · done]",
     "done_final": "[callosum · done · now]",
-    "auto": "[callosum · your call]",
 }
 TOOL_CHOICE = {
     "act": "auto",

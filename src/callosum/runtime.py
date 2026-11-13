@@ -361,22 +361,25 @@ class Runtime:
 
         spec = None
         if self.settings.speculate and not self.settings.classic and fallback != "done":
-            cue = UserMessage(content="\n\n".join([*self.inbox, prompts.CUES["act"]]))
+            cue = UserMessage(content="\n\n".join(self.inbox)) if self.inbox else None  # carrying on needs no cue
             spec_id = new_id()
-            task = self._spawn(self._generate(spec_id, "act", [*self.thread, cue], "auto", _GenDone))
+            task = self._spawn(
+                self._generate(spec_id, "act", [*self.thread, *([cue] if cue else [])], "auto", _GenDone)
+            )
             spec = (spec_id, cue, task)
         decision = await self._decide("move", allowed, fallback, now, moment=f"step {self.steps}: {why}")
         kind = decision.action
         if spec is not None:
-            # The speculative act generation serves three moves. act: as is. auto (System 1 unsure): the act cue
-            # already leaves the call to System 2, which may answer instead of calling tools. done: if System 2
+            # The speculative act generation serves three moves. act: as is. auto (System 1 unsure): with no cue
+            # System 2 makes the call itself, calling tools or answering. done: if System 2
             # answers, that is the final answer, with no second generation; if it calls tools, it declines done by
             # doing what is missing (MAX_DECLINES, after which done is final). The inbox cannot have changed: no
             # other event runs while this one waits.
             if kind in ("act", "auto") or (kind == "done" and self.declined < MAX_DECLINES):
                 spec_id, cue, task = spec
                 self.counts[kind] = self.counts.get(kind, 0) + 1
-                self.thread.append(cue)
+                if cue:
+                    self.thread.append(cue)
                 self.inbox.clear()
                 self.unseen = 0
                 as_kind = "done" if kind == "done" else "act"
@@ -396,7 +399,9 @@ class Runtime:
 
     def _launch(self, kind: str, final: bool = False) -> None:
         self.counts[kind] = self.counts.get(kind, 0) + 1
-        cue = "" if self.baseline and kind == "auto" else prompts.CUES[kind]
+        # Carrying on (act, auto) adds no message of its own: the thread then grows exactly as a classic agent's,
+        # so a provider that drops earlier reasoning after each user turn (Anthropic, DeepSeek) keeps its cache.
+        cue = "" if kind in ("act", "auto") else prompts.CUES[kind]
         choice = prompts.TOOL_CHOICE[kind]
         if kind == "done" and (final or self.declined >= MAX_DECLINES):  # System 2 has objected enough: finish
             cue, choice = prompts.CUES["done_final"], "none"

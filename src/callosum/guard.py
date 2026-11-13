@@ -85,6 +85,16 @@ GIT_READ = {
     "describe",
     "remote",
     "stash",
+    "merge-base",
+    "cat-file",
+    "rev-list",
+    "ls-tree",
+    "show-ref",
+    "for-each-ref",
+    "shortlog",
+    "name-rev",
+    "reflog",
+    "count-objects",
 }
 TOOLS = {  # program -> subcommands that only check or build (None: any arguments)
     "pytest": None,
@@ -128,7 +138,39 @@ def _strip_heredocs(command: str) -> str | None:
     return "\n".join(out)
 
 
-SUBSTITUTION = re.compile(r"([$<>]?)\(([^()]*)\)|`([^`]*)`")
+def _substitution(text: str) -> tuple[int, int, str, bool] | None:
+    """The first innermost $(...), `...`, <(...) or subshell (...) that bash would run, as (start, end, inner,
+    is_subshell). Nothing inside single quotes runs; inside double quotes only $(...) and `...` do."""
+    quote, opened = "", []  # opened: (index, kind) of each unclosed group
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if quote == "'":
+            quote = "" if c == "'" else quote
+        elif c == "\\":
+            i += 1
+        elif c == "`":
+            close = text.find("`", i + 1)
+            return (i, close + 1, text[i + 1 : close], False) if close > 0 else None
+        elif c == "$" and text[i + 1 : i + 2] == "(":
+            opened.append((i, "$"))
+            i += 1
+        elif quote == '"':
+            if c == '"':
+                quote = ""
+            elif c == ")" and opened and opened[-1][1] == "$":
+                at, _ = opened.pop()
+                return at, i + 1, text[at + 2 : i], False
+        elif c in "'\"":
+            quote = c
+        elif c == "(":
+            opened.append((i, "<" if text[i - 1 : i] in "<>" and i else "("))
+        elif c == ")" and opened:
+            at, kind = opened.pop()
+            begin = at - 1 if kind == "<" else at
+            return begin, i + 1, text[at + (2 if kind == "$" else 1) : i], kind == "("
+        i += 1
+    return None
 
 
 def plainly_safe(command: str, cwd: Path) -> bool:
@@ -136,12 +178,11 @@ def plainly_safe(command: str, cwd: Path) -> bool:
     if text is None:
         return False
     # $(...), `...`, <(...) and subshells (...) are safe only if what they run is; innermost first
-    while match := SUBSTITUTION.search(text):
-        inner = match.group(2) if match.group(3) is None else match.group(3)
+    while found := _substitution(text):
+        begin, end, inner, subshell = found
         if not plainly_safe(inner, cwd):
             return False
-        subshell = match.group(3) is None and match.group(1) == ""
-        text = text[: match.start()] + (" true " if subshell else " X ") + text[match.end() :]
+        text = text[:begin] + (" true " if subshell else " X ") + text[end:]
     segments = _segments(text)
     return segments is not None and all(_segment_safe(words, cwd.resolve()) for words in segments)
 
@@ -160,8 +201,8 @@ def _segments(text: str) -> list[list[str]] | None:
     for token in tokens:
         if token in OPERATORS or (token and set(token) <= {"\n", ";"}):
             segments.append([])
-        elif "(" in token or ")" in token:
-            return None
+        elif token and set(token) <= set("()"):
+            return None  # a paren bash would read, left after substitution: not worth reading
         else:
             segments[-1].append(token)
     return [s for s in segments if s]
