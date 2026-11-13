@@ -364,16 +364,20 @@ class Runtime:
         decision = await self._decide("move", allowed, fallback, now, moment=f"step {self.steps}: {why}")
         kind = decision.action
         if spec is not None:
-            # An unsure System 1 (auto) leaves the call to System 2, which the act cue already does: it may answer
-            # instead of calling tools. The inbox cannot have changed: no other event runs while this one waits.
-            if kind in ("act", "auto"):
+            # The speculative act generation serves three moves. act: as is. auto (System 1 unsure): the act cue
+            # already leaves the call to System 2, which may answer instead of calling tools. done: if System 2
+            # answers, that is the final answer, with no second generation; if it calls tools, it declines done by
+            # doing what is missing (MAX_DECLINES, after which done is final). The inbox cannot have changed: no
+            # other event runs while this one waits.
+            if kind in ("act", "auto") or (kind == "done" and self.declined < MAX_DECLINES):
                 spec_id, cue, task = spec
                 self.counts[kind] = self.counts.get(kind, 0) + 1
                 self.thread.append(cue)
                 self.inbox.clear()
                 self.unseen = 0
-                self.gen = (spec_id, "act", task)
-                self.emit({"type": "s2_start", "id": spec_id, "kind": "act"})
+                as_kind = "done" if kind == "done" else "act"
+                self.gen = (spec_id, as_kind, task)
+                self.emit({"type": "s2_start", "id": spec_id, "kind": as_kind})
                 return
             spec[2].cancel()
             self.counts["speculation_cancelled"] = self.counts.get("speculation_cancelled", 0) + 1
@@ -419,8 +423,9 @@ class Runtime:
     async def _on_gen_done(self, event: _GenDone) -> None:
         if self.gen is None or self.gen[0] != event.id:
             return  # a generation stopped by a steer or a stop
+        kind = self.gen[1]  # what System 1 made of it: a speculative act may serve as done
         self.gen = None
-        msg, kind = event.message, event.kind
+        msg = event.message
         self.emit(
             {
                 "type": "s2_done",

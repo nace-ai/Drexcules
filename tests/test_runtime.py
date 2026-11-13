@@ -205,14 +205,13 @@ async def test_a_message_written_during_the_last_step_is_not_dropped(make_runtim
         assert events[-1]["type"] == "finished"
 
 
-async def test_speculative_act_is_kept_or_dropped_by_system1(make_runtime):
-    """System 2's act starts while System 1 decides: kept when System 1 says act (no extra request), dropped when it
-    says done, and the thread System 2 sees stays valid either way."""
+async def test_speculation_serves_act_and_done_without_extra_generations(make_runtime):
+    """System 2's act starts while System 1 decides. On act it is the step; on done, if System 2 answers, it is the
+    final answer: every generation is used, none is sent twice, and each thread System 2 sees is valid."""
 
     def script(messages, choice):
-        if "[callosum · done" in cue(messages):
-            return say("Finished.")
-        return bash("echo step")
+        done_work = len(re.findall(r"echo step", str(messages[1:])))
+        return say("Finished.") if done_work >= 2 else bash("echo step")  # after two calls it is finished
 
     def rule(name, state):
         if name == "move":
@@ -222,11 +221,8 @@ async def test_speculative_act_is_kept_or_dropped_by_system1(make_runtime):
     runtime, provider, _, events = make_runtime(rule, script, speculate=True)
     runtime.say("go")
     await asyncio.wait_for(runtime.wait_idle(), 10)
-    kept = [e for e in events if e["type"] == "s2_start" and e["kind"] == "act"]
-    assert len(kept) == 2  # both act moves used the speculative generation
-    assert runtime.counts.get("speculation_cancelled") == 1  # the one started before System 1 said done
-    assert len(provider.requests) == 4  # 2 kept acts + 1 dropped speculation + the final answer
-    assert [e["text"] for e in events if e["type"] == "agent"] == ["Finished."]
+    assert len(provider.requests) == 3 and "speculation_cancelled" not in runtime.counts
+    assert [(e["kind"], e["text"]) for e in events if e["type"] == "agent"] == [("done", "Finished.")]
     for messages, _ in provider.requests:
         check_thread(messages)
 
