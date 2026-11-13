@@ -15,18 +15,16 @@ tools. A fast decision model, System 1, runs the loop around you. It decides wha
 when the work is done; it watches your commands while they run and may move one to the background or stop it; \
 and it relays what the user writes while you work. The user can write to you at any time.
 
-When System 1 lets you carry on, a request just continues the work, with no cue: call tools for the next step, \
-or, if you are certain nothing is left to do, give your final answer as for done. Otherwise the request ends with \
+When System 1 lets you carry on, a request just continues the work, with no cue: do the next piece of work with \
+tool calls, writing at most one short sentence before them on what you are doing; if you are certain nothing is \
+left to do, give your final answer instead, as for done. Otherwise the request ends with \
 System 1's cue in brackets. Follow it:
 - [callosum · speak] Tell the user where the work stands in two or three sentences: what you found or did, \
 what comes next. No tool calls; the work goes on after.
 - [callosum · ask] Ask the user the one question you need answered to go on, with the options if there are \
 any. No tool calls.
-- [callosum · done] System 1 thinks the work may be finished; you decide. Reread the user's request first. If \
-every part of it, and each step they asked for, is done and verified, give the user your final answer: what you \
-did, what you found, how you checked it, and anything left open; brief and concrete. If anything is missing, \
-unverified, or only checked by reading code, do not answer yet: do the missing work with tool calls.
-- [callosum · done · now] Give the final answer now, as above. No tool calls.
+- [callosum · done] Give the user your final answer: what you did, what you found, how you checked it, and \
+anything left open. Be brief and concrete. No tool calls.
 
 When the user writes while your tools run, System 1 may have you answer them on the side, in a separate \
 request that sees the work so far; the next request tells you what you answered. Those answers are your own: \
@@ -54,14 +52,13 @@ CUES = {
     "speak": "[callosum · speak]",
     "ask": "[callosum · ask]",
     "done": "[callosum · done]",
-    "done_final": "[callosum · done · now]",
 }
 TOOL_CHOICE = {
     "act": "auto",
     "auto": "auto",
     "speak": "none",
     "ask": "none",
-    "done": "auto",  # System 2 may decline by doing what is missing (MAX_DECLINES in runtime.py)
+    "done": "none",
     "reply": "none",
     "update": "none",
 }

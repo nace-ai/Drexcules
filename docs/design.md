@@ -37,10 +37,7 @@ so nothing needs a lock. Generations, tool calls and timers run as tasks of thei
 Each question is a typed choice on the console (`decisions.py`). The answer is a probability per option, and a
 **threshold policy** (Jev's `ThresholdPolicy`) turns it into an action: the top option if it reaches the threshold,
 otherwise the fallback, which is what a classic loop would have done (`auto` for move, `fold` for floor, `wait` for
-watch). Finishing has its own, higher bar (0.7): ending a run wrongly costs more than one more step, so an
-unsure `done` leaves the call to System 2, which goes on if its last check showed the work is not finished. (In an
-eval run, System 1 said done at 0.55 after a `sed` rename that had silently matched nothing; System 2's final answer
-itself said the rename had not happened.) The threshold is a dial: at 0.5 System 1 decides most moments; above 1 it decides none and Callosum *is* the
+watch). The threshold is a dial: at 0.5 System 1 decides most moments; above 1 it decides none and Callosum *is* the
 classic loop. Asks are hedged: if an answer has not come back in 1.2 s, an identical request goes out and the first
 answer wins (the console usually answers in 0.3-0.5 s, but one slow request should not hold the loop). If the console
 fails or times out (6 s), the decision falls back the same way, so System 1 can never wedge a session.
@@ -53,10 +50,10 @@ becomes a *constraint on the next request*:
 
 | move | System 2 request |
 |---|---|
-| `act` | `tool_choice: auto` + the cue `[callosum · act]` |
+| `act` | `tool_choice: auto`, no message of its own: the thread grows as in the model's own loop |
 | `speak` / `ask` | `tool_choice: none` + `[callosum · speak]` (etc.) |
-| `done` | `tool_choice: auto` + `[callosum · done]`: answer, or decline by doing what the user asked for that is still missing; after two declines in a request, `tool_choice: none` + `[callosum · done · now]` |
-| `auto` (fallback) | `tool_choice: auto` + `[callosum · your call]` |
+| `done` | `tool_choice: none` + `[callosum · done]`: the final answer |
+| `auto` (fallback) | as `act`: System 2 carries on or answers, as in its own loop |
 | `wait` | no request |
 
 (`tool_choice: any` would force a call, but Anthropic rejects it while thinking is on, and a forced call when
@@ -76,15 +73,8 @@ Invariants the runtime keeps (tested in `tests/test_runtime.py`):
    far, and the question. The answer goes to the user at once; the main thread learns of it through a note in its
    next user message ("for your record, nothing to act on: ... you answered ...").
 
-## System 2 may decline `done`
-
-System 1 sees the whole session but does not write the code; System 2 does, and sometimes knows that a step the
-user asked for (reproduce the bug, rerun the check, cover edge cases) is still missing when System 1 judges the work
-finished. On SWE-bench Verified that cost a task: System 1 said done at 0.79 once the existing tests passed; System
-2's own final answer said it had not written the reproduction script the task asked for, and the hidden tests
-failed. So `done` lets System 2 decline, and only by doing work: with tool calls, not an argument. Twice per
-request; then done is final, so System 1 can still stop a System 2 that would re-check forever. A headless run with
-nobody to answer (`-p` without `--say`) does not offer System 1 the `ask` move.
+A headless run with nobody there (`-p` without `--say`) does not offer System 1 the `ask`, `speak` or `update`
+moves.
 
 ## Speculation
 

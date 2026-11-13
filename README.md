@@ -75,21 +75,18 @@ give it code that hangs (**kill**, once the output has been silent too long).
  command running 5 s+  └─ threshold policy → action or fallback    wait, stop
 ```
 
-- **Moves become request constraints, not thread edits.** `act` sends `tool_choice: auto` with an `[callosum ·
-  act]` cue; `speak`/`ask` send `tool_choice: none` with their cue; `done` asks for the final answer but lets
-  System 2 decline by doing what the user asked for and is still missing (twice per request at most); `wait` sends
-  nothing. Every tool call
+- **Moves become request constraints, not thread edits.** `act` lets System 2 carry on: the request adds no
+  message of its own, so the thread grows exactly as in the model's own loop; `speak`/`ask`/`done` send
+  `tool_choice: none` with a cue (`[callosum · done]`: give the final answer); `wait` sends nothing. Every tool call
   gets its result before the next assistant message (a placeholder for a backgrounded command, whose real output
-  arrives later as a note), and every request ends with a single user message carrying what happened since.
+  arrives later as a note), and what happened meanwhile (the user's messages, notes) joins the next request.
 - **Side replies fork.** Your mid-work question is answered from a snapshot of the thread plus each running
   command's output so far; the main thread learns what was said through a note.
-- **A threshold dial.** System 1's top choice is taken only when it reaches the threshold (0.5 by default; 0.7
-  to finish); otherwise the decision falls back to what the classic loop would do. Above 1, Callosum is the
+- **A threshold dial.** System 1's top choice is taken only when it reaches the threshold (0.5 by default); otherwise the decision falls back to what the classic loop would do. Above 1, Callosum is the
   classic loop. If the console fails, the same fallback applies: System 1 cannot wedge a session.
-- **Speculation.** While System 1 decides a move, System 2's `act` generation has already started. It serves
-  act, an unsure System 1 (the act cue leaves the call to System 2) and done (if System 2 answers, that is the
-  final answer, with no second generation; if it calls tools, it has declined); it is cancelled only for the
-  other moves. A cache breakpoint before the cue keeps a cancelled request cheap.
+- **Speculation.** While System 1 decides a move, System 2's next step has already started. It is kept when
+  System 1 says act or is unsure, and cancelled for any other move; a cache breakpoint before the cue keeps a
+  cancelled request cheap.
 
 Details, invariants and the code map: [docs/design.md](docs/design.md).
 
@@ -99,6 +96,8 @@ Ten tasks of the SWE-bench Verified fast subset in [harness_eval](https://github
 (six repos, from rarely to always solved in earlier runs), each run in a fresh sandboxed checkout and graded by
 the official harness on the hidden tests. Claude Haiku 5.5 (medium effort), 2 runs per task and arm, Nov 13 2026,
 all four arms on build `6de8c59`; each pair ran side by side. The classic loop is the same build with `--classic`.
+That build also had finishing rules tuned on these same ten tasks (since removed); a rerun on held-out tasks is
+pending.
 
 | System 2 | loop | passed | total wall time | System 2 cost | System 2 rounds |
 |---|---|---|---|---|---|
@@ -115,8 +114,7 @@ all four arms on build `6de8c59`; each pair ran side by side. The classic loop i
   more rounds and 24% more time; Callosum is about as fast as with it, as if System 1's decisions stand in for the
   reasoning the model's own loop spends on what to do next.
 - **Where it loses.** django-12308, every round: System 1 judges the work finished once the existing tests pass,
-  before an edge case (a value JSON cannot encode) is handled; System 2 declines `done` once, then finishes
-  without it. Judging "checked" against edge cases nobody listed is the open problem.
+  before an edge case (a value JSON cannot encode) is handled. Judging "checked" against edge cases nobody listed is the open problem.
 - **Not counted:** System 1's own asks (drex on the Nace console, 10-35 per task).
 
 ## Limits
