@@ -68,7 +68,7 @@ def build(args: argparse.Namespace, emit) -> Runtime:
     settings = Settings(
         threshold=2.0 if args.classic else args.threshold,
         max_steps=args.max_steps,
-        can_ask=not (getattr(args, "headless", None) and not args.say),  # `-p` alone: nobody will answer
+        user_present=not (getattr(args, "headless", None) and not args.say),  # `-p` alone: nobody is there
     )
     return Runtime(
         system1_from_env(args.system1),

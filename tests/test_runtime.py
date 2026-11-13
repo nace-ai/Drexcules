@@ -256,3 +256,25 @@ async def test_an_unsure_system1_keeps_the_speculative_request(make_runtime):
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert len(provider.requests) == 2 and "speculation_cancelled" not in runtime.counts
     assert [e["text"] for e in events if e["type"] == "agent"] == ["Done: printed one."]
+
+
+async def test_with_nobody_there_system1_is_not_offered_ask_or_speak(make_runtime):
+    """A headless run nobody watches: an update or a question would cost a generation and reach no one."""
+    replies = iter([bash("echo one"), bash("echo two"), say("Done.")])
+    offered: list[set[str]] = []
+
+    def rule(name, state):
+        return {"speak": 0.6, "ask": 0.3, "act": 0.1} if name == "move" else {"routine": 1.0}
+
+    runtime, _, s1, events = make_runtime(rule, lambda m, c: next(replies), user_present=False)
+    real = s1.decide
+
+    async def spy(state, questions):
+        offered.extend(set(q.criteria) for k, q in questions.items() if k == "move")
+        return await real(state, questions)
+
+    s1.decide = spy
+    runtime.say("go")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert offered and all(not ({"speak", "ask"} & o) for o in offered)
+    assert [e["kind"] for e in events if e["type"] == "agent"] in (["auto"], ["done"])

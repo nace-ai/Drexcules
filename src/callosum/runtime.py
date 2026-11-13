@@ -42,7 +42,9 @@ QUIET_S = 1.5  # a command that printed and then went this long without output g
 class Settings:
     threshold: float = 0.5  # how sure System 1 must be to decide; above 1 it never does (the classic loop)
     guard_threshold: float = 0.7  # P(risky) at which a call is held
-    can_ask: bool = True  # False when nobody can answer (a headless run with no scripted user): no `ask` move
+    # False for a headless run nobody watches (`-p` with no scripted user): no ask, speak or update moves, and
+    # System 1's state does not count how long the user has gone without news.
+    user_present: bool = True
     done_threshold: float = 0.7  # ending wrongly costs more than one more step: below this, System 2 makes the call
     max_steps: int = 120  # System 2 work steps per request
     first_watch_s: float = 5.0
@@ -264,6 +266,8 @@ class Runtime:
         return decision
 
     def _heard(self) -> str:
+        if not self.settings.user_present:
+            return ""
         if self.last_said is None or self.last_said < self.request_at:
             return f"The user has heard nothing from the agent since their latest message ({ago(time.monotonic() - self.request_at)} ago)."
         return f"The user last heard from the agent {ago(time.monotonic() - self.last_said)} ago."
@@ -340,10 +344,10 @@ class Runtime:
         if self.text_only_streak >= 2:  # System 2 twice found nothing left to do: its answer stands
             self._finish()
             return
-        allowed = ["act", "speak", "ask", "done"] if self.settings.can_ask else ["act", "speak", "done"]
+        allowed = ["act", "speak", "ask", "done"] if self.settings.user_present else ["act", "done"]
         if any(j.status == "running" and not j.attached for j in self.jobs.values()):
             allowed.insert(3, "wait")
-        if self.nothing_new or self.unseen:
+        if (self.nothing_new or self.unseen) and "speak" in allowed:
             allowed.remove("speak")
         if self.unseen:
             allowed.remove("done")
@@ -649,11 +653,8 @@ class Runtime:
             f"Command #{job.number} `{summary(job.call)[:600]}` has been running for {ago(job.elapsed)}; the "
             f"agent is waiting for it. {seen}\n{self._heard()}"
         )
-        allowed = (
-            list(WATCH)
-            if self.last_said is None or time.monotonic() - self.last_said > 30
-            else ["wait", "background", "kill"]
-        )
+        quiet = self.last_said is not None and time.monotonic() - self.last_said <= 30
+        allowed = list(WATCH) if self.settings.user_present and not quiet else ["wait", "background", "kill"]
         d = await self._decide(
             "watch", allowed, "wait", now, moment=f"#{job.number} running {ago(job.elapsed)}", subject=job.call.id
         )
