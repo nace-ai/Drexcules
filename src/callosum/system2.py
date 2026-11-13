@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from callosum.ids import new_id
 from callosum.llm.anthropic import AnthropicProvider
 from callosum.llm.base import (
     Billed,
@@ -50,6 +51,7 @@ class System2:
     usage: Usage = field(default_factory=Usage)  # everything billed, cancelled generations included
     cancelled: Usage = field(default_factory=Usage)  # the part spent on generations cancelled before they ended
     calls: int = 0
+    session_id: str = field(default_factory=new_id)  # prompt-cache affinity where a provider routes on it (Fireworks)
 
     def _extra(self, tool_choice: str) -> dict:
         extra: dict = {"tool_choice": _tool_choice(self.api, tool_choice)}
@@ -73,6 +75,7 @@ class System2:
             reasoning_effort=self.effort,
             reasoning_replay=True,
             compat=Compat(extra_body=self._extra(tool_choice)),
+            session_id=self.session_id,
         )
         self.calls += 1
         message: AssistantMessage | None = None
