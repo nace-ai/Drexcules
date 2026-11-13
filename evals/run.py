@@ -133,7 +133,9 @@ async def one(task: dict, mode: str, rep: int, model: str, port: int, out: Path,
         print(
             f"{mark} {task['name']:<9} {mode:<8} #{rep} {result.get('wall') or 0:6.1f}s "
             f"S2 {result.get('s2_calls')} calls ${result.get('s2_cost_usd') or 0:.4f}  S1 {result.get('s1_asks')} asks"
-            + "".join(f"  {k} {result[k + '_latency']:.1f}s" for k in ("answer", "react") if result.get(k + "_latency")),
+            + "".join(
+                f"  {k} {result[k + '_latency']:.1f}s" for k in ("answer", "react") if result.get(k + "_latency")
+            ),
             flush=True,
         )
         shutil.rmtree(work, ignore_errors=True)

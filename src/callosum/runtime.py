@@ -34,6 +34,8 @@ from callosum.system2 import System2
 from callosum.tools import READ_ONLY, SPECS, Job, Toolbox, summary
 
 # A bash command that only looks: no redirection, no chaining, no substitution, and a reading program first.
+QUIET_S = 1.5  # a command that printed and then went this long without output gets an early watch
+
 SAFE_COMMAND = re.compile(
     r"^\s*(ls|cat|head|tail|wc|grep|rg|find|pwd|echo|which|file|stat|tree|du|df|env|date|uname|"
     r"git (status|diff|log|show|branch|blame|grep|ls-files|rev-parse))\b[^;&|<>`$]*$"
@@ -84,6 +86,7 @@ class _ToolDone:
 @dataclass
 class _WatchDue:
     job: Job
+    quiet: bool = False  # the command printed, then went quiet: a server that is up, a prompt that waits
 
 
 @dataclass
@@ -188,6 +191,15 @@ class Runtime:
 
     def _on_output(self, job: Job, text: str) -> None:
         self.emit({"type": "tool_output", "id": job.call.id, "text": text})
+        if not job.quiet_checked and job.elapsed < self.settings.first_watch_s - QUIET_S:
+            at = job.last_output
+
+            def check() -> None:
+                if job.last_output == at and not job.quiet_checked:
+                    job.quiet_checked = True
+                    self.queue.put_nowait(_WatchDue(job, quiet=True))
+
+            asyncio.get_running_loop().call_later(QUIET_S, check)
 
     def _spawn(self, coro) -> asyncio.Task:
         return asyncio.get_running_loop().create_task(coro)
@@ -212,8 +224,8 @@ class Runtime:
                 self._on_side_done(event)
             case _ToolDone(job=job):
                 await self._on_tool_done(job)
-            case _WatchDue(job=job):
-                await self._on_watch(job)
+            case _WatchDue(job=job, quiet=quiet):
+                await self._on_watch(job, quiet)
             case _Stop(why=why):
                 if self.phase != "idle" or self.sides:
                     self.inbox.append(prompts.STOP_NOTE.format(text=f"({why})"))
@@ -587,8 +599,10 @@ class Runtime:
         if step:
             await self._step("its tool calls have returned")
 
-    async def _on_watch(self, job: Job) -> None:
+    async def _on_watch(self, job: Job, quiet: bool = False) -> None:
         if job.status != "running" or not job.attached or job not in self.batch:
+            return
+        if quiet and (self.settings.classic or job.proc is None):
             return
         if job.proc is None:  # still queued behind an earlier call of its batch
             self._watch_in(job, job.next_watch_s)
@@ -626,7 +640,8 @@ class Runtime:
             case "wait" | "update":
                 if d.action == "update" and not self.sides:
                     self._launch_side("update", summary(job.call), job)
-                self._watch_in(job, min(job.next_watch_s * 2, self.settings.max_watch_s))
+                if not quiet:  # the regular timer is still pending after a quiet check
+                    self._watch_in(job, min(job.next_watch_s * 2, self.settings.max_watch_s))
             case "background":
                 job.attached = False
                 job.settled.set()

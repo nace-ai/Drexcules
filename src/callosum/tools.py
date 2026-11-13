@@ -112,6 +112,7 @@ class Job:
     next_watch_s: float = 8.0
     ended: float | None = None
     last_output: float | None = None
+    quiet_checked: bool = False
 
     @property
     def elapsed(self) -> float:
@@ -205,23 +206,41 @@ class Toolbox:
         return _result(call, "error", f"unknown tool {call.name!r}; the tools are bash, read, write, edit", job.started)
 
     async def _bash(self, job: Job, command: str) -> ToolResult:
-        proc = await asyncio.create_subprocess_exec(
-            "bash",
-            "-c",
-            command,
-            cwd=self.cwd,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            start_new_session=True,
-            env={**os.environ, "TERM": "dumb", "PAGER": "cat", "GIT_PAGER": "cat", "GIT_EDITOR": "true"},
-        )
+        # Output goes to a pipe of our own, not one asyncio owns: asyncio's wait() would also wait for every process
+        # holding its pipe, and a command that leaves a server in the background would then never end.
+        read_fd, write_fd = os.pipe()
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "bash",
+                "-c",
+                command,
+                cwd=self.cwd,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=write_fd,
+                stderr=write_fd,
+                start_new_session=True,
+                env={
+                    **os.environ,
+                    "PYTHONUNBUFFERED": "1",
+                    "TERM": "dumb",
+                    "PAGER": "cat",
+                    "GIT_PAGER": "cat",
+                    "GIT_EDITOR": "true",
+                },
+            )
+        except BaseException:
+            os.close(read_fd)
+            raise
+        finally:
+            os.close(write_fd)
         job.proc = proc
-        assert proc.stdout is not None
+        stream = asyncio.StreamReader()
+        transport, _ = await asyncio.get_running_loop().connect_read_pipe(
+            lambda: asyncio.StreamReaderProtocol(stream), os.fdopen(read_fd, "rb", 0)
+        )
 
         async def pump() -> None:
-            assert proc.stdout is not None
-            while chunk := await proc.stdout.read(4096):
+            while chunk := await stream.read(4096):
                 text = chunk.decode(errors="replace")
                 job.output += text
                 job.last_output = time.monotonic()
@@ -230,14 +249,21 @@ class Toolbox:
                 if self.on_output:
                     self.on_output(job, text)
 
+        reading = asyncio.create_task(pump())
         try:
-            await asyncio.wait_for(asyncio.gather(pump(), proc.wait()), HARD_LIMIT_S)
+            await asyncio.wait_for(proc.wait(), HARD_LIMIT_S)
+            # a process it left in the background (`server &`) may hold the pipe open: read what is there, not to EOF
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(asyncio.shield(reading), 0.5)
         except TimeoutError:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(proc.pid, signal.SIGKILL)
             return _result(
                 job.call, "error", f"[killed at the {HARD_LIMIT_S}s hard limit]\n{bounded(job.output)}", job.started
             )
+        finally:
+            reading.cancel()
+            transport.close()
         code = proc.returncode
         body = bounded(job.output).rstrip() or "(no output)"
         status: Literal["ok", "error"] = "ok" if code == 0 else "error"

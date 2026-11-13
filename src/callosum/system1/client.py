@@ -36,9 +36,13 @@ class Asked:
 
 @dataclass
 class System1:
+    """Asks are hedged: when an answer is slow (the console usually takes 0.3-0.5 s), a second identical request goes
+    out and the first answer wins, so one slow request does not hold the loop. A failed request is retried at once."""
+
     backend: DecisionBackend
-    timeout_s: float = 8.0
-    retries: int = 1
+    timeout_s: float = 6.0
+    attempts: int = 3
+    hedge_s: float = 1.2
     usage: System1Usage = field(default_factory=System1Usage)
 
     @property
@@ -47,24 +51,38 @@ class System1:
 
     async def ask(self, state: str, questions: dict[str, Question]) -> Asked:
         started = time.monotonic()
-        error = None
-        for attempt in range(self.retries + 1):
-            try:
-                result = await asyncio.wait_for(self.backend.decide(state, questions), self.timeout_s)
-                answers = {
-                    k: _answer.validate_python(v) if isinstance(v, dict) else v for k, v in result.answers.items()
-                }
-                ms = (time.monotonic() - started) * 1000
-                self.usage.asks += 1
-                self.usage.input_tokens += result.input_tokens
-                self.usage.output_tokens += result.output_tokens
-                self.usage.cost_usd += result.cost_usd
-                self.usage.total_ms += ms
-                return Asked(answers, ms)
-            except Exception as e:  # any failure is a missing answer; the caller falls back
-                error = f"{type(e).__name__}: {e}"[:300]
-                if attempt < self.retries:
-                    await asyncio.sleep(0.5)
+        deadline = started + self.timeout_s
+        running = {asyncio.create_task(self.backend.decide(state, questions))}
+        launched, error = 1, "no answer"
+        try:
+            while running:
+                next_hedge = started + self.hedge_s * launched if launched < self.attempts else deadline
+                timeout = max(0.0, min(deadline, next_hedge) - time.monotonic())
+                done, running = await asyncio.wait(running, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    if task.exception() is None:
+                        result = task.result()
+                        answers = {
+                            k: _answer.validate_python(v) if isinstance(v, dict) else v
+                            for k, v in result.answers.items()
+                        }
+                        ms = (time.monotonic() - started) * 1000
+                        self.usage.asks += 1
+                        self.usage.input_tokens += result.input_tokens
+                        self.usage.output_tokens += result.output_tokens
+                        self.usage.cost_usd += result.cost_usd
+                        self.usage.total_ms += ms
+                        return Asked(answers, ms)
+                    error = f"{type(task.exception()).__name__}: {task.exception()}"[:300]
+                now = time.monotonic()
+                if now >= deadline:
+                    break
+                if launched < self.attempts and (not running or now >= next_hedge):
+                    running.add(asyncio.create_task(self.backend.decide(state, questions)))
+                    launched += 1
+        finally:
+            for task in running:
+                task.cancel()
         self.usage.failed += 1
         return Asked({}, (time.monotonic() - started) * 1000, error)
 

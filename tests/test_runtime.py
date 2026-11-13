@@ -197,3 +197,29 @@ async def test_a_message_written_during_the_last_step_is_not_dropped(make_runtim
         await asyncio.wait_for(runtime.wait_idle(), 10)
         assert any("also accept days" in cue(m) for m, _ in provider.requests), threshold
         assert events[-1]["type"] == "finished"
+
+
+async def test_speculative_act_is_kept_or_dropped_by_system1(make_runtime):
+    """System 2's act starts while System 1 decides: kept when System 1 says act (no extra request), dropped when it
+    says done, and the thread System 2 sees stays valid either way."""
+
+    def script(messages, choice):
+        if choice == "none":
+            return say("Finished.")
+        return bash("echo step")
+
+    def rule(name, state):
+        if name == "move":
+            return {"done": 0.9} if len(re.findall(r"#\d+ bash: echo step", state)) >= 2 else {"act": 0.9}
+        return {"routine": 1.0}
+
+    runtime, provider, _, events = make_runtime(rule, script, speculate=True)
+    runtime.say("go")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    kept = [e for e in events if e["type"] == "s2_start" and e["kind"] == "act"]
+    assert len(kept) == 2  # both act moves used the speculative generation
+    assert runtime.counts.get("speculation_cancelled") == 1  # the one started before System 1 said done
+    assert len(provider.requests) == 4  # 2 kept acts + 1 dropped speculation + the final answer
+    assert [e["text"] for e in events if e["type"] == "agent"] == ["Finished."]
+    for messages, _ in provider.requests:
+        check_thread(messages)

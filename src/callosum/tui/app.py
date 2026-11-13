@@ -219,6 +219,7 @@ class CallosumApp(App):
         self.steps: dict[str, StepView] = {}
         self.bubbles: dict[str, Bubble] = {}
         self.tools: dict[str, ToolView] = {}
+        self.early: dict[str, str] = {}  # text of a speculative generation, before System 1 kept it
         self.phase = "idle"
         self.started = time.monotonic()
         self.stats: dict = {}
@@ -352,6 +353,7 @@ class CallosumApp(App):
         elif t == "s2_start":
             if e["kind"] in ("act", "auto"):
                 view = StepView(e["kind"], self.at())
+                view.body = self.early.pop(e["id"], "")
                 self.steps[e["id"]] = view
                 self.mount_in("#work", view)
             else:
@@ -365,6 +367,8 @@ class CallosumApp(App):
             elif (bubble := self.bubbles.get(e["id"])) is not None:
                 bubble.add(e["text"])
                 self.scroll("#conversation")
+            else:
+                self.early[e["id"]] = self.early.get(e["id"], "") + e["text"]
         elif t == "s2_reasoning":
             if (view := self.steps.get(e["id"])) is not None and not view.thinking:
                 view.thinking = True

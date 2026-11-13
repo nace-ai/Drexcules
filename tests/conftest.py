@@ -90,10 +90,10 @@ async def make_runtime(tmp_path: Path):
         provider = FakeProvider(script, delay)
         events: list[dict] = []
         runtime = Runtime(
-            System1(s1, timeout_s=2, retries=0),
+            System1(s1, timeout_s=2, attempts=1),
             System2(provider=provider, ref="fake/s2", model="s2"),
             tmp_path,
-            Settings(**settings),
+            Settings(**{"speculate": False, **settings}),  # scripts with iterators assume one request per move
             emit=events.append,
         )
         runtime.start()
