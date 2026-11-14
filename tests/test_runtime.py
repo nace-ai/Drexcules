@@ -645,7 +645,7 @@ async def test_headless_system1_ends_the_work_only_past_a_next_step_that_finds_n
             return {"yes": 0.9 if "fuzz" in state.split("NOW")[-1] else 0.05}
         return {"move": {"done": 0.9, "act": 0.1}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
 
-    runtime, _, _, events = make_runtime(rule, script, speculate=True, user_present=False)
+    runtime, _, _, events = make_runtime(rule, script, speculate=True, user_present=False, next_step_after_s=0)
     runtime.say("fix it")
     await asyncio.wait_for(runtime.wait_idle(), 10)
     ran = [e["summary"] for e in events if e["type"] == "tool_start"]

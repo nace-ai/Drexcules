@@ -70,6 +70,9 @@ class Settings:
     first_watch_s: float = 5.0
     max_watch_s: float = 60.0
     speculate: bool = True  # start System 2's act while System 1 decides; keep it if System 1 says act
+    # headless, System 1's done waits for System 2's next step once the work has run this long: one more step is then
+    # a small share of it (Terminal-Bench: 97% of runs past 30 s at done; local requests: 92%, under it, end at once)
+    next_step_after_s: float = 30.0
     classic_timeout_s: float = 120.0  # the classic loop's fixed command timeout (Claude Code's default)
     scout: bool = True  # System 1 reads the code for a new request before System 2's first step
     scout_timeout_s: float = 12.0
@@ -849,7 +852,8 @@ class Runtime:
             kind = "act"
             self.timeline.add("note", "The work looked done, but the change asked for has not been made")
             self.emit(Decision("unmade", moment, "act", probabilities={"unmade": unmade, "made": 1 - unmade}).event())
-        if kind == "done" and spec is not None and not self.settings.user_present:
+        long = time.monotonic() - self.request_at >= self.settings.next_step_after_s
+        if kind == "done" and spec is not None and not self.settings.user_present and long:
             # Nobody is there to ask for more, so System 1 does not throw away System 2's next step, already being
             # written: if it answers, its answer ends the work; if it calls tools, System 1 judges whether they find
             # out something new (Terminal-Bench, 14 Nov 2026: Callosum stopped at half the classic loop's steps, and
