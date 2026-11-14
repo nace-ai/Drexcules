@@ -65,8 +65,9 @@ class FakeProvider:
 
 
 def cue(messages: list[Message]) -> str:
+    """The end of a request, where System 1's cue goes: a user message, or the latest tool result."""
     last = messages[-1]
-    return getattr(last, "content", "")
+    return last.result.content if isinstance(last, ToolResultMessage) else getattr(last, "content", "")
 
 
 def bash(command: str, text: str = "") -> AssistantMessage:

@@ -18,7 +18,7 @@ and it relays what the user writes while you work. The user can write to you at 
 When System 1 lets you carry on, a request just continues the work, with no cue: do the next piece of work with \
 tool calls, writing at most one short sentence before them on what you are doing; if you are certain nothing is \
 left to do, give your final answer instead, as for done. Otherwise the request ends with \
-System 1's cue in brackets. Follow it:
+System 1's cue in brackets, often at the end of your latest tool result. Follow it:
 - [callosum · speak] Tell the user where the work stands in two or three sentences: what you found or did, \
 what comes next. No tool calls; the work goes on after.
 - [callosum · ask] Ask the user the one question you need answered to go on, with the options if there are \

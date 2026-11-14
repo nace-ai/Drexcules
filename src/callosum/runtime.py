@@ -58,6 +58,17 @@ class Settings:
         return self.threshold > 1
 
 
+def with_note(messages: list[Message], note: str) -> list[Message]:
+    """`messages` with System 1's cue or notes at the end: inside the latest tool result when the thread ends on one,
+    as Claude Code puts its reminders, so System 2 stays in its tool loop. A new user turn would make Anthropic and
+    DeepSeek drop the reasoning of the turn so far, and with it the provider's prompt cache from that point on."""
+    last = messages[-1] if messages else None
+    if isinstance(last, ToolResultMessage):
+        r = last.result
+        return [*messages[:-1], ToolResultMessage(result=r.model_copy(update={"content": f"{r.content}\n\n{note}"}))]
+    return [*messages, UserMessage(content=note)]
+
+
 @dataclass
 class _UserSaid:
     text: str
@@ -393,12 +404,11 @@ class Runtime:
 
         spec = None
         if self.settings.speculate and not self.settings.classic and fallback != "done":
-            cue = UserMessage(content="\n\n".join(self.inbox)) if self.inbox else None  # carrying on needs no cue
+            # carrying on needs no cue: only the notes, if any
+            messages = with_note(self.thread, "\n\n".join(self.inbox)) if self.inbox else list(self.thread)
             spec_id = new_id()
-            task = self._spawn(
-                self._generate(spec_id, "act", [*self.thread, *([cue] if cue else [])], "auto", _GenDone)
-            )
-            spec = (spec_id, cue, task)
+            task = self._spawn(self._generate(spec_id, "act", messages, "auto", _GenDone))
+            spec = (spec_id, messages, task)
         decision = await self._decide("move", allowed, fallback, now, moment=f"step {self.steps}: {why}")
         kind = decision.action
         if spec is not None:
@@ -406,10 +416,9 @@ class Runtime:
             # or answers, as in its own loop. Any other move (done included) cancels it. The inbox cannot have
             # changed: no other event runs while this one waits.
             if kind in ("act", "auto"):
-                spec_id, cue, task = spec
+                spec_id, messages, task = spec
                 self.counts[kind] = self.counts.get(kind, 0) + 1
-                if cue:
-                    self.thread.append(cue)
+                self.thread = messages
                 self.inbox.clear()
                 self.unseen = 0
                 self.gen = (spec_id, "act", task)
@@ -433,7 +442,7 @@ class Runtime:
         cue = "" if kind in ("act", "auto") else prompts.CUES[kind]
         choice = prompts.TOOL_CHOICE[kind]
         if content := "\n\n".join(x for x in [*self.inbox, cue] if x):  # the classic loop may end on tool results
-            self.thread.append(UserMessage(content=content))
+            self.thread = with_note(self.thread, content)
         self.inbox.clear()
         self.unseen = 0
         gen_id = new_id()
@@ -726,7 +735,7 @@ class Runtime:
         else:
             assert job is not None
             cue = prompts.UPDATE_CUE.format(command=summary(job.call)[:200], elapsed=ago(job.elapsed))
-        messages = [*self._fork(), UserMessage(content="\n\n".join([*self.inbox, cue]))]
+        messages = with_note(self._fork(), "\n\n".join([*self.inbox, cue]))
         side_id = new_id()
         self.counts[kind] = self.counts.get(kind, 0) + 1
         running = [j for j in self.batch if j.status == "running"]

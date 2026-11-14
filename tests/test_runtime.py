@@ -7,6 +7,7 @@ import asyncio
 import re
 import time
 
+from callosum.llm.messages import ToolResultMessage, UserMessage
 from conftest import bash, check_thread, cue, say
 
 
@@ -260,3 +261,23 @@ async def test_with_nobody_there_system1_is_not_offered_ask_or_speak(make_runtim
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert offered and all(not ({"speak", "ask"} & o) for o in offered)
     assert [e["kind"] for e in events if e["type"] == "agent"] in (["auto"], ["done"])
+
+
+async def test_system1s_cue_rides_in_the_latest_tool_result(make_runtime):
+    """After tool calls, done adds no user turn (which would make the provider drop the turn's reasoning and its
+    cache): the cue ends the latest tool result."""
+
+    def script(messages, choice):
+        return say("Done: it prints hi.") if choice == "none" else bash("echo hi")
+
+    def rule(name, state):
+        return {"move": {"done": 0.9} if "echo hi" in state else {"act": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, provider, _, _ = make_runtime(rule, script)
+    runtime.say("print hi")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    messages, choice = provider.requests[-1]
+    assert choice == "none"
+    assert isinstance(messages[-1], ToolResultMessage) and "[callosum · done]" in messages[-1].result.content
+    assert sum(isinstance(m, UserMessage) for m in messages) == 1  # the user's own request only
+    check_thread(messages)
