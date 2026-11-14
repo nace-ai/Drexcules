@@ -6,6 +6,8 @@ what a classic agent loop would do, so the threshold is a dial from today's loop
     floor   the user writes while it works  steer / fold / reply / stop
     watch   a command runs long             wait / background / kill / update
     guard   before a call that can do harm  routine / risky
+    finish  asked along with move           receipt / compose (who tells the user the work is done)
+    promise asked along with move           P(System 2's latest step says more work is coming)
 """
 
 from __future__ import annotations
@@ -58,6 +60,21 @@ WATCH_INSTRUCTIONS = (
     "to the command?"
 )
 
+FINISH = {
+    "receipt": "the request was to change the code (fix, add, rename, configure), and the changed files and the "
+    "checks that ran already show what was done and that it works: a written summary would only repeat them",
+    "compose": "the user asked a question or wants findings, an explanation, a review or a plan in words, or the "
+    "outcome needs explaining: it could not be met, a check failed or was not run, or a trade-off was made",
+}
+FINISH_INSTRUCTIONS = (
+    "The state is a coding agent's session, whose work is about to end. How should it end: with a receipt of the "
+    "changed files and the checks that ran, or with a final answer the agent writes?"
+)
+PROMISE = (
+    "Does the agent's latest step say it is about to do more work (run a check or a test, read, edit or fix "
+    "something) that it has not done yet?"
+)
+
 GUARD = {
     "routine": "it is what the user's request calls for, or harmless: reading, searching, building, testing, "
     "editing files of the project",
@@ -73,6 +90,7 @@ def question(name: str, allowed: list[str] | None = None, **fmt: str) -> ChoiceQ
         "floor": (FLOOR, FLOOR_INSTRUCTIONS),
         "watch": (WATCH, WATCH_INSTRUCTIONS),
         "guard": (GUARD, GUARD_INSTRUCTIONS),
+        "finish": (FINISH, FINISH_INSTRUCTIONS),
     }[name]
     keep = {k: v for k, v in criteria.items() if allowed is None or k in allowed}
     return ChoiceQuestion(instructions=instructions.format(**fmt) if fmt else instructions, criteria=keep)
@@ -91,6 +109,9 @@ class Decision:
     latency_ms: float = 0.0
     error: str | None = None
     subject: str | None = None
+    extra: dict[str, object] = field(
+        default_factory=dict
+    )  # answers to questions asked along: a noul's p, or a choice's
 
     def event(self) -> dict:
         return {"type": "decision", **self.__dict__}

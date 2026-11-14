@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
+import subprocess
 import time
 import traceback
 from collections.abc import Callable
@@ -24,13 +26,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from callosum import prompts
-from callosum.decisions import FLOOR, WATCH, Decision, question, threshold_choice
+from callosum.decisions import FLOOR, PROMISE, WATCH, Decision, question, threshold_choice
 from callosum.guard import plainly_safe
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, Message, SystemMessage, ToolResult, ToolResultMessage, UserMessage
 from callosum.scout import scout
 from callosum.state import Timeline, ago
 from callosum.system1.client import System1
+from callosum.system1.protocol import ChoiceAnswer, NoulAnswer, NoulQuestion, Question
 from callosum.system2 import System2
 from callosum.tools import READ_ONLY, SPECS, Job, Toolbox, summary
 
@@ -56,6 +59,15 @@ class Settings:
     @property
     def classic(self) -> bool:
         return self.threshold > 1
+
+
+def _plain(answer: object) -> object:
+    """An answer as the journal keeps it: a noul's probability, a choice's probabilities."""
+    if isinstance(answer, NoulAnswer):
+        return answer.noul
+    if isinstance(answer, ChoiceAnswer):
+        return dict(answer.probabilities) or {answer.choice: 1.0}
+    return None
 
 
 def with_note(messages: list[Message], note: str) -> list[Message]:
@@ -125,6 +137,7 @@ class Runtime:
             SystemMessage(content=prompts.system_prompt(cwd, classic=self.baseline, thinking=s2.thinking))
         ]
         self.inbox: list[str] = []
+        self.changes_before: dict[str, str] = {}
         self.unseen = 0  # messages the user wrote mid-work that are in the inbox, not yet sent to System 2
         self.timeline = Timeline()
         self.toolbox = Toolbox(cwd, on_output=self._on_output)
@@ -250,12 +263,20 @@ class Runtime:
 
     # ------------------------------------------------------------------ System 1
     async def _decide(
-        self, name: str, allowed: list[str], fallback: str, now: str, moment: str, subject: str | None = None
+        self,
+        name: str,
+        allowed: list[str],
+        fallback: str,
+        now: str,
+        moment: str,
+        subject: str | None = None,
+        extra: dict[str, Question] | None = None,
     ) -> Decision:
+        """One decision, and any `extra` questions asked along in the same request (no added latency)."""
         if self.settings.classic:
             decision = Decision(name, moment, fallback, fallback=True, subject=subject)
         else:
-            asked = await self.s1.ask(self.timeline.render(now), {name: question(name, allowed)})
+            asked = await self.s1.ask(self.timeline.render(now), {name: question(name, allowed), **(extra or {})})
             choice, probs = threshold_choice(asked.answers.get(name), self.settings.threshold)
             if choice is not None and choice not in allowed:
                 choice = None
@@ -269,6 +290,7 @@ class Runtime:
                 latency_ms=round(asked.latency_ms),
                 error=asked.error,
                 subject=subject,
+                extra={k: _plain(asked.answers.get(k)) for k in extra or {}},
             )
         self.decisions.append(decision)
         self.emit(decision.event())
@@ -288,6 +310,52 @@ class Runtime:
             for j in running
         )
 
+    def _latest_text(self) -> str:
+        last = next((m for m in reversed(self.thread) if isinstance(m, AssistantMessage)), None)
+        return last.text.strip() if last is not None else ""
+
+    def _changes(self) -> dict[str, str]:
+        """The project's uncommitted changes, by path: `git status` and `git diff --numstat` lines (empty off git)."""
+        out: dict[str, str] = {}
+        for argv in (["git", "status", "--porcelain", "-uall"], ["git", "diff", "HEAD", "--numstat"]):
+            try:
+                run = subprocess.run(argv, cwd=self.cwd, capture_output=True, text=True, timeout=5)
+            except (OSError, subprocess.TimeoutExpired):
+                return {}
+            if run.returncode != 0:
+                return {}
+            for line in run.stdout.splitlines():
+                if argv[1] == "status":
+                    out[line[3:]] = line[:2].strip()
+                elif len(bits := line.split("\t")) == 3:
+                    out[bits[2]] = f"{out.get(bits[2], 'M')} +{bits[0]} -{bits[1]}"
+        return out
+
+    def _receipt(self) -> str:
+        """System 1's end of the work, from facts only: what changed in this request and the checks run since."""
+        now = self._changes()
+        changed = {p: v for p, v in now.items() if self.changes_before.get(p) != v}
+        mine = [j for j in self.jobs.values() if j.started >= self.request_at and j.result is not None]
+        if not now:  # not a git repository: the files the agent wrote or edited
+            changed = {str(j.call.arguments.get("path")): "edited" for j in mine if j.call.name in ("edit", "write")}
+        if not changed:
+            return ""
+        last_edit = max((j.number for j in mine if j.call.name in ("edit", "write")), default=0)
+        checks = [j for j in sorted(mine, key=lambda j: j.number) if j.call.name == "bash" and j.number > last_edit]
+        lines = ["Done. Changed: " + ", ".join(f"{p} ({v})" for p, v in sorted(changed.items())[:12]) + "."]
+        if checks:
+            lines.append("Checks after the last change:")
+            for j in checks[-3:]:
+                assert j.result is not None
+                tail = next((x.strip() for x in reversed(j.result.content.splitlines()) if x.strip()), "")
+                mark = "✓" if j.result.status == "ok" else "✗"
+                command = re.sub(r"^cd \S+ && ", "", summary(j.call))  # the agent's habit of cd-ing to the project
+                lines.append(f"  {mark} `{command[:120]}` → {tail[:160]}")
+        if text := self._latest_text():
+            lines.append(f"The agent's last note: {text[:400]}")
+        lines.append("(System 1 wrote this receipt from the changes and the checks; ask for details if you want them.)")
+        return "\n".join(lines)
+
     def _latest_output(self) -> str:
         for m in reversed(self.thread):
             if isinstance(m, AssistantMessage):
@@ -301,6 +369,8 @@ class Runtime:
         self.emit({"type": "user", "text": text})
         if self.phase in ("idle", "asking"):
             new = self.phase == "idle"  # a new request, not the answer to the agent's question
+            if new and not self.baseline:
+                self.changes_before = self._changes()  # what System 1's receipt will not count as this request's
             if new:
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
@@ -409,8 +479,20 @@ class Runtime:
             spec_id = new_id()
             task = self._spawn(self._generate(spec_id, "act", messages, "auto", _GenDone))
             spec = (spec_id, messages, task)
-        decision = await self._decide("move", allowed, fallback, now, moment=f"step {self.steps}: {why}")
+        extra: dict[str, Question] = {}
+        if "done" in allowed:
+            extra["finish"] = question("finish")
+            if self.text_only is None and self._latest_text():
+                extra["promise"] = NoulQuestion(instructions=PROMISE)
+        moment = f"step {self.steps}: {why}"
+        decision = await self._decide("move", allowed, fallback, now, moment=moment, extra=extra)
         kind = decision.action
+        promise = decision.extra.get("promise")
+        if kind == "done" and isinstance(promise, float) and promise >= self.settings.threshold:
+            # System 2 said what it does next: finishing now would cut it off before its own check
+            kind = "act"
+            self.timeline.add("note", "The work looked done, but the agent's latest step says more is coming")
+            self.emit(Decision("promise", moment, "act", probabilities={"more": promise, "none": 1 - promise}).event())
         if spec is not None:
             # The speculative generation serves act and an unsure System 1 (auto): with no cue, System 2 carries on
             # or answers, as in its own loop. Any other move (done included) cancels it. The inbox cannot have
@@ -432,6 +514,16 @@ class Runtime:
             return
         if kind == "done" and self.text_only:
             self._finish()  # its latest step already answered the user
+            return
+        finish = decision.extra.get("finish")
+        by_receipt = isinstance(finish, dict) and finish.get("receipt", 0) >= self.settings.threshold
+        if kind == "done" and by_receipt and (receipt := self._receipt()):
+            # the changes and the checks speak for themselves: no System 2 round to say so
+            self.counts["receipt"] = self.counts.get("receipt", 0) + 1
+            self.timeline.add("say", receipt, "System 1's receipt")
+            self.inbox.append(prompts.RECEIPT_NOTE.format(receipt=receipt))
+            self.emit({"type": "agent", "kind": "done", "text": receipt, "receipt": True})
+            self._finish()
             return
         self._launch(kind)
 

@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import asyncio
 import re
+import subprocess
 import time
 
-from callosum.llm.messages import ToolResultMessage, UserMessage
+from callosum.ids import new_id
+from callosum.llm.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from conftest import bash, check_thread, cue, say
 
 
@@ -281,3 +283,53 @@ async def test_system1s_cue_rides_in_the_latest_tool_result(make_runtime):
     assert isinstance(messages[-1], ToolResultMessage) and "[callosum · done]" in messages[-1].result.content
     assert sum(isinstance(m, UserMessage) for m in messages) == 1  # the user's own request only
     check_thread(messages)
+
+
+async def test_system1_ends_a_change_with_a_receipt_and_no_system2_round(make_runtime, tmp_path):
+    (tmp_path / "calc.py").write_text("def add(a, b):\n    return a - b\n")
+    git = "git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm calc"
+    subprocess.run(git, shell=True, cwd=tmp_path, check=True)  # noqa: ASYNC221 - setup, before the loop runs
+    steps = iter(
+        [
+            AssistantMessage(
+                text="",
+                tool_calls=[
+                    ToolCall(
+                        id=new_id(),
+                        name="edit",
+                        arguments={"path": "calc.py", "old_text": "a - b", "new_text": "a + b"},
+                    )
+                ],
+            ),
+            bash("python3 -c 'from calc import add; assert add(2, 3) == 5; print(\"1 passed\")'"),
+        ]
+    )
+
+    def rule(name, state):
+        checked = "1 passed" in state
+        return {"move": {"done": 0.9} if checked else {"act": 0.9}, "finish": {"receipt": 0.9}}.get(
+            name, {"routine": 1.0}
+        )
+
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("add() subtracts; fix it")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert all(choice != "none" for _, choice in provider.requests)  # System 2 was not asked for a summary
+    final = [e for e in events if e["type"] == "agent"][-1]
+    assert final["kind"] == "done" and "calc.py (M +1 -1)" in final["text"] and "1 passed" in final["text"]
+
+
+async def test_a_step_that_says_what_comes_next_is_not_cut_off(make_runtime):
+    """System 1 finds the work done, but System 2's step said it would run the tests: it gets to."""
+    steps = iter([bash("echo fixed", "Fixed. Now let me run the tests."), bash("echo 3 passed"), say("All good.")])
+
+    def rule(name, state):
+        if name == "promise":
+            return {"yes": 0.9 if "let me run the tests" in state.split("NOW")[-1] else 0.05}
+        move = {"done": 0.9} if "echo fixed" in state else {"act": 0.9}
+        return {"move": move, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("fix it")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert any("echo 3 passed" in str(e.get("summary")) for e in events if e["type"] == "tool_start")

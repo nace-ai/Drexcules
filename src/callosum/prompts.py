@@ -76,6 +76,7 @@ REPLIED_NOTE = (
     'side, correctly for that moment: "{reply}". That exchange is complete.'
 )
 UPDATED_NOTE = '[callosum] For your record, nothing to act on: {context}, you told the user: "{reply}"'
+RECEIPT_NOTE = "[callosum] System 1 ended your last piece of work and told the user, for you:\n{receipt}"
 FOLD_NOTE = '[callosum] The user wrote while you were working: "{text}"'
 STEER_NOTE = '[callosum] The user interrupted your step to say: "{text}"'
 STOP_NOTE = '[callosum] The user stopped you: "{text}"'

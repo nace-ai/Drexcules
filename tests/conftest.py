@@ -30,6 +30,13 @@ class FakeS1:
     async def decide(self, state, questions):
         answers = {}
         for key, q in questions.items():
+            if q.type == "noul" and not key.isdigit():  # a question asked along with a decision (promise)
+                self.asked.append((key, state))
+                probs = self.rule(key, state)
+                if probs is None:
+                    raise RuntimeError("System 1 is down")
+                answers[key] = NoulAnswer(noul=probs.get("yes", 0.0))
+                continue
             if q.type == "noul":  # the scout: one card a question, "[key] <card>" in the state
                 card = re.search(rf"\[{key}\] (.*?)(?=\n\n\[\d+\] |\Z)", state, re.S)
                 self.asked.append(("noul", card[1] if card else ""))
