@@ -339,17 +339,17 @@ class Runtime:
                     out[bits[2]] = f"{out.get(bits[2], 'M')} +{bits[0]} -{bits[1]}"
         return out
 
-    def _changed(self) -> dict[str, str]:
+    async def _changed(self) -> dict[str, str]:
         """What this request changed: by git, or (off git) the files the agent wrote or edited."""
-        now = self._changes()
+        now = await asyncio.to_thread(self._changes)  # git status takes ~0.3 s on a large tree: not on the loop
         if not now:
             mine = [j for j in self.jobs.values() if j.started >= self.request_at and j.result is not None]
             return {str(j.call.arguments.get("path")): "edited" for j in mine if j.call.name in ("edit", "write")}
         return {p: v for p, v in now.items() if self.changes_before.get(p) != v}
 
-    def _receipt(self) -> str:
+    async def _receipt(self) -> str:
         """System 1's end of the work, from facts only: what changed in this request and the checks run since."""
-        changed = self._changed()
+        changed = await self._changed()
         mine = [j for j in self.jobs.values() if j.started >= self.request_at and j.result is not None]
         if not changed:
             return ""
@@ -370,7 +370,7 @@ class Runtime:
         )
         return "\n".join(lines)
 
-    def _status(self) -> str:
+    async def _status(self) -> str:
         """System 1's word on the work in flight, from facts only (no System 2 round): what runs, what changed so
         far, the agent's latest note."""
         lines = [f"Working on it: step {self.steps}, {ago(time.monotonic() - self.request_at)} since your request."]
@@ -386,7 +386,7 @@ class Runtime:
             for j in self.jobs.values()
             if j.status == "running" and not j.attached
         ]
-        if changed := self._changed():
+        if changed := await self._changed():
             lines.append("- Changed so far: " + ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:8]) + ".")
         if text := self._latest_text():
             lines.append(f"\nThe agent's latest note: {text[:300]}")
@@ -415,8 +415,7 @@ class Runtime:
         self.emit({"type": "user", "text": text})
         if self.phase in ("idle", "asking"):
             new = self.phase == "idle"  # a new request, not the answer to the agent's question
-            if new and not self.baseline:
-                self.changes_before = self._changes()  # what System 1's receipt will not count as this request's
+            before = asyncio.ensure_future(asyncio.to_thread(self._changes)) if new and not self.baseline else None
             if new:
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
@@ -425,6 +424,8 @@ class Runtime:
             self.idle.clear()
             if new and self.settings.scout and not self.baseline:
                 await self._scout(text)
+            if before is not None:  # read alongside the scout; System 2 has changed nothing yet
+                self.changes_before = await before  # what System 1's receipt will not count as this request's
             await self._step("the user has just written")
             return
         if not self.busy:  # between steps, waiting on background jobs
@@ -439,7 +440,7 @@ class Runtime:
         if running:
             doing = "was running " + ", ".join(f"`{summary(j.call)[:120]}` ({ago(j.elapsed)})" for j in running)
         now = f'While the agent {doing}, the user wrote: "{text}"\n{self._heard()}'
-        status = self._status()
+        status = await self._status()
         extra: dict[str, Question] = {"status": NoulQuestion(instructions=STATUS.format(status=status))}
         decision = await self._decide("floor", list(FLOOR), "fold", now, moment=f'user: "{text[:60]}"', extra=extra)
         self.timeline.add("user", text, f"written while the agent worked; taken as {decision.action}")
@@ -538,7 +539,7 @@ class Runtime:
             extra["finish"] = question("finish")
             if self.text_only is None and self._latest_text():
                 extra["promise"] = NoulQuestion(instructions=PROMISE)
-        status = self._status() if "speak" in allowed else ""
+        status = await self._status() if "speak" in allowed else ""
         if status:
             extra["status"] = NoulQuestion(instructions=SPEAK_STATUS.format(status=status))
         moment = f"step {self.steps}: {why}"
@@ -578,7 +579,7 @@ class Runtime:
             return
         finish = decision.extra.get("finish")
         by_receipt = isinstance(finish, dict) and finish.get("receipt", 0) >= self.settings.threshold
-        if kind == "done" and by_receipt and (receipt := self._receipt()):
+        if kind == "done" and by_receipt and (receipt := await self._receipt()):
             # the changes and the checks speak for themselves: no System 2 round to say so
             self.counts["receipt"] = self.counts.get("receipt", 0) + 1
             self.timeline.add("say", receipt, "System 1's receipt")
@@ -868,7 +869,7 @@ class Runtime:
         match d.action:
             case "wait" | "update":
                 if d.action == "update":  # what is taking so long: System 1 sees that itself
-                    self._show_status(self._status(), "update")
+                    self._show_status(await self._status(), "update")
                 if not quiet:  # the regular timer is still pending after a quiet check
                     self._watch_in(job, min(job.next_watch_s * 2, self.settings.max_watch_s))
             case "background":
