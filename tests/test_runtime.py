@@ -8,6 +8,8 @@ import re
 import subprocess
 import time
 
+import pytest
+
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from conftest import bash, check_thread, cue, say
@@ -361,6 +363,23 @@ async def test_system2s_next_step_is_not_held_behind_git_status(make_runtime):
     runtime.say("print one, then two")
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert requested[1:3] == [2, 3]  # [0] is the request's baseline, before System 2's first step
+
+
+@pytest.mark.parametrize("classic", [False, True])
+async def test_a_step_cut_off_at_the_output_limit_is_not_the_answer(make_runtime, classic):
+    """A file written whole in one call ran past the output limit: the call was dropped and the empty step taken for
+    the answer, in both loops (Terminal-Bench, 14 Nov 2026: 10 of 24 runs). System 2 is told, and carries on."""
+    replies = iter([AssistantMessage(stop="length"), bash("echo part one"), say("Done: wrote it in parts.")])
+    runtime, provider, _, events = make_runtime(
+        lambda name, state: {"done": 0.9} if name == "move" else {"routine": 1.0},
+        lambda m, c: next(replies),
+        threshold=1.1 if classic else 0.5,
+    )
+    runtime.say("write the report")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    messages, choice = provider.requests[1]
+    assert "cut off at the output limit" in cue(messages) and choice == "auto"  # a step of work, not an answer
+    assert [e["text"] for e in events if e["type"] == "agent"][-1] == "Done: wrote it in parts."
 
 
 async def test_an_unsure_system1_keeps_the_speculative_request(make_runtime):

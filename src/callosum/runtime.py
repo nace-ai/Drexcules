@@ -161,6 +161,7 @@ class _IndexMore:
 
 
 AGAIN = "[callosum · System 1 searched the documents again"
+MUST_SEE = (AGAIN, prompts.CUT_OFF)  # notes System 2 must read before the work may end
 
 
 class Runtime:
@@ -744,7 +745,7 @@ class Runtime:
             self.inbox.append("[callosum] The step budget for this request is spent: stop here.")
             self._launch("done")
             return
-        news = any(n.startswith(AGAIN) for n in self.inbox)  # System 1's own new finds, not yet seen by System 2
+        news = any(n.startswith(MUST_SEE) for n in self.inbox)  # not yet seen by System 2: its answer predates them
         if self.unseen or news:  # never finish past a message System 2 has not seen yet: it may change the work
             self.text_only, self.text_only_streak = None, 0
         if self.text_only_streak >= 2:  # System 2 twice found nothing left to do: its answer stands
@@ -768,7 +769,7 @@ class Runtime:
         )
         if self.unseen:
             now += "\nThe agent has not yet seen what the user wrote while it worked: it goes in with the next step."
-        if news:
+        if any(n.startswith(AGAIN) for n in self.inbox):
             now += "\nSystem 1's new search of the documents found passages the agent has not seen: they go in next."
 
         spec = None
@@ -911,6 +912,12 @@ class Runtime:
             self.inbox.append(
                 f"[callosum] Your call to {bad.name} had unparsable arguments ({bad.error}); it did not run."
             )
+        if msg.stop == "length" and not msg.tool_calls:  # cut off, most often inside a long tool call that was dropped
+            self.inbox.append(prompts.CUT_OFF)
+            self.timeline.add("note", "System 2's step was cut off at the output limit: nothing in it ran")
+            self.text_only, self.text_only_streak, self.nothing_new = None, 0, False
+            await self._step("the agent's step was cut off at the output limit, so nothing in it ran")
+            return
         if msg.tool_calls:
             if msg.text.strip():
                 self.timeline.add("step", msg.text, kind)
