@@ -275,15 +275,21 @@ async def test_system1_does_not_wait_on_a_command_it_moved_to_the_background(mak
     assert [e["text"] for e in events if e["type"] == "agent"][-1] == "The server is up."
 
 
-@pytest.mark.parametrize(("command", "first_kill_at"), [("python3 -c 'while True: pass'", 3.0), ("sleep 30", 0.0)])
-async def test_a_command_that_computes_is_not_stopped_sooner_than_the_classic_loop_would(
-    make_runtime, command, first_kill_at
+@pytest.mark.parametrize(
+    ("command", "p_kill", "first_kill_at"),
+    [("python3 -c 'while True: pass'", 0.6, 3.0), ("python3 -c 'while True: pass'", 0.9, 0.0), ("sleep 30", 0.6, 0.0)],
+)
+async def test_a_command_that_computes_is_stopped_early_only_on_a_clear_call(
+    make_runtime, command, p_kill, first_kill_at
 ):
-    """System 1 would stop the command at once: a busy one runs until busy_kill_after_s first, an idle one stops."""
+    """A busy command is stopped before busy_kill_after_s only when System 1 is sure; an unsure kill waits until then.
+    An idle one is stopped on the usual call."""
     replies = iter([bash(command), say("Stopped it.")])
 
     def rule(name, state):
-        return {"watch": {"kill": 0.9}, "move": {"done": 0.9}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+        return {"watch": {"kill": p_kill}, "move": {"done": 0.9}, "finish": {"compose": 0.9}}.get(
+            name, {"routine": 1.0}
+        )
 
     runtime, _, _, _ = make_runtime(
         rule, lambda m, c: next(replies), first_watch_s=0.5, max_watch_s=0.5, busy_kill_after_s=3.0

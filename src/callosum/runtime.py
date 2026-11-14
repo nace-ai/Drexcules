@@ -75,7 +75,11 @@ class Settings:
     # a small share of it (Terminal-Bench: 97% of runs past 30 s at done; local requests: 92%, under it, end at once)
     next_step_after_s: float = 30.0
     classic_timeout_s: float = 120.0  # the classic loop's fixed command timeout (Claude Code's default)
-    busy_kill_after_s: float = 120.0  # a command busy computing is not stopped sooner than the classic loop would
+    # Before the classic loop's timeout, a command busy computing is stopped only on a clear call: a long search and a
+    # busy infinite loop look alike (Terminal-Bench searches were stopped at kill 0.54-0.64, the local hang's loop at
+    # 0.59-0.75; set with both in view)
+    busy_kill_after_s: float = 120.0
+    busy_kill_p: float = 0.7
     scout: bool = True  # System 1 reads the code for a new request before System 2's first step
     scout_timeout_s: float = 12.0
     # A folder of documents is indexed in the background (System 1 watches the build) and System 1 searches it
@@ -1291,16 +1295,17 @@ class Runtime:
         )
         quiet = self.last_said is not None and time.monotonic() - self.last_said <= 30
         allowed = list(WATCH) if self.settings.user_present and not quiet else ["wait", "background", "kill"]
-        if busy and job.elapsed < self.settings.busy_kill_after_s:
-            # Stopping a command is final, and System 1 stopped computing ones at a coin flip (Terminal-Bench: searches
-            # killed after 16-54 s at kill 0.50-0.64): one that computes gets the classic loop's time first.
-            allowed.remove("kill")
         d = await self._decide(
             "watch", allowed, "wait", now, moment=f"#{job.number} running {ago(job.elapsed)}", subject=job.call.id
         )
         if job.status != "running":
             return
-        match d.action:
+        action = d.action
+        if action == "kill" and busy and job.elapsed < self.settings.busy_kill_after_s:
+            # Stopping a command is final, and System 1 stopped computing ones at a coin flip: one that computes is
+            # stopped before the classic loop's timeout only on a clear call
+            action = "kill" if d.probabilities.get("kill", 0.0) >= self.settings.busy_kill_p else "wait"
+        match action:
             case "wait" | "update":
                 if d.action == "update":  # what is taking so long: System 1 sees that itself
                     self._show_status(await self._status(), "update")
