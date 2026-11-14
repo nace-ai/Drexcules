@@ -242,6 +242,8 @@ Numbers come from frozen builds; differences are paired over tasks, with 95% boo
   before finalizing"), System 1 says so and System 2 gets its tools back.
   - **Replayed** on 203 past final answers: System 1 marked 58 of the 66 from failed runs unfinished (the other 8 gave
     a wrong answer as if it were right), 2 of the 137 from passed runs, and the Terminal-Bench answer that started it.
+    Since `6005576` it also counts an answer that says part of the work still does not work ("it still misses mild
+    drift"): on Terminal-Bench answers that ended failed runs, 7 of 17 instead of 4; on the past answers, the same runs.
   - **Run** on doc5, doc3+doc4 and the code tasks, 3 times each, beside the build before it. With DeepSeek, it stepped
     in 3 times, each on an answer that said the edit was not made; all 3 then made it and passed. It never stepped in
     with Haiku or on a passed run. Passes 98/99 vs 95/99 with DeepSeek, 99/99 with Haiku in both, and time and cost
