@@ -7,6 +7,8 @@ import asyncio
 import contextlib
 import os
 import signal
+import subprocess
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -103,6 +105,32 @@ def bounded(text: str) -> str:
     return f"{text[:HEAD_CHARS]}\n[... {cut:,} characters cut ...]\n{text[-TAIL_CHARS:]}"
 
 
+def cpu_seconds(session: int) -> float | None:
+    """Processor time a command has used so far: every process of its session (it runs in one of its own), with
+    the children it has waited for. From /proc on Linux (a task container may have no `ps`), else from `ps`."""
+    if sys.platform.startswith("linux"):
+        ticks = 0
+        for stat in Path("/proc").glob("[0-9]*/stat"):
+            with contextlib.suppress(OSError, ValueError, IndexError):
+                fields = stat.read_text().rsplit(")", 1)[1].split()
+                if int(fields[3]) == session:  # fields from state on: session is 4th, utime..cstime 12th-15th
+                    ticks += sum(int(x) for x in fields[11:15])
+        return ticks / os.sysconf("SC_CLK_TCK")
+    try:
+        out = subprocess.run(["ps", "-A", "-o", "pgid=,time="], capture_output=True, text=True, timeout=2).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    total = 0.0
+    for line in out.splitlines():
+        pgid, _, used = line.strip().partition(" ")
+        if pgid == str(session):  # its session leader's group: what a child does not leave
+            with contextlib.suppress(ValueError):
+                total += sum(
+                    float(x) * 60**i for i, x in enumerate(reversed(used.strip().replace("-", ":").split(":")))
+                )
+    return total
+
+
 def summary(call: ToolCall) -> str:
     """One line a person (and System 1) reads for a call."""
     a = call.arguments
@@ -137,6 +165,7 @@ class Job:
     ended: float | None = None
     last_output: float | None = None
     quiet_checked: bool = False
+    cpu_mark: tuple[float, float] | None = None  # (elapsed, processor seconds) at the latest watch
 
     @property
     def elapsed(self) -> float:

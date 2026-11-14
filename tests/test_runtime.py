@@ -233,6 +233,28 @@ async def test_watch_moves_a_server_to_the_background(make_runtime):
     assert server.status == "killed"
 
 
+@pytest.mark.parametrize(
+    ("command", "how"),
+    [("python3 -c 'while True: pass' | head -1", "busy computing"), ("sleep 30", "idle: waiting, not computing")],
+)
+async def test_system1_sees_whether_a_silent_command_computes_or_waits(make_runtime, command, how):
+    """A command that prints nothing may be a long search or a hang: its processor time tells which (Terminal-Bench,
+    14 Nov 2026: System 1 stopped silent searches after 6-54 s at kill 0.50-0.64)."""
+    watched: list[str] = []
+
+    def rule(name, state):
+        if name == "watch":
+            watched.append(state.split("NOW")[-1])
+            return {"kill": 0.9} if len(watched) >= 2 else {"wait": 0.9}
+        return {"move": {"done": 0.9}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    replies = iter([bash(command), say("Stopped it.")])
+    runtime, _, _, _ = make_runtime(rule, lambda m, c: next(replies), first_watch_s=1.0)
+    runtime.say("run it")
+    await asyncio.wait_for(runtime.wait_idle(), 20)
+    assert how in watched[0] and how in watched[1] and "in the last" in watched[1]
+
+
 async def test_guard_holds_a_risky_call(make_runtime, tmp_path):
     victim = tmp_path / "keep.txt"
     victim.write_text("precious")

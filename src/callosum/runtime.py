@@ -47,7 +47,7 @@ from callosum.state import Timeline, ago
 from callosum.system1.client import System1
 from callosum.system1.protocol import ChoiceAnswer, NoulAnswer, NoulQuestion, Question
 from callosum.system2 import System2
-from callosum.tools import READ_ONLY, SPECS, Job, Toolbox, summary
+from callosum.tools import READ_ONLY, SPECS, Job, Toolbox, cpu_seconds, summary
 from callosum.workspace.extract import missing as workspace_missing
 from callosum.workspace.index import Index, needs_index, walk
 from callosum.workspace.job import IndexJob, folder_for
@@ -1242,6 +1242,15 @@ class Runtime:
             seen = f"Its latest output, the last of it {ago(time.monotonic() - job.last_output)} ago:\n{tail}"
         if "| tail" in summary(job.call) or "| head" in summary(job.call):
             seen += "\n(Its output goes through tail or head, so it shows only once the command ends.)"
+        # Silence alone does not tell a hang from a long computation: processor time does (Terminal-Bench, 14 Nov
+        # 2026: System 1 stopped silent searches after 6-54 s, at kill 0.50-0.64; a real hang waits, using none).
+        if (cpu := await asyncio.to_thread(cpu_seconds, job.proc.pid)) is not None:
+            elapsed, (then, used) = job.elapsed, job.cpu_mark or (0.0, 0.0)
+            share = (cpu - used) / max(elapsed - then, 0.1)
+            how = "busy computing" if share >= 0.5 else "idle: waiting, not computing" if share < 0.1 else "partly busy"
+            seen += f"\nCPU: it has used {cpu:.1f} s of processor time in its {ago(elapsed)}"
+            seen += f", {cpu - used:.1f} s in the last {ago(elapsed - then)} ({how})." if then else f" ({how})."
+            job.cpu_mark = (elapsed, cpu)
         now = (
             f"Command #{job.number} `{summary(job.call)[:600]}` has been running for {ago(job.elapsed)}; the "
             f"agent is waiting for it. {seen}\n{self._heard()}"
