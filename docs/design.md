@@ -144,7 +144,7 @@ RapidOCR for scanned pages), `workspace/`:
   in the folder as a DuckDB view (a tab's header row is found below its title rows). Writes go to the files with
   `bash`/`write`/`edit` as before; `sql` cannot write outside its in-memory session.
 
-The extraction is adapted from intern's workspace extension (Apache-2.0); the index, the folder choice, the
+The extraction is adapted from the workspace extension of Nace's `nace-harness` (Apache-2.0); the index, the folder choice, the
 background job and the time-boxed scout are Callosum's.
 
 ## What System 1 sees
