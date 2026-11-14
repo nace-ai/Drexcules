@@ -108,7 +108,9 @@ class Printer:
             )
         elif t == "doc_scout":
             shown = (
-                ", ".join(f"{c['path']} p{c['page']} ({c['p']:.2f})" for c in e["shown"]) or e.get("error") or "none"
+                ", ".join(f"{c['path']}{f' p{c["page"]}' if c.get('page') else ''} ({c['p']:.2f})" for c in e["shown"])
+                or e.get("error")
+                or "none"
             )
             out = self.c(
                 MAGENTA, f"  S1 docs  → {shown}  [{e.get('judged', 0)} passages judged, {e.get('seconds', 0):.1f}s]"

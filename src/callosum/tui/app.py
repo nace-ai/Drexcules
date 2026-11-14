@@ -259,7 +259,7 @@ class DocScoutView(Static):
                 t.append(
                     f"\n      {c['p']:.2f} ", style=f"bold {OPTION_COLORS['as_expected'] if c['p'] >= 0.5 else MUTED}"
                 )
-                t.append(f"{c['path']} ", style="#9ca3af")
+                t.append(f"{c['path']}{f' p{c["page"]}' if c.get('page') else ''} ", style="#9ca3af")
                 t.append((c["title"] or "by name, not read yet")[:60], style=MUTED)
         self.update(t)
 
