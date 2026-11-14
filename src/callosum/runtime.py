@@ -28,6 +28,7 @@ from pathlib import Path
 from callosum import prompts
 from callosum.decisions import (
     FLOOR,
+    MORE_WORK,
     PROMISE,
     SPEAK_STATUS,
     STATUS,
@@ -215,6 +216,8 @@ class Runtime:
         self.text_only: str | None = None  # the kind of the latest work step when it wrote text only, nothing since
         self.text_only_streak = 0
         self.reopened = False  # an answer that was to end the work said it was not done, and no step has run since
+        # System 1 would end the work, headless: the generation of System 2's next step it waits on, and its decision
+        self.ending: tuple[str, Decision] | None = None
         self.nothing_new = True  # no work since the agent last talked to the user (or since the request)
         self.request_at = time.monotonic()
         self.last_said: float | None = None
@@ -846,6 +849,19 @@ class Runtime:
             kind = "act"
             self.timeline.add("note", "The work looked done, but the change asked for has not been made")
             self.emit(Decision("unmade", moment, "act", probabilities={"unmade": unmade, "made": 1 - unmade}).event())
+        if kind == "done" and spec is not None and not self.settings.user_present:
+            # Nobody is there to ask for more, so System 1 does not throw away System 2's next step, already being
+            # written: if it answers, its answer ends the work; if it calls tools, System 1 judges whether they find
+            # out something new (Terminal-Bench, 14 Nov 2026: Callosum stopped at half the classic loop's steps, and
+            # the classic loop's later steps, such as a fuzz test after its own tests passed, won the hidden tests).
+            spec_id, messages, task = spec
+            self.thread = messages
+            self.inbox.clear()
+            self.unseen = 0
+            self.gen = (spec_id, "act", task)
+            self.ending = (spec_id, decision)
+            self.emit({"type": "s2_start", "id": spec_id, "kind": "act"})
+            return
         if spec is not None:
             # The speculative generation serves act and an unsure System 1 (auto): with no cue, System 2 carries on
             # or answers, as in its own loop. Any other move (done included) cancels it. The inbox cannot have
@@ -868,9 +884,16 @@ class Runtime:
         if kind == "done" and self.text_only:
             self._finish()  # its latest step already answered the user
             return
+        if kind == "done":
+            await self._end(decision)
+            return
+        self._launch(kind)
+
+    async def _end(self, decision: Decision) -> None:
+        """System 1 ends the work: with its receipt when it chose one and there is one, else System 2's answer."""
         finish = decision.extra.get("finish")
         by_receipt = isinstance(finish, dict) and finish.get("receipt", 0) >= self.settings.threshold
-        if kind == "done" and by_receipt and (receipt := await self._receipt()):
+        if by_receipt and (receipt := await self._receipt()):
             # the changes and the checks speak for themselves: no System 2 round to say so
             self.counts["receipt"] = self.counts.get("receipt", 0) + 1
             self.timeline.add("say", receipt, "System 1's receipt")
@@ -878,7 +901,29 @@ class Runtime:
             self.emit({"type": "agent", "kind": "done", "text": receipt, "receipt": True})
             self._finish()
             return
-        self._launch(kind)
+        self._launch("done")
+
+    async def _more_work(self, msg: AssistantMessage) -> bool:
+        """System 1's word on the step System 2 wrote after the work looked done: does it find out something new?"""
+        calls = "\n".join(f"- {c.name}: {summary(c)[:400]}" for c in msg.tool_calls)
+        said = f" wrote: {msg.text.strip()[:600]}\nand" if msg.text.strip() else ""
+        now = f"The work looked done to System 1. The agent's next step{said} would run:\n{calls}"
+        asked = await self.s1.ask(self.timeline.render(now), {"more": NoulQuestion(instructions=MORE_WORK)})
+        answer = asked.answers.get("more")
+        p = answer.noul if isinstance(answer, NoulAnswer) else 1.0  # System 1 down: System 2's own step stands
+        action = "act" if p >= self.settings.threshold else "done"
+        self.emit(
+            Decision(
+                "next",
+                f"step {self.steps}: the agent's next step",
+                action,
+                probabilities={"more": p, "re-check": 1 - p},
+                latency_ms=asked.latency_ms,
+                error=asked.error,
+                fallback=answer is None,
+            ).event()
+        )
+        return action == "act"
 
     def _launch(self, kind: str) -> None:
         self.counts[kind] = self.counts.get(kind, 0) + 1
@@ -940,6 +985,17 @@ class Runtime:
                 "usage": msg.usage.model_dump(),
             }
         )
+        ending = self.ending[1] if self.ending is not None and self.ending[0] == event.id else None
+        self.ending = None
+        news = self.unseen or any(n.startswith(MUST_SEE) for n in self.inbox)
+        if ending is not None and not news:
+            failed = bool(msg.error) or msg.stop == "error"
+            empty = not msg.tool_calls and not msg.text.strip() and msg.stop != "length"
+            if failed or empty or (msg.tool_calls and not await self._more_work(msg)):
+                await self._end(ending)  # this step is dropped, as when System 1 ends the work at once
+                return
+            if msg.tool_calls:
+                self.timeline.add("note", "The work looked done, but the agent's next step finds out more: it goes on")
         if msg.error or msg.stop == "error":
             self.timeline.add("note", f"System 2 failed: {msg.error}")
             self.emit({"type": "agent", "kind": "error", "text": f"System 2 failed: {msg.error}"})

@@ -607,6 +607,30 @@ async def test_an_answer_that_says_the_work_is_not_done_does_not_end_it(make_run
     check_thread(messages)
 
 
+async def test_headless_system1_ends_the_work_only_past_a_next_step_that_finds_nothing_new(make_runtime):
+    """With nobody there to ask for more, System 1's done waits for System 2's next step, already being written: a new
+    check (a fuzz run) goes ahead, a repeat of a passed check does not. (Terminal-Bench, 14 Nov 2026: Callosum stopped
+    at half the classic loop's steps; the classic loop's fuzz test after its own tests passed won the hidden tests.)"""
+
+    def script(messages, choice):
+        if choice == "none":
+            return say("Done: fixed, and a fuzz run found nothing.")
+        results = sum(isinstance(m, ToolResultMessage) for m in messages)
+        return [bash("echo fixed"), bash("echo fuzz ok"), bash("echo fixed")][min(results, 2)]
+
+    def rule(name, state):
+        if name == "more":
+            return {"yes": 0.9 if "fuzz" in state.split("NOW")[-1] else 0.05}
+        return {"move": {"done": 0.9, "act": 0.1}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, script, speculate=True, user_present=False)
+    runtime.say("fix it")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    ran = [e["summary"] for e in events if e["type"] == "tool_start"]
+    assert ran == ["echo fixed", "echo fuzz ok"]
+    assert [e["text"] for e in events if e["type"] == "agent"][-1] == "Done: fixed, and a fuzz run found nothing."
+
+
 async def test_before_system2s_first_step_system1_cannot_end_the_work(make_runtime):
     """Sure the scout's findings answer it, System 1 says done at once: System 2 still answers with tools allowed, so
     it can look further when they fall short, in the one round a tools-off answer would have cost."""

@@ -76,6 +76,13 @@ PROMISE = (
     "something) that it has not done yet?"
 )
 
+MORE_WORK = (
+    "The work looked done, and NOW shows the agent's next step. Is that step a new check or new work: something not "
+    "yet done or checked in this session (other inputs or edge cases, a fuzz or stress run, the whole test suite, the "
+    "program run end to end, a part of the request)? Answer no if it repeats a check that already ran, looks again at "
+    "what is already shown, or tidies up."
+)
+
 UNFINISHED = (
     "Does the agent's answer say that it has not yet done what the user asked (not yet computed, checked, changed or "
     "found it, or part of it still does not work), or that it will do more of the work before it is finished? An offer "
