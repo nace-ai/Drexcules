@@ -74,7 +74,6 @@ class Settings:
     # headless, System 1's done waits for System 2's next step once the work has run this long: one more step is then
     # a small share of it (Terminal-Bench: 97% of runs past 30 s at done; local requests: 92%, under it, end at once)
     next_step_after_s: float = 30.0
-    wait_check_s: float = 8.0  # a wait is decided again after this, doubling up to max_watch_s
     classic_timeout_s: float = 120.0  # the classic loop's fixed command timeout (Claude Code's default)
     busy_kill_after_s: float = 120.0  # a command busy computing is not stopped sooner than the classic loop would
     scout: bool = True  # System 1 reads the code for a new request before System 2's first step
@@ -168,11 +167,6 @@ class _Stop:
 
 
 @dataclass
-class _WaitDue:
-    token: int  # the wait it re-decides: any later move makes it stale
-
-
-@dataclass
 class _IndexWatch:
     job: IndexJob
 
@@ -229,7 +223,6 @@ class Runtime:
         self.reopened = False  # an answer that was to end the work said it was not done, and no step has run since
         # System 1 would end the work, headless: the generation of System 2's next step it waits on, and its decision
         self.ending: tuple[str, Decision] | None = None
-        self.wait_token, self.wait_since, self.wait_next = 0, 0.0, 0.0  # the latest wait move, for its re-decision
         self.nothing_new = True  # no work since the agent last talked to the user (or since the request)
         self.request_at = time.monotonic()
         self.last_said: float | None = None
@@ -338,11 +331,6 @@ class Runtime:
                 await self._on_index_watch(job)
             case _IndexMore(job=job, why=why):
                 await self._on_index_more(job, why)
-            case _WaitDue(token=token):
-                if self.phase == "waiting" and token == self.wait_token:
-                    await self._step(
-                        f"System 1 has waited {ago(time.monotonic() - self.wait_since)} for background work"
-                    )
             case _Stop(why=why):
                 if self.phase != "idle" or self.sides:
                     self.inbox.append(prompts.STOP_NOTE.format(text=f"({why})"))
@@ -801,7 +789,7 @@ class Runtime:
         allowed = ["act", "speak", "ask", "done"] if self.settings.user_present else ["act", "done"]
         # the index is worth a wait while its next search is seconds away: before a big folder's first pages are in
         soon = (job := self._indexing()) is not None and not job.glimpsed
-        if soon or any(j.status == "running" and not j.attached for j in self.jobs.values()):
+        if soon:  # not for a command System 1 moved to the background: a server never ends (Terminal-Bench, 5 stalls)
             allowed.insert(3, "wait")
         if (self.nothing_new or self.unseen) and "speak" in allowed:
             allowed.remove("speak")
@@ -896,15 +884,6 @@ class Runtime:
             spec[2].cancel()
             self.counts["speculation_cancelled"] = self.counts.get("speculation_cancelled", 0) + 1
         if kind == "wait":
-            # Decided again later, like a running command: a server never ends, and a wait on one had held a run until
-            # the hard limit killed it (Terminal-Bench, 14 Nov 2026: 30 min, twice).
-            again = why.startswith("System 1 has waited")
-            if not again:
-                self.wait_since = time.monotonic()
-            self.wait_next = min(self.wait_next * 2, self.settings.max_watch_s) if again else self.settings.wait_check_s
-            self.wait_token += 1
-            token = self.wait_token
-            asyncio.get_running_loop().call_later(self.wait_next, lambda: self.queue.put_nowait(_WaitDue(token)))
             self.phase = "waiting"
             self.emit({"type": "phase", "phase": "waiting"})
             return
