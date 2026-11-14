@@ -72,12 +72,21 @@ Invariants the runtime keeps (tested in `tests/test_runtime.py`):
    the user's messages and harness notes ride at the end of the latest tool result, so the thread is the one System 2's
    own loop would have: a new user turn makes Anthropic and DeepSeek drop the turn's reasoning, and with it the prompt
    cache from there on. A cue for an answer (`speak`, `ask`, `done`) is a user message of its own (inside a tool
-   result, Claude sometimes ended its turn without a word). Role alternation stays valid even after a text-only
-   `speak`. An answer that comes back empty, even when asked again, is no answer: System 2 carries on with its tools.
+   result, Claude sometimes ended its turn without a word). After a text-only step (a `speak`, or an answer System 1
+   did not take as the end), the next `act` adds `[callosum] Carry on with the work.` as a user turn: a request
+   ending on System 2's own words is a prefill to finish, and DeepSeek kept writing to the user as the last cue had
+   said. An answer that comes back empty, even when asked again, is no answer: System 2 carries on with its tools.
 3. **Side generations never touch the thread.** A `reply` (the user asked something while a command runs, and
    System 1's status would not answer it) forks a snapshot: the thread so far, a provisional result for each running
    call carrying its output so far, and the question. The answer goes to the user at once; the main thread learns of
    it through a note in its next request ("for your record, nothing to act on: ... you answered ...").
+4. **A step cut off at the output limit is not an answer**, in either loop. Long thinking or a file written whole
+   in one call can run past the limit: the step comes back with no call and no text. System 2 is told that nothing in
+   it ran, to act on what it has worked out and to write long files in parts, and the work may not end before it has
+   seen that. (On Terminal-Bench at a 16k limit, 10 of 27 runs had such a step: DeepSeek after 52-73k characters of
+   reasoning, Claude inside a call. The classic loop took the empty step for its answer and stopped. One Claude run
+   died on an HTTP 400: the replayed reply was its thinking alone and carried the cache mark, which the API refuses on
+   a thinking block. The mark now goes on the last block that is not thinking, and the limit is 32k, Claude Code's.)
 
 A headless run with nobody there (`-p` without `--say`) does not offer System 1 the `ask`, `speak` or `update`
 moves.

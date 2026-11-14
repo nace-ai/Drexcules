@@ -82,8 +82,9 @@ STEER_NOTE = '[callosum] The user interrupted your step to say: "{text}"'
 STOP_NOTE = '[callosum] The user stopped you: "{text}"'
 CARRY_ON = "[callosum] Carry on with the work."
 CUT_OFF = (
-    "[callosum] Your last step was cut off at the output limit before it was complete, so nothing in it ran. Write a "
-    "long file in parts: several smaller write or edit calls, or appends."
+    "[callosum] Your last step was cut off at the output limit before it was complete, so nothing in it ran. Keep the "
+    "next one shorter: act on what you have worked out so far, and write a long file in parts (several write or edit "
+    "calls, or appends)."
 )
 DETACHED_RESULT = (
     "[callosum] This command is still running, in the background as job #{number}. You will get its output in a "
