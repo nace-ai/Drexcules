@@ -15,6 +15,7 @@ from typing import Literal
 
 from callosum.llm.base import ToolSpec
 from callosum.llm.messages import ToolCall, ToolResult
+from callosum.workspace.tools import SQL_ROWS, SqlSession, is_document, read_document, table_folder
 
 HEAD_CHARS = 8_000
 TAIL_CHARS = 12_000
@@ -35,13 +36,17 @@ SPECS = [
     ),
     ToolSpec(
         name="read",
-        description="Read a text file, with line numbers. Use offset and limit for long files.",
+        description="Read a text file, with line numbers; use offset and limit for long files. A PDF, Word "
+        "document, workbook or Parquet file is shown as text, page by page (a workbook's tabs, a Word document in "
+        "parts): use pages, or tab for a workbook.",
         parameters={
             "type": "object",
             "properties": {
                 "path": {"type": "string"},
                 "offset": {"type": "integer", "description": "First line, 1-based."},
                 "limit": {"type": "integer", "description": f"Lines to read (default {READ_LINES})."},
+                "pages": {"type": "string", "description": "A document's pages, e.g. 3 or 3-5 or 1,4."},
+                "tab": {"type": "string", "description": "A workbook's tab, by name."},
             },
             "required": ["path"],
         },
@@ -70,7 +75,23 @@ SPECS = [
         },
     ),
 ]
-READ_ONLY = frozenset({"read"})
+SQL = ToolSpec(
+    name="sql",
+    description="Query the folder's tables with DuckDB SQL: every CSV, TSV and Parquet file and every spreadsheet "
+    "tab is a view, named by its path (finance/q1.xlsx tab Sales -> finance__q1__sales); SHOW TABLES lists them, "
+    "DESCRIBE <table> shows the columns. Read-only for files: it cannot write or export them.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "description": "One or more statements, separated by ;"},
+            "folder": {"type": "string", "description": "The folder whose tables to query (default: the task's)."},
+            "limit": {"type": "integer", "description": "Rows to show at most (default 50)."},
+        },
+        "required": ["query"],
+    },
+)
+SPECS.append(SQL)
+READ_ONLY = frozenset({"read", "sql"})
 
 JobStatus = Literal["running", "done", "killed", "refused"]
 
@@ -89,7 +110,10 @@ def summary(call: ToolCall) -> str:
         return str(a.get("command", ""))
     if call.name == "read":
         extra = f" from line {a['offset']}" if a.get("offset") else ""
+        extra += f" pages {a['pages']}" if a.get("pages") else f" tab {a['tab']}" if a.get("tab") else ""
         return f"{a.get('path', '')}{extra}"
+    if call.name == "sql":
+        return str(a.get("query", ""))
     if call.name == "write":
         return f"{a.get('path', '')} ({len(str(a.get('content', '')))} chars)"
     if call.name == "edit":
@@ -161,6 +185,8 @@ class Toolbox:
         self.cwd = cwd
         self.on_output = on_output
         self._count = 0
+        self.folder = cwd  # the folder the task is about: where `sql` finds its tables
+        self._sql: dict[Path, SqlSession] = {}
 
     def start(self, call: ToolCall, after: Job | None, done: Callable[[Job], None]) -> Job:
         self._count += 1
@@ -192,7 +218,16 @@ class Toolbox:
         if call.name == "bash":
             return await self._bash(job, str(a.get("command", "")))
         if call.name == "read":
-            return self._read(job, self.path(a.get("path", "")), a.get("offset"), a.get("limit"))
+            path = self.path(a.get("path", ""))
+            if is_document(path) and path.is_file():
+                ok, text = await asyncio.to_thread(read_document, path, self.cwd, a.get("pages"), a.get("tab"))
+                return _result(call, "ok" if ok else "error", bounded(text), job.started)
+            return self._read(job, path, a.get("offset"), a.get("limit"))
+        if call.name == "sql":
+            folder = table_folder(self.folder, a.get("folder"))
+            session = self._sql.setdefault(folder, SqlSession(folder))
+            ok, text = await asyncio.to_thread(session.run, str(a.get("query", "")), int(a.get("limit") or SQL_ROWS))
+            return _result(call, "ok" if ok else "error", bounded(text), job.started)
         if call.name == "write":
             path = self.path(a.get("path", ""))
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -203,7 +238,9 @@ class Toolbox:
             return _result(call, "ok", f"{verb} {path} ({content.count(chr(10)) + 1} lines)", job.started)
         if call.name == "edit":
             return self._edit(job, self.path(a.get("path", "")), a)
-        return _result(call, "error", f"unknown tool {call.name!r}; the tools are bash, read, write, edit", job.started)
+        return _result(
+            call, "error", f"unknown tool {call.name!r}; the tools are bash, read, write, edit, sql", job.started
+        )
 
     async def _bash(self, job: Job, command: str) -> ToolResult:
         # Output goes to a pipe of our own, not one asyncio owns: asyncio's wait() would also wait for every process

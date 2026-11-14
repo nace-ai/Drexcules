@@ -106,6 +106,15 @@ class Printer:
             out = self.c(
                 MAGENTA, f"  S1 read  → {shown}  [{e.get('judged', 0)} parts judged, {e.get('seconds', 0):.1f}s]"
             )
+        elif t == "doc_scout":
+            shown = (
+                ", ".join(f"{c['path']} p{c['page']} ({c['p']:.2f})" for c in e["shown"]) or e.get("error") or "none"
+            )
+            out = self.c(
+                MAGENTA, f"  S1 docs  → {shown}  [{e.get('judged', 0)} passages judged, {e.get('seconds', 0):.1f}s]"
+            )
+        elif t in ("index_start", "index_done"):
+            out = self.c(DIM, f"  index: {e.get('folder') or e.get('killed') or e.get('line')}")
         elif t == "s2_done" and e["kind"] in ("act", "auto") and e["calls"] and e["text"].strip():
             out = self.c(CYAN, f"  S2 {e['kind']}: {e['text'].strip()[:300]}")
         elif t == "tool_start":

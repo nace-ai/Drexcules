@@ -94,8 +94,8 @@ MAX_SHOWN = 8
 TASK_CHARS = 6000
 
 QUESTION = (
-    "Is the code shown as [{id}] where this task's subject lives (where it is defined or done) or where the change "
-    "the task needs would be made, rather than code that merely uses, mentions or tests it?"
+    "Is the code or text shown as [{id}] where this task's subject lives (where it is defined, stated or done) or "
+    "where the change the task needs would be made, rather than code or text that merely uses, mentions or tests it?"
 )
 
 

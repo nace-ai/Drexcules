@@ -1,0 +1,216 @@
+"""Folders of documents and data: the index, System 1's search of it, `read` by page or tab, `sql`, and the receipt
+off git."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import sqlite3
+from pathlib import Path
+
+import docx
+import openpyxl
+import pymupdf
+import pytest
+
+from callosum.llm.messages import ToolCall, UserMessage
+from callosum.tools import Toolbox
+from callosum.workspace import job as jobs
+from callosum.workspace.extract import extract, ocr_available
+from callosum.workspace.index import HOME, Index, build, needs_index
+from callosum.workspace.job import folder_for
+from conftest import bash, say
+
+
+def pdf(path: Path, pages: list[str]) -> None:
+    doc = pymupdf.open()
+    for text in pages:
+        page = doc.new_page()
+        page.insert_textbox(pymupdf.Rect(72, 72, 520, 760), text, fontsize=11)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    doc.save(path)
+
+
+def office(root: Path) -> Path:
+    pdf(
+        root / "policies" / "handbook.pdf",
+        ["Welcome to the company.", "Parking: staff park in lot C after 6 pm.", "Badges are blue."],
+    )
+    d = docx.Document()
+    d.add_heading("Payment terms", 1)
+    d.add_paragraph("Invoices are due within 45 days of receipt.")
+    (root / "contracts").mkdir(parents=True, exist_ok=True)
+    d.save(root / "contracts" / "supply.docx")
+    wb = openpyxl.Workbook()
+    sales = wb.active
+    sales.title = "Sales"
+    sales.append(["Regional sales plan (USD)"])  # a title row above the header, as office sheets have
+    sales.append(["Region", "Q1", "Q2"])
+    sales.append(["North", 120, 130])
+    sales.append(["South", 80, 95])
+    costs = wb.create_sheet("Costs")
+    costs.append(["Item", "Amount"])
+    costs.append(["Rent", 5000])
+    (root / "finance").mkdir(parents=True, exist_ok=True)
+    wb.save(root / "finance" / "plan.xlsx")
+    (root / "finance" / "orders.csv").write_text("order_id,customer,amount\n1,acme,10.5\n2,globex,20\n3,acme,4.5\n")
+    return root
+
+
+async def run(toolbox: Toolbox, name: str, arguments: dict):
+    job = toolbox.start(ToolCall(id=name, name=name, arguments=arguments), None, lambda j: None)
+    await job.task
+    assert job.result is not None
+    return job.result
+
+
+def test_the_index_reads_documents_and_tables_and_rebuilds_only_what_changed(tmp_path):
+    office(tmp_path)
+    out = io.StringIO()
+    build(tmp_path, out=out)
+    assert "listed 4 documents, 4 to read" in out.getvalue()
+    index = Index(tmp_path)
+    hits = index.search(["parking"])
+    assert (hits[0].path, hits[0].page) == ("policies/handbook.pdf", 2)
+    assert index.search(["invoices"])[0].path == "contracts/supply.docx"
+    assert {"finance__plan__sales", "finance__plan__costs", "finance__orders"} <= {t.name for t in index.tables()}
+    assert "lot C" in (tmp_path / HOME / "text" / "policies" / "handbook.pdf.txt").read_text()  # for rg
+
+    out = io.StringIO()
+    build(tmp_path, out=out)
+    assert "listed 4 documents, 0 to read" in out.getvalue()
+    (tmp_path / "finance" / "orders.csv").write_text("order_id,customer,amount\n1,initech,7\n")
+    (tmp_path / "contracts" / "supply.docx").unlink()
+    out = io.StringIO()
+    build(tmp_path, out=out)
+    assert "listed 3 documents, 1 to read" in out.getvalue()
+    assert not index.search(["invoices"]) and index.search(["initech"])
+
+
+def test_a_document_the_reader_crashed_on_is_not_read_again(tmp_path):
+    office(tmp_path)
+    build(tmp_path, out=io.StringIO())
+    with sqlite3.connect(tmp_path / HOME / "index.sqlite") as con:  # as a build that died inside this file leaves it
+        con.execute("UPDATE files SET state='started' WHERE path='policies/handbook.pdf'")
+    out = io.StringIO()
+    build(tmp_path, out=out)
+    assert "0 to read" in out.getvalue()
+    with sqlite3.connect(tmp_path / HOME / "index.sqlite") as con:
+        state, note = con.execute("SELECT state, note FROM files WHERE path='policies/handbook.pdf'").fetchone()
+    assert state == "failed" and "crashed" in note
+
+
+def test_only_a_folder_with_documents_needs_an_index(tmp_path):
+    (tmp_path / "app.py").write_text("print('hi')\n")
+    (tmp_path / "notes.md").write_text("# notes\n")
+    assert not needs_index(tmp_path)
+    office(tmp_path)
+    assert needs_index(tmp_path)
+
+
+def test_the_folder_a_request_names_is_the_one_indexed_never_a_home_folder(tmp_path, monkeypatch):
+    cwd, other = tmp_path / "work", tmp_path / "elsewhere" / "taxes"
+    cwd.mkdir()
+    other.mkdir(parents=True)
+    assert folder_for(f"sum up the receipts in {other}/", cwd) == other.resolve()
+    assert folder_for("what does the budget say?", cwd) == cwd.resolve()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert folder_for("what does the budget say?", tmp_path) is None  # run from the home folder: not all of it
+    assert folder_for("look through ~/ for it", cwd) == cwd.resolve()
+
+
+async def test_read_shows_a_document_by_page_or_tab(tmp_path):
+    toolbox = Toolbox(office(tmp_path))
+    page = await run(toolbox, "read", {"path": "policies/handbook.pdf", "pages": "2"})
+    assert page.status == "ok" and "lot C" in page.content and "Badges" not in page.content
+    tab = await run(toolbox, "read", {"path": "finance/plan.xlsx", "tab": "costs"})
+    assert "Rent" in tab.content and "North" not in tab.content
+    whole = await run(toolbox, "read", {"path": "contracts/supply.docx"})
+    assert "45 days" in whole.content
+
+
+async def test_sql_queries_spreadsheet_tabs_and_csv_files_and_writes_nothing(tmp_path):
+    toolbox = Toolbox(office(tmp_path))
+    total = await run(toolbox, "sql", {"query": "SELECT sum(amount) AS s FROM finance__orders WHERE customer='acme'"})
+    assert total.status == "ok" and "15.0" in total.content
+    north = await run(toolbox, "sql", {"query": 'SELECT "Q2" FROM finance__plan__sales WHERE "Region"=\'North\''})
+    assert "130" in north.content  # the header found below the sheet's title row
+    write = await run(toolbox, "sql", {"query": "COPY (SELECT 1) TO 'out.csv'"})
+    assert write.status == "error" and not (tmp_path / "out.csv").exists()
+
+
+@pytest.mark.skipif(not ocr_available(), reason="needs callosum[ocr]")
+def test_a_scanned_page_is_read_through_ocr(tmp_path):
+    pdf(tmp_path / "typed.pdf", ["The stipend is 85 dollars a month from April 1."])
+    pix = pymupdf.open(tmp_path / "typed.pdf")[0].get_pixmap(dpi=150)
+    scan = pymupdf.open()
+    scan.new_page().insert_image(pymupdf.Rect(0, 0, 612, 792), pixmap=pix)  # an image of the page, no text layer
+    scan.save(tmp_path / "scan.pdf")
+    doc = extract(tmp_path / "scan.pdf", tmp_path, tmp_path / HOME)
+    assert "OCR'd" in doc.note and "85 dollars" in doc.pages[0]
+
+
+async def test_system1_searches_the_documents_before_system2_starts(make_runtime, tmp_path):
+    office(tmp_path)
+
+    def rule(name, state):
+        if name == "noul":  # the scout's question about one passage
+            return {"yes": 0.95 if "lot C" in state else 0.05}
+        return {"move": {"done": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: say("In lot C, after 6 pm."), index_wait_s=10)
+    runtime.say("Where can staff park in the evening?")
+    await asyncio.wait_for(runtime.wait_idle(), 15)
+    first = " ".join(m.content for m in provider.requests[0][0] if isinstance(m, UserMessage))
+    assert "policies/handbook.pdf page 2" in first and "lot C after 6 pm" in first
+    assert next(e for e in events if e["type"] == "doc_scout")["shown"][0]["page"] == 2
+
+
+async def test_system1_watches_the_index_and_stops_one_that_hangs(make_runtime, tmp_path, monkeypatch):
+    office(tmp_path)
+    monkeypatch.setattr(jobs.IndexJob, "argv", lambda self: ["bash", "-c", "echo 'listed 4 documents'; sleep 30"])
+    monkeypatch.setattr(jobs.IndexJob, "__init__", _quick_watch(jobs.IndexJob.__init__))
+
+    def rule(name, state):
+        if name == "watch":
+            return {"kill": 0.9} if "indexing the documents" in state else {"wait": 0.9}
+        return {"move": {"done": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: say("Nothing indexed yet."), index_wait_s=0.1)
+    runtime.say("Where can staff park?")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert provider.requests  # System 2 did not wait for the index
+    for _ in range(100):
+        if not runtime.index_job.running:
+            break
+        await asyncio.sleep(0.05)
+    assert runtime.index_job.killed.startswith("System 1 stopped it")
+    kinds = [e["type"] for e in events]
+    assert kinds.index("s2_start") < kinds.index("index_done")
+
+
+def _quick_watch(init):
+    def quick(self, *a, **k):
+        init(self, *a, **k)
+        self.next_watch_s = 0.3
+
+    return quick
+
+
+async def test_the_receipt_off_git_names_what_a_command_changed_and_moved(make_runtime, tmp_path):
+    (tmp_path / "a.txt").write_text("a\n")
+    (tmp_path / "notes.md").write_text("# notes\n")
+    (tmp_path / "done").mkdir()
+    steps = iter([bash("mv a.txt done/a.txt && echo more >> notes.md && echo moved")])
+
+    def rule(name, state):
+        return {"move": {"done": 0.9} if "moved" in state else {"act": 0.9}, "finish": {"receipt": 0.9}}.get(
+            name, {"routine": 1.0}
+        )
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("file a.txt under done/ and note it")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    final = [e for e in events if e["type"] == "agent"][-1]
+    assert final.get("receipt"), final
+    assert "`done/a.txt` (moved from a.txt)" in final["text"] and "`notes.md` (M)" in final["text"]

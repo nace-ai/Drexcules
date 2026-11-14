@@ -242,6 +242,28 @@ class ScoutView(Static):
         self.update(t)
 
 
+class DocScoutView(Static):
+    """System 1 searched the folder's documents before System 2's first step, and the index behind it."""
+
+    def __init__(self, e: dict, at: float) -> None:
+        super().__init__(classes="decision")
+        t = Text()
+        t.append(f"{clock(at)} ", style=MUTED)
+        t.append("docs  ", style=f"bold {S1_COLOR}")
+        if e.get("error") or not e["shown"]:
+            t.append(e.get("error") or "nothing in the documents looked needed", style=MUTED)
+        else:
+            index = "all read" if e["done"] else f"{e['read']}/{e['listed']} read so far"
+            t.append(f"judged {e['judged']} passages in {e['seconds']:.1f}s ({index})", style="#9ca3af")
+            for c in e["shown"]:
+                t.append(
+                    f"\n      {c['p']:.2f} ", style=f"bold {OPTION_COLORS['as_expected'] if c['p'] >= 0.5 else MUTED}"
+                )
+                t.append(f"{c['path']} ", style="#9ca3af")
+                t.append((c["title"] or "by name, not read yet")[:60], style=MUTED)
+        self.update(t)
+
+
 class CallosumApp(App):
     CSS_PATH = "styles.tcss"
     TITLE = "callosum"
@@ -391,6 +413,11 @@ class CallosumApp(App):
             self.mount_in("#decisions", DecisionView(e, self.at()))
         elif t == "scout":
             self.mount_in("#decisions", ScoutView(e, self.at()))
+        elif t == "doc_scout":
+            self.mount_in("#decisions", DocScoutView(e, self.at()))
+        elif t in ("index_start", "index_done"):
+            what = f"indexing the documents in {e['folder']}" if t == "index_start" else e["line"] or "index stopped"
+            self.notify(what if not e.get("killed") else f"index stopped: {e['killed']}", timeout=4)
         elif t == "s2_start":
             if e["kind"] in ("act", "auto"):
                 view = StepView(e["kind"], self.at())

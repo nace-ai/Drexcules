@@ -30,12 +30,16 @@ from callosum.decisions import FLOOR, PROMISE, SPEAK_STATUS, STATUS, WATCH, Deci
 from callosum.guard import plainly_safe
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, Message, SystemMessage, ToolResult, ToolResultMessage, UserMessage
-from callosum.scout import scout
+from callosum.scout import scout, terms
 from callosum.state import Timeline, ago
 from callosum.system1.client import System1
 from callosum.system1.protocol import ChoiceAnswer, NoulAnswer, NoulQuestion, Question
 from callosum.system2 import System2
 from callosum.tools import READ_ONLY, SPECS, Job, Toolbox, summary
+from callosum.workspace.extract import missing as workspace_missing
+from callosum.workspace.index import needs_index, walk
+from callosum.workspace.job import IndexJob, folder_for
+from callosum.workspace.scout import scout_documents
 
 # A bash command that only looks: no redirection, no chaining, no substitution, and a reading program first.
 # Files a run leaves behind that no one means as a change: caches and build output, when no .gitignore hides them.
@@ -57,6 +61,11 @@ class Settings:
     classic_timeout_s: float = 120.0  # the classic loop's fixed command timeout (Claude Code's default)
     scout: bool = True  # System 1 reads the code for a new request before System 2's first step
     scout_timeout_s: float = 12.0
+    # A folder of documents is indexed in the background (System 1 watches the build) and System 1 searches it
+    # before System 2's first step, as it greps code.
+    workspace: bool = True
+    index_wait_s: float = 1.0  # from the index's start: how long the document scout waits for it at most
+    snapshot_files: int = 20_000  # off git, the receipt compares the folder before and after: up to this many files
 
     @property
     def classic(self) -> bool:
@@ -74,6 +83,22 @@ def _plain(answer: object) -> object:
 
 def _command(job: Job) -> str:
     return re.sub(r"^cd \S+ && ", "", summary(job.call))  # the agent's habit of cd-ing to the project first
+
+
+def _diff(before: dict[str, str], now: dict[str, str]) -> dict[str, str]:
+    """Two snapshots (size:mtime by path) as changes: A, M, D, and "moved from <path>" for a file that left one path
+    and arrived at another unchanged (a move keeps size and mtime)."""
+    out = {p: "M" for p in now if p in before and now[p] != before[p]}
+    gone: dict[str, list[str]] = {}
+    for p in before:
+        if p not in now:
+            gone.setdefault(before[p], []).append(p)
+    for p in now:
+        if p not in before:
+            twins = gone.get(now[p])
+            out[p] = f"moved from {twins.pop(0)}" if twins else "A"
+    out.update({p: "D" for paths in gone.values() for p in paths})
+    return out
 
 
 def with_note(messages: list[Message], note: str) -> list[Message]:
@@ -124,6 +149,11 @@ class _Stop:
     why: str
 
 
+@dataclass
+class _IndexWatch:
+    job: IndexJob
+
+
 class Runtime:
     def __init__(
         self,
@@ -143,7 +173,8 @@ class Runtime:
             SystemMessage(content=prompts.system_prompt(cwd, classic=self.baseline, thinking=s2.thinking))
         ]
         self.inbox: list[str] = []
-        self.changes_before: dict[str, str] = {}
+        self.changes_before: tuple[str, dict[str, str]] = ("none", {})
+        self.index_job: IndexJob | None = None
         self.unseen = 0  # messages the user wrote mid-work that are in the inbox, not yet sent to System 2
         self.timeline = Timeline()
         self.toolbox = Toolbox(cwd, on_output=self._on_output)
@@ -187,6 +218,8 @@ class Runtime:
 
     async def close(self) -> None:
         await self._halt("the session closed", everything=True)
+        if self.index_job is not None:
+            await self.index_job.kill("the session closed")  # a later build resumes where it stopped
         if self._task:
             self._task.cancel()
         if self.journal:
@@ -260,6 +293,8 @@ class Runtime:
                 await self._on_tool_done(job)
             case _WatchDue(job=job, quiet=quiet):
                 await self._on_watch(job, quiet)
+            case _IndexWatch(job=job):
+                await self._on_index_watch(job)
             case _Stop(why=why):
                 if self.phase != "idle" or self.sides:
                     self.inbox.append(prompts.STOP_NOTE.format(text=f"({why})"))
@@ -320,16 +355,17 @@ class Runtime:
         last = next((m for m in reversed(self.thread) if isinstance(m, AssistantMessage)), None)
         return last.text.strip() if last is not None else ""
 
-    def _changes(self) -> dict[str, str]:
-        """The project's uncommitted changes, by path: `git status` and `git diff --numstat` lines (empty off git)."""
+    def _changes(self) -> tuple[str, dict[str, str]]:
+        """What the folder holds now, to compare with later: ("git", `git status` and `git diff --numstat` lines by
+        path) in a git work tree; off git ("files", size and mtime by path), or ("none", {}) past snapshot_files."""
         out: dict[str, str] = {}
         for argv in (["git", "status", "--porcelain", "-uall"], ["git", "diff", "HEAD", "--numstat"]):
             try:
                 run = subprocess.run(argv, cwd=self.cwd, capture_output=True, text=True, timeout=5)
             except (OSError, subprocess.TimeoutExpired):
-                return {}
+                return self._snapshot()
             if run.returncode != 0:
-                return {}
+                return self._snapshot()
             for line in run.stdout.splitlines():
                 if JUNK.search(line):
                     continue
@@ -337,15 +373,30 @@ class Runtime:
                     out[line[3:]] = line[:2].strip()
                 elif len(bits := line.split("\t")) == 3:
                     out[bits[2]] = f"{out.get(bits[2], 'M')} +{bits[0]} -{bits[1]}"
-        return out
+        return "git", out
+
+    def _snapshot(self) -> tuple[str, dict[str, str]]:
+        if not self.settings.workspace:
+            return "none", {}
+        out: dict[str, str] = {}
+        for n, (rel, st) in enumerate(walk(self.cwd)):
+            if n >= self.settings.snapshot_files:
+                return "none", {}
+            if not JUNK.search(rel):
+                out[rel] = f"{st.st_size}:{st.st_mtime_ns}"
+        return "files", out
 
     async def _changed(self) -> dict[str, str]:
-        """What this request changed: by git, or (off git) the files the agent wrote or edited."""
-        now = await asyncio.to_thread(self._changes)  # git status takes ~0.3 s on a large tree: not on the loop
-        if not now:
-            mine = [j for j in self.jobs.values() if j.started >= self.request_at and j.result is not None]
-            return {str(j.call.arguments.get("path")): "edited" for j in mine if j.call.name in ("edit", "write")}
-        return {p: v for p, v in now.items() if self.changes_before.get(p) != v}
+        """What this request changed: by git; off git, by the folder's files before and after (a command's changes
+        too, and moves); else the files the agent wrote or edited."""
+        kind, now = await asyncio.to_thread(self._changes)  # git status takes ~0.3 s on a large tree: not on the loop
+        before_kind, before = self.changes_before
+        if kind == "git":
+            return {p: v for p, v in now.items() if before.get(p) != v}
+        if kind == "files" and before_kind == "files":
+            return _diff(before, now)
+        mine = [j for j in self.jobs.values() if j.started >= self.request_at and j.result is not None]
+        return {str(j.call.arguments.get("path")): "edited" for j in mine if j.call.name in ("edit", "write")}
 
     async def _receipt(self) -> str:
         """System 1's end of the work, from facts only: what changed in this request and the checks run since."""
@@ -422,6 +473,8 @@ class Runtime:
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
             self.idle.clear()
+            if new and self.settings.workspace and not self.baseline:
+                await self._start_index(text)
             if new and self.settings.scout and not self.baseline:
                 await self._scout(text)
             if before is not None:  # read alongside the scout; System 2 has changed nothing yet
@@ -466,13 +519,91 @@ class Runtime:
                 await self._halt("the user stopped the work", everything=True)
                 self._finish(stopped=True)
 
+    # ------------------------------------------------------------------ documents
+    async def _start_index(self, text: str) -> None:
+        """A folder of documents gets its index built, or brought up to date, by a process of its own that System 1
+        watches. Nothing waits for it: System 2 starts at once, and the scout searches what is read so far."""
+        folder = folder_for(text, self.cwd)
+        if folder is None or workspace_missing():
+            return
+        self.toolbox.folder = folder
+        job = self.index_job
+        if job is not None and job.running and job.root == folder:
+            return
+        if not await asyncio.to_thread(needs_index, folder):
+            return
+        if job is not None and job.running:
+            await job.kill("the request is about another folder")
+        job = IndexJob(folder, [t.text for t in terms(text)][:12])
+        self.index_job = job
+        await job.start(on_line=lambda line: self._on_index_line(job, line), on_end=self._on_index_end)
+        self.emit({"type": "index_start", "folder": str(folder)})
+        self._index_watch_in(job, job.next_watch_s)
+
+    def _on_index_line(self, job: IndexJob, line: str) -> None:
+        if line.startswith(("listed", "done")) or time.monotonic() - getattr(job, "_shown", 0.0) > 0.5:
+            job._shown = time.monotonic()  # type: ignore[attr-defined]
+            self.emit({"type": "index", "line": line[:200]})
+
+    def _on_index_end(self, job: IndexJob) -> None:
+        line = job.lines[-1] if job.lines else ""
+        self.emit({"type": "index_done", "seconds": round(job.elapsed, 2), "killed": job.killed, "line": line[:200]})
+
+    def _index_watch_in(self, job: IndexJob, delay: float) -> None:
+        def due() -> None:
+            if job.running:
+                self.queue.put_nowait(_IndexWatch(job))
+
+        asyncio.get_running_loop().call_later(delay, due)
+
+    async def _on_index_watch(self, job: IndexJob) -> None:
+        if not job.running or job is not self.index_job:
+            return
+        if job.last_output is None:
+            seen = "It has printed nothing so far."
+        else:
+            tail = "\n".join(job.lines)
+            seen = f"Its latest output, the last of it {ago(time.monotonic() - job.last_output)} ago:\n{tail}"
+        now = (
+            f"The harness has been indexing the documents in {job.root} for {ago(job.elapsed)}, in the background: "
+            "it reads each PDF, Word document and spreadsheet (a scanned page through OCR, seconds a page) so the "
+            f"agent can search them. Nothing waits for it. {seen}"
+        )
+        d = await self._decide(
+            "watch", ["wait", "kill"], "wait", now, moment=f"index {ago(job.elapsed)}", subject="index"
+        )
+        if not job.running:
+            return
+        if d.action == "kill":
+            await job.kill("System 1 stopped it: it looked stuck")
+            self.timeline.add("note", "System 1 stopped the document index: it looked stuck")
+        else:
+            job.next_watch_s = min(job.next_watch_s * 2, self.settings.max_watch_s)
+            self._index_watch_in(job, job.next_watch_s)
+
     async def _scout(self, text: str) -> None:
-        """System 1 reads the code a new request points at, so System 2 starts where the work is (scout.py)."""
+        """System 1 reads what a new request points at, so System 2 starts where the work is: the code it greps
+        (scout.py) and, in a folder of documents, the pages it finds in the index (workspace/scout.py), together."""
         self.emit({"type": "scout_start"})
+        job = self.index_job
+        documents = None
+        if self.settings.workspace and job is not None and job.root == self.toolbox.folder:
+            documents = asyncio.ensure_future(
+                asyncio.wait_for(
+                    scout_documents(
+                        job.root, text, self.s1, job.started if job.running else None, self.settings.index_wait_s
+                    ),
+                    self.settings.scout_timeout_s,
+                )
+            )
         try:
             found = await asyncio.wait_for(scout(self.cwd, text, self.s1), self.settings.scout_timeout_s)
         except Exception as e:  # the scout only saves time: without it, System 2 explores as usual
             self.emit({"type": "scout", "error": f"{type(e).__name__}: {e}"[:200], "shown": []})
+            found = None
+        if documents is not None:
+            await self._scouted_documents(documents, job.root)
+        if found is None:
             return
         if digest := found.digest():
             self.inbox.append(digest)
@@ -494,6 +625,39 @@ class Runtime:
                 "shown": [
                     {"path": c.path, "start": c.start, "end": c.end, "name": c.name, "p": round(c.score, 3)}
                     for c in found.chunks
+                ],
+            }
+        )
+
+    async def _scouted_documents(self, pending: asyncio.Future, root: Path) -> None:
+        try:
+            found = await pending
+        except Exception as e:
+            self.emit({"type": "doc_scout", "error": f"{type(e).__name__}: {e}"[:200], "shown": []})
+            return
+        prefix = "" if root == self.cwd.resolve() else f"{root}/"
+        if digest := found.digest(prefix):
+            self.inbox.insert(0 if not self.inbox else 1, digest)  # after the request, before the code
+            self.timeline.add(
+                "note",
+                "System 1 searched the documents first and showed the agent: "
+                + "; ".join(c.where() for c in found.shown),
+            )
+        self.emit(
+            {
+                "type": "doc_scout",
+                "seconds": round(found.seconds, 2),
+                "s1_seconds": round(found.s1_seconds, 2),
+                "waited": round(found.waited, 2),
+                "judged": found.judged,
+                "read": found.read,
+                "listed": found.listed,
+                "done": found.done,
+                "s1_failed": found.s1_failed,
+                "chars": len(digest),
+                "shown": [
+                    {"path": c.hit.path, "page": c.hit.page, "title": c.title, "p": round(c.score, 3)}
+                    for c in found.shown
                 ],
             }
         )
