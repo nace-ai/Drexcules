@@ -116,7 +116,11 @@ suffice, System 1 does the work itself and System 2 is not asked:
   mtime, so a move or a `sed -i` shows too; each check's command and last line; System 2's last note)
   and the work ends with no System 2 round. A question, a review, a failed or missing check gets System 2's own
   answer. And when System 2's latest step says it is about to do more ("now let me run the tests"), a `done` is
-  taken as `act`: finishing would cut it off before its own check. Nor is `done` offered before System 2's first
+  taken as `act`: finishing would cut it off before its own check. A move that may end the work shows System 1 the
+  files this request has changed so far, or "none". When there are none, System 1 is also asked whether the user
+  asked for a change the work has not made yet. If so, a `done` is taken as `act`, and the work ends on System 2's
+  own answer instead (an edit script that failed, or one not yet written, had ended the work with nothing changed).
+  A change made by a command (a script, `sed -i`) restarts the receipt's checks just as an edit does. Nor is `done` offered before System 2's first
   step: an answer from what the scout found costs one round either way, and the speculative `act` round is already
   running with tools allowed, so System 2 can still look further when the findings fall short. (Offered, System 1
   took it on ~70% of document questions and every miss in the first document evaluation was one of those.)
@@ -148,6 +152,12 @@ RapidOCR for scanned pages), `workspace/`:
   file's name stands in for one not read yet), and has System 1 judge the best 24 within a 1.5 s budget. Up to six
   passages (10k characters) go into System 2's first message, with where each comes from and how far the index got.
   Even when nothing is shown, System 2 is told where the documents' text is: grep cannot read a PDF.
+- **Reads a big folder's first pages first.** With more than 100 documents to read, the index first stores every
+  PDF's first page (a paper's title and abstract), marked as the first page only: 9 s for 867 papers that take 213 s
+  to read whole. Before that pass System 1 may `wait` for it, since the next search is seconds away. When the pass
+  ends, and again when the whole index does, System 1 searches again and shows System 2 the new passages in a note
+  ("System 1 searched the documents again"). The work does not end past a note System 2 has not seen: without this,
+  System 2 searched an index that had read 12-200 of the 867 papers, found nothing and gave up.
 - **Gives System 2 two document tools**: `read` takes `pages="3-5"` or `tab=` for a document (from the index when
   the file is unchanged, else extracted on the spot), and `sql` queries every spreadsheet tab, CSV and Parquet file
   in the folder as a DuckDB view (a tab's header row is found below its title rows). Writes go to the files with

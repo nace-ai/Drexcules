@@ -32,8 +32,11 @@ System 1 also does what it can from facts alone, so System 2 spends no round on 
   round to say so.
 - **It reads your documents too.** In a folder of PDFs, Word files and spreadsheets (no git needed), a background
   process indexes their text as System 2 starts; System 1 searches what is indexed and judges the best passages
-  within ~1.5 s, so System 2's first step starts on the right page. System 2 reads a document by page or tab and
-  queries every spreadsheet and CSV with `sql`. [Below](#folders-of-documents-and-data).
+  within ~1.5 s, so System 2's first step starts on the right page. In a folder of 867 papers it reads every first
+  page first (9 s) and searches again as the index grows: a paper found in a median 12-13 s, where the classic
+  loop took 38-104 s.
+  System 2 reads a document by page or tab and queries every spreadsheet and CSV with `sql`.
+  [Below](#folders-of-documents-and-data).
 - **It tells you where the work stands.** "How is it going?" mid-work gets an answer from the facts (the running
   command and its latest output, what changed so far, the agent's latest note) in ~0.4 s, while the work goes on.
 
@@ -201,14 +204,67 @@ Numbers come from frozen builds; differences are paired over tasks, with 95% boo
 - **Where it does not help:** questions that classic answers in about 5 s with one `ls` or `pdftotext`.
   - There, the document search's 1.5–2 s before System 2 starts is the whole difference.
   - Haiku was slower than classic on 5 of the 22 tasks (1.16–1.39×).
-- **Spreadsheet edits stay slow in both loops.** `sql` reads workbooks but cannot write them. Where the machine's
-  Python has no spreadsheet library, System 2 unzips the workbook and edits its XML.
+- **Spreadsheet edits:** `sql` reads workbooks but cannot write them, and where the machine's Python had no
+  spreadsheet library, System 2 unzipped the workbook and edited its XML. Since `d27fa21` the documents' digest names
+  the Python that has `openpyxl` (Callosum's own). On 5 workbook edits written for it (3 runs each), Callosum's time
+  fell 38% with Haiku and 31% with DeepSeek, and System 2's cost 44% and 36%. But 4 of 30 runs then failed, 2 of them
+  because System 1 ended the work before the edit was made.
+- **So System 1 now sees what the request has changed** (`48e2aa7`): a move that may end the work lists the files
+  changed so far, or says none. Judged on 6 new edit requests (an attendee, an action item, a budget line moved,
+  raised or dropped, a vendor's terms), 3 runs each:
+
+  | System 2 | Callosum `48e2aa7` | Callosum `d27fa21` | classic | wall time vs classic | System 2 cost vs classic |
+  |---|---|---|---|---|---|
+  | Haiku 5.5 | 18/18 | 18/18 | 18/18 | **−42% (−48 to −33)** | −60% |
+  | DeepSeek V4.1 Flash | 17/18 | 16/18 | 15/18 | **−55% (−61 to −47)** | −68% |
+
+  The 5 workbook edits then passed 15/15 with both models. The one remaining miss: System 2 went looking for a
+  document that said "net 45" instead of making the edit, and System 1 ended the work at 0.6 with nothing changed.
+  Two of classic's three misses are the checker's: it wanted the attendee as "Priya Natarajan" and found "Priya
+  (Brightline)", and it counted a `.bak` copy System 2 left as a change.
+- **And the work does not end on System 1's word while a change asked for is unmade** (`1868661`). At a move that
+  may end the work with nothing changed, System 1 is also asked whether the user asked for a change the work has not
+  made yet. If it says yes, System 2 goes on, and the work ends on System 2's own answer, as in the classic loop.
+  Judged on 8 new requests, each run 3 times, with the build before it running alongside: 7 edits to the vendor
+  list, the budget workbook and meeting notes, plus one that needs no change.
+
+  | System 2 | Callosum `1868661` | Callosum `9f7c7da` | classic | wall time vs `9f7c7da` | wall time vs classic | System 2 cost vs classic |
+  |---|---|---|---|---|---|---|
+  | Haiku 5.5 | 24/24 | 24/24 | 24/24 | −2% (−12 to +7) | **−44% (−55 to −24)** | −59% |
+  | DeepSeek V4.1 Flash | **24/24** | 20/24 | 23/24 | −20% (−42 to −3) | **−51% (−59 to −40)** | −63% |
+
+  - It stepped in twice, both with DeepSeek, in the two kinds of run the build before it lost: an edit script that
+    failed, and an edit not yet written.
+  - Where it did not help: DeepSeek, asked to set a vendor to net 45, still searched the folder for a document saying
+    so. Kept going by the check, it then declined to make the edit. Classic does the same.
+  - The no-change request passed 6/6. The code tasks and the earlier edit suites did not change beyond noise.
 - **Not counted:** System 1's own asks, about 6–7 per run.
 - **Code tasks did not get worse.** The [everyday tasks](#everyday-tasks) on build `b83bfc7` pass 42/42 with both
   models. Compared with build `d5df205`, Callosum's time changed by −4% with Haiku (−10% to +1%) and −14% with DeepSeek
   (−28% to +4%).
 - **Tried and not built:** Spotlight (`mdfind`) to find "somewhere on this machine". It answers in 0.7–2.1 s, but
   the right folder was 1 of 342 results for "Harbor Street lease".
+
+### A big folder
+
+867 arXiv papers (3.8 GB of PDFs), never indexed before ("cold"). Reading every one whole takes 213 s (2 GB of
+memory, a 175 MB index; a rebuild of an unchanged folder takes 0.03 s). Each question describes a paper and asks for
+its arXiv ID.
+- **Build `48e2aa7` failed it.** On 8 such questions (2 runs each), Callosum passed 6/16 with Haiku and 10/16 with
+  DeepSeek, against classic's 16/16. System 2 searched an index that had read 12–200 of the papers, found nothing
+  and gave up within 8 s. Classic ran `pdftotext` on every PDF for each question: right, but 30–166 s.
+- **Now the index reads every PDF's first page before any whole** (9 s for the 867), and System 1 waits for that
+  pass while it is seconds away, searches again when it ends and when the index does, and shows System 2 what it
+  found. The work does not end past a search System 2 has not seen. (`e6b56fa`)
+- **Judged on 8 new questions about other papers**, picked at random after the change, 2 runs each:
+
+| System 2 | Callosum `0928c9a`, cold | Callosum `48e2aa7`, cold | classic, cold | wall time vs classic | System 2 cost vs classic | Callosum, indexed before |
+|---|---|---|---|---|---|---|
+| Haiku 5.5 | **16/16**, median 11.8 s | 3/16, 7.9 s | 16/16, 104 s | **−91% (−93 to −87)** | −30% (−43 to −16) | 16/16, 4.2 s |
+| DeepSeek V4.1 Flash | **16/16**, median 12.7 s | 14/16, 22.8 s | 16/16, 38 s | **−75% (−86 to −59)** | −69% (−88 to −45) | 16/16, 5.2 s |
+
+- The first-pages pass is for papers, where the first page says what a document is about. A folder of long
+  reports whose answers sit deep inside still waits for the whole index, or for System 2's own reads.
 
 ## Limits
 
@@ -220,6 +276,9 @@ Numbers come from frozen builds; differences are paired over tasks, with 95% boo
 - The SWE-bench sample is 12 tasks × 2 runs a model: a difference of one or two passes is within noise.
 - Indexing writes `.callosum_workspace/` into the folder (ignored by git and by the receipt). PyMuPDF, in
   `callosum[workspace]`, is AGPL.
+- What a request changed is seen in the working folder only (git, or the folder's files before and after). Changes
+  elsewhere (a container, a remote host, a folder outside it, a commit) give no receipt, and System 1 is told
+  nothing has changed.
 
 ## Credits
 
