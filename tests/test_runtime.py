@@ -255,6 +255,25 @@ async def test_system1_sees_whether_a_silent_command_computes_or_waits(make_runt
     assert how in watched[0] and how in watched[1] and "in the last" in watched[1]
 
 
+async def test_a_wait_on_a_server_in_the_background_is_decided_again(make_runtime):
+    """System 1 moved a server to the background, then chose to wait for it: a server never ends, so the wait is
+    decided again later (Terminal-Bench, 14 Nov 2026: such a wait held a run for 30 min, twice)."""
+
+    def script(messages, choice):
+        return say("The server is up.") if choice == "none" else bash("sleep 30", "starting the server")
+
+    def rule(name, state):
+        if name == "watch":
+            return {"background": 0.9}
+        move = {"done": 0.9} if "has waited" in state.split("NOW")[-1] else {"wait": 0.9}
+        return {"move": move, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, script, first_watch_s=0.3, wait_check_s=0.3)
+    runtime.say("start the server")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert [e["text"] for e in events if e["type"] == "agent"][-1] == "The server is up."
+
+
 async def test_guard_holds_a_risky_call(make_runtime, tmp_path):
     victim = tmp_path / "keep.txt"
     victim.write_text("precious")
