@@ -640,6 +640,12 @@ class Runtime:
             self.emit({"type": "agent", "kind": "error", "text": f"System 2 failed: {msg.error}"})
             self._finish(stopped=True)
             return
+        if kind in ("speak", "ask", "done") and not msg.tool_calls and not msg.text.strip():
+            # An answer was asked for and none came, even when asked again (DeepSeek on Fireworks, 14 Nov 2026: calls
+            # despite tool_choice none, dropped): System 2 carries on as in its own loop, tools allowed.
+            self.timeline.add("note", f"System 2 wrote nothing when asked to {kind}; it carries on as it sees fit")
+            self._launch("auto")
+            return
         self.thread.append(msg)
         self.steps += 1
         for bad in msg.invalid_tool_calls:

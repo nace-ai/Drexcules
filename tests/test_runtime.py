@@ -154,6 +154,24 @@ async def test_system1_tells_a_waiting_user_what_takes_long(make_runtime):
     assert len(provider.requests) == 2  # the step and the final answer: no generation for the update
 
 
+async def test_an_empty_answer_does_not_end_the_work(make_runtime):
+    """System 2 asked for its final answer may write nothing (its tool calls dropped): it then carries on, with its
+    tools, instead of the user getting an empty answer."""
+
+    def script(messages, choice):
+        if choice == "none":
+            return say("")
+        return say("The function is db_for_read in django/db/utils.py.")
+
+    runtime, provider, _, events = make_runtime(lambda name, state: {"move": {"done": 0.9}}.get(name, {}), script)
+    runtime.say("which function picks the read database?")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    answers = [e["text"] for e in events if e["type"] == "agent"]
+    assert answers == ["The function is db_for_read in django/db/utils.py."]
+    assert [c for _, c in provider.requests][-1] == "auto"
+    check_thread(provider.requests[-1][0])
+
+
 async def test_watch_moves_a_server_to_the_background(make_runtime):
     def script(messages, choice):
         text = cue(messages)
