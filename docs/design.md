@@ -103,10 +103,14 @@ suffice, System 1 does the work itself and System 2 is not asked:
   85% of the time and a gold hunk 78%, against 60% and 50% for the lexical ranking alone; median 1.5 s.
 - **It ends a change with a receipt.** The move ask also asks how the work should end. When System 1 says `done`
   and judges that the changed files and the checks run since the last change say it all, it writes the receipt
-  from facts (git's view of what this request changed, each check's command and last line, System 2's last note)
+  from facts (git's view of what this request changed, or outside git the folder's files before and after by size and
+  mtime, so a move or a `sed -i` shows too; each check's command and last line; System 2's last note)
   and the work ends with no System 2 round. A question, a review, a failed or missing check gets System 2's own
   answer. And when System 2's latest step says it is about to do more ("now let me run the tests"), a `done` is
-  taken as `act`: finishing would cut it off before its own check.
+  taken as `act`: finishing would cut it off before its own check. Nor is `done` offered before System 2's first
+  step: an answer from what the scout found costs one round either way, and the speculative `act` round is already
+  running with tools allowed, so System 2 can still look further when the findings fall short. (Offered, System 1
+  took it on ~70% of document questions and every miss in the first document evaluation was one of those.)
 - **It tells the user where the work stands.** "How is it going?" while a command runs: the floor ask also asks
   whether the status of the work answers the message (what runs and its latest output, what changed so far,
   System 2's latest note). If so, System 1 shows that status itself, in ~0.5 s, and System 2 is neither forked nor
@@ -114,6 +118,34 @@ suffice, System 1 does the work itself and System 2 is not asked:
   (the user has waited long with no word) is the same status, and so is a `speak` move when System 1 judges the
   status says what the user should hear: System 2 works on (the speculative step is kept) instead of stopping to
   write a progress message.
+
+## Folders of documents and data
+
+The same three takeovers work on a folder of PDFs, Word files and spreadsheets, where grep is blind and each read is
+an extraction. With `callosum[workspace]` installed (DuckDB, PyMuPDF, openpyxl, python-docx; `callosum[ocr]` adds
+RapidOCR for scanned pages), `workspace/`:
+
+- **Indexes only the folder the task is about**: the directory the request names, else the working directory; never
+  a home folder or anything above it. It indexes only where extraction is expensive: a sample of up to 2,000 file
+  names must include a document (PDF, Word, workbook, Parquet). A code repo with a few CSVs is left to the code scout.
+- **Builds the index in the background.** A process of its own writes `.callosum_workspace/index.sqlite` (an FTS5
+  table of passages: a PDF page, a Word section under its heading, a workbook tab or table's profile) and each
+  document's page-marked text to `.callosum_workspace/text/<path>.txt`. It lists every document by name first, then
+  reads the files the request's words name, then the rest smallest first, committing each file as it goes; a rebuild
+  re-reads only files whose size or mtime changed (a folder of 100 documents: 0.6-1.4 s cold, 0.0 s warm). System 2
+  starts at once; the index is a background job like any other, and System 1's watch may stop it.
+- **Searches the documents before System 2's first step** (`workspace/scout.py`), alongside the code scout: it waits
+  at most 1 s from the index's start, ranks passages from what is indexed so far by BM25 on the request's words (a
+  file's name stands in for one not read yet), and has System 1 judge the best 24 within a 1.5 s budget. Up to six
+  passages (10k characters) go into System 2's first message, with where each comes from and how far the index got.
+  Even when nothing is shown, System 2 is told where the documents' text is: grep cannot read a PDF.
+- **Gives System 2 two document tools**: `read` takes `pages="3-5"` or `tab=` for a document (from the index when
+  the file is unchanged, else extracted on the spot), and `sql` queries every spreadsheet tab, CSV and Parquet file
+  in the folder as a DuckDB view (a tab's header row is found below its title rows). Writes go to the files with
+  `bash`/`write`/`edit` as before; `sql` cannot write outside its in-memory session.
+
+The extraction is adapted from intern's workspace extension (Apache-2.0); the index, the folder choice, the
+background job and the time-boxed scout are Callosum's.
 
 ## What System 1 sees
 
@@ -126,7 +158,7 @@ command's latest output and how long it has been silent.
 
 ## Tools
 
-`bash`, `read`, `write`, `edit` (`tools.py`). Each call is a `Job`: bash runs in its own process group with stdin
+`bash`, `read`, `write`, `edit` (`tools.py`), and `sql` over a folder's tables (see above). Each call is a `Job`: bash runs in its own process group with stdin
 closed and streams its output (into a pipe Callosum owns, so a call ends when its shell exits even if it left a
 server running in the background holding the pipe); it has no timeout of its own (System 1's watch replaces one; a 30-minute hard limit
 remains). Within a batch, mutating calls run in order and read-only ones in parallel. Results are bounded to the
@@ -148,6 +180,7 @@ src/callosum/
   runtime.py        the event loop: moves, floor, watch, guard, side replies, speculation, receipts and status, the
                     thread invariants
   scout.py          System 1 reads the code a request points at
+  workspace/        folders of documents and data: extraction, the index and its job, the document scout, sql
   decisions.py      the four questions and the threshold policy
   state.py          System 1's view of the session
   prompts.py        System 2's system prompts (Callosum, classic), cues and notes

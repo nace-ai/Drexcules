@@ -316,6 +316,8 @@ class Runtime:
         """One decision, and any `extra` questions asked along in the same request (no added latency)."""
         if self.settings.classic:
             decision = Decision(name, moment, fallback, fallback=True, subject=subject)
+        elif len(allowed) == 1 and not extra:  # nothing to choose: no ask
+            decision = Decision(name, moment, allowed[0], subject=subject)
         else:
             asked = await self.s1.ask(self.timeline.render(now), {name: question(name, allowed), **(extra or {})})
             choice, probs = threshold_choice(asked.answers.get(name), self.settings.threshold)
@@ -681,7 +683,9 @@ class Runtime:
             allowed.insert(3, "wait")
         if (self.nothing_new or self.unseen) and "speak" in allowed:
             allowed.remove("speak")
-        if self.unseen:
+        if self.unseen or not self.steps:
+            # Before System 2's first step there is nothing to finish: an answer from what System 1 found is one
+            # round either way, and act's is already running, free to look further when that falls short.
             allowed.remove("done")
         fallback = "done" if self.text_only else "auto"
         now = (
