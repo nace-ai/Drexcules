@@ -120,7 +120,9 @@ suffice, System 1 does the work itself and System 2 is not asked:
   files this request has changed so far, or "none". When there are none, System 1 is also asked whether the user
   asked for a change the work has not made yet. If so, a `done` is taken as `act`, and the work ends on System 2's
   own answer instead (an edit script that failed, or one not yet written, had ended the work with nothing changed).
-  A change made by a command (a script, `sed -i`) restarts the receipt's checks just as an edit does. Nor is `done` offered before System 2's first
+  A change made by a command (a script, `sed -i`) restarts the receipt's checks just as an edit does. And an answer
+  written to end the work, with tools off, that says the work is not done ("let me fix it before finalizing") does
+  not end it: System 1 is asked, and System 2 gets its tools back, once per step of work. Nor is `done` offered before System 2's first
   step: an answer from what the scout found costs one round either way, and the speculative `act` round is already
   running with tools allowed, so System 2 can still look further when the findings fall short. (Offered, System 1
   took it on ~70% of document questions and every miss in the first document evaluation was one of those.)

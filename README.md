@@ -237,6 +237,15 @@ Numbers come from frozen builds; differences are paired over tasks, with 95% boo
   - Where it did not help: DeepSeek, asked to set a vendor to net 45, still searched the folder for a document saying
     so. Kept going by the check, it then declined to make the edit. Classic does the same.
   - The no-change request passed 6/6. The code tasks and the earlier edit suites did not change beyond noise.
+- **Nor does an answer that says the work is not done** (`0d8cb61`). When System 1 ends the work, System 2 writes the
+  answer with its tools off. If that answer says the work is not done ("I haven't applied the edit", "let me fix it
+  before finalizing"), System 1 says so and System 2 gets its tools back.
+  - **Replayed** on 203 past final answers: System 1 marked 58 of the 66 from failed runs unfinished (the other 8 gave
+    a wrong answer as if it were right), 2 of the 137 from passed runs, and the Terminal-Bench answer that started it.
+  - **Run** on doc5, doc3+doc4 and the code tasks, 3 times each, beside the build before it. With DeepSeek, it stepped
+    in 3 times, each on an answer that said the edit was not made; all 3 then made it and passed. It never stepped in
+    with Haiku or on a passed run. Passes 98/99 vs 95/99 with DeepSeek, 99/99 with Haiku in both, and time and cost
+    within noise (−4% (−13 to +6) and −4% (−15 to +8)).
 - **Not counted:** System 1's own asks, about 6–7 per run.
 - **Code tasks did not get worse.** The [everyday tasks](#everyday-tasks) on build `b83bfc7` pass 42/42 with both
   models. Compared with build `d5df205`, Callosum's time changed by −4% with Haiku (−10% to +1%) and −14% with DeepSeek
@@ -275,6 +284,8 @@ its arXiv ID.
 - The SWE-bench sample is 12 tasks × 2 runs a model: a difference of one or two passes is within noise.
 - Indexing writes `.callosum_workspace/` into the folder (ignored by git and by the receipt). PyMuPDF, in
   `callosum[workspace]`, is AGPL.
+- When System 1 has the agent ask the user something and System 2 writes no question ("I'll just run it now"), the
+  work waits for the user anyway (once in all the runs here).
 - What a request changed is seen in the working folder only (git, or the folder's files before and after). Changes
   elsewhere (a container, a remote host, a folder outside it, a commit) give no receipt, and System 1 is told
   nothing has changed.
