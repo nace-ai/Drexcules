@@ -17,7 +17,9 @@ Callosum splits those two jobs:
 | **System 1** (Nace console `drex`) | *when* and *what kind*: act, speak, ask, wait, finish; keep, background or stop a running command; how to take a message the user wrote mid-work; whether a call is safe | ~0.3 s per decision | a readable rendering of the whole session (`state.py`) |
 | **System 2** (Claude, GPT, ...) | *what*: the tool calls and their arguments, the edits, the words | seconds | its own append-only tool-calling thread |
 
-System 1 does not write; System 2 does not schedule. This is what we called **L2** while designing (System 1 owns
+System 1 does not write; System 2 does not schedule. And whatever System 1 can do from facts alone, it does itself
+instead of asking System 2 for a round ([below](#what-system-1-does-itself)): it reads the code a request points at
+before System 2 starts, ends a change with a receipt, and tells the user where the work stands. This is what we called **L2** while designing (System 1 owns
 the move). L1 (System 1 owns only the clock: timers, background jobs) is the plumbing L2 needs, and it is already in
 other agents. L3 (System 2 as a pure text function with no tool-calling thread) would throw away the format System 2
 was trained on and the prompt cache, so we did not do it.
@@ -29,8 +31,9 @@ so nothing needs a lock. Generations, tool calls and timers run as tasks of thei
 
 | event | System 1 is asked | options |
 |---|---|---|
-| the work channel is free (a generation or a batch of calls just ended, the user wrote while idle, a background job ended while waiting) | **move** | `act` · `speak` · `ask` · `wait` (only while a background job runs) · `done` |
-| the user wrote while the agent was busy | **floor** | `steer` (stop the step, take the message in now) · `fold` (take it in at the next step) · `reply` (answer on the side, work goes on) · `stop` |
+| the user wrote a new request while idle | the **scout**'s questions | is this part of the code where the work is? (one yes/no per candidate) |
+| the work channel is free (a generation or a batch of calls just ended, the user wrote while idle, a background job ended while waiting) | **move**, and with it **finish** and **promise** | `act` · `speak` · `ask` · `wait` (only while a background job runs) · `done`; finish with a `receipt` or a `compose`d answer?; does System 2's latest step promise more work? |
+| the user wrote while the agent was busy | **floor**, and with it **status** | `steer` (stop the step, take the message in now) · `fold` (take it in at the next step) · `reply` (answer on the side, work goes on) · `stop`; does the status of the work answer the message? |
 | a command has run 5 s, 15 s, 35 s, ... (backoff to 60 s), or printed and then went quiet for 1.5 s (a server that is up) | **watch** | `wait` · `background` (detach it; the work goes on) · `kill` · `update` (tell the user what is taking long) |
 | System 2 asked for a call that is not plainly harmless (`guard.py` parses the command, quotes, heredocs and substitutions included: reading, testing, building, writing where the write tool may (the project, the temp dir), curl to localhost and programs in `$CALLOSUM_ALLOW` skip it; arbitrary code such as `python -c`, deleting outside the temp dir, writing elsewhere, pushing or reaching the network is asked) | **guard** | `routine` · `risky` (held if P ≥ 0.7) |
 
@@ -65,13 +68,16 @@ Invariants the runtime keeps (tested in `tests/test_runtime.py`):
 1. **Every tool call gets a result before the next assistant message.** A detached command gets a placeholder result
    now (`[callosum] This command is still running, in the background as job #3 ...`) and its real output later, as a
    note. A killed command's result is what it printed plus why it was stopped. A held call gets a refusal.
-2. **Every request ends with one user message**, which carries everything that happened since the last request:
-   what the user wrote (quoted), harness notes, and System 1's cue. Role alternation stays valid even after a
-   text-only `speak`.
-3. **Side generations never touch the thread.** A `reply` (the user asked something while a command runs) or an
-   `update` forks a snapshot: the thread so far, a provisional result for each running call carrying its output so
-   far, and the question. The answer goes to the user at once; the main thread learns of it through a note in its
-   next user message ("for your record, nothing to act on: ... you answered ...").
+2. **What happened since the last request reaches System 2 without breaking its tool loop.** For `act` and `auto`,
+   the user's messages and harness notes ride at the end of the latest tool result, so the thread is the one System 2's
+   own loop would have: a new user turn makes Anthropic and DeepSeek drop the turn's reasoning, and with it the prompt
+   cache from there on. A cue for an answer (`speak`, `ask`, `done`) is a user message of its own (inside a tool
+   result, Claude sometimes ended its turn without a word). Role alternation stays valid even after a text-only
+   `speak`. An answer that comes back empty, even when asked again, is no answer: System 2 carries on with its tools.
+3. **Side generations never touch the thread.** A `reply` (the user asked something while a command runs, and
+   System 1's status would not answer it) forks a snapshot: the thread so far, a provisional result for each running
+   call carrying its output so far, and the question. The answer goes to the user at once; the main thread learns of
+   it through a note in its next request ("for your record, nothing to act on: ... you answered ...").
 
 A headless run with nobody there (`-p` without `--say`) does not offer System 1 the `ask`, `speak` or `update`
 moves.
@@ -82,6 +88,30 @@ A move decision takes ~0.3-0.5 s. While System 1 decides, Callosum already start
 System 1 says `act` (most moments mid-task), the generation is kept and the decision costs no wall time; otherwise
 it is cancelled. Nothing else can change the inbox while the decision is pending (one event at a time), so the
 speculative request is exactly the one `act` would have sent.
+
+## What System 1 does itself
+
+A System 2 round costs seconds and dollars; a System 1 ask costs ~0.4 s and runs alongside. So where the facts
+suffice, System 1 does the work itself and System 2 is not asked:
+
+- **It reads the code first** (`scout.py`). A coding agent spends its first rounds finding where the work is:
+  50-70% of a SWE-bench run's wall time went to exploring before the first edit. On a new request, Callosum pulls
+  the request's terms (identifiers, paths, quoted strings, and its rarer plain words), finds them in one ripgrep pass,
+  cuts the best files into definitions with `ast`, ranks them lexically, and has System 1 judge the top 48 in one
+  wave of parallel yes/no asks (~1 s). The best parts, at most 14k characters, go into System 2's first message as
+  `read` would show them. On 40 SWE-bench Verified tasks (not those of the evaluation), the edited file is among them
+  85% of the time and a gold hunk 78%, against 60% and 50% for the lexical ranking alone; median 1.5 s.
+- **It ends a change with a receipt.** The move ask also asks how the work should end. When System 1 says `done`
+  and judges that the changed files and the checks run since the last change say it all, it writes the receipt
+  from facts (git's view of what this request changed, each check's command and last line, System 2's last note)
+  and the work ends with no System 2 round. A question, a review, a failed or missing check gets System 2's own
+  answer. And when System 2's latest step says it is about to do more ("now let me run the tests"), a `done` is
+  taken as `act`: finishing would cut it off before its own check.
+- **It tells the user where the work stands.** "How is it going?" while a command runs: the floor ask also asks
+  whether the status of the work answers the message (what runs and its latest output, what changed so far,
+  System 2's latest note). If so, System 1 shows that status itself, in ~0.5 s, and System 2 is neither forked nor
+  stopped; a real question ("why did you change api.py?") still gets System 2's reply on the side. A watch `update`
+  (the user has waited long with no word) is the same status.
 
 ## What System 1 sees
 
@@ -113,7 +143,9 @@ while they work.
 
 ```
 src/callosum/
-  runtime.py        the event loop: moves, floor, watch, guard, side replies, speculation, the thread invariants
+  runtime.py        the event loop: moves, floor, watch, guard, side replies, speculation, receipts and status, the
+                    thread invariants
+  scout.py          System 1 reads the code a request points at
   decisions.py      the four questions and the threshold policy
   state.py          System 1's view of the session
   prompts.py        System 2's system prompts (Callosum, classic), cues and notes

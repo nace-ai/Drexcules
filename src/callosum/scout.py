@@ -1,10 +1,10 @@
 """System 1 reads the code before System 2 starts: the exploration a coding agent spends its first rounds on.
 
-    task text ─terms─▶ git grep (one per term, in parallel) ─▶ files ranked by the terms' weight and rarity
+    task text ─terms─▶ ripgrep (one pass for all terms) ─▶ files ranked by the terms' weight and rarity
       ─▶ the best files cut into definitions ─▶ chunks ranked lexically ─▶ System 1 judges the top chunks, 8 a state,
       every state at once ─▶ the best chunks, as `read` would show them, go into System 2's first message
 
-No index and no new dependency: git grep (or grep) finds the files in a fraction of a second, Python's `ast` cuts them
+No index and no new dependency: ripgrep (or git grep, one per term) finds the files in a fraction of a second, `ast` cuts them
 into functions and classes, and one wave of System 1 asks (under a second) ranks what lexical search cannot: which
 of the places that mention the task's names is where the work is. When System 1 is down, the lexical ranking stands.
 """
