@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from callosum.llm.base import Completed, ProviderRequest
 from callosum.llm.messages import AssistantMessage, Message, ToolCall, ToolResultMessage
 from callosum.runtime import Runtime, Settings
 from callosum.system1.client import System1
-from callosum.system1.protocol import Answers, ChoiceAnswer
+from callosum.system1.protocol import Answers, ChoiceAnswer, NoulAnswer
 from callosum.system2 import System2
 
 
@@ -29,6 +30,14 @@ class FakeS1:
     async def decide(self, state, questions):
         answers = {}
         for key, q in questions.items():
+            if q.type == "noul":  # the scout: one card a question, "[key] <card>" in the state
+                card = re.search(rf"\[{key}\] (.*?)(?=\n\n\[\d+\] |\Z)", state, re.S)
+                self.asked.append(("noul", card[1] if card else ""))
+                probs = self.rule("noul", card[1] if card else "")
+                if probs is None:
+                    raise RuntimeError("System 1 is down")
+                answers[key] = NoulAnswer(noul=probs.get("yes", 0.0))
+                continue
             kind = "guard" if key.startswith("call_") else key
             self.asked.append((kind, state))
             probs = self.rule(kind, state)

@@ -30,6 +30,7 @@ MUTED = "#6b7280"
 OK = "#34d399"
 BAD = "#f87171"
 OPTION_COLORS = {
+    "as_expected": "#34d399",
     "answer": "#a78bfa",
     "act": "#60a5fa",
     "speak": "#34d399",
@@ -208,6 +209,27 @@ class DecisionView(Static):
         self.update(t)
 
 
+class ScoutView(Static):
+    """System 1 read the code before System 2's first step: what it judged, and what it showed System 2."""
+
+    def __init__(self, e: dict, at: float) -> None:
+        super().__init__(classes="decision")
+        t = Text()
+        t.append(f"{clock(at)} ", style=MUTED)
+        t.append("read  ", style=f"bold {S1_COLOR}")
+        if e.get("error") or not e["shown"]:
+            t.append(e.get("error") or "nothing in the code looked involved", style=MUTED)
+        else:
+            t.append(f"judged {e['judged']} parts of {e['files']} files in {e['seconds']:.1f}s", style="#9ca3af")
+            for c in e["shown"]:
+                t.append(
+                    f"\n      {c['p']:.2f} ", style=f"bold {OPTION_COLORS['as_expected'] if c['p'] >= 0.5 else MUTED}"
+                )
+                t.append(f"{c['path']}:{c['start']}-{c['end']} ", style="#9ca3af")
+                t.append(c["name"][:60], style=MUTED)
+        self.update(t)
+
+
 class CallosumApp(App):
     CSS_PATH = "styles.tcss"
     TITLE = "callosum"
@@ -355,6 +377,8 @@ class CallosumApp(App):
             self.mount_in("#conversation", Bubble("user", "user", e["text"]))
         elif t == "decision":
             self.mount_in("#decisions", DecisionView(e, self.at()))
+        elif t == "scout":
+            self.mount_in("#decisions", ScoutView(e, self.at()))
         elif t == "s2_start":
             if e["kind"] in ("act", "auto"):
                 view = StepView(e["kind"], self.at())

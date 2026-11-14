@@ -99,6 +99,13 @@ class Printer:
             probs = " ".join(f"{k} {v:.2f}" for k, v in sorted(e["probabilities"].items(), key=lambda kv: -kv[1]))
             tag = " (fallback)" if e["fallback"] else ""
             out = self.c(MAGENTA, f"  S1 {e['name']:<5} → {e['action']}{tag}  [{probs}] {e['latency_ms']:.0f}ms")
+        elif t == "scout":
+            shown = (
+                ", ".join(f"{c['path']}:{c['start']} ({c['p']:.2f})" for c in e["shown"]) or e.get("error") or "none"
+            )
+            out = self.c(
+                MAGENTA, f"  S1 read  → {shown}  [{e.get('judged', 0)} parts judged, {e.get('seconds', 0):.1f}s]"
+            )
         elif t == "s2_done" and e["kind"] in ("act", "auto") and e["calls"] and e["text"].strip():
             out = self.c(CYAN, f"  S2 {e['kind']}: {e['text'].strip()[:300]}")
         elif t == "tool_start":

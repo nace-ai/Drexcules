@@ -28,6 +28,7 @@ from callosum.decisions import FLOOR, WATCH, Decision, question, threshold_choic
 from callosum.guard import plainly_safe
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, Message, SystemMessage, ToolResult, ToolResultMessage, UserMessage
+from callosum.scout import scout
 from callosum.state import Timeline, ago
 from callosum.system1.client import System1
 from callosum.system2 import System2
@@ -49,6 +50,8 @@ class Settings:
     max_watch_s: float = 60.0
     speculate: bool = True  # start System 2's act while System 1 decides; keep it if System 1 says act
     classic_timeout_s: float = 120.0  # the classic loop's fixed command timeout (Claude Code's default)
+    scout: bool = True  # System 1 reads the code for a new request before System 2's first step
+    scout_timeout_s: float = 12.0
 
     @property
     def classic(self) -> bool:
@@ -286,12 +289,15 @@ class Runtime:
     async def _on_user(self, text: str) -> None:
         self.emit({"type": "user", "text": text})
         if self.phase in ("idle", "asking"):
-            if self.phase == "idle":
+            new = self.phase == "idle"  # a new request, not the answer to the agent's question
+            if new:
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
             self.idle.clear()
+            if new and self.settings.scout and not self.baseline:
+                await self._scout(text)
             await self._step("the user has just written")
             return
         if not self.busy:  # between steps, waiting on background jobs
@@ -323,6 +329,38 @@ class Runtime:
                 self.inbox.append(prompts.STOP_NOTE.format(text=text))
                 await self._halt("the user stopped the work", everything=True)
                 self._finish(stopped=True)
+
+    async def _scout(self, text: str) -> None:
+        """System 1 reads the code a new request points at, so System 2 starts where the work is (scout.py)."""
+        self.emit({"type": "scout_start"})
+        try:
+            found = await asyncio.wait_for(scout(self.cwd, text, self.s1), self.settings.scout_timeout_s)
+        except Exception as e:  # the scout only saves time: without it, System 2 explores as usual
+            self.emit({"type": "scout", "error": f"{type(e).__name__}: {e}"[:200], "shown": []})
+            return
+        if digest := found.digest():
+            self.inbox.append(digest)
+            self.timeline.add(
+                "note",
+                "System 1 read the code first and showed the agent: "
+                + "; ".join(f"{c.path}:{c.start}-{c.end} {c.name}" for c in found.chunks),
+            )
+        self.emit(
+            {
+                "type": "scout",
+                "seconds": round(found.seconds, 2),
+                "s1_seconds": round(found.s1_seconds, 2),
+                "files": found.files,
+                "judged": found.judged,
+                "terms": found.terms[:12],
+                "s1_failed": found.s1_failed,
+                "chars": len(digest),
+                "shown": [
+                    {"path": c.path, "start": c.start, "end": c.end, "name": c.name, "p": round(c.score, 3)}
+                    for c in found.chunks
+                ],
+            }
+        )
 
     # ------------------------------------------------------------------ moves
     async def _step(self, why: str) -> None:
