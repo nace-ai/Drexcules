@@ -80,6 +80,7 @@ STATUS_NOTE = (
 FOLD_NOTE = '[callosum] The user wrote while you were working: "{text}"'
 STEER_NOTE = '[callosum] The user interrupted your step to say: "{text}"'
 STOP_NOTE = '[callosum] The user stopped you: "{text}"'
+CARRY_ON = "[callosum] Carry on with the work."
 CUT_OFF = (
     "[callosum] Your last step was cut off at the output limit before it was complete, so nothing in it ran. Write a "
     "long file in parts: several smaller write or edit calls, or appends."

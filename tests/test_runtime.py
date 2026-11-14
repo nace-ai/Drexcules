@@ -382,6 +382,27 @@ async def test_a_step_cut_off_at_the_output_limit_is_not_the_answer(make_runtime
     assert [e["text"] for e in events if e["type"] == "agent"][-1] == "Done: wrote it in parts."
 
 
+async def test_after_telling_the_user_where_things_stand_the_agent_goes_back_to_work(make_runtime):
+    """A request ending on the agent's own words (its status for the user) left DeepSeek writing to the user again,
+    as the speak cue had said, until the run ended without the work (14 Nov 2026)."""
+    moves = iter(["act", "speak", "act"])  # the first move comes before System 2 has seen the request
+
+    def script(messages, choice):
+        if isinstance(messages[-1], AssistantMessage):
+            return say("I have not run it yet.")  # what DeepSeek wrote when the request ended on its own words
+        if choice == "none":
+            return say("Read the script; running it next." if "speak" in cue(messages) else "12 passed.")
+        ran = sum(isinstance(m, ToolResultMessage) for m in messages)
+        return [bash("cat slow_tests.sh"), bash("./slow_tests.sh")][ran] if ran < 2 else say("12 passed.")
+
+    runtime, _, _, events = make_runtime(
+        lambda name, state: {next(moves, "done"): 1.0} if name == "move" else {"routine": 1.0}, script
+    )
+    runtime.say("run ./slow_tests.sh and tell me the result")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert "./slow_tests.sh" in [e["summary"] for e in events if e["type"] == "tool_start"]
+
+
 async def test_an_unsure_system1_keeps_the_speculative_request(make_runtime):
     """System 1 not sure of anything: each step is the speculative request itself, never a second, duplicate one."""
     replies = iter([bash("echo one"), say("Done: printed one.")])

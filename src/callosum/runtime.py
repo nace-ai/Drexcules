@@ -844,6 +844,10 @@ class Runtime:
         # Carrying on (act, auto) adds no message of its own: the thread then grows exactly as a classic agent's,
         # so a provider that drops earlier reasoning after each user turn (Anthropic, DeepSeek) keeps its cache.
         cue = "" if kind in ("act", "auto") else prompts.CUES[kind]
+        if not cue and not self.inbox and isinstance(self.thread[-1], AssistantMessage):
+            # after the agent wrote to the user: a request ending on its own words is a prefill to finish, and DeepSeek
+            # kept writing to the user as the speak cue had said (14 Nov 2026: 3 of 5 steps after one; a run ended so)
+            cue = prompts.CARRY_ON
         choice = prompts.TOOL_CHOICE[kind]
         if content := "\n\n".join(x for x in [*self.inbox, cue] if x):  # the classic loop may end on tool results
             # Notes for carrying on ride in the latest tool result; a cue for an answer (speak, ask, done) is a user
