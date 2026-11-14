@@ -49,6 +49,31 @@ async def test_tool_choice_none_holds_even_when_the_provider_ignores_it():
     assert provider.calls == 3  # asked, then asked again twice
 
 
+class BreaksOnce:
+    """A provider whose first stream breaks after some text, as Fireworks' did 154 s into a DeepSeek step."""
+
+    def __init__(self):
+        self.calls = 0
+
+    async def stream(self, request):
+        from callosum.llm.base import ProviderError, TextChunk
+
+        self.calls += 1
+        yield TextChunk(text="Let me ")
+        if self.calls == 1:
+            raise ProviderError("RemoteProtocolError from fireworks: peer closed connection", retryable=True)
+        yield Completed(message=AssistantMessage(text="Let me run the tests."))
+
+
+async def test_a_stream_that_breaks_mid_reply_is_asked_again(monkeypatch):
+    """A broken stream is not System 2's step: the run ended on it; the same request goes again instead."""
+    monkeypatch.setattr("callosum.system2.RETRY_PAUSE_S", 0)
+    provider = BreaksOnce()
+    s2 = System2(provider=provider, ref="fake/s2", model="s2")
+    message = await s2.generate([], [], "auto")
+    assert message.error is None and message.text == "Let me run the tests." and provider.calls == 2
+
+
 def test_no_cache_mark_lands_on_a_thinking_block():
     """A reply of thinking alone (cut off mid-call, or ending without a word) last in a request: Anthropic refused the
     whole request (HTTP 400, 14 Nov 2026), and the run died."""

@@ -28,6 +28,8 @@ from callosum.llm.registry import resolve_endpoint
 
 DEFAULT_MODEL = "anthropic/claude-sonnet-5-5"
 
+RETRY_PAUSE_S = 2.0  # before a request whose stream broke goes again
+
 
 class Provider(Protocol):
     def stream(self, request: ProviderRequest): ...  # AsyncIterator[StreamItem]
@@ -99,6 +101,12 @@ class System2:
             self.cancelled = self.cancelled + billed
             raise
         except ProviderError as e:
+            if e.retryable and retries:
+                # A stream that broke mid-reply (Fireworks, 14 Nov 2026: "peer closed connection" 154 s into a step, and
+                # the run ended): nothing of it reached the thread, so the same request goes again.
+                self.usage = self.usage + billed
+                await asyncio.sleep(RETRY_PAUSE_S)
+                return await self.generate(messages, tools, tool_choice, on_text, on_reasoning, retries - 1)
             message = AssistantMessage(stop="error", error=str(e), model=self.ref)
         message = message or AssistantMessage(stop="error", error="the stream ended without a reply", model=self.ref)
         self.usage = self.usage + message.usage
