@@ -653,6 +653,30 @@ async def test_headless_system1_ends_the_work_only_past_a_next_step_that_finds_n
     assert [e["text"] for e in events if e["type"] == "agent"][-1] == "Done: fixed, and a fuzz run found nothing."
 
 
+async def test_a_question_that_asks_nothing_does_not_stall_the_work(make_runtime):
+    """System 1 has the agent ask, and System 2 asks nothing ("the request was clear, so I'll just run it now"): the
+    work goes on instead of waiting for an answer no one needs to give (DeepSeek, 14 Nov 2026: 3 of 45 runs)."""
+    steps = iter(
+        [bash("cat slow_tests.sh"), say("The request was already clear, so I'll just run it now."), bash("echo ran")]
+    )
+
+    def script(messages, choice):
+        return say("Ran it: 12 passed.") if choice == "none" and "done" in cue(messages) else next(steps)
+
+    def rule(name, state):
+        if name == "asks":
+            return {"yes": 0.05}
+        now = state.split("NOW")[-1]
+        move = {"done": 0.9} if "echo ran" in state else {"act": 0.9} if "run it now" in now else {"ask": 0.9}
+        return {"move": move, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, script)
+    runtime.say("run the slow tests")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert any(e["summary"] == "echo ran" for e in events if e["type"] == "tool_start")
+    assert [e["text"] for e in events if e["type"] == "agent"][-1] == "Ran it: 12 passed."
+
+
 async def test_before_system2s_first_step_system1_cannot_end_the_work(make_runtime):
     """Sure the scout's findings answer it, System 1 says done at once: System 2 still answers with tools allowed, so
     it can look further when they fall short, in the one round a tools-off answer would have cost."""

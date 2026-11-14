@@ -27,6 +27,7 @@ from pathlib import Path
 
 from callosum import prompts
 from callosum.decisions import (
+    ASKS,
     FLOOR,
     MORE_WORK,
     PROMISE,
@@ -1036,6 +1037,12 @@ class Runtime:
             self.text_only = None
             await self._step("the user wrote while the agent was writing to them")
             return
+        if kind == "ask" and not await self._asks():
+            # asked for a question, System 2 wrote none ("the request was clear, so I'll just run it now"): waiting
+            # for an answer no one needs to give would stall the work (DeepSeek, 3 of 45 runs of one task)
+            self.timeline.add("note", "The agent asked the user nothing: it carries on")
+            self._launch("act")
+            return
         if kind == "ask":
             self.phase = "asking"
             self.emit({"type": "phase", "phase": "asking"})
@@ -1059,6 +1066,26 @@ class Runtime:
         else:
             self.text_only = None
         await self._step("the agent has just written to the user")
+
+    async def _asks(self) -> bool:
+        """System 1's word on the agent's reply to an ask: does it ask the user anything?"""
+        asked = await self.s1.ask(
+            self.timeline.render("The agent was to ask the user a question."), {"asks": NoulQuestion(instructions=ASKS)}
+        )
+        answer = asked.answers.get("asks")
+        p = answer.noul if isinstance(answer, NoulAnswer) else 1.0  # System 1 down: the agent's question stands
+        self.emit(
+            Decision(
+                "asks",
+                f"step {self.steps}: the agent's question",
+                "ask" if p >= self.settings.threshold else "act",
+                probabilities={"asks": p, "none": 1 - p},
+                latency_ms=asked.latency_ms,
+                error=asked.error,
+                fallback=answer is None,
+            ).event()
+        )
+        return p >= self.settings.threshold
 
     async def _unfinished(self) -> bool:
         """System 1's word on the answer that was to end the work: does it say the work is not done yet?"""

@@ -76,6 +76,8 @@ PROMISE = (
     "something) that it has not done yet?"
 )
 
+ASKS = "Does the agent's latest message ask the user something they need to answer before the work can go on?"
+
 MORE_WORK = (
     "The work looked done, and NOW shows the agent's next step. Is that step a new check or new work: something not "
     "yet done or checked in this session (other inputs or edge cases, a fuzz or stress run, the whole test suite, the "
