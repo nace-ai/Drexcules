@@ -249,7 +249,7 @@ async def test_system1_sees_whether_a_silent_command_computes_or_waits(make_runt
         return {"move": {"done": 0.9}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
 
     replies = iter([bash(command), say("Stopped it.")])
-    runtime, _, _, _ = make_runtime(rule, lambda m, c: next(replies), first_watch_s=1.0)
+    runtime, _, _, _ = make_runtime(rule, lambda m, c: next(replies), first_watch_s=1.0, busy_kill_after_s=0)
     runtime.say("run it")
     await asyncio.wait_for(runtime.wait_idle(), 20)
     assert how in watched[0] and how in watched[1] and "in the last" in watched[1]
@@ -272,6 +272,25 @@ async def test_a_wait_on_a_server_in_the_background_is_decided_again(make_runtim
     runtime.say("start the server")
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert [e["text"] for e in events if e["type"] == "agent"][-1] == "The server is up."
+
+
+@pytest.mark.parametrize(("command", "first_kill_at"), [("python3 -c 'while True: pass'", 3.0), ("sleep 30", 0.0)])
+async def test_a_command_that_computes_is_not_stopped_sooner_than_the_classic_loop_would(
+    make_runtime, command, first_kill_at
+):
+    """System 1 would stop the command at once: a busy one runs until busy_kill_after_s first, an idle one stops."""
+    replies = iter([bash(command), say("Stopped it.")])
+
+    def rule(name, state):
+        return {"watch": {"kill": 0.9}, "move": {"done": 0.9}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, _ = make_runtime(
+        rule, lambda m, c: next(replies), first_watch_s=0.5, max_watch_s=0.5, busy_kill_after_s=3.0
+    )
+    runtime.say("run it")
+    await asyncio.wait_for(runtime.wait_idle(), 20)
+    job = next(iter(runtime.jobs.values()))
+    assert job.status == "killed" and first_kill_at <= job.elapsed < first_kill_at + 2.5
 
 
 async def test_guard_holds_a_risky_call(make_runtime, tmp_path):

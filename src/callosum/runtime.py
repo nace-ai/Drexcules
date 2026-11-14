@@ -76,6 +76,7 @@ class Settings:
     next_step_after_s: float = 30.0
     wait_check_s: float = 8.0  # a wait is decided again after this, doubling up to max_watch_s
     classic_timeout_s: float = 120.0  # the classic loop's fixed command timeout (Claude Code's default)
+    busy_kill_after_s: float = 120.0  # a command busy computing is not stopped sooner than the classic loop would
     scout: bool = True  # System 1 reads the code for a new request before System 2's first step
     scout_timeout_s: float = 12.0
     # A folder of documents is indexed in the background (System 1 watches the build) and System 1 searches it
@@ -1296,6 +1297,7 @@ class Runtime:
             seen += "\n(Its output goes through tail or head, so it shows only once the command ends.)"
         # Silence alone does not tell a hang from a long computation: processor time does (Terminal-Bench, 14 Nov
         # 2026: System 1 stopped silent searches after 6-54 s, at kill 0.50-0.64; a real hang waits, using none).
+        busy = False
         if (cpu := await asyncio.to_thread(cpu_seconds, job.proc.pid)) is not None:
             elapsed, (then, used) = job.elapsed, job.cpu_mark or (0.0, 0.0)
             share = (cpu - used) / max(elapsed - then, 0.1)
@@ -1303,12 +1305,17 @@ class Runtime:
             seen += f"\nCPU: it has used {cpu:.1f} s of processor time in its {ago(elapsed)}"
             seen += f", {cpu - used:.1f} s in the last {ago(elapsed - then)} ({how})." if then else f" ({how})."
             job.cpu_mark = (elapsed, cpu)
+            busy = share >= 0.5
         now = (
             f"Command #{job.number} `{summary(job.call)[:600]}` has been running for {ago(job.elapsed)}; the "
             f"agent is waiting for it. {seen}\n{self._heard()}"
         )
         quiet = self.last_said is not None and time.monotonic() - self.last_said <= 30
         allowed = list(WATCH) if self.settings.user_present and not quiet else ["wait", "background", "kill"]
+        if busy and job.elapsed < self.settings.busy_kill_after_s:
+            # Stopping a command is final, and System 1 stopped computing ones at a coin flip (Terminal-Bench: searches
+            # killed after 16-54 s at kill 0.50-0.64): one that computes gets the classic loop's time first.
+            allowed.remove("kill")
         d = await self._decide(
             "watch", allowed, "wait", now, moment=f"#{job.number} running {ago(job.elapsed)}", subject=job.call.id
         )
