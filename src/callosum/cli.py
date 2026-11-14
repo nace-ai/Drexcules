@@ -118,7 +118,10 @@ class Printer:
         elif t == "tool_detached":
             out = self.c(YELLOW, f"     ↷ #{e['number']} moved to the background")
         elif t == "agent":
-            out = self.c(GREEN if e["kind"] != "error" else RED, f"agent ({e['kind']}) › {e['text'].strip()}")
+            out = self.c(
+                GREEN if e["kind"] != "error" else RED,
+                f"agent ({e['kind']}{', System 1' if e.get('status') or e.get('receipt') else ''}) › {e['text'].strip()}",
+            )
         elif t == "s2_cancelled":
             out = self.c(YELLOW, "  S2 generation cancelled")
         elif t == "error":

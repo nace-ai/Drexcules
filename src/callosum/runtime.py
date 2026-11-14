@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from callosum import prompts
-from callosum.decisions import FLOOR, PROMISE, WATCH, Decision, question, threshold_choice
+from callosum.decisions import FLOOR, PROMISE, STATUS, WATCH, Decision, question, threshold_choice
 from callosum.guard import plainly_safe
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, Message, SystemMessage, ToolResult, ToolResultMessage, UserMessage
@@ -70,6 +70,10 @@ def _plain(answer: object) -> object:
     if isinstance(answer, ChoiceAnswer):
         return dict(answer.probabilities) or {answer.choice: 1.0}
     return None
+
+
+def _command(job: Job) -> str:
+    return re.sub(r"^cd \S+ && ", "", summary(job.call))  # the agent's habit of cd-ing to the project first
 
 
 def with_note(messages: list[Message], note: str) -> list[Message]:
@@ -335,13 +339,18 @@ class Runtime:
                     out[bits[2]] = f"{out.get(bits[2], 'M')} +{bits[0]} -{bits[1]}"
         return out
 
+    def _changed(self) -> dict[str, str]:
+        """What this request changed: by git, or (off git) the files the agent wrote or edited."""
+        now = self._changes()
+        if not now:
+            mine = [j for j in self.jobs.values() if j.started >= self.request_at and j.result is not None]
+            return {str(j.call.arguments.get("path")): "edited" for j in mine if j.call.name in ("edit", "write")}
+        return {p: v for p, v in now.items() if self.changes_before.get(p) != v}
+
     def _receipt(self) -> str:
         """System 1's end of the work, from facts only: what changed in this request and the checks run since."""
-        now = self._changes()
-        changed = {p: v for p, v in now.items() if self.changes_before.get(p) != v}
+        changed = self._changed()
         mine = [j for j in self.jobs.values() if j.started >= self.request_at and j.result is not None]
-        if not now:  # not a git repository: the files the agent wrote or edited
-            changed = {str(j.call.arguments.get("path")): "edited" for j in mine if j.call.name in ("edit", "write")}
         if not changed:
             return ""
         last_edit = max((j.number for j in mine if j.call.name in ("edit", "write")), default=0)
@@ -353,14 +362,45 @@ class Runtime:
                 assert j.result is not None
                 tail = next((x.strip() for x in reversed(j.result.content.splitlines()) if x.strip()), "")
                 mark = "✓" if j.result.status == "ok" else "✗"
-                command = re.sub(r"^cd \S+ && ", "", summary(j.call))  # the agent's habit of cd-ing to the project
-                lines.append(f"- {mark} `{command[:120]}` → {tail[:160]}")
+                lines.append(f"- {mark} `{_command(j)[:120]}` → {tail[:160]}")
         if text := self._latest_text():
             lines.append(f"\nThe agent's last note: {text[:400]}")
         lines.append(
             "\n(System 1 wrote this receipt from the changes and the checks; ask for details if you want them.)"
         )
         return "\n".join(lines)
+
+    def _status(self) -> str:
+        """System 1's word on the work in flight, from facts only (no System 2 round): what runs, what changed so
+        far, the agent's latest note."""
+        lines = [f"Working on it: step {self.steps}, {ago(time.monotonic() - self.request_at)} since your request."]
+        running = [j for j in self.batch if j.status == "running" and j.attached]
+        for j in running:
+            out = next((x.strip() for x in reversed(j.tail(2000).splitlines()) if x.strip()), "")
+            seen = f"latest output: `{out[:160]}`" if out else "no output yet"
+            lines.append(f"- Running `{_command(j)[:120]}` ({ago(j.elapsed)}), {seen}.")
+        if not running and self.gen is not None:
+            lines.append("- The agent is writing its next step.")
+        lines += [
+            f"- In the background: `{_command(j)[:120]}` ({ago(j.elapsed)})."
+            for j in self.jobs.values()
+            if j.status == "running" and not j.attached
+        ]
+        if changed := self._changed():
+            lines.append("- Changed so far: " + ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:8]) + ".")
+        if text := self._latest_text():
+            lines.append(f"\nThe agent's latest note: {text[:300]}")
+        lines.append("\n(System 1 wrote this from what it sees; ask again for the agent's own words.)")
+        return "\n".join(lines)
+
+    def _show_status(self, status: str, text: str | None = None) -> None:
+        """System 1 tells the user where the work stands itself: no System 2 generation, no wait for one."""
+        self.counts["status"] = self.counts.get("status", 0) + 1
+        self.emit({"type": "agent", "kind": "reply" if text else "update", "text": status, "status": True})
+        self.timeline.add("say", status, "System 1's status")
+        self.last_said = time.monotonic()
+        if text:
+            self.inbox.append(prompts.STATUS_NOTE.format(text=text, context=self._context()))
 
     def _latest_output(self) -> str:
         for m in reversed(self.thread):
@@ -399,14 +439,20 @@ class Runtime:
         if running:
             doing = "was running " + ", ".join(f"`{summary(j.call)[:120]}` ({ago(j.elapsed)})" for j in running)
         now = f'While the agent {doing}, the user wrote: "{text}"\n{self._heard()}'
-        decision = await self._decide("floor", list(FLOOR), "fold", now, moment=f'user: "{text[:60]}"')
+        status = self._status()
+        extra: dict[str, Question] = {"status": NoulQuestion(instructions=STATUS.format(status=status))}
+        decision = await self._decide("floor", list(FLOOR), "fold", now, moment=f'user: "{text[:60]}"', extra=extra)
         self.timeline.add("user", text, f"written while the agent worked; taken as {decision.action}")
         match decision.action:
             case "fold":
                 self.inbox.append(prompts.FOLD_NOTE.format(text=text))
                 self.unseen += 1
             case "reply":
-                self._launch_side("reply", text)
+                enough = decision.extra.get("status")
+                if isinstance(enough, float) and enough >= self.settings.threshold:
+                    self._show_status(status, text)  # "how is it going?": System 1 knows, System 2 need not stop
+                else:
+                    self._launch_side("reply", text)
             case "steer":
                 self.inbox.append(prompts.STEER_NOTE.format(text=text))
                 await self._halt("the user changed course")
@@ -806,8 +852,8 @@ class Runtime:
             return
         match d.action:
             case "wait" | "update":
-                if d.action == "update" and not self.sides:
-                    self._launch_side("update", summary(job.call), job)
+                if d.action == "update":  # what is taking so long: System 1 sees that itself
+                    self._show_status(self._status())
                 if not quiet:  # the regular timer is still pending after a quiet check
                     self._watch_in(job, min(job.next_watch_s * 2, self.settings.max_watch_s))
             case "background":
@@ -836,25 +882,20 @@ class Runtime:
             )
         return messages
 
-    def _launch_side(self, kind: str, text: str, job: Job | None = None) -> None:
-        if kind == "reply":
-            cue = prompts.REPLY_CUE.format(text=text)
-        else:
-            assert job is not None
-            cue = prompts.UPDATE_CUE.format(command=summary(job.call)[:200], elapsed=ago(job.elapsed))
+    def _launch_side(self, kind: str, text: str) -> None:
+        cue = prompts.REPLY_CUE.format(text=text)
         messages = [*self._fork(), UserMessage(content="\n\n".join([*self.inbox, cue]))]  # an answer: its own turn
         side_id = new_id()
         self.counts[kind] = self.counts.get(kind, 0) + 1
-        running = [j for j in self.batch if j.status == "running"]
-        context = (
-            f"while `{summary(running[0].call)[:120]}` was still running"
-            if running
-            else "while you were writing your next step"
-            if self.gen
-            else "between your steps"
-        )
+        context = self._context()
         self.sides[side_id] = self._spawn(self._generate(side_id, kind, messages, "none", _SideDone, text, context))
         self.emit({"type": "s2_start", "id": side_id, "kind": kind})
+
+    def _context(self) -> str:
+        running = [j for j in self.batch if j.status == "running"]
+        if running:
+            return f"while `{summary(running[0].call)[:120]}` was still running"
+        return "while you were writing your next step" if self.gen else "between your steps"
 
     def _on_side_done(self, event: _SideDone) -> None:
         if self.sides.pop(event.id, None) is None:
@@ -876,8 +917,7 @@ class Runtime:
         self.emit({"type": "agent", "kind": event.kind, "text": msg.text})
         self.timeline.add("say", msg.text, event.kind)
         self.last_said = time.monotonic()
-        note = prompts.REPLIED_NOTE if event.kind == "reply" else prompts.UPDATED_NOTE
-        self.inbox.append(note.format(text=event.text, reply=msg.text.strip(), context=event.context))
+        self.inbox.append(prompts.REPLIED_NOTE.format(text=event.text, reply=msg.text.strip(), context=event.context))
 
     # ------------------------------------------------------------------ ending
     async def _halt(self, why: str, everything: bool = False) -> None:

@@ -54,6 +54,7 @@ OPTION_COLORS = {
 }
 KIND_LABEL = {
     "receipt": "done (System 1's receipt)",
+    "status": "status (System 1)",
     "answer": "answer",
     "act": "act",
     "auto": "your call",
@@ -104,7 +105,7 @@ class Bubble(Static):
         if self.who == "user":
             head = Text("you", style=f"bold {USER_COLOR}")
         else:
-            head = Text("callosum", style=f"bold {S1_COLOR if self.kind == 'receipt' else S2_COLOR}")
+            head = Text("callosum", style=f"bold {S1_COLOR if self.kind in ('receipt', 'status') else S2_COLOR}")
             head.append(
                 f" · {KIND_LABEL.get(self.kind, self.kind)}", style=color(self.kind) if self.kind != "error" else BAD
             )
@@ -429,6 +430,8 @@ class CallosumApp(App):
         elif t == "agent":
             if e.get("receipt"):  # System 1 ended the work itself: no System 2 stream carried it
                 self.mount_in("#conversation", Bubble("agent", "receipt", e["text"]))
+            elif e.get("status"):  # System 1 told the user where the work stands: no System 2 stream either
+                self.mount_in("#conversation", Bubble("agent", "status", e["text"]))
             elif e["kind"] in ("act", "auto", "error"):  # a work step that only wrote: its answer to the user
                 kind = "error" if e["kind"] == "error" else "answer"
                 self.mount_in("#conversation", Bubble("agent", kind, e["text"]))

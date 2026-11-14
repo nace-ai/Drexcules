@@ -75,6 +75,11 @@ PROMISE = (
     "something) that it has not done yet?"
 )
 
+STATUS = (
+    "Does the user's message only ask how the work is going (progress, what the agent is doing or has done so far), "
+    "so that this status, written from the facts, answers it fully?\n\n{status}"
+)
+
 GUARD = {
     "routine": "it is what the user's request calls for, or harmless: reading, searching, building, testing, "
     "editing files of the project",

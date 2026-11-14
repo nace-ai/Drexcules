@@ -109,6 +109,51 @@ async def test_reply_on_the_side_while_a_command_runs(make_runtime):
     assert "answered them on the side" in cue(final)
 
 
+async def test_system1_answers_how_it_is_going_itself(make_runtime):
+    """A question about progress gets System 1's status at once: no System 2 generation, the work goes on."""
+
+    def script(messages, choice):
+        if "[callosum · done]" in cue(messages):
+            return say("Finished.")
+        return bash("sleep 1.5")
+
+    def rule(name, state):
+        if name == "move":
+            return {"done": 0.9} if "#1 ended" in state or "sleep 1.5` ended" in state else {"act": 0.9}
+        return {"floor": {"reply": 0.9}, "status": {"yes": 0.9}, "watch": {"wait": 1.0}}.get(name, {"routine": 1.0})
+
+    runtime, provider, _, events = make_runtime(rule, script, first_watch_s=60)
+    runtime.say("run it")
+    await asyncio.sleep(0.4)
+    runtime.say("how is it going?")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    status = next(e for e in events if e["type"] == "agent")
+    assert status.get("status") and "Running `sleep 1.5`" in status["text"]
+    order = [e["type"] for e in events if e["type"] in ("agent", "tool_done")]
+    assert order[0] == "agent"  # answered before the command ended
+    assert not any("[callosum · reply]" in cue(m) for m, _ in provider.requests)
+    assert "System 1 showed them" in cue(provider.requests[-1][0])
+
+
+async def test_system1_tells_a_waiting_user_what_takes_long(make_runtime):
+    def script(messages, choice):
+        if "[callosum · done]" in cue(messages):
+            return say("Finished.")
+        return bash("sleep 1")
+
+    def rule(name, state):
+        if name == "move":
+            return {"done": 0.9} if "#1 ended" in state or "sleep 1` ended" in state else {"act": 0.9}
+        return {"watch": {"update": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, provider, _, events = make_runtime(rule, script, first_watch_s=0.3)
+    runtime.say("run it")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    updates = [e for e in events if e["type"] == "agent" and e["kind"] == "update"]
+    assert len(updates) == 1 and updates[0].get("status") and "sleep 1" in updates[0]["text"]
+    assert len(provider.requests) == 2  # the step and the final answer: no generation for the update
+
+
 async def test_watch_moves_a_server_to_the_background(make_runtime):
     def script(messages, choice):
         text = cue(messages)
