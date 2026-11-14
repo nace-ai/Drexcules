@@ -30,6 +30,8 @@ MUTED = "#6b7280"
 OK = "#34d399"
 BAD = "#f87171"
 OPTION_COLORS = {
+    "receipt": "#34d399",
+    "compose": "#60a5fa",
     "as_expected": "#34d399",
     "answer": "#a78bfa",
     "act": "#60a5fa",
@@ -51,6 +53,7 @@ OPTION_COLORS = {
     "hold": "#f87171",
 }
 KIND_LABEL = {
+    "receipt": "done (System 1's receipt)",
     "answer": "answer",
     "act": "act",
     "auto": "your call",
@@ -101,7 +104,7 @@ class Bubble(Static):
         if self.who == "user":
             head = Text("you", style=f"bold {USER_COLOR}")
         else:
-            head = Text("callosum", style=f"bold {S2_COLOR}")
+            head = Text("callosum", style=f"bold {S1_COLOR if self.kind == 'receipt' else S2_COLOR}")
             head.append(
                 f" · {KIND_LABEL.get(self.kind, self.kind)}", style=color(self.kind) if self.kind != "error" else BAD
             )
@@ -205,6 +208,10 @@ class DecisionView(Static):
             t.append("  ↺ unsure: fallback", style=MUTED)
         if e["latency_ms"]:
             t.append(f"  {e['latency_ms']:.0f}ms", style=MUTED)
+        extra = e.get("extra") or {}
+        if e["action"] == "done" and isinstance(finish := extra.get("finish"), dict) and finish:
+            best = max(finish, key=lambda k: finish[k])
+            t.append(f"  → {best} {finish[best]:.2f}", style=color(best))
         t.append(f"\n      {' '.join(e['moment'].split())[:100]}", style="#4b5563")
         self.update(t)
 
@@ -420,7 +427,9 @@ class CallosumApp(App):
                 bubble.body += " *(cancelled)*"
                 bubble.redraw()
         elif t == "agent":
-            if e["kind"] in ("act", "auto", "error"):  # a work step that only wrote: its answer to the user
+            if e.get("receipt"):  # System 1 ended the work itself: no System 2 stream carried it
+                self.mount_in("#conversation", Bubble("agent", "receipt", e["text"]))
+            elif e["kind"] in ("act", "auto", "error"):  # a work step that only wrote: its answer to the user
                 kind = "error" if e["kind"] == "error" else "answer"
                 self.mount_in("#conversation", Bubble("agent", kind, e["text"]))
         elif t == "tool_start":

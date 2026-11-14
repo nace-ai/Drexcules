@@ -38,6 +38,8 @@ from callosum.system2 import System2
 from callosum.tools import READ_ONLY, SPECS, Job, Toolbox, summary
 
 # A bash command that only looks: no redirection, no chaining, no substitution, and a reading program first.
+# Files a run leaves behind that no one means as a change: caches and build output, when no .gitignore hides them.
+JUNK = re.compile(r"(^|/)(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|node_modules|\.DS_Store)(/|$)|\.py[co]$")
 QUIET_S = 1.5  # a command that printed and then went this long without output gets an early watch
 
 
@@ -325,6 +327,8 @@ class Runtime:
             if run.returncode != 0:
                 return {}
             for line in run.stdout.splitlines():
+                if JUNK.search(line):
+                    continue
                 if argv[1] == "status":
                     out[line[3:]] = line[:2].strip()
                 elif len(bits := line.split("\t")) == 3:
@@ -342,18 +346,20 @@ class Runtime:
             return ""
         last_edit = max((j.number for j in mine if j.call.name in ("edit", "write")), default=0)
         checks = [j for j in sorted(mine, key=lambda j: j.number) if j.call.name == "bash" and j.number > last_edit]
-        lines = ["Done. Changed: " + ", ".join(f"{p} ({v})" for p, v in sorted(changed.items())[:12]) + "."]
+        lines = ["Done. Changed: " + ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:12]) + "."]
         if checks:
-            lines.append("Checks after the last change:")
+            lines.append("\nChecks after the last change:")
             for j in checks[-3:]:
                 assert j.result is not None
                 tail = next((x.strip() for x in reversed(j.result.content.splitlines()) if x.strip()), "")
                 mark = "✓" if j.result.status == "ok" else "✗"
                 command = re.sub(r"^cd \S+ && ", "", summary(j.call))  # the agent's habit of cd-ing to the project
-                lines.append(f"  {mark} `{command[:120]}` → {tail[:160]}")
+                lines.append(f"- {mark} `{command[:120]}` → {tail[:160]}")
         if text := self._latest_text():
-            lines.append(f"The agent's last note: {text[:400]}")
-        lines.append("(System 1 wrote this receipt from the changes and the checks; ask for details if you want them.)")
+            lines.append(f"\nThe agent's last note: {text[:400]}")
+        lines.append(
+            "\n(System 1 wrote this receipt from the changes and the checks; ask for details if you want them.)"
+        )
         return "\n".join(lines)
 
     def _latest_output(self) -> str:

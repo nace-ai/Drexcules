@@ -316,7 +316,8 @@ async def test_system1_ends_a_change_with_a_receipt_and_no_system2_round(make_ru
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert all(choice != "none" for _, choice in provider.requests)  # System 2 was not asked for a summary
     final = [e for e in events if e["type"] == "agent"][-1]
-    assert final["kind"] == "done" and "calc.py (M +1 -1)" in final["text"] and "1 passed" in final["text"]
+    assert final["kind"] == "done" and "`calc.py` (M +1 -1)" in final["text"] and "1 passed" in final["text"]
+    assert "pycache" not in final["text"]
 
 
 async def test_a_step_that_says_what_comes_next_is_not_cut_off(make_runtime):
