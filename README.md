@@ -33,9 +33,8 @@ System 1 also does what it can from facts alone, so System 2 spends no round on 
 - **It reads your documents too.** In a folder of PDFs, Word files and spreadsheets (no git needed), a background
   process indexes their text as System 2 starts; System 1 searches what is indexed and judges the best passages
   within ~1.5 s, so System 2's first step starts on the right page. In a folder of 867 papers it reads every first
-  page first (9 s) and searches again as the index grows: a paper found in a median 12-13 s, where the classic
-  loop took 38-104 s.
-  System 2 reads a document by page or tab and queries every spreadsheet and CSV with `sql`.
+  page first (9 s) and searches again as the index grows: a paper found in a median 12-13 s, where the classic loop
+  took 38-104 s. System 2 reads a document by page or tab and queries every spreadsheet and CSV with `sql`.
   [Below](#folders-of-documents-and-data).
 - **It tells you where the work stands.** "How is it going?" mid-work gets an answer from the facts (the running
   command and its latest output, what changed so far, the agent's latest note) in ~0.4 s, while the work goes on.
