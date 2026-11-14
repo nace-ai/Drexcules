@@ -423,7 +423,7 @@ class Runtime:
         )
         return "\n".join(lines)
 
-    async def _status(self) -> str:
+    async def _status(self, changed: dict[str, str] | None = None) -> str:
         """System 1's word on the work in flight, from facts only (no System 2 round): what runs, what changed so
         far, the agent's latest note."""
         lines = [f"Working on it: step {self.steps}, {ago(time.monotonic() - self.request_at)} since your request."]
@@ -439,7 +439,9 @@ class Runtime:
             for j in self.jobs.values()
             if j.status == "running" and not j.attached
         ]
-        if changed := await self._changed():
+        if changed is None:
+            changed = await self._changed()
+        if changed:
             lines.append("- Changed so far: " + ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:8]) + ".")
         if text := self._latest_text():
             lines.append(f"\nThe agent's latest note: {text[:300]}")
@@ -694,10 +696,6 @@ class Runtime:
         )
         if self.unseen:
             now += "\nThe agent has not yet seen what the user wrote while it worked: it goes in with the next step."
-        if "done" in allowed:  # a change request is not met while nothing has changed
-            changed = await self._changed()
-            listed = ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:8])
-            now += f"\nFiles this request has changed so far: {listed or 'none'}."
 
         spec = None
         if self.settings.speculate and not self.settings.classic and fallback != "done":
@@ -706,12 +704,17 @@ class Runtime:
             spec_id = new_id()
             task = self._spawn(self._generate(spec_id, "act", messages, "auto", _GenDone))
             spec = (spec_id, messages, task)
+        # git status can take 0.3 s on a large tree: once per move, and after System 2's speculative step is away
+        changed = await self._changed() if "done" in allowed or "speak" in allowed else {}
+        if "done" in allowed:  # a change request is not met while nothing has changed
+            listed = ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:8])
+            now += f"\nFiles this request has changed so far: {listed or 'none'}."
         extra: dict[str, Question] = {}
         if "done" in allowed:
             extra["finish"] = question("finish")
             if self.text_only is None and self._latest_text():
                 extra["promise"] = NoulQuestion(instructions=PROMISE)
-        status = await self._status() if "speak" in allowed else ""
+        status = await self._status(changed) if "speak" in allowed else ""
         if status:
             extra["status"] = NoulQuestion(instructions=SPEAK_STATUS.format(status=status))
         moment = f"step {self.steps}: {why}"

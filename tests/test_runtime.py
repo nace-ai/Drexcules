@@ -341,6 +341,28 @@ async def test_system1_sees_what_the_request_has_changed_before_it_ends_the_work
     assert "changed so far: none" in seen[1] and "`notes.md`" in seen[2]
 
 
+async def test_system2s_next_step_is_not_held_behind_git_status(make_runtime):
+    """git status takes 0.3 s on a large tree (django): it runs once per move, after System 2's speculative step is
+    already on its way, not before it."""
+    replies = iter([bash("echo one"), bash("echo two"), say("Done: printed both.")])
+    runtime, provider, _, _ = make_runtime(
+        lambda name, state: {"act": 0.4, "done": 0.35, "speak": 0.25} if name == "move" else {"routine": 1.0},
+        lambda m, c: next(replies),
+        speculate=True,
+    )
+    real, requested = runtime._changes, []
+
+    def slow():
+        time.sleep(0.3)
+        requested.append(len(provider.requests))  # System 2 steps asked for by the time git status is back
+        return real()
+
+    runtime._changes = slow
+    runtime.say("print one, then two")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert requested[1:3] == [2, 3]  # [0] is the request's baseline, before System 2's first step
+
+
 async def test_an_unsure_system1_keeps_the_speculative_request(make_runtime):
     """System 1 not sure of anything: each step is the speculative request itself, never a second, duplicate one."""
     replies = iter([bash("echo one"), say("Done: printed one.")])
