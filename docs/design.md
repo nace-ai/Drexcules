@@ -98,6 +98,15 @@ System 1 says `act` (most moments mid-task), the generation is kept and the deci
 it is cancelled. Nothing else can change the inbox while the decision is pending (one event at a time), so the
 speculative request is exactly the one `act` would have sent.
 
+When nobody is there to ask for more (`-p` without a scripted user) and the work has run 30 s or more, a `done` does
+not cancel it either: System 1 waits for that step. An answer ends the work, as in the classic loop. Tool calls go to
+System 1 with one question: is this a new check or new work (other inputs or edge cases, a fuzz run, the whole test
+suite, a part of the request), or a repeat of a check that already ran, a look at what is already shown, or tidying
+up? A new check goes on; a repeat is dropped and the work ends as System 1 decided. On Terminal-Bench, Callosum had
+stopped at half to two-thirds of the classic loop's steps, and the classic loop's later steps were often such checks
+(a fuzz test after its own tests passed won DeepSeek a task). Under 30 s, the wait cost more than it found: it added
+17-34% to the local suites' time, where 92% of requests reach `done` within 30 s, against 3% of Terminal-Bench runs.
+
 ## What System 1 does itself
 
 A System 2 round costs seconds and dollars; a System 1 ask costs ~0.4 s and runs alongside. So where the facts
@@ -132,7 +141,9 @@ suffice, System 1 does the work itself and System 2 is not asked:
   stopped; a real question ("why did you change api.py?") still gets System 2's reply on the side. A watch `update`
   (the user has waited long with no word) is the same status, and so is a `speak` move when System 1 judges the
   status says what the user should hear: System 2 works on (the speculative step is kept) instead of stopping to
-  write a progress message.
+  write a progress message. And when an `ask` gets a reply that asks nothing ("the request was clear, so I'll just
+  run it now"), System 1 says so and System 2 carries on, instead of the work waiting for an answer no one needs to
+  give.
 
 ## Folders of documents and data
 
@@ -175,7 +186,11 @@ the newest 24 entries in full and older ones shortened (System 2's step text, ea
 every decision taken, what was said to the user); and **NOW**, the moment of the question: how many steps since the
 request, how long ago the user last heard anything, which jobs run in the background, what System 2's latest step
 wrote and called (its own proposal of what comes next is evidence for System 1, not an order), and for a watch, the
-command's latest output and how long it has been silent.
+command's latest output, how long it has been silent, and its processor time (in all and since the last look: busy
+computing, partly busy, or idle). Silence alone does not tell a long search from a hang: on Terminal-Bench, System 1
+stopped silent searches after 6-54 s at kill 0.50-0.64. With the processor time, a command waiting on input reads kill
+0.95 where it read 0.30, and the local `hang` task ends in 12 s instead of 19-21 s. It is read from `/proc` on Linux,
+where a task container may have no `ps`, and from `ps` elsewhere, over the command's whole session.
 
 ## Tools
 
