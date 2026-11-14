@@ -520,6 +520,29 @@ async def test_a_receipt_lists_only_checks_that_ran_after_a_commands_change(make
     assert "grep -c 45" in receipt and "cat vendors.csv" not in receipt
 
 
+async def test_a_receipt_lists_no_check_from_before_a_file_was_changed_again(make_runtime, tmp_path):
+    """Off git, a file changed a second time still reads "M": the receipt listed a check from before the second change
+    as one after the last change (Terminal-Bench in the task container, 14 Nov 2026)."""
+    (tmp_path / "vendors.csv").write_text("vendor,terms\nAcme,net 30\n")
+    steps = iter(
+        [
+            bash("sed -i.orig 's/net 30/net 45/' vendors.csv"),
+            bash("grep -c 45 vendors.csv"),
+            bash("printf 'vendor,terms\\nAcme,net 45\\nTern,card\\n' > vendors.csv"),
+        ]
+    )
+
+    def rule(name, state):
+        done = "printf" in state.split("NOW")[-1]
+        return {"move": {"done": 0.9} if done else {"act": 0.9}, "finish": {"receipt": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("Acme moved us to net 45, and add Tern on card terms")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    receipt = [e for e in events if e["type"] == "agent"][-1]["text"]
+    assert "vendors.csv" in receipt and "grep -c 45" not in receipt
+
+
 async def test_a_step_that_says_what_comes_next_is_not_cut_off(make_runtime):
     """System 1 finds the work done, but System 2's step said it would run the tests: it gets to."""
     steps = iter([bash("echo fixed", "Fixed. Now let me run the tests."), bash("echo 3 passed"), say("All good.")])

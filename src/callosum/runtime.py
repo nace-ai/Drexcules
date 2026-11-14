@@ -442,6 +442,18 @@ class Runtime:
         mine = [j for j in self.jobs.values() if j.started >= self.request_at and j.result is not None]
         return {str(j.call.arguments.get("path")): "edited" for j in mine if j.call.name in ("edit", "write")}
 
+    def _marks(self, changed: dict[str, str]) -> dict[str, str]:
+        """The changed files with their size and mtime: a file changed again still reads "M" (or "A") off git."""
+        out = {}
+        for path, how in changed.items():
+            try:
+                st = (self.cwd / path).stat()
+            except OSError:
+                out[path] = how
+            else:
+                out[path] = f"{how} {st.st_size}:{st.st_mtime_ns}"
+        return out
+
     async def _receipt(self) -> str:
         """System 1's end of the work, from facts only: what changed in this request and the checks run since."""
         changed = await self._changed()
@@ -796,10 +808,11 @@ class Runtime:
             spec = (spec_id, messages, task)
         # git status can take 0.3 s on a large tree: once per move, and after System 2's speculative step is away
         changed = await self._changed() if "done" in allowed or "speak" in allowed else {}
-        if ("done" in allowed or "speak" in allowed) and changed != self.changed_seen:
+        marks = self._marks(changed)
+        if ("done" in allowed or "speak" in allowed) and marks != self.changed_seen:
             # a command changed files (a script, sed -i): the checks that ran before it do not show it works
             finished = [j.number for j in self.jobs.values() if j.result is not None]
-            self.changed_seen, self.changed_after = changed, max(finished, default=0)
+            self.changed_seen, self.changed_after = marks, max(finished, default=0)
         if "done" in allowed:  # a change request is not met while nothing has changed
             listed = ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:8])
             now += f"\nFiles this request has changed so far: {listed or 'none'}."
