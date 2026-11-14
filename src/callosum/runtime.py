@@ -694,6 +694,10 @@ class Runtime:
         )
         if self.unseen:
             now += "\nThe agent has not yet seen what the user wrote while it worked: it goes in with the next step."
+        if "done" in allowed:  # a change request is not met while nothing has changed
+            changed = await self._changed()
+            listed = ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:8])
+            now += f"\nFiles this request has changed so far: {listed or 'none'}."
 
         spec = None
         if self.settings.speculate and not self.settings.classic and fallback != "done":

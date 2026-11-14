@@ -322,6 +322,25 @@ async def test_speculative_act_is_kept_or_dropped_by_system1(make_runtime):
         check_thread(messages)
 
 
+async def test_system1_sees_what_the_request_has_changed_before_it_ends_the_work(make_runtime, tmp_path):
+    """A change request read but not yet made looked done to System 1 (14 Nov): at a move that may end the work, it
+    sees the files this request has changed so far, none included."""
+    seen: list[str] = []
+
+    def rule(name, state):
+        if name == "move":
+            seen.append(state.split("NOW", 1)[1])
+            return {"act": 0.9} if len(seen) < 3 else {"done": 0.9}
+        return {"routine": 1.0}
+
+    replies = iter([bash("cat notes.md"), bash("echo more >> notes.md"), say("Added a line.")])
+    (tmp_path / "notes.md").write_text("one\n")
+    runtime, _, _, _ = make_runtime(rule, lambda m, c: next(replies))
+    runtime.say("add a line to notes.md")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert "changed so far: none" in seen[1] and "`notes.md`" in seen[2]
+
+
 async def test_an_unsure_system1_keeps_the_speculative_request(make_runtime):
     """System 1 not sure of anything: each step is the speculative request itself, never a second, duplicate one."""
     replies = iter([bash("echo one"), say("Done: printed one.")])
