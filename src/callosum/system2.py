@@ -46,7 +46,7 @@ class System2:
     model: str
     api: str = "openai"
     # Claude Code's default. At 16k, DeepSeek at high effort ran out while still thinking (Terminal-Bench, 14 Nov
-    # 2026: 6 of 16 runs, 52-73k characters of reasoning and no step).
+    # 2026: 7 of 16 runs, 52-73k characters of reasoning and no step).
     max_output_tokens: int = 32_000
     effort: str | None = None
     thinking: bool = True  # False: no hidden reasoning; System 2 reasons in its visible text when it needs to

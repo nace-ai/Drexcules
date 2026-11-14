@@ -83,7 +83,7 @@ Invariants the runtime keeps (tested in `tests/test_runtime.py`):
 4. **A step cut off at the output limit is not an answer**, in either loop. Long thinking or a file written whole
    in one call can run past the limit: the step comes back with no call and no text. System 2 is told that nothing in
    it ran, to act on what it has worked out and to write long files in parts, and the work may not end before it has
-   seen that. (On Terminal-Bench at a 16k limit, 10 of 27 runs had such a step: DeepSeek after 52-73k characters of
+   seen that. (On Terminal-Bench at a 16k limit, 11 of 32 runs had such a step: DeepSeek after 52-73k characters of
    reasoning, Claude inside a call. The classic loop took the empty step for its answer and stopped. One Claude run
    died on an HTTP 400: the replayed reply was its thinking alone and carried the cache mark, which the API refuses on
    a thinking block. The mark now goes on the last block that is not thinking, and the limit is 32k, Claude Code's.)
