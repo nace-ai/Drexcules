@@ -26,7 +26,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from callosum import prompts
-from callosum.decisions import FLOOR, PROMISE, SPEAK_STATUS, STATUS, WATCH, Decision, question, threshold_choice
+from callosum.decisions import (
+    FLOOR,
+    PROMISE,
+    SPEAK_STATUS,
+    STATUS,
+    UNMADE,
+    WATCH,
+    Decision,
+    question,
+    threshold_choice,
+)
 from callosum.guard import plainly_safe
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, Message, SystemMessage, ToolResult, ToolResultMessage, UserMessage
@@ -184,6 +194,8 @@ class Runtime:
         ]
         self.inbox: list[str] = []
         self.changes_before: tuple[str, dict[str, str]] = ("none", {})
+        self.changed_seen: dict[str, str] = {}  # what this request had changed at the latest move that looked
+        self.changed_after = 0  # the last job that had finished when that changed: checks count from after it
         self.index_job: IndexJob | None = None
         self.doc_request: str | None = None  # the request the document scout searched for, while it is in progress
         self.doc_shown: set[tuple[str, int]] = set()  # (path, page) System 2 has been shown for it
@@ -434,7 +446,7 @@ class Runtime:
         mine = [j for j in self.jobs.values() if j.started >= self.request_at and j.result is not None]
         if not changed:
             return ""
-        last_edit = max((j.number for j in mine if j.call.name in ("edit", "write")), default=0)
+        last_edit = max([j.number for j in mine if j.call.name in ("edit", "write")] + [self.changed_after])
         checks = [j for j in sorted(mine, key=lambda j: j.number) if j.call.name == "bash" and j.number > last_edit]
         lines = ["Done. Changed: " + ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:12]) + "."]
         if checks:
@@ -501,6 +513,7 @@ class Runtime:
             before = asyncio.ensure_future(asyncio.to_thread(self._changes)) if new and not self.baseline else None
             if new:
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
+                self.changed_seen, self.changed_after = {}, 0
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
@@ -781,6 +794,10 @@ class Runtime:
             spec = (spec_id, messages, task)
         # git status can take 0.3 s on a large tree: once per move, and after System 2's speculative step is away
         changed = await self._changed() if "done" in allowed or "speak" in allowed else {}
+        if ("done" in allowed or "speak" in allowed) and changed != self.changed_seen:
+            # a command changed files (a script, sed -i): the checks that ran before it do not show it works
+            finished = [j.number for j in self.jobs.values() if j.result is not None]
+            self.changed_seen, self.changed_after = changed, max(finished, default=0)
         if "done" in allowed:  # a change request is not met while nothing has changed
             listed = ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:8])
             now += f"\nFiles this request has changed so far: {listed or 'none'}."
@@ -789,6 +806,8 @@ class Runtime:
             extra["finish"] = question("finish")
             if self.text_only is None and self._latest_text():
                 extra["promise"] = NoulQuestion(instructions=PROMISE)
+            if self.text_only is None and not changed:
+                extra["unmade"] = NoulQuestion(instructions=UNMADE)
         status = await self._status(changed) if "speak" in allowed else ""
         if status:
             extra["status"] = NoulQuestion(instructions=SPEAK_STATUS.format(status=status))
@@ -805,6 +824,13 @@ class Runtime:
             kind = "act"
             self.timeline.add("note", "The work looked done, but the agent's latest step says more is coming")
             self.emit(Decision("promise", moment, "act", probabilities={"more": promise, "none": 1 - promise}).event())
+        unmade = decision.extra.get("unmade")
+        if kind == "done" and isinstance(unmade, float) and unmade >= self.settings.threshold:
+            # a change was asked for and none is there: the work ends on System 2's own answer, not on System 1's
+            # (DeepSeek, 14 Nov 2026: an edit whose script failed, and a hunt for a source, ended with nothing changed)
+            kind = "act"
+            self.timeline.add("note", "The work looked done, but the change asked for has not been made")
+            self.emit(Decision("unmade", moment, "act", probabilities={"unmade": unmade, "made": 1 - unmade}).event())
         if spec is not None:
             # The speculative generation serves act and an unsure System 1 (auto): with no cue, System 2 carries on
             # or answers, as in its own loop. Any other move (done included) cancels it. The inbox cannot have

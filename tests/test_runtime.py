@@ -501,6 +501,25 @@ async def test_system1_ends_a_change_with_a_receipt_and_no_system2_round(make_ru
     assert "pycache" not in final["text"]
 
 
+async def test_a_receipt_lists_only_checks_that_ran_after_a_commands_change(make_runtime, tmp_path):
+    """A change made by a command (a script, `sed -i`), not by edit: the receipt said "checks after the last change"
+    over a look at the file taken before it (14 Nov 2026)."""
+    (tmp_path / "vendors.csv").write_text("vendor,terms\nAcme,net 30\n")
+    steps = iter(
+        [bash("cat vendors.csv"), bash("sed -i.orig 's/net 30/net 45/' vendors.csv"), bash("grep -c 45 vendors.csv")]
+    )
+
+    def rule(name, state):
+        done = "grep -c 45" in state.split("NOW")[-1]
+        return {"move": {"done": 0.9} if done else {"act": 0.9}, "finish": {"receipt": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("Acme moved us to net 45")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    receipt = [e for e in events if e["type"] == "agent"][-1]["text"]
+    assert "grep -c 45" in receipt and "cat vendors.csv" not in receipt
+
+
 async def test_a_step_that_says_what_comes_next_is_not_cut_off(make_runtime):
     """System 1 finds the work done, but System 2's step said it would run the tests: it gets to."""
     steps = iter([bash("echo fixed", "Fixed. Now let me run the tests."), bash("echo 3 passed"), say("All good.")])
@@ -515,6 +534,25 @@ async def test_a_step_that_says_what_comes_next_is_not_cut_off(make_runtime):
     runtime.say("fix it")
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert any("echo 3 passed" in str(e.get("summary")) for e in events if e["type"] == "tool_start")
+
+
+async def test_a_change_request_does_not_end_while_nothing_has_changed(make_runtime, tmp_path):
+    """System 1 finds the work done after a look at the file, but the edit asked for is not there: System 2 makes it.
+    (DeepSeek, 14 Nov 2026: a budget line still there after its script failed, and the work ended.)"""
+    steps = iter(
+        [bash("cat budget.csv"), bash("cat budget.csv"), bash("sed -i.orig 1d budget.csv"), say("Dropped it.")]
+    )
+
+    def rule(name, state):
+        if name == "unmade":
+            return {"yes": 0.9 if "changed so far: none" in state else 0.05}
+        return {"move": {"done": 0.9}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    (tmp_path / "budget.csv").write_text("Training,6500\nRent,9000\n")  # the same folder as the runtime's
+    runtime, _, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("drop the Training line from the budget")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert any("sed -i" in str(e.get("summary")) for e in events if e["type"] == "tool_start")
 
 
 async def test_before_system2s_first_step_system1_cannot_end_the_work(make_runtime):

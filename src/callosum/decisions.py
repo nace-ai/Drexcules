@@ -76,6 +76,10 @@ PROMISE = (
     "something) that it has not done yet?"
 )
 
+UNMADE = (
+    "Did the user ask for a change (to code, a document, a spreadsheet or other files) that the work has not made yet?"
+)
+
 SPEAK_STATUS = (
     "Would this status, written from the facts, tell the user what they should hear now, so that the agent need not "
     "stop to write to them?\n\n{status}"
