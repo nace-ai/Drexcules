@@ -75,6 +75,10 @@ PROMISE = (
     "something) that it has not done yet?"
 )
 
+SPEAK_STATUS = (
+    "Would this status, written from the facts, tell the user what they should hear now, so that the agent need not "
+    "stop to write to them?\n\n{status}"
+)
 STATUS = (
     "Does the user's message only ask how the work is going (progress, what the agent is doing or has done so far), "
     "so that this status, written from the facts, answers it fully?\n\n{status}"

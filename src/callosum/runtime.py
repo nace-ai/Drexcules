@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from callosum import prompts
-from callosum.decisions import FLOOR, PROMISE, STATUS, WATCH, Decision, question, threshold_choice
+from callosum.decisions import FLOOR, PROMISE, SPEAK_STATUS, STATUS, WATCH, Decision, question, threshold_choice
 from callosum.guard import plainly_safe
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, Message, SystemMessage, ToolResult, ToolResultMessage, UserMessage
@@ -393,10 +393,10 @@ class Runtime:
         lines.append("\n(System 1 wrote this from what it sees; ask again for the agent's own words.)")
         return "\n".join(lines)
 
-    def _show_status(self, status: str, text: str | None = None) -> None:
+    def _show_status(self, status: str, kind: str, text: str | None = None) -> None:
         """System 1 tells the user where the work stands itself: no System 2 generation, no wait for one."""
         self.counts["status"] = self.counts.get("status", 0) + 1
-        self.emit({"type": "agent", "kind": "reply" if text else "update", "text": status, "status": True})
+        self.emit({"type": "agent", "kind": kind, "text": status, "status": True})
         self.timeline.add("say", status, "System 1's status")
         self.last_said = time.monotonic()
         if text:
@@ -450,7 +450,9 @@ class Runtime:
             case "reply":
                 enough = decision.extra.get("status")
                 if isinstance(enough, float) and enough >= self.settings.threshold:
-                    self._show_status(status, text)  # "how is it going?": System 1 knows, System 2 need not stop
+                    self._show_status(
+                        status, "reply", text
+                    )  # "how is it going?": System 1 knows, System 2 need not stop
                 else:
                     self._launch_side("reply", text)
             case "steer":
@@ -536,9 +538,16 @@ class Runtime:
             extra["finish"] = question("finish")
             if self.text_only is None and self._latest_text():
                 extra["promise"] = NoulQuestion(instructions=PROMISE)
+        status = self._status() if "speak" in allowed else ""
+        if status:
+            extra["status"] = NoulQuestion(instructions=SPEAK_STATUS.format(status=status))
         moment = f"step {self.steps}: {why}"
         decision = await self._decide("move", allowed, fallback, now, moment=moment, extra=extra)
         kind = decision.action
+        enough = decision.extra.get("status")
+        if kind == "speak" and isinstance(enough, float) and enough >= self.settings.threshold:
+            self._show_status(status, "speak")  # where the work stands, from the facts; System 2 works on meanwhile
+            kind = "act"
         promise = decision.extra.get("promise")
         if kind == "done" and isinstance(promise, float) and promise >= self.settings.threshold:
             # System 2 said what it does next: finishing now would cut it off before its own check
@@ -859,7 +868,7 @@ class Runtime:
         match d.action:
             case "wait" | "update":
                 if d.action == "update":  # what is taking so long: System 1 sees that itself
-                    self._show_status(self._status())
+                    self._show_status(self._status(), "update")
                 if not quiet:  # the regular timer is still pending after a quiet check
                     self._watch_in(job, min(job.next_watch_s * 2, self.settings.max_watch_s))
             case "background":

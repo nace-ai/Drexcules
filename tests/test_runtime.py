@@ -154,6 +154,36 @@ async def test_system1_tells_a_waiting_user_what_takes_long(make_runtime):
     assert len(provider.requests) == 2  # the step and the final answer: no generation for the update
 
 
+async def test_system1_keeps_the_user_posted_without_stopping_the_work(make_runtime):
+    """When the user should hear where things stand and the facts say it, System 1 tells them; System 2 is not
+    stopped for a progress message."""
+
+    def script(messages, choice):
+        if "[callosum · done]" in cue(messages):
+            return say("Finished.")
+        ran = sum(isinstance(m, ToolResultMessage) for m in messages)
+        return bash(f"echo step{ran}")
+
+    def rule(name, state):
+        if name == "move":
+            return (
+                {"done": 0.9}
+                if "step2" in state
+                else {"speak": 0.9}
+                if "step0" in state and "step1" not in state
+                else {"act": 0.9}
+            )
+        return {"status": {"yes": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, provider, _, events = make_runtime(rule, script, user_present=True)
+    runtime.say("do the three steps")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    told = [e for e in events if e["type"] == "agent"]
+    assert [e["kind"] for e in told] == ["speak", "done"] and told[0].get("status")
+    assert "echo step0" in told[0]["text"] or "step 1" in told[0]["text"]
+    assert not any("[callosum · speak]" in cue(m) for m, _ in provider.requests)
+
+
 async def test_an_empty_answer_does_not_end_the_work(make_runtime):
     """System 2 asked for its final answer may write nothing (its tool calls dropped): it then carries on, with its
     tools, instead of the user getting an empty answer."""

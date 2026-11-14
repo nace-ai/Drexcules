@@ -111,7 +111,9 @@ suffice, System 1 does the work itself and System 2 is not asked:
   whether the status of the work answers the message (what runs and its latest output, what changed so far,
   System 2's latest note). If so, System 1 shows that status itself, in ~0.5 s, and System 2 is neither forked nor
   stopped; a real question ("why did you change api.py?") still gets System 2's reply on the side. A watch `update`
-  (the user has waited long with no word) is the same status.
+  (the user has waited long with no word) is the same status, and so is a `speak` move when System 1 judges the
+  status says what the user should hear: System 2 works on (the speculative step is kept) instead of stopping to
+  write a progress message.
 
 ## What System 1 sees
 
