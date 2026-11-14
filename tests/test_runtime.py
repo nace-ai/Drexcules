@@ -265,23 +265,30 @@ async def test_with_nobody_there_system1_is_not_offered_ask_or_speak(make_runtim
     assert [e["kind"] for e in events if e["type"] == "agent"] in (["auto"], ["done"])
 
 
-async def test_system1s_cue_rides_in_the_latest_tool_result(make_runtime):
-    """After tool calls, done adds no user turn (which would make the provider drop the turn's reasoning and its
-    cache): the cue ends the latest tool result."""
+async def test_a_note_for_carrying_on_rides_in_the_latest_tool_result(make_runtime):
+    """What the user adds mid-work reaches System 2 inside the latest tool result, not as a new user turn (which
+    would make the provider drop the turn's reasoning, and its cache from there on)."""
 
     def script(messages, choice):
-        return say("Done: it prints hi.") if choice == "none" else bash("echo hi")
+        if choice == "none":
+            return say("Done.")
+        ran = any(isinstance(m, ToolResultMessage) for m in messages)
+        return bash("echo checked") if ran else bash("sleep 0.6")
 
     def rule(name, state):
-        return {"move": {"done": 0.9} if "echo hi" in state else {"act": 0.9}}.get(name, {"routine": 1.0})
+        if name == "floor":
+            return {"fold": 0.9}
+        return {"move": {"done": 0.9} if "checked" in state else {"act": 0.9}}.get(name, {"routine": 1.0})
 
     runtime, provider, _, _ = make_runtime(rule, script)
-    runtime.say("print hi")
+    runtime.say("run the slow thing")
+    await asyncio.sleep(0.3)
+    runtime.say("also use the -v flag")
     await asyncio.wait_for(runtime.wait_idle(), 10)
-    messages, choice = provider.requests[-1]
-    assert choice == "none"
-    assert isinstance(messages[-1], ToolResultMessage) and "[callosum · done]" in messages[-1].result.content
-    assert sum(isinstance(m, UserMessage) for m in messages) == 1  # the user's own request only
+    messages, choice = next((m, c) for m, c in provider.requests if "-v flag" in str(m))
+    assert choice == "auto"
+    assert isinstance(messages[-1], ToolResultMessage) and "-v flag" in messages[-1].result.content
+    assert sum(isinstance(m, UserMessage) for m in messages) == 1  # the user's first request only
     check_thread(messages)
 
 

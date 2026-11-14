@@ -100,6 +100,15 @@ class System2:
             message = AssistantMessage(stop="error", error=str(e), model=self.ref)
         message = message or AssistantMessage(stop="error", error="the stream ended without a reply", model=self.ref)
         self.usage = self.usage + message.usage
+        if (
+            tool_choice == "none"
+            and not message.tool_calls
+            and not message.text.strip()
+            and not message.error
+            and retries
+        ):
+            # An answer was asked for and none came (Claude, 14 Nov 2026: an empty end_turn, now and then): ask again.
+            return await self.generate(messages, tools, tool_choice, on_text, on_reasoning, retries - 1)
         if tool_choice == "none" and message.tool_calls:
             # Some providers do not always enforce `none` (Fireworks' streaming DeepSeek, 13 Nov 2026: ~1 in 4).
             # Ask again (the same request, so the prompt cache serves it); in the end keep the text, drop the calls.

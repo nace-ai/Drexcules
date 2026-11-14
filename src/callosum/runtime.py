@@ -540,7 +540,16 @@ class Runtime:
         cue = "" if kind in ("act", "auto") else prompts.CUES[kind]
         choice = prompts.TOOL_CHOICE[kind]
         if content := "\n\n".join(x for x in [*self.inbox, cue] if x):  # the classic loop may end on tool results
-            self.thread = with_note(self.thread, content)
+            # Notes for carrying on ride in the latest tool result; a cue for an answer (speak, ask, done) is a user
+            # turn of its own: inside a tool result, Claude sometimes ended the turn without a word (14 Nov 2026).
+            self.thread = (
+                with_note(self.thread, content)
+                if kind in ("act", "auto")
+                else [
+                    *self.thread,
+                    UserMessage(content=content),
+                ]
+            )
         self.inbox.clear()
         self.unseen = 0
         gen_id = new_id()
@@ -833,7 +842,7 @@ class Runtime:
         else:
             assert job is not None
             cue = prompts.UPDATE_CUE.format(command=summary(job.call)[:200], elapsed=ago(job.elapsed))
-        messages = with_note(self._fork(), "\n\n".join([*self.inbox, cue]))
+        messages = [*self._fork(), UserMessage(content="\n\n".join([*self.inbox, cue]))]  # an answer: its own turn
         side_id = new_id()
         self.counts[kind] = self.counts.get(kind, 0) + 1
         running = [j for j in self.batch if j.status == "running"]
