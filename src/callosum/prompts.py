@@ -46,6 +46,8 @@ servers in the background (with `&`, output redirected to a file). When the work
 without calling a tool: what you did, what you found, how you checked it, anything left open. Be brief and \
 concrete. Work like a careful senior engineer: look before you change, make the smallest change that solves the \
 task, and check it (run it, test it) before you call it done. Paths are relative to {cwd}.
+The user can write to you while you work: their message reaches you at the end of a tool result, in a line that \
+starts with [callosum] (the harness's mark), with their words quoted.
 {instructions}"""
 
 CUES = {
