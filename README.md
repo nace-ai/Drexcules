@@ -164,6 +164,43 @@ Differences are paired over tasks, with 95% bootstrap intervals.
 - Earlier rounds on the ten tasks used while building it are not counted here: they were tuned on.
 - **Not counted:** System 1's own asks (drex on the Nace console, 10-50 per task).
 
+## Terminal-Bench 4.0
+
+Eight tasks of Terminal-Bench 4.0's fast subset in harness_eval, Nov 14 2026, one hour per task. The other tasks of the
+subset need a GPU or 16 GB. Here Callosum ends sooner and passes fewer tasks than the classic loop.
+
+- **The first run** (build `48e2aa7`, 1 run a task) looked good: Callosum 5/16 against classic 1/16. That was mostly
+  classic's loss.
+  - In 11 of the 32 runs, a System 2 step hit the 16k output limit: a long file written in one call, or DeepSeek
+    thinking for 52-73k characters. The classic loop took the empty step as its final answer and stopped.
+  - Both loops now go on after a cut-off step, and System 2 may write 32k tokens a step (`0928c9a`, `9f7c7da`).
+- **With that fixed** (builds `1868661` and later), each task ran 2-4 times a loop. Some runs used harness_eval's
+  relay into the task container, and some installed the harness inside the container, as Harbor and the harness
+  leaderboard run it.
+
+| System 2 | loop | passed | share of tests passed | time a run | System 2 cost a run |
+|---|---|---|---|---|---|
+| DeepSeek V4.1 Flash | Callosum | 11/32 (34%) | 0.82 | **464 s** | **$0.154** |
+| | classic | **14/24 (58%)** | 0.88 | 817 s | $0.287 |
+| Claude Haiku 5.5 | Callosum | 5/40 (12%) | 0.68 | 377 s | $0.240 |
+| | classic | **8/32 (25%)** | 0.75 | 382 s | $0.163 |
+
+- **Why Callosum passes fewer.** System 1 ends the work when the facts say it is done: the agent's own check passed
+  and its outputs are written. Here the hidden tests ask for more than those checks covered. Classic's System 2 stops
+  only when it decides to, and it often went on to more edge cases or a regression test, and passed.
+- **Time and cost:**
+  - With DeepSeek, Callosum took 43% less time and 46% less System 2 cost.
+  - With Haiku, the time was about the same. Most of the cost was one 206-step run whose prompt passed 100k
+    tokens, where Haiku's price is five times higher.
+- **What the night fixed:**
+  - A step cut off at the output limit no longer ends the work (both loops, above).
+  - An answer that says the work is not done no longer ends it (`0d8cb61`, `6005576`). It reopened 2 runs here, and
+    both still failed.
+  - In the task container, the receipt and System 1's changed-files fact see the task's files. Through the relay they
+    see only the host's scratch folder, and System 2's `write` and `edit` land there too, in both loops.
+- **Not fixed:** a run that ends after its own check passed, when more checking would have passed the hidden tests.
+  A higher bar for System 1's `done` was tried earlier and did not hold up on fresh tasks.
+
 ## Folders of documents and data
 
 With `callosum[workspace]` installed, a folder of PDFs, Word files and spreadsheets gets what code gets
@@ -284,6 +321,10 @@ its arXiv ID.
 - The guard is a check, not a sandbox. Commands that only read, test or build in the project run directly;
   everything else is judged by System 1 and held only when it is ≥ 0.7 sure the call is risky.
 - The SWE-bench sample is 12 tasks × 2 runs a model: a difference of one or two passes is within noise.
+- On long tasks graded by hidden tests (Terminal-Bench), Callosum ends sooner and passes fewer than the classic loop:
+  System 1's `done` comes when the agent's own checks pass. [Above](#terminal-bench-40).
+- Wall-time differences of about 10% between two builds are noise on these suites: two builds that behaved
+  identically (the one check between them never fired) came out 9% apart (+1.5% to +17%).
 - Indexing writes `.callosum_workspace/` into the folder (ignored by git and by the receipt). PyMuPDF, in
   `callosum[workspace]`, is AGPL.
 - When System 1 has the agent ask the user something and System 2 writes no question ("I'll just run it now"), the
