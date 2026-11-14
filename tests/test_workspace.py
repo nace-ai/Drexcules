@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import shlex
 import sqlite3
 from pathlib import Path
 
@@ -227,3 +228,18 @@ async def test_system2_learns_where_the_documents_text_is_even_when_system1_find
     await asyncio.wait_for(runtime.wait_idle(), 15)
     first = " ".join(m.content for m in provider.requests[0][0] if isinstance(m, UserMessage))
     assert ".callosum_workspace/text/" in first and "grep cannot read a PDF" in first
+
+
+async def test_system2_is_told_a_python_that_can_edit_a_workbook(make_runtime, tmp_path):
+    office(tmp_path)
+    runtime, provider, _, _ = make_runtime(
+        lambda name, state: {"move": {"done": 0.9}}.get(name, {"routine": 1.0}),
+        lambda m, c: say("Done."),
+        index_wait_s=10,
+    )
+    runtime.say("Set the Q4 rent in the budget workbook to 46,000.")
+    await asyncio.wait_for(runtime.wait_idle(), 15)
+    first = " ".join(m.content for m in provider.requests[0][0] if isinstance(m, UserMessage))
+    python = shlex.split(first.split("use openpyxl with ", 1)[1].split(", which has it")[0])[0]
+    check = await asyncio.create_subprocess_exec(python, "-c", "import openpyxl")
+    assert await check.wait() == 0

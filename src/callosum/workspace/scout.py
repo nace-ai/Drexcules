@@ -11,6 +11,9 @@ then uses what is read so far; a document known only by its name can still be ju
 from __future__ import annotations
 
 import asyncio
+import importlib.util
+import shlex
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -80,6 +83,8 @@ class DocScouted:
             "tab, CSV and Parquet file as a table, and the text of each document read so far is in "
             f"{prefix}.callosum_workspace/text/<path>.txt (page-marked) for rg: grep cannot read a PDF or a workbook."
         )
+        if importlib.util.find_spec("openpyxl"):  # the system's python often has no openpyxl: workbooks got unzipped
+            tools += f" To change a workbook, use openpyxl with {shlex.quote(sys.executable)}, which has it."
         if not self.shown:
             return (
                 f"[callosum] The folder's documents are indexed ({state}); System 1 found nothing in them for the "
