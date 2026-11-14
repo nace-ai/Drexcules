@@ -97,7 +97,8 @@ class Bubble(Static):
     """One message in the conversation; agent messages stream in as System 2 writes them."""
 
     def __init__(self, who: str, kind: str, text: str = "") -> None:
-        super().__init__(classes=f"bubble {who}")
+        by_system1 = kind in ("receipt", "status")  # System 1 wrote it, not System 2
+        super().__init__(classes=f"bubble {who}" + (" system1" if by_system1 else ""))
         self.who, self.kind, self.body = who, kind, text
         self.redraw()
 
@@ -213,6 +214,9 @@ class DecisionView(Static):
         if e["action"] == "done" and isinstance(finish := extra.get("finish"), dict) and finish:
             best = max(finish, key=lambda k: finish[k])
             t.append(f"  → {best} {finish[best]:.2f}", style=color(best))
+        status = extra.get("status")
+        if e["action"] in ("reply", "speak") and isinstance(status, float):
+            t.append(f"  · status says it {status:.2f}", style=S1_COLOR)  # System 1 answers itself when sure
         t.append(f"\n      {' '.join(e['moment'].split())[:100]}", style="#4b5563")
         self.update(t)
 
