@@ -15,6 +15,7 @@ import ast
 import asyncio
 import math
 import re
+import shutil
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -74,7 +75,6 @@ STOP = set(
     function functions field fields model models version""".split()  # noqa: SIM905
 )
 MAX_TERMS = 24
-GREPS = 8  # greps at once: each is multithreaded, and a machine may run several agents
 MAX_FILES = 24
 JUDGED = 48  # chunks System 1 judges: six states of eight, all at once
 PER_STATE = 8
@@ -204,19 +204,56 @@ async def _run(*argv: str, cwd: Path) -> str:
     return out.decode(errors="replace")
 
 
-async def _counts(root: Path, term: Term, git: bool) -> dict[str, int]:
-    """Files holding `term`, with how often."""
-    flags = ["-c", "-I", "-F", *(["-w"] if term.word else []), "-e", term.text]
-    if git:
-        out = await _run("git", "grep", *flags, cwd=root)
-    else:
-        out = await _run("grep", "-r", *flags, "--exclude-dir=.git", "--exclude-dir=node_modules", ".", cwd=root)
-    counts = {}
-    for line in out.splitlines():
-        path, _, n = line.rpartition(":")
-        path = path.removeprefix("./")
-        if n.isdigit() and int(n) > 0 and Path(path).suffix in SOURCE:
-            counts[path] = int(n)
+RG = shutil.which("rg")
+GREPS = 8  # per-term greps at once, without ripgrep: each is multithreaded, and parallel ones wait on each other
+
+
+async def _hits(root: Path, ts: list[Term], word: bool) -> dict[str, dict[str, int]]:
+    """For each term, the files holding it and how often. Ripgrep finds every term in one pass (`--only-matching`
+    names the term of each hit), in a tenth of a second on large trees; `git grep -o` with many terms took up to 20 s,
+    so without ripgrep each term gets its own counting grep."""
+    if not ts:
+        return {}
+    counts: dict[str, dict[str, int]] = {}
+    if RG:
+        argv = [
+            RG,
+            "--no-config",
+            "-o",
+            "-F",
+            "--null",
+            "--no-heading",
+            "--max-filesize",
+            "2M",
+            *(["-w"] if word else []),
+        ]
+        out = await _run(*argv, *[x for t in ts for x in ("-e", t.text)], cwd=root)
+        for line in out.splitlines():
+            path, _, match = line.partition("\0")
+            path = path.removeprefix("./")
+            if match and Path(path).suffix in SOURCE:
+                per = counts.setdefault(match, {})
+                per[path] = per.get(path, 0) + 1
+        return counts
+    git = bool((await _run("git", "rev-parse", "--git-dir", cwd=root)).strip())
+    gate = asyncio.Semaphore(GREPS)
+
+    async def count(t: Term) -> None:
+        flags = ["-c", "-I", "-F", *(["-w"] if word else []), "-e", t.text]
+        async with gate:
+            if git:
+                out = await _run("git", "grep", *flags, cwd=root)
+            else:
+                out = await _run(
+                    "grep", "-r", *flags, "--exclude-dir=.git", "--exclude-dir=node_modules", ".", cwd=root
+                )
+        for line in out.splitlines():
+            path, _, n = line.rpartition(":")
+            path = path.removeprefix("./")
+            if n.isdigit() and int(n) > 0 and Path(path).suffix in SOURCE:
+                counts.setdefault(t.text, {})[path] = int(n)
+
+    await asyncio.gather(*(count(t) for t in ts))
     return counts
 
 
@@ -321,13 +358,10 @@ async def scout(root: Path, task: str, s1: System1 | None, budget_chars: int = B
         return result
     git = (root / ".git").exists() or bool((await _run("git", "rev-parse", "--git-dir", cwd=root)).strip())
     listed = (await _run("git", "ls-files", cwd=root)).splitlines() if git else []
-    gate = asyncio.Semaphore(GREPS)
-
-    async def count(t: Term) -> dict[str, int]:
-        async with gate:
-            return await _counts(root, t, git)
-
-    every = await asyncio.gather(*(count(t) for t in ts))
+    words, literal = await asyncio.gather(
+        _hits(root, [t for t in ts if t.word], True), _hits(root, [t for t in ts if not t.word], False)
+    )
+    every = [(words if t.word else literal).get(t.text, {}) for t in ts]
     total = max(1, len(listed)) if git else 5000
     weights: dict[str, float] = {}
     files: dict[str, float] = {}
