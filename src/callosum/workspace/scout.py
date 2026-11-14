@@ -68,13 +68,23 @@ class DocScouted:
 
     def digest(self, prefix: str = "") -> str:
         """What System 2 reads before it starts; `prefix` leads each path when the folder is not the working one."""
-        if not self.shown:
+        if not self.listed:
             return ""
         state = (
             f"all {self.listed} read"
             if self.done
             else f"{self.read} of {self.listed} read so far; the rest are being read in the background"
         )
+        tools = (
+            '`read` shows any document by page (pages="3-5"; tab= for a workbook), `sql` queries every spreadsheet '
+            "tab, CSV and Parquet file as a table, and the text of each document read so far is in "
+            f"{prefix}.callosum_workspace/text/<path>.txt (page-marked) for rg: grep cannot read a PDF or a workbook."
+        )
+        if not self.shown:
+            return (
+                f"[callosum] The folder's documents are indexed ({state}); System 1 found nothing in them for the "
+                f"request's words ({', '.join(self.words[:12])}). {tools}"
+            )
         parts = [
             f"[callosum · System 1 searched the documents first] The folder's documents are indexed ({state}). "
             f"System 1 searched them for the request's words ({', '.join(self.words[:12])}) and judged "
@@ -87,11 +97,7 @@ class DocScouted:
                 parts.append(f"{c.where(prefix)} (System 1: {c.score:.2f}): read it with the read tool")
         if self.also:
             parts.append("Also possibly needed: " + "; ".join(f"{c.where(prefix)} ({c.score:.2f})" for c in self.also))
-        parts.append(
-            'These are already read for you: start from them. `read` shows any document by page (pages="3-5"; '
-            "tab= for a workbook), `sql` queries every spreadsheet tab, CSV and Parquet file as a table, and the text "
-            f"of each document read so far is in {prefix}.callosum_workspace/text/<path>.txt (page-marked) for rg."
-        )
+        parts.append(f"These are already read for you: start from them. {tools}")
         return "\n\n".join(parts)
 
 
@@ -126,7 +132,7 @@ async def scout_documents(
         if len(pool) >= JUDGED:
             break
     result.judged = len(pool)
-    if not pool:
+    if not pool:  # nothing to judge: the digest still says where the documents' text is
         result.seconds = time.monotonic() - started
         return result
     if s1 is not None:

@@ -214,3 +214,16 @@ async def test_the_receipt_off_git_names_what_a_command_changed_and_moved(make_r
     final = [e for e in events if e["type"] == "agent"][-1]
     assert final.get("receipt"), final
     assert "`done/a.txt` (moved from a.txt)" in final["text"] and "`notes.md` (M)" in final["text"]
+
+
+async def test_system2_learns_where_the_documents_text_is_even_when_system1_finds_nothing(make_runtime, tmp_path):
+    office(tmp_path)
+    runtime, provider, _, _ = make_runtime(
+        lambda name, state: {"move": {"done": 0.9}}.get(name, {"routine": 1.0}),
+        lambda m, c: say("No."),
+        index_wait_s=10,
+    )
+    runtime.say("Is there anything about quarterly zeppelin maintenance?")
+    await asyncio.wait_for(runtime.wait_idle(), 15)
+    first = " ".join(m.content for m in provider.requests[0][0] if isinstance(m, UserMessage))
+    assert ".callosum_workspace/text/" in first and "grep cannot read a PDF" in first
