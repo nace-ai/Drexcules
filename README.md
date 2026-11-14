@@ -204,6 +204,9 @@ Numbers come from frozen builds; differences are paired over tasks, with 95% boo
 - **Spreadsheet edits stay slow in both loops.** `sql` reads workbooks but cannot write them. Where the machine's
   Python has no spreadsheet library, System 2 unzips the workbook and edits its XML.
 - **Not counted:** System 1's own asks, about 6–7 per run.
+- **Code tasks did not get worse.** The [everyday tasks](#everyday-tasks) on build `b83bfc7` pass 42/42 with both
+  models. Compared with build `d5df205`, Callosum's time changed by −4% with Haiku (−10% to +1%) and −14% with DeepSeek
+  (−28% to +4%).
 - **Tried and not built:** Spotlight (`mdfind`) to find "somewhere on this machine". It answers in 0.7–2.1 s, but
   the right folder was 1 of 342 results for "Harbor Street lease".
 
