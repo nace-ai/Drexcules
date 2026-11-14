@@ -78,8 +78,8 @@ PROMISE = (
 
 UNFINISHED = (
     "Does the agent's answer say that it has not yet done what the user asked (not yet computed, checked, changed or "
-    "found it), or that it will do more of the work before it is finished? An offer of optional extra work after a "
-    "complete answer does not count."
+    "found it, or part of it still does not work), or that it will do more of the work before it is finished? An offer "
+    "of optional extra work after a complete answer does not count."
 )
 
 UNMADE = (
