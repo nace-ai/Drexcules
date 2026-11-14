@@ -113,7 +113,9 @@ class Printer:
                 or "none"
             )
             out = self.c(
-                MAGENTA, f"  S1 docs  → {shown}  [{e.get('judged', 0)} passages judged, {e.get('seconds', 0):.1f}s]"
+                MAGENTA,
+                f"  S1 docs{'+' if e.get('again') else ' '} → {shown}  "
+                f"[{e.get('judged', 0)} passages judged, {e.get('seconds', 0):.1f}s]",
             )
         elif t in ("index_start", "index_done"):
             out = self.c(DIM, f"  index: {e.get('folder') or e.get('killed') or e.get('line')}")

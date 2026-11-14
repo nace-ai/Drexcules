@@ -1,15 +1,17 @@
 """The index of a folder's documents, in `<folder>/.callosum_workspace/`, built by a process of its own.
 
     index.sqlite   every document listed (path, size, mtime, state), and an FTS5 table of passages: one per page,
-                   titled by its path and section, and one by name only for a document not read yet
+                   titled by its path and section, and one by name (and first page, once glimpsed) for a document
+                   not read yet
     text/<path>.txt  each document's text, page-marked, for grep
     tables/          workbook tabs staged as CSV (the `sql` tool's views read them)
     ocr/             OCR boxes by file content, so no page is OCR'd twice
 
 `build` is incremental: a file whose size and mtime are unchanged keeps its entry, removed files leave, the rest are
-read again. It lists every document first (so a search can find one by its name at once), then reads them, the ones
-whose path matches the request first and small ones before big ones, committing each: readers (the scout, `read`,
-`sql`) use whatever is in so far. SQLite's WAL lets them read while it writes. A file the reader crashed on (a native
+read again. It lists every document first (so a search can find one by its name at once); in a big folder it then
+reads the first page of every PDF (its title and abstract, a tenth of the time of reading it whole); then it reads
+them whole, the ones whose path matches the request first and small ones before big ones, committing each: readers
+(the scout, `read`, `sql`) use whatever is in so far. SQLite's WAL lets them read while it writes. A file the reader crashed on (a native
 OCR fault) is marked so the next build skips it.
 
 Adapted in part from Nace's nace-harness (`intern/locate/index.py`, Apache-2.0): the sampled walk that tells a
@@ -40,6 +42,8 @@ SAMPLE_FILES = 2000  # names a folder is judged by: enough to tell documents fro
 MAX_DOCUMENTS = 20_000
 MAX_FILE_BYTES = 200 * 1024 * 1024
 PAGE_MARK = "--- page {n}: {title} ---"
+GLIMPSE_OVER = 100  # documents to read: past this, the first page of every PDF is read before any is read whole
+GLIMPSE_TITLE = "the first page only: the rest is not read yet"
 SKIP_DIRS = frozenset(
     {"node_modules", "__pycache__", "venv", "site-packages", "dist", "build", "target", "Library", "Applications"}
 )
@@ -130,8 +134,11 @@ def build(root: Path, first: list[str] | None = None, out=sys.stdout) -> None:
         con.execute("INSERT INTO passages VALUES(?, 0, ?, '')", (rel, _name_words(rel)))
         todo.append(rel)
     con.execute("INSERT OR REPLACE INTO meta VALUES('done', '0')")
+    con.execute("INSERT OR REPLACE INTO meta VALUES('glimpsed', '0')")
     con.commit()
     print(f"listed {len(listed)} documents, {len(todo)} to read", file=out, flush=True)
+    if len(todo) > GLIMPSE_OVER:
+        _glimpse(con, root, home, [rel for rel in todo if rel.lower().endswith(".pdf")], out)
     words = {w.lower() for w in (first or []) if len(w) >= 3}
 
     def priority(rel: str) -> tuple[int, int]:
@@ -177,6 +184,32 @@ def build(root: Path, first: list[str] | None = None, out=sys.stdout) -> None:
     print(f"done: {len(listed)} documents indexed in {time.monotonic() - started:.1f}s", file=out, flush=True)
 
 
+def _glimpse(con: sqlite3.Connection, root: Path, home: Path, pdfs: list[str], out) -> None:
+    """The first page of each PDF into its name's passage (and its text file, for grep), before any is read whole:
+    in a folder of hundreds, a search finds a paper by its title and abstract in seconds, not minutes."""
+    import pymupdf
+
+    started, n = time.monotonic(), 0
+    for rel in pdfs:
+        try:
+            with pymupdf.open(root / rel) as doc:
+                first = doc[0].get_text().strip() if doc.page_count else ""
+        except Exception:  # an unreadable file is the full read's to report
+            continue
+        if not first:
+            continue
+        con.execute("UPDATE passages SET body=? WHERE path=? AND page=0", (first, rel))
+        text = home / "text" / f"{rel}.txt"
+        text.parent.mkdir(parents=True, exist_ok=True)
+        text.write_text(f"{PAGE_MARK.format(n=1, title=GLIMPSE_TITLE)}\n{first}\n")
+        n += 1
+        if n % 50 == 0:
+            con.commit()
+    con.execute("INSERT OR REPLACE INTO meta VALUES('glimpsed', '1')")
+    con.commit()
+    print(f"glimpsed: the first page of {n} PDFs in {time.monotonic() - started:.1f}s", file=out, flush=True)
+
+
 def _forget(con: sqlite3.Connection, home: Path, rel: str) -> None:
     con.execute("DELETE FROM files WHERE path=?", (rel,))
     con.execute("DELETE FROM passages WHERE path=?", (rel,))
@@ -188,7 +221,7 @@ def _forget(con: sqlite3.Connection, home: Path, rel: str) -> None:
 @dataclass
 class Hit:
     path: str
-    page: int  # 0: the document is known by its name only, not read yet
+    page: int  # 0: the document is not read yet: known by its name, and its first page once glimpsed (the body)
     title: str
     body: str
     rank: float  # bm25: lower is better
@@ -216,6 +249,14 @@ class Index:
             listed = con.execute("SELECT count(*) FROM files").fetchone()[0]
             done = con.execute("SELECT value FROM meta WHERE key='done'").fetchone()
         return read, listed, bool(done and done[0] == "1")
+
+    def glimpsed(self) -> bool:
+        """Whether the first page of every PDF is in (a big folder's first pass)."""
+        if not self.exists():
+            return False
+        with contextlib.closing(self._con()) as con:
+            row = con.execute("SELECT value FROM meta WHERE key='glimpsed'").fetchone()
+        return bool(row and row[0] == "1")
 
     def entry(self, rel: str) -> dict | None:
         """The file's entry when it is read and unchanged since."""

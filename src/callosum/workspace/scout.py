@@ -34,8 +34,8 @@ MAX_SHOWN = 6
 
 QUESTION = (
     "Does the passage shown as [{id}] hold what the request needs: the answer, or the facts, figures, clauses or "
-    "records it asks about, or the file it would change? A document not read yet is shown by its name only: judge "
-    "it by that."
+    "records it asks about, or the file it would change? A document not read yet is shown by its name, and its "
+    "first page once that is read: judge it by those."
 )
 
 
@@ -52,7 +52,9 @@ class Passage:
 
     def where(self, prefix: str = "") -> str:
         path = prefix + self.hit.path
-        return f"{path} {self.title}" if self.hit.page else f"{path} (not read yet)"
+        if self.hit.page:
+            return f"{path} {self.title}"
+        return f"{path} (first page only: not read whole yet)" if self.hit.body else f"{path} (not read yet)"
 
 
 @dataclass
@@ -63,20 +65,25 @@ class DocScouted:
     read: int = 0
     listed: int = 0
     done: bool = False
+    glimpsed: bool = False
     words: list[str] = field(default_factory=list)
     waited: float = 0.0
     seconds: float = 0.0
     s1_seconds: float = 0.0
     s1_failed: bool = False
 
-    def digest(self, prefix: str = "") -> str:
-        """What System 2 reads before it starts; `prefix` leads each path when the folder is not the working one."""
+    def digest(self, prefix: str = "", again: str = "") -> str:
+        """What System 2 reads before it starts (or, `again`, when System 1 searched once more as the index grew);
+        `prefix` leads each path when the folder is not the working one."""
         if not self.listed:
             return ""
         state = (
             f"all {self.listed} read"
             if self.done
-            else f"{self.read} of {self.listed} read so far; the rest are being read in the background"
+            else f"{self.read} of {self.listed} read whole so far"
+            + (", and the first page of every PDF" if self.glimpsed else "")
+            + "; the rest are being read in the background, and System 1 searches again as they come in: a search "
+            "that finds nothing has not seen them"
         )
         tools = (
             '`read` shows any document by page (pages="3-5"; tab= for a workbook), `sql` queries every spreadsheet '
@@ -90,13 +97,14 @@ class DocScouted:
                 f"[callosum] The folder's documents are indexed ({state}); System 1 found nothing in them for the "
                 f"request's words ({', '.join(self.words[:12])}). {tools}"
             )
+        lead = f"searched the documents again, now that {again}" if again else "searched the documents first"
         parts = [
-            f"[callosum · System 1 searched the documents first] The folder's documents are indexed ({state}). "
+            f"[callosum · System 1 {lead}] The folder's documents are indexed ({state}). "
             f"System 1 searched them for the request's words ({', '.join(self.words[:12])}) and judged "
             f"{self.judged} passages in {self.seconds:.1f}s. The passages most likely needed, best first:"
         ]
         for c in self.shown:
-            if c.hit.page:
+            if c.hit.body:
                 parts.append(f"{c.where(prefix)} (System 1: {c.score:.2f})\n{c.hit.body.strip()}")
             else:
                 parts.append(f"{c.where(prefix)} (System 1: {c.score:.2f}): read it with the read tool")
@@ -123,6 +131,7 @@ async def scout_documents(
         await asyncio.sleep(0.05)
     result.waited = time.monotonic() - started
     result.read, result.listed, result.done = await asyncio.to_thread(index.progress)
+    result.glimpsed = await asyncio.to_thread(index.glimpsed)
     ts = terms(task, root)
     result.words = [t.text for t in ts]
     hits = await asyncio.to_thread(index.search, [t.text + ("*" if t.plain else "") for t in ts], 80)
@@ -146,7 +155,7 @@ async def scout_documents(
 
         async def judge(batch: list[tuple[int, Passage]]) -> None:
             cards = "\n\n".join(
-                f"[{i}] {c.where()}:\n{c.hit.body[:CARD_CHARS]}" if c.hit.page else f"[{i}] {c.where()}"
+                f"[{i}] {c.where()}:\n{c.hit.body[:CARD_CHARS]}" if c.hit.body else f"[{i}] {c.where()}"
                 for i, c in batch
             )
             questions: dict[str, Question] = {

@@ -243,15 +243,15 @@ class ScoutView(Static):
 
 
 class DocScoutView(Static):
-    """System 1 searched the folder's documents before System 2's first step, and the index behind it."""
+    """System 1 searched the folder's documents before System 2's first step (or again, as the index grew)."""
 
     def __init__(self, e: dict, at: float) -> None:
         super().__init__(classes="decision")
         t = Text()
         t.append(f"{clock(at)} ", style=MUTED)
-        t.append("docs  ", style=f"bold {S1_COLOR}")
+        t.append("docs again  " if e.get("again") else "docs  ", style=f"bold {S1_COLOR}")
         if e.get("error") or not e["shown"]:
-            t.append(e.get("error") or "nothing in the documents looked needed", style=MUTED)
+            t.append(e.get("error") or f"nothing{' new' if e.get('again') else ''} looked needed", style=MUTED)
         else:
             index = "all read" if e["done"] else f"{e['read']}/{e['listed']} read so far"
             t.append(f"judged {e['judged']} passages in {e['seconds']:.1f}s ({index})", style="#9ca3af")
@@ -260,7 +260,7 @@ class DocScoutView(Static):
                     f"\n      {c['p']:.2f} ", style=f"bold {OPTION_COLORS['as_expected'] if c['p'] >= 0.5 else MUTED}"
                 )
                 t.append(f"{c['path']}{f' p{c["page"]}' if c.get('page') else ''} ", style="#9ca3af")
-                t.append((c["title"] or "by name, not read yet")[:60], style=MUTED)
+                t.append((c["title"] or "not read whole yet")[:60], style=MUTED)
         self.update(t)
 
 

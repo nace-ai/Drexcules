@@ -37,9 +37,9 @@ from callosum.system1.protocol import ChoiceAnswer, NoulAnswer, NoulQuestion, Qu
 from callosum.system2 import System2
 from callosum.tools import READ_ONLY, SPECS, Job, Toolbox, summary
 from callosum.workspace.extract import missing as workspace_missing
-from callosum.workspace.index import needs_index, walk
+from callosum.workspace.index import Index, needs_index, walk
 from callosum.workspace.job import IndexJob, folder_for
-from callosum.workspace.scout import scout_documents
+from callosum.workspace.scout import DocScouted, scout_documents
 
 # A bash command that only looks: no redirection, no chaining, no substitution, and a reading program first.
 # Files a run leaves behind that no one means as a change: caches and build output, when no .gitignore hides them.
@@ -154,6 +154,15 @@ class _IndexWatch:
     job: IndexJob
 
 
+@dataclass
+class _IndexMore:
+    job: IndexJob
+    why: str
+
+
+AGAIN = "[callosum · System 1 searched the documents again"
+
+
 class Runtime:
     def __init__(
         self,
@@ -175,6 +184,8 @@ class Runtime:
         self.inbox: list[str] = []
         self.changes_before: tuple[str, dict[str, str]] = ("none", {})
         self.index_job: IndexJob | None = None
+        self.doc_request: str | None = None  # the request the document scout searched for, while it is in progress
+        self.doc_shown: set[tuple[str, int]] = set()  # (path, page) System 2 has been shown for it
         self.unseen = 0  # messages the user wrote mid-work that are in the inbox, not yet sent to System 2
         self.timeline = Timeline()
         self.toolbox = Toolbox(cwd, on_output=self._on_output)
@@ -295,6 +306,8 @@ class Runtime:
                 await self._on_watch(job, quiet)
             case _IndexWatch(job=job):
                 await self._on_index_watch(job)
+            case _IndexMore(job=job, why=why):
+                await self._on_index_more(job, why)
             case _Stop(why=why):
                 if self.phase != "idle" or self.sides:
                     self.inbox.append(prompts.STOP_NOTE.format(text=f"({why})"))
@@ -348,10 +361,24 @@ class Runtime:
 
     def _background(self) -> str:
         running = [j for j in self.jobs.values() if j.status == "running" and not j.attached]
-        return "".join(
+        text = "".join(
             f"\nBackground job #{j.number} `{summary(j.call)[:200]}` is still running ({ago(j.elapsed)})."
             for j in running
         )
+        if job := self._indexing():
+            read, listed, _ = Index(job.root).progress()
+            text += (
+                f"\nThe harness is still indexing the folder's documents in the background ({read} of {listed} read "
+                f"whole, {ago(job.elapsed)} so far). System 1 searches them again when the first page of every PDF is "
+                "in and when all are read, and shows the agent what it finds: a search that found nothing so far has "
+                "not seen the rest."
+            )
+        return text
+
+    def _indexing(self) -> IndexJob | None:
+        """The index build of the folder the request in progress is about, while it runs."""
+        job = self.index_job
+        return job if job is not None and job.running and self.doc_request is not None else None
 
     def _latest_text(self) -> str:
         last = next((m for m in reversed(self.thread) if isinstance(m, AssistantMessage)), None)
@@ -545,13 +572,49 @@ class Runtime:
         self._index_watch_in(job, job.next_watch_s)
 
     def _on_index_line(self, job: IndexJob, line: str) -> None:
-        if line.startswith(("listed", "done")) or time.monotonic() - getattr(job, "_shown", 0.0) > 0.5:
+        if line.startswith("glimpsed"):
+            job.glimpsed = True
+            self.queue.put_nowait(_IndexMore(job, "the first page of every PDF is read"))
+        if line.startswith(("listed", "glimpsed", "done")) or time.monotonic() - getattr(job, "_shown", 0.0) > 0.5:
             job._shown = time.monotonic()  # type: ignore[attr-defined]
             self.emit({"type": "index", "line": line[:200]})
 
     def _on_index_end(self, job: IndexJob) -> None:
         line = job.lines[-1] if job.lines else ""
         self.emit({"type": "index_done", "seconds": round(job.elapsed, 2), "killed": job.killed, "line": line[:200]})
+        self.queue.put_nowait(_IndexMore(job, "the index stopped" if job.killed else "every document is read"))
+
+    async def _on_index_more(self, job: IndexJob, why: str) -> None:
+        """More of the folder is read while a request about it is in progress: System 1 searches again, and what it
+        finds that System 2 has not been shown goes in with System 2's next step. A wait on the index ends here."""
+        if job is not self.index_job or self.doc_request is None or self.phase not in ("working", "waiting"):
+            return
+        new = []
+        if not job.killed:
+            try:
+                found = await asyncio.wait_for(
+                    scout_documents(job.root, self.doc_request, self.s1), self.settings.scout_timeout_s
+                )
+            except Exception as e:
+                self.emit({"type": "doc_scout", "again": why, "error": f"{type(e).__name__}: {e}"[:200], "shown": []})
+            else:
+                new = found.shown = [c for c in found.shown if (c.hit.path, c.hit.page) not in self.doc_shown]
+                found.also = [c for c in found.also if (c.hit.path, c.hit.page) not in self.doc_shown]
+                digest = ""
+                if new:
+                    self.doc_shown |= {(c.hit.path, c.hit.page) for c in new}
+                    prefix = "" if job.root == self.cwd.resolve() else f"{job.root}/"
+                    digest = found.digest(prefix, again=why)
+                    self.inbox.append(digest)
+                    self.timeline.add(
+                        "note",
+                        f"System 1 searched the documents again ({why}) and showed the agent: "
+                        + "; ".join(c.where() for c in new),
+                    )
+                self._emit_doc_scout(found, digest, again=why)
+        if self.phase == "waiting" and not self.busy:
+            found_what = f"{len(new)} passages the agent has not seen" if new else "nothing new"
+            await self._step(f"System 1 searched the documents again, now that {why}, and found {found_what}")
 
     def _index_watch_in(self, job: IndexJob, delay: float) -> None:
         def due() -> None:
@@ -605,6 +668,7 @@ class Runtime:
         except Exception as e:  # the scout only saves time: without it, System 2 explores as usual
             self.emit({"type": "scout", "error": f"{type(e).__name__}: {e}"[:200], "shown": []})
             found = None
+        self.doc_request, self.doc_shown = (text if documents is not None else None), set()
         if documents is not None:
             await self._scouted_documents(documents, job.root)
         if found is None:
@@ -642,14 +706,19 @@ class Runtime:
         prefix = "" if root == self.cwd.resolve() else f"{root}/"
         if digest := found.digest(prefix):
             self.inbox.insert(0 if not self.inbox else 1, digest)  # after the request, before the code
+            self.doc_shown |= {(c.hit.path, c.hit.page) for c in found.shown}
             self.timeline.add(
                 "note",
                 "System 1 searched the documents first and showed the agent: "
                 + "; ".join(c.where() for c in found.shown),
             )
+        self._emit_doc_scout(found, digest)
+
+    def _emit_doc_scout(self, found: DocScouted, digest: str, again: str = "") -> None:
         self.emit(
             {
                 "type": "doc_scout",
+                "again": again,
                 "seconds": round(found.seconds, 2),
                 "s1_seconds": round(found.s1_seconds, 2),
                 "waited": round(found.waited, 2),
@@ -675,17 +744,20 @@ class Runtime:
             self.inbox.append("[callosum] The step budget for this request is spent: stop here.")
             self._launch("done")
             return
-        if self.unseen:  # never finish past a message System 2 has not seen yet: it may change the work
+        news = any(n.startswith(AGAIN) for n in self.inbox)  # System 1's own new finds, not yet seen by System 2
+        if self.unseen or news:  # never finish past a message System 2 has not seen yet: it may change the work
             self.text_only, self.text_only_streak = None, 0
         if self.text_only_streak >= 2:  # System 2 twice found nothing left to do: its answer stands
             self._finish()
             return
         allowed = ["act", "speak", "ask", "done"] if self.settings.user_present else ["act", "done"]
-        if any(j.status == "running" and not j.attached for j in self.jobs.values()):
+        # the index is worth a wait while its next search is seconds away: before a big folder's first pages are in
+        soon = (job := self._indexing()) is not None and not job.glimpsed
+        if soon or any(j.status == "running" and not j.attached for j in self.jobs.values()):
             allowed.insert(3, "wait")
         if (self.nothing_new or self.unseen) and "speak" in allowed:
             allowed.remove("speak")
-        if self.unseen or not self.steps:
+        if self.unseen or news or not self.steps:
             # Before System 2's first step there is nothing to finish: an answer from what System 1 found is one
             # round either way, and act's is already running, free to look further when that falls short.
             allowed.remove("done")
@@ -696,6 +768,8 @@ class Runtime:
         )
         if self.unseen:
             now += "\nThe agent has not yet seen what the user wrote while it worked: it goes in with the next step."
+        if news:
+            now += "\nSystem 1's new search of the documents found passages the agent has not seen: they go in next."
 
         spec = None
         if self.settings.speculate and not self.settings.classic and fallback != "done":

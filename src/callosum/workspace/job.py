@@ -53,6 +53,7 @@ class IndexJob:
         self.task: asyncio.Task | None = None
         self.killed = ""
         self.next_watch_s = 5.0
+        self.glimpsed = False  # a big folder's first pass (the first page of every PDF) is in
 
     @property
     def running(self) -> bool:

@@ -7,6 +7,7 @@ import asyncio
 import io
 import shlex
 import sqlite3
+import sys
 from pathlib import Path
 
 import docx
@@ -16,6 +17,7 @@ import pytest
 
 from callosum.llm.messages import ToolCall, UserMessage
 from callosum.tools import Toolbox
+from callosum.workspace import index as indexing
 from callosum.workspace import job as jobs
 from callosum.workspace.extract import extract, ocr_available
 from callosum.workspace.index import HOME, Index, build, needs_index
@@ -188,6 +190,60 @@ async def test_system1_watches_the_index_and_stops_one_that_hangs(make_runtime, 
     assert runtime.index_job.killed.startswith("System 1 stopped it")
     kinds = [e["type"] for e in events]
     assert kinds.index("s2_start") < kinds.index("index_done")
+
+
+def test_in_a_big_folder_a_paper_is_found_by_its_first_page_before_any_is_read_whole(tmp_path, monkeypatch):
+    """867 papers took 213 s to read whole: their first pages, 9 s. A search finds a paper by its title and abstract
+    from then on, not when the reader reaches it."""
+    pdf(tmp_path / "2601.00001v1.pdf", ["Liquid networks refine battery capacity fade.", "Experiments."])
+    pdf(tmp_path / "2601.00002v1.pdf", ["Transformers learn graph traversal.", "Proofs."])
+    monkeypatch.setattr(indexing, "GLIMPSE_OVER", 1)
+    seen: list[list[tuple[str, int]]] = []
+    real = indexing.extract
+
+    def reading(path, root, home):
+        seen.append([(h.path, h.page) for h in Index(root).search(["battery"])])
+        return real(path, root, home)
+
+    monkeypatch.setattr(indexing, "extract", reading)
+    build(tmp_path, out=io.StringIO())
+    assert seen[0] == [("2601.00001v1.pdf", 0)]  # before the first document is read whole
+    assert Index(tmp_path).search(["battery"])[0].page == 1  # read whole, its pages replace the first-page glimpse
+
+
+async def test_system1_waits_for_a_big_folders_first_pages_and_shows_system2_what_it_finds(
+    make_runtime, tmp_path, monkeypatch
+):
+    """Cold, System 2 searched the few papers read so far, found nothing and gave up, 10 of 16 times: System 1 waits
+    the seconds the first pages take, searches again, and does not end the work past what it found."""
+    pdf(tmp_path / "2601.00001v1.pdf", ["Liquid networks refine battery capacity fade.", "Experiments."])
+    pdf(tmp_path / "2601.00002v1.pdf", ["Transformers learn graph traversal.", "Proofs."])
+    slow_read = (  # the first pages a second in (after System 2's first answer), then a whole-document read that hangs
+        "import sys, time; from pathlib import Path; import callosum.workspace.index as ix; ix.GLIMPSE_OVER = 1; "
+        "ix.extract = lambda *a: time.sleep(60); time.sleep(1); ix.build(Path(sys.argv[1]))"
+    )
+    monkeypatch.setattr(jobs.IndexJob, "argv", lambda self: [sys.executable, "-c", slow_read, str(self.root)])
+
+    def rule(name, state):
+        if name == "noul":
+            return {"yes": 0.95 if "battery" in state else 0.05}
+        if name != "move":
+            return {"wait": 0.9} if name == "watch" else {"routine": 1.0}
+        if "Steps since the user's latest message: 0" in state:
+            return {"act": 1.0}
+        if "searched the documents again" in state:
+            return {"done": 0.6, "act": 0.4}
+        return {"wait": 0.8, "done": 0.15, "act": 0.05}
+
+    answers = iter([say("Only a few papers are read so far, and none is about that."), say("It is 2601.00001v1.pdf.")])
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(answers), index_wait_s=0, scout_timeout_s=5)
+    runtime.say("Which paper models battery capacity fade?")
+    await asyncio.wait_for(runtime.wait_idle(), 20)
+    messages, choice = provider.requests[1]
+    seen = " ".join(m.content for m in messages if isinstance(m, UserMessage))
+    assert "searched the documents again" in seen and "Liquid networks refine battery" in seen
+    assert choice == "auto"  # a step of work with its tools, not a final answer
+    assert [e["text"] for e in events if e["type"] == "agent"][-1] == "It is 2601.00001v1.pdf."
 
 
 def _quick_watch(init):
