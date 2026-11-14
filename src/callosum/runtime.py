@@ -31,6 +31,7 @@ from callosum.decisions import (
     PROMISE,
     SPEAK_STATUS,
     STATUS,
+    UNFINISHED,
     UNMADE,
     WATCH,
     Decision,
@@ -213,6 +214,7 @@ class Runtime:
         self.steps = 0
         self.text_only: str | None = None  # the kind of the latest work step when it wrote text only, nothing since
         self.text_only_streak = 0
+        self.reopened = False  # an answer that was to end the work said it was not done, and no step has run since
         self.nothing_new = True  # no work since the agent last talked to the user (or since the request)
         self.request_at = time.monotonic()
         self.last_said: float | None = None
@@ -513,7 +515,7 @@ class Runtime:
             before = asyncio.ensure_future(asyncio.to_thread(self._changes)) if new and not self.baseline else None
             if new:
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
-                self.changed_seen, self.changed_after = {}, 0
+                self.changed_seen, self.changed_after, self.reopened = {}, 0, False
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
@@ -951,7 +953,7 @@ class Runtime:
         if msg.tool_calls:
             if msg.text.strip():
                 self.timeline.add("step", msg.text, kind)
-            self.text_only, self.text_only_streak, self.nothing_new = None, 0, False
+            self.text_only, self.text_only_streak, self.nothing_new, self.reopened = None, 0, False, False
             await self._start_batch(msg)
             return
         self.timeline.add("say", msg.text or "(nothing)", kind)
@@ -967,6 +969,16 @@ class Runtime:
             self.idle.set()
             return
         if kind == "done":
+            if not self.reopened and not self.settings.classic and await self._unfinished():
+                # The answer that was to end the work says it is not done ("let me fix it before finalizing"), and it
+                # was written with tools off: System 2 gets them back. (DeepSeek on Terminal-Bench, 14 Nov 2026: it
+                # found a bug in its answer file while writing the answer, and the run ended; earlier runs ended on
+                # "I haven't computed this yet" and on a query written out instead of run.)
+                self.reopened, self.text_only, self.text_only_streak = True, None, 0
+                self.inbox.append(prompts.REOPEN)
+                self.timeline.add("note", "The agent's answer says the work is not done: it goes on")
+                self._launch("act")
+                return
             self._finish()
             return
         if kind in ("act", "auto"):
@@ -974,6 +986,26 @@ class Runtime:
         else:
             self.text_only = None
         await self._step("the agent has just written to the user")
+
+    async def _unfinished(self) -> bool:
+        """System 1's word on the answer that was to end the work: does it say the work is not done yet?"""
+        now = "The agent has just written the answer that ends the work."
+        asked = await self.s1.ask(self.timeline.render(now), {"unfinished": NoulQuestion(instructions=UNFINISHED)})
+        answer = asked.answers.get("unfinished")
+        p = answer.noul if isinstance(answer, NoulAnswer) else 0.0
+        action = "act" if p >= self.settings.threshold else "done"
+        self.emit(
+            Decision(
+                "unfinished",
+                f"step {self.steps}: the answer",
+                action,
+                probabilities={"unfinished": p, "done": 1 - p},
+                latency_ms=asked.latency_ms,
+                error=asked.error,
+                fallback=answer is None,
+            ).event()
+        )
+        return action == "act"
 
     # ------------------------------------------------------------------ tools
     def _needs_guard(self, job_call) -> bool:

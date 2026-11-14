@@ -555,6 +555,35 @@ async def test_a_change_request_does_not_end_while_nothing_has_changed(make_runt
     assert any("sed -i" in str(e.get("summary")) for e in events if e["type"] == "tool_start")
 
 
+async def test_an_answer_that_says_the_work_is_not_done_does_not_end_it(make_runtime, tmp_path):
+    """System 1 ends the work, and System 2's answer, written with tools off, says it is not done: System 2 gets its
+    tools back, and the work ends on its next answer. (DeepSeek on Terminal-Bench, 14 Nov 2026: it found a bug in its
+    answer file while writing the answer, said it would fix it, and the run ended.)"""
+    (tmp_path / "answer.txt").write_text("red\n")
+    steps = iter(
+        [
+            bash("cat answer.txt"),
+            say("The answer file says red, and the evidence says blue. Let me fix it before finalizing."),
+            bash("echo blue > answer.txt"),
+            say("Fixed: the answer file says blue."),
+        ]
+    )
+
+    def rule(name, state):
+        if name == "unfinished":
+            return {"yes": 0.9 if "Fixed:" not in state else 0.05}
+        return {"move": {"done": 0.9}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("put the right colour in answer.txt")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert (tmp_path / "answer.txt").read_text() == "blue\n"
+    assert [e["text"] for e in events if e["type"] == "agent"][-1] == "Fixed: the answer file says blue."
+    messages, choice = provider.requests[2]
+    assert choice == "auto" and "your tools are back" in cue(messages)
+    check_thread(messages)
+
+
 async def test_before_system2s_first_step_system1_cannot_end_the_work(make_runtime):
     """Sure the scout's findings answer it, System 1 says done at once: System 2 still answers with tools allowed, so
     it can look further when they fall short, in the one round a tools-off answer would have cost."""
