@@ -116,3 +116,46 @@ async def test_system2_says_only_done_and_system1_writes_the_ending(make_runtime
     assert len(said) == 1 and said[0].get("receipt") and "notes.txt" in said[0]["text"]
     assert [c for _, c in provider.requests] == ["auto", "auto"]  # no request for an answer
     assert "write only the word done" in provider.requests[0][0][0].content
+
+
+async def test_system1_reads_the_change_and_ends_or_sends_it_back(make_runtime):
+    """review=gate, in a git folder: a change System 1 is sure of ends the work with no step for a check; one it
+    doubts goes back to System 2 once, with its doubt."""
+    import subprocess
+
+    def repo(runtime):
+        for argv in (
+            ["init", "-q"],
+            ["add", "-A"],
+            ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base", "--allow-empty"],
+        ):
+            subprocess.run(["git", "-C", str(runtime.cwd), *argv], check=True)
+
+    sure = lambda name, state: {"yes": 0.95, "routine": 1.0}  # noqa: E731
+    replies = iter([bash("echo fixed > notes.txt"), say("unused")])
+    runtime, provider, _, events = make_runtime(sure, lambda m, c: next(replies), user_present=False, review="gate")
+    (runtime.cwd / "notes.txt").write_text("broken\n")
+    repo(runtime)
+    runtime.say("fix the notes")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    said = [e for e in events if e["type"] == "agent"]
+    assert len(provider.requests) == 1 and said[0].get("receipt") and "0.95 that it resolves it" in said[0]["text"]
+    assert [e["probabilities"]["resolves"] for e in events if e["type"] == "decision" and e["name"] == "review"] == [
+        0.95
+    ]
+
+    def doubtful(name, state):
+        if name == "resolves":
+            return {"yes": 0.95 if "+fixed for good" in state else 0.6}
+        return {"done": 1.0, "receipt": 1.0, "routine": 1.0, "yes": 0.0}
+
+    replies = iter([bash("echo fixed > notes.txt"), bash("echo fixed for good > notes.txt"), say("unused")])
+    runtime, provider, _, events = make_runtime(doubtful, lambda m, c: next(replies), user_present=False, review="gate")
+    (runtime.cwd / "notes.txt").write_text("broken\n")
+    repo(runtime)
+    runtime.say("fix the notes")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert len(provider.requests) == 2
+    back = [m.result.content for m in provider.requests[1][0] if isinstance(m, ToolResultMessage)][-1]
+    assert "doubts that it resolves it fully (P=0.60)" in back
+    assert next(e for e in events if e["type"] == "agent").get("receipt")

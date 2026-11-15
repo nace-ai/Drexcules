@@ -16,6 +16,7 @@ that carries what happened since (user messages, notes) and System 1's cue.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import re
@@ -32,6 +33,7 @@ from callosum.decisions import (
     FLOOR,
     MORE_WORK,
     PROMISE,
+    REVIEW,
     SPEAK_STATUS,
     STATUS,
     UNFINISHED,
@@ -117,6 +119,13 @@ class Settings:
     # How sure System 1 must be to end work System 2 has not ended itself (once System 2 has answered, `threshold`).
     # One more step costs seconds; a change cut short costs the task.
     done_sure: float = 0.5
+    # System 1 reads the change (git's diff) against the request. "back": before it ends the work; a change it doubts
+    # (under review_lo) goes back to System 2 once. "gate": after every step that changed files; one it is sure of
+    # (review_hi) ends the work there, with no step spent on a check, and one it doubts goes back. On 584 graded
+    # patches (15 Nov 2026) 96% of those it gave 0.9 or more passed, 67% of those under 0.85; 84% overall.
+    review: str = "off"
+    review_hi: float = 0.9
+    review_lo: float = 0.85
     big_steps: bool = False  # System 2 is told to make each step as large as it can
     py: bool = False  # System 2 has the `py` tool (code mode) and is told to use it for whole pieces of work
 
@@ -274,6 +283,8 @@ class Runtime:
         self.forgot = False  # the latest request was written before a forgetting: its size is not what is left
         self.shadowed = False  # end == "s2": System 1 would have ended the work before the step now being written
         self.bare = False  # System 2's latest step was only the word done: nothing left to do, no answer written
+        self.reviewed: tuple[str, float | None] = ("", None)  # the change System 1 last read, and what it gave it
+        self.sent_back = False  # this request's change has gone back to System 2 on System 1's doubt once
         # System 1 would end the work, headless: the generation of System 2's next step it waits on, and its decision
         self.ending: tuple[str, Decision] | None = None
         self.nothing_new = True  # no work since the agent last talked to the user (or since the request)
@@ -460,8 +471,8 @@ class Runtime:
         return job if job is not None and job.running and self.doc_request is not None else None
 
     def _latest_text(self) -> str:
-        last = next((m for m in reversed(self.thread) if isinstance(m, AssistantMessage)), None)
-        return last.text.strip() if last is not None else ""
+        said = (m.text.strip() for m in reversed(self.thread) if isinstance(m, AssistantMessage))
+        return next((t for t in said if t.lower().strip(".!`* ") != "done"), "")  # not the bare word: what it last said
 
     def _changes(self) -> tuple[str, dict[str, str]]:
         """What the folder holds now, to compare with later: ("git", `git status` and `git diff --numstat` lines by
@@ -532,6 +543,61 @@ class Runtime:
                 out[path] = f"{how} {st.st_size}:{st.st_mtime_ns}"
         return out
 
+    def _diff(self) -> str:
+        """The request's change as git shows it, with files git does not track yet; "" off git."""
+        try:
+            run = subprocess.run(["git", "diff", "HEAD"], cwd=self.cwd, capture_output=True, text=True, timeout=10)
+            new = subprocess.run(
+                ["git", "ls-files", "--others", "--exclude-standard"],
+                cwd=self.cwd,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+        if run.returncode != 0:
+            return ""
+        parts = [run.stdout]
+        for path in new.stdout.splitlines()[:5]:
+            if not JUNK.search(path):
+                with contextlib.suppress(OSError):
+                    parts.append(f"new file {path}:\n{(self.cwd / path).read_text(errors='replace')[:2000]}")
+        return "\n".join(x for x in parts if x.strip())
+
+    async def _review(self, moment: str) -> float | None:
+        """System 1's reading of the change against the request: P(it resolves it). Asked once per state of the change."""
+        diff = await asyncio.to_thread(self._diff)
+        mark = hashlib.sha1(diff.encode()).hexdigest()
+        if not diff or mark == self.reviewed[0]:
+            return self.reviewed[1] if diff else None
+        request = "\n\n".join(e.text for e in self.timeline.entries if e.kind == "user")
+        state = f"THE REQUEST\n{request[:9000]}\n\nTHE CHANGE THE AGENT MADE (git diff)\n{diff[:9000]}"
+        asked = await self.s1.ask(state, {"resolves": NoulQuestion(instructions=REVIEW)})
+        answer = asked.answers.get("resolves")
+        p = answer.noul if isinstance(answer, NoulAnswer) else None
+        self.reviewed = (mark, p)
+        if p is not None:
+            self.timeline.add("note", f"System 1 read the change against the request: {p:.2f} that it resolves it")
+            self.emit(
+                Decision(
+                    "review",
+                    moment,
+                    "read",
+                    probabilities={"resolves": p, "not": 1 - p},
+                    latency_ms=round(asked.latency_ms),
+                ).event()
+            )
+        return p
+
+    def _doubted(self, p: float | None) -> bool:
+        """A change System 1 doubts goes back to System 2, once a request."""
+        if p is None or p >= self.settings.review_lo or self.sent_back:
+            return False
+        self.sent_back = True
+        self.inbox.append(prompts.DOUBTED.format(p=p))
+        return True
+
     async def _receipt(self) -> str:
         """System 1's end of the work, from facts only: what changed in this request and the checks run since."""
         changed = await self._changed()
@@ -548,6 +614,8 @@ class Runtime:
                 tail = next((x.strip() for x in reversed(j.result.content.splitlines()) if x.strip()), "")
                 mark = "✓" if j.result.status == "ok" else "✗"
                 lines.append(f"- {mark} `{_command(j)[:120]}` → {tail[:160]}")
+        if self.reviewed[1] is not None:
+            lines.append(f"\nSystem 1 read the change against the request: {self.reviewed[1]:.2f} that it resolves it.")
         if text := self._latest_text():
             lines.append(f"\nThe agent's last note: {text[:400]}")
         lines.append(
@@ -606,7 +674,8 @@ class Runtime:
             if self.specs is None:
                 self.specs = await asyncio.to_thread(self._tools, text)
             if new:
-                self.wrote = self.unchecked = False
+                self.wrote = self.unchecked = self.sent_back = False
+                self.reviewed = ("", None)
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
                 self.changed_seen, self.changed_after, self.reopened = {}, 0, False
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
@@ -887,6 +956,19 @@ class Runtime:
             # round either way, and act's is already running, free to look further when that falls short.
             allowed.remove("done")
         fallback = "done" if self.text_only else "auto"
+        if self.settings.review == "gate" and "done" in allowed and self.wrote and self.last_ok and not self.text_only:
+            p = await self._review(f"step {self.steps}: {why}")
+            if p is not None and p >= self.settings.review_hi and (receipt := await self._receipt()):
+                # sure of the change as it stands: the work ends here, and no step goes to a check
+                self.counts["receipt"] = self.counts.get("receipt", 0) + 1
+                self.timeline.add("say", receipt, "System 1's receipt")
+                self.inbox.append(prompts.RECEIPT_NOTE.format(receipt=receipt))
+                self.emit({"type": "agent", "kind": "done", "text": receipt, "receipt": True})
+                self._finish()
+                return
+            if self._doubted(p):
+                self._launch("act")
+                return
         quiet = not self.settings.user_present and not self.settings.classic and not self.text_only and not soon
         if quiet and not (self.wrote and self.last_ok and not self.unchecked):
             # Nobody to speak to, System 2 still working, and nothing written yet or the latest call failed: the work
@@ -959,6 +1041,11 @@ class Runtime:
             kind = "act"
             self.timeline.add("note", "The work looked done, but the change asked for has not been made")
             self.emit(Decision("unmade", moment, "act", probabilities={"unmade": unmade, "made": 1 - unmade}).event())
+        reads = kind == "done" and self.settings.review in ("back", "gate") and self.wrote and not self.sent_back
+        if reads and self._doubted(
+            await self._review(moment)
+        ):  # it would end the work, and doubts the change: once more
+            kind = "act"
         if kind == "done" and self.settings.end == "s2":
             # in System 2's shadow: here System 1 would have ended the work
             self.emit(

@@ -79,6 +79,10 @@ FOLD_NOTE = '[callosum] The user wrote while you were working: "{text}"'
 STEER_NOTE = '[callosum] The user interrupted your step to say: "{text}"'
 STOP_NOTE = '[callosum] The user stopped you: "{text}"'
 CARRY_ON = "[callosum] Carry on with the work."
+DOUBTED = (
+    "[callosum] System 1 read your change against the request and doubts that it resolves it fully (P={p:.2f}). Look "
+    "again at what the request describes and shows: cover what the change misses, or go on if it is right."
+)
 UNCHECKED = "[callosum] This change has not been checked yet: run its check next, with anything else still to do."
 REOPEN = (
     "[callosum] Your answer says the work is not done yet, so it goes on: your tools are back. Finish it, then answer."

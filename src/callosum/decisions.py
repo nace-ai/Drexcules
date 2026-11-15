@@ -78,6 +78,10 @@ PROMISE = (
 
 ASKS = "Does the agent's latest message ask the user something they need to answer before the work can go on?"
 
+# System 1 reads a change against the request. Its P is not a calibrated chance of passing (it runs high: half of 584
+# graded patches got 0.9 or more), but it orders patches of one task well (AUC 0.78 within tasks, 0.98-1.0 on three
+# where a narrow fix and a full one both occurred): 96% of patches at 0.9 or more passed, 67% of those under 0.85.
+REVIEW = "Does the change shown fully resolve what the request describes, including every case it names or shows?"
 MORE_WORK = (
     "The work looked done, and NOW shows the agent's next step. Is that step a new check or new work: something not "
     "yet done or checked in this session (other inputs or edge cases, a fuzz or stress run, the whole test suite, the "

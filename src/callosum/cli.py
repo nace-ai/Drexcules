@@ -63,6 +63,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--scout-full", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--scout-pad", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--no-hold", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--review", choices=["off", "back", "gate"], default="off", help=argparse.SUPPRESS)
     p.add_argument("--scout-lean", action="store_true", help=argparse.SUPPRESS)  # 16 parts of 20 lines, one ask
     p.add_argument("--py", action="store_true", help=argparse.SUPPRESS)
     p.add_argument(
@@ -98,6 +99,7 @@ def build(args: argparse.Namespace, emit) -> Runtime:
         scout_full=args.scout_full,
         scout_pad=args.scout_pad,
         hold_speculation=not args.no_hold,
+        review=args.review,
         big_steps=args.big_steps,
         py=args.py,
         user_present=not (getattr(args, "headless", None) and not args.say),  # `-p` alone: nobody is there
