@@ -96,3 +96,26 @@ async def test_headless_system1_is_not_asked_for_a_move_before_anything_is_writt
     assert [c for _, c in provider.requests] == ["auto", "auto", "auto", "none"]  # no step started and dropped
     assert events[-1]["moves"].get("speculation_cancelled", 0) == 0
     assert events[-1]["s1_cost_usd"] >= 0 and [e["text"] for e in events if e["type"] == "agent"] == ["Fixed."]
+
+
+async def test_system2_says_only_done_and_system1_writes_the_ending(make_runtime):
+    """System 2 has nothing left to do and writes the one word, not a summary: System 1 ends the work with its
+    receipt, and the user is not shown the word."""
+    replies = iter([bash("echo fixed > notes.txt"), say("done"), say("unused")])
+    asks = 0
+
+    def rule(name, state):
+        nonlocal asks
+        if name == "move":
+            asks += 1
+            return {"act": 1.0} if asks == 1 else {"done": 1.0}
+        return {"receipt": 1.0, "routine": 1.0, "yes": 0.0}
+
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), user_present=False)
+    (runtime.cwd / "notes.txt").write_text("broken")
+    runtime.say("fix the notes")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    said = [e for e in events if e["type"] == "agent"]
+    assert len(said) == 1 and said[0].get("receipt") and "notes.txt" in said[0]["text"]
+    assert [c for _, c in provider.requests] == ["auto", "auto"]  # no request for an answer
+    assert "write only the word done" in provider.requests[0][0][0].content

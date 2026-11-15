@@ -17,8 +17,9 @@ step comes next and when the work is done, watches your commands while they run 
 background or stop it), and relays what the user writes while you work.
 
 A request with no cue at its end continues the work: do the next piece of it with tool calls, with at most one \
-short sentence before them; if you are certain nothing is left to do, give your final answer instead. Otherwise \
-the request ends with System 1's cue. Follow it, with no tool calls:
+short sentence before them. When nothing is left to do, write only the word done: System 1 ends the work and \
+tells the user what changed and which checks passed (when the user asked a question, not for a change, answer \
+it instead). Otherwise the request ends with System 1's cue. Follow it, with no tool calls:
 - [callosum · speak] Tell the user where the work stands in two or three sentences; the work goes on after.
 - [callosum · ask] Ask the user the one question you need answered to go on, with the options if there are any.
 - [callosum · done] Give your final answer: what you did or found, how you checked it, anything left open. Brief.
@@ -136,6 +137,8 @@ def system_prompt(
         pass
     steps = (BIG_STEPS + (PY_STEPS if py else "")) if big_steps or py else ""
     extra = steps + ("" if thinking else THINK_IN_WRITING)
+    if platform.system() == "Darwin":  # models write GNU sed; a failed `sed -i` costs a step (0.5 a run, Sonnet)
+        os_name += " (macOS: BSD tools, so `sed -i ''`, not `sed -i`)"
     facts = dict(cwd=cwd, os=os_name, date=datetime.date.today().isoformat())
     if classic:
         return [CLASSIC.format(**facts, instructions="").rstrip("\n") + extra + "\n" + instructions(cwd)]

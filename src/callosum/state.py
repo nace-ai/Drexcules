@@ -10,7 +10,10 @@ FULL_ENTRIES = 24
 FULL_PREVIEW = 900
 SHORT_PREVIEW = 160
 MAX_CHARS = 60_000  # about 15k tokens; drex reads 131k+, but less is faster and as accurate for these choices
-USER_CHARS = 12_000  # the user's words are what every decision is judged against
+# The user's words are what every decision is judged against; a long message is shown by its start and end. On 245
+# replayed SWE-bench runs System 1's endings were the same with 4,000 characters as with 12,000, for a third fewer
+# tokens an ask.
+USER_CHARS = 4_000
 USER_SHORT = 300  # in the session's entries, where they stand a second time
 USER_BRIEF = 2_000  # in a brief state (the watch, the guard)
 

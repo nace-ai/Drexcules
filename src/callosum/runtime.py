@@ -271,6 +271,7 @@ class Runtime:
         self.forget_at = self.settings.forget_above  # the prompt size at which the next forgetting is due
         self.forgot = False  # the latest request was written before a forgetting: its size is not what is left
         self.shadowed = False  # end == "s2": System 1 would have ended the work before the step now being written
+        self.bare = False  # System 2's latest step was only the word done: nothing left to do, no answer written
         # System 1 would end the work, headless: the generation of System 2's next step it waits on, and its decision
         self.ending: tuple[str, Decision] | None = None
         self.nothing_new = True  # no work since the agent last talked to the user (or since the request)
@@ -860,10 +861,15 @@ class Runtime:
         news = any(n.startswith(MUST_SEE) for n in self.inbox)  # not yet seen by System 2: its answer predates them
         if self.unseen or news:  # never finish past a message System 2 has not seen yet: it may change the work
             self.text_only, self.text_only_streak = None, 0
+        if self.text_only_streak >= 2 and self.bare:  # twice only "done", and System 1 not sure: System 2 says why
+            self._launch("done")
+            return
         if self.text_only_streak >= 2:  # System 2 twice found nothing left to do: its answer stands
             self._finish()
             return
         if self.settings.end == "s2" and self.text_only and not self.settings.classic:
+            if self.bare and (receipt := await self._receipt()):  # it wrote only "done": the facts are the answer
+                self.emit({"type": "agent", "kind": "done", "text": receipt, "receipt": True})
             self._finish()  # System 2 answered instead of working on: its answer ends the work, as in its own loop
             return
         allowed = ["act", "speak", "ask", "done"] if self.settings.user_present else ["act", "done"]
@@ -878,15 +884,11 @@ class Runtime:
             # round either way, and act's is already running, free to look further when that falls short.
             allowed.remove("done")
         fallback = "done" if self.text_only else "auto"
-        if (
-            not self.settings.user_present
-            and not self.settings.classic
-            and not self.wrote
-            and not self.text_only
-            and not soon
-        ):
-            # Nobody to speak to, nothing written yet and System 2 still working: the work is not over, and System 1 is
-            # not asked (on 245 replayed SWE-bench runs it said done at 1 of 979 such moments). System 2 carries on.
+        quiet = not self.settings.user_present and not self.settings.classic and not self.text_only and not soon
+        if quiet and not (self.wrote and self.last_ok):
+            # Nobody to speak to, System 2 still working, and nothing written yet or the latest call failed: the work
+            # is not over, and System 1 is not asked (on 245 replayed SWE-bench runs it said done at 1 of 979 moments
+            # before the first write). System 2 carries on.
             self.emit(Decision("move", f"step {self.steps}: {why}", "act").event())
             self._launch("act")
             return
@@ -998,7 +1000,7 @@ class Runtime:
             self.phase = "waiting"
             self.emit({"type": "phase", "phase": "waiting"})
             return
-        if kind == "done" and self.text_only:
+        if kind == "done" and self.text_only and not self.bare:
             self._finish()  # its latest step already answered the user
             return
         if kind == "done":
@@ -1148,6 +1150,14 @@ class Runtime:
             self.text_only, self.text_only_streak, self.nothing_new, self.reopened = None, 0, False, False
             await self._start_batch(msg)
             return
+        if kind in ("act", "auto") and not self.settings.classic and msg.text.strip().lower().strip(".!`* ") == "done":
+            # System 2 says only that nothing is left to do: the ending is System 1's (its receipt, or its cue for an
+            # answer), and no summary is written to be thrown away or said twice.
+            self.timeline.add("note", "The agent says nothing is left to do")
+            self.text_only, self.text_only_streak, self.bare = kind, self.text_only_streak + 1, True
+            await self._step("the agent says nothing is left to do")
+            return
+        self.bare = False
         self.timeline.add("say", msg.text or "(nothing)", kind)
         self.emit({"type": "agent", "kind": kind, "text": msg.text})
         self.last_said, self.nothing_new = time.monotonic(), True
