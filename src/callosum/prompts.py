@@ -118,6 +118,13 @@ THINK_IN_WRITING = (
 )
 
 
+# Checks on System 1's call (--checks s1, with --review): System 2 is not told to check its change. System 1 reads
+# the change, ends the work when it is sure of it, and otherwise has System 2 run a check (the UNCHECKED note).
+CHECK_RULE = ", and check it (run it, test it) before you call it done."
+S1_CHECKS = (
+    ". System 1 reads each change you make against the request: it ends the work when the change settles it, and "
+    "tells you when it wants a check run. After a change, run no check of your own before it does."
+)
 BIG_STEPS = (
     "\nEach step you take costs the user a round trip of seconds, so make every step as large as it can be. Put "
     "every call whose arguments you already know into one step (they run in order). When one command's output "
@@ -128,7 +135,12 @@ PY_STEPS = " The `py` tool is made for this: one Python program with sh(), read(
 
 
 def system_prompt(
-    cwd: Path, classic: bool = False, thinking: bool = True, big_steps: bool = False, py: bool = False
+    cwd: Path,
+    classic: bool = False,
+    thinking: bool = True,
+    big_steps: bool = False,
+    py: bool = False,
+    s1_checks: bool = False,
 ) -> list[str]:
     """The system prompt's parts, in order: the rules (the same in every session), then the session's own facts."""
     os_name = f"{platform.system()} {platform.release()}"
@@ -147,4 +159,8 @@ def system_prompt(
     facts = dict(cwd=cwd, os=os_name, date=datetime.date.today().isoformat())
     if classic:
         return [CLASSIC.format(**facts, instructions="").rstrip("\n") + extra + "\n" + instructions(cwd)]
-    return [SYSTEM.rstrip("\n") + extra, ENV.format(**facts, instructions=instructions(cwd)).rstrip("\n")]
+    rules = SYSTEM.rstrip("\n")
+    if s1_checks:
+        assert rules.endswith(CHECK_RULE)
+        rules = rules.removesuffix(CHECK_RULE) + S1_CHECKS
+    return [rules + extra, ENV.format(**facts, instructions=instructions(cwd)).rstrip("\n")]

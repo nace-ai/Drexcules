@@ -126,6 +126,8 @@ class Settings:
     # (review_hi) ends the work there, with no step spent on a check. "gate": both. On 584 graded
     # patches (15 Nov 2026) 96% of those it gave 0.9 or more passed, 67% of those under 0.85; 84% overall.
     review: str = "off"
+    # "s1": System 2 is not told to check its changes; System 1, reading each, has a check run when it is not sure.
+    checks: str = "s2"
     review_hi: float = 0.9
     review_lo: float = 0.85
     big_steps: bool = False  # System 2 is told to make each step as large as it can
@@ -251,6 +253,7 @@ class Runtime:
                 thinking=s2.thinking,
                 big_steps=self.settings.big_steps,
                 py=self.settings.py,
+                s1_checks=self.settings.checks == "s1",
             )
         ]
         # The tools, fixed for the session at its first request (a stable list keeps the prompt cache): `sql` and
