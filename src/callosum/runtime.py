@@ -81,9 +81,6 @@ class Settings:
     user_present: bool = True
     max_steps: int = 120  # System 2 work steps per request
     first_watch_s: float = 5.0
-    # With nobody watching, a command's first watch comes later: at 5 s System 1 said wait to nearly every test run
-    # (SWE-bench, 15 Nov 2026: 1.6 such asks a run), and an early word on what takes long has no reader.
-    headless_watch_s: float = 10.0
     max_watch_s: float = 60.0
     speculate: bool = True  # start System 2's act while System 1 decides; keep it if System 1 says act
     # headless, System 1's done waits for System 2's next step once the work has run this long: one more step is then
@@ -1000,8 +997,7 @@ class Runtime:
             p = await self._review(f"step {self.steps}: {why}")
             marks = self._marks(await self._changed())
             if marks != self.changed_seen:  # as at a move that looks: the checks that count come after this change
-                finished = [j.number for j in self.jobs.values() if j.result is not None]
-                self.changed_seen, self.changed_after = marks, max(finished, default=0)
+                self.changed_seen, self.changed_after = marks, self._changed_by()
             if p is not None and p >= self.settings.review_hi and (receipt := await self._receipt()):
                 # sure of the change as it stands: the work ends here, and no step goes to a check
                 self.counts["receipt"] = self.counts.get("receipt", 0) + 1
@@ -1045,8 +1041,7 @@ class Runtime:
         marks = self._marks(changed)
         if ("done" in allowed or "speak" in allowed) and marks != self.changed_seen:
             # a command changed files (a script, sed -i): the checks that ran before it do not show it works
-            finished = [j.number for j in self.jobs.values() if j.result is not None]
-            self.changed_seen, self.changed_after = marks, max(finished, default=0)
+            self.changed_seen, self.changed_after = marks, self._changed_by()
         if "done" in allowed:  # a change request is not met while nothing has changed
             listed = ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:8])
             now += f"\nFiles this request has changed so far: {listed or 'none'}."
@@ -1438,10 +1433,7 @@ class Runtime:
                 if call.name not in READ_ONLY:
                     previous = job
                 if call.name == "bash":
-                    first = self.settings.first_watch_s
-                    self._watch_in(
-                        job, first if self.settings.user_present else max(first, self.settings.headless_watch_s)
-                    )
+                    self._watch_in(job, self.settings.first_watch_s)
             self.jobs[call.id] = job
             self.batch.append(job)
             self.timeline.add(
@@ -1550,6 +1542,14 @@ class Runtime:
             self.unchecked = True
         elif ran:
             self.unchecked = False
+
+    def _changed_by(self) -> int:
+        """The latest finished job that can have made a change just seen: the checks that count come after it. Among
+        the jobs since the last change seen, the last that writes (a test run after an edit in one step is a check of
+        it); when none plainly does, the last of them all."""
+        since = [j for j in self.jobs.values() if j.result is not None and j.number > self.changed_after]
+        writers = [j.number for j in since if self._writes(j.call)]
+        return max(writers or [j.number for j in since], default=self.changed_after)
 
     def _writes(self, call) -> bool:
         return call.name in ("write", "edit") or (call.name in ("bash", "py") and bool(WRITES.search(summary(call))))

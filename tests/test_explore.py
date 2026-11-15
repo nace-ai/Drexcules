@@ -118,19 +118,18 @@ async def test_system2_says_only_done_and_system1_writes_the_ending(make_runtime
     assert "write only the word done" in provider.requests[0][0][0].content
 
 
+def repo(runtime) -> None:
+    """The runtime's folder as a git repository with what it holds committed."""
+    import subprocess
+
+    commit = ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base", "--allow-empty"]
+    for argv in (["init", "-q"], ["add", "-A"], commit):
+        subprocess.run(["git", "-C", str(runtime.cwd), *argv], check=True)
+
+
 async def test_system1_reads_the_change_and_ends_or_sends_it_back(make_runtime):
     """review=gate, in a git folder: a change System 1 is sure of ends the work with no step for a check; one it
     doubts goes back to System 2 once, with its doubt."""
-    import subprocess
-
-    def repo(runtime):
-        for argv in (
-            ["init", "-q"],
-            ["add", "-A"],
-            ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base", "--allow-empty"],
-        ):
-            subprocess.run(["git", "-C", str(runtime.cwd), *argv], check=True)
-
     sure = lambda name, state: {"yes": 0.95, "routine": 1.0}  # noqa: E731
     replies = iter([bash("echo fixed > notes.txt"), say("unused")])
     runtime, provider, _, events = make_runtime(sure, lambda m, c: next(replies), user_present=False, review="gate")
@@ -159,3 +158,25 @@ async def test_system1_reads_the_change_and_ends_or_sends_it_back(make_runtime):
     back = [m.result.content for m in provider.requests[1][0] if isinstance(m, ToolResultMessage)][-1]
     assert "doubts that it resolves it fully (P=0.60)" in back
     assert next(e for e in events if e["type"] == "agent").get("receipt")
+
+
+async def test_a_check_run_in_the_step_of_the_change_is_in_the_receipt(make_runtime):
+    """One step edits and then runs a command: System 1, sure of the change, ends the work, and its receipt lists the
+    command as the check it is."""
+    sure = lambda name, state: {"yes": 0.95, "routine": 1.0}  # noqa: E731
+    step = AssistantMessage(
+        text="",
+        tool_calls=[
+            ToolCall(id="c1", name="write", arguments={"path": "notes.txt", "content": "fixed\n"}),
+            ToolCall(id="c2", name="bash", arguments={"command": "cat notes.txt"}),
+        ],
+    )
+    replies = iter([step, say("unused")])
+    runtime, provider, _, events = make_runtime(sure, lambda m, c: next(replies), user_present=False, review="sure")
+    (runtime.cwd / "notes.txt").write_text("broken\n")
+    repo(runtime)
+    runtime.say("fix the notes")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    receipt = next(e for e in events if e["type"] == "agent")["text"]
+    assert len(provider.requests) == 1 and "`cat notes.txt` → fixed" in receipt
+    assert "No command has run" not in receipt
