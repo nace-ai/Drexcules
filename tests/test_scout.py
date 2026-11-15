@@ -45,7 +45,7 @@ def rule(name, state):
 
 async def test_system2_starts_with_the_code_system1_picked(make_runtime, tmp_path):
     repo(tmp_path)
-    runtime, provider, _, events = make_runtime(rule, lambda m, c: say("Fixed."))
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: say("Fixed."), scout_budget=7_000)
     runtime.say(TASK)
     await asyncio.wait_for(runtime.wait_idle(), 15)
     first = str(provider.requests[0][0][-1].content)
@@ -98,3 +98,11 @@ async def test_without_ripgrep_or_git_the_scout_still_reads_the_project(tmp_path
     monkeypatch.setattr(scout_module, "RG", None)
     found = await asyncio.wait_for(scout_module.scout(tmp_path, TASK, None), 10)
     assert found.chunks and found.chunks[0].path == "billing/invoice.py"
+
+
+async def test_the_code_scout_is_off_unless_asked_for(make_runtime, tmp_path):
+    repo(tmp_path)
+    runtime, _, s1, events = make_runtime(rule, lambda m, c: say("Fixed."))
+    runtime.say(TASK)
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert not [e for e in events if e["type"] == "scout"] and not [k for k, _ in s1.asked if k == "noul"]

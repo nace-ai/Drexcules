@@ -58,7 +58,13 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--end", choices=["s1", "next", "s2"], default="s1", help=argparse.SUPPRESS)  # experiments
     p.add_argument("--big-steps", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--done-sure", type=float, default=0.5, help=argparse.SUPPRESS)
-    p.add_argument("--scout-budget", type=int, default=7_000, metavar="CHARS", help=argparse.SUPPRESS)
+    p.add_argument(
+        "--scout-budget",
+        type=int,
+        default=0,
+        metavar="CHARS",
+        help="System 1 reads the code first and puts up to CHARS of it in System 2's first message (0: off; 7000)",
+    )
     p.add_argument("--scout-min-p", type=float, default=0.5, help=argparse.SUPPRESS)  # below 0: the old cut-off
     p.add_argument("--scout-full", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--scout-pad", type=int, default=0, help=argparse.SUPPRESS)

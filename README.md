@@ -4,6 +4,8 @@
 
 ![Callosum: the conversation on the left, System 2's work top right, System 1's decisions bottom right](docs/img/demo2.png)
 
+![A real session, in real time: the user asks "how is it going?" while the tests run and adds a wish mid-work](docs/img/duplex.gif)
+
 In every coding agent today, the model that writes the code also runs the loop: it decides when to call a tool,
 when to answer and when it is done, and the harness is a `while` loop that waits for it. While it works, you wait.
 Type "how is it going?" during a test run and you get your answer when the tests end. Say "stop, do X instead"
@@ -163,6 +165,44 @@ Differences are paired over tasks, with 95% bootstrap intervals.
 - **Both together** (48 runs a side): wall time −34% (−42% to −27%), rounds −43%, passes +2 points (−10 to +19).
 - Earlier rounds on the ten tasks used while building it are not counted here: they were tuned on.
 - **Not counted:** System 1's own asks (drex on the Nace console, 10-50 per task).
+
+## Against pi
+
+pi (`@earendil-works/pi-coding-agent`) is a plain agent loop with a short prompt. On the twelve tasks above,
+`main`'s build cost more than pi 1.5.2 on the same model and effort: 44% more a run with Sonnet 5.5 and 94% more with
+Haiku 5.5, once System 1's own asks are counted (drex at $0.06 per million input tokens, OpenRouter's price; the
+Nace console reports none). Most of a short run's dollars were its first prompt, written to the cache: tools, a long
+system prompt and the scout's digest. [What changed since](docs/design.md#what-a-run-costs) is a prefix that every
+session shares and reads from the cache, a lean tool list, fewer and smaller System 1 asks, an ending System 2 does
+not write, an index of documents only when the request is about them, and no code scout.
+
+Side by side with pi in one queue, on SWE-bench Verified tasks that were never run before (15 Nov 2026). Cost is
+System 2's bill plus System 1's asks; differences are paired over tasks, with 95% bootstrap intervals. pi ran with
+`--no-approve`; Callosum's guard stays on and its asks are in the cost.
+
+| System 2 | tasks | harness | passed | total $ a run | wall time a run | against pi: cost | time |
+|---|---|---|---|---|---|---|---|
+| Sonnet 5.5 (medium) | 24 fresh, x1 | **Callosum** (build 38) | 21/24 | **0.0189** | 19.0 s | **−19% (−29 to −9)** | +30% (+8 to +60) |
+| | | pi | 21/24 | 0.0233 | 14.6 s | | |
+HELD_SONNET
+| Haiku 5.5 (medium) | 24 fresh, x1 | Callosum (build 38) | 21/24 | 0.0049 | 42.3 s | +6% (−16 to +32) | −2% (−19 to +21) |
+| | | pi | 21/24 | 0.0047 | 43.3 s | | |
+HELD_HAIKU
+
+- **Sonnet: a fifth cheaper than pi, with the same passes, and slower.** A run is typically look, change, check,
+  then System 1's receipt: 3.7 requests against pi's 4.0, 3,896 tokens written to the cache against 4,557, and 757
+  tokens of output against 1,033. The extra time is the check: Callosum tells System 2 to check its change, and it
+  runs the project's tests (3-25 s each in these containers); with Sonnet, pi changed the file and answered.
+- **Haiku: the same cost as pi.** System 2's bill is 14% lower (−31% to +5%) and System 1's asks, $0.0009 a run, take
+  that back: System 1's input costs 60% of Haiku's, so a move ask costs what 40% of a Haiku step does.
+HELD_NOTES
+- **The code scout buys steps, not dollars**, so it is now off unless asked for (`--scout-budget 7000`). On the
+  twelve tasks it saved Sonnet 0.9 and 1.4 steps a run, and its digest and its asks cost more than those steps: +6%
+  and +7% in total, +21% with Haiku. Wall time was 18% lower in one round with Sonnet and unchanged in the other.
+- **System 1 cannot tell a right change from a wrong one by reading it.** Asked whether the diff fully resolves the
+  request, its answer separated passing from failing patches on the twelve tasks (AUC 0.72) and not on the 24 fresh
+  ones (0.47). Sending a change it doubted back to System 2 cost 8-27% more than pi and gained no pass.
+- The twelve tasks were tuned on and are not in the table. [The rounds on them](docs/design.md#what-a-run-costs).
 
 ## Terminal-Bench 4.0
 
@@ -338,7 +378,11 @@ its arXiv ID.
 
 - Tested on macOS with Claude (Anthropic) and DeepSeek V4.1 Flash (Fireworks); the OpenAI providers are wired but
   not evaluated.
-- No context compaction yet: a very long session will hit System 2's context limit.
+- Forgetting (past 80k prompt tokens System 2's old reasoning is not replayed and System 1 puts spent tool output
+  away; [design](docs/design.md#forgetting)) is measured on 147 recorded long runs replayed, where it halves the
+  prompt, and not yet in live long runs.
+- System 1's asks are billed too: $0.06 per million input tokens on OpenRouter, $0.0005-0.0009 a SWE-bench run. With
+  a System 2 as cheap as Haiku they cost what they save. [Above](#against-pi).
 - The guard is a check, not a sandbox. Commands that only read, test or build in the project run directly;
   everything else is judged by System 1 and held only when it is ≥ 0.7 sure the call is risky.
 - The SWE-bench sample is 12 tasks × 2 runs a model: a difference of one or two passes is within noise.

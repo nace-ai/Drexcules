@@ -47,7 +47,7 @@ from callosum.decisions import (
 from callosum.guard import plainly_safe
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, Message, SystemMessage, ToolResult, ToolResultMessage, UserMessage
-from callosum.scout import BUDGET_CHARS, MIN_P, scout, terms
+from callosum.scout import MIN_P, scout, terms
 from callosum.state import Timeline, ago
 from callosum.system1.client import System1
 from callosum.system1.protocol import ChoiceAnswer, NoulAnswer, NoulQuestion, Question
@@ -92,12 +92,14 @@ class Settings:
     # 0.59-0.75; set with both in view)
     busy_kill_after_s: float = 120.0
     busy_kill_p: float = 0.7
-    scout: bool = True  # System 1 reads the code for a new request before System 2's first step
+    scout: bool = True  # System 1 reads the folder for a new request before System 2's first step
     scout_timeout_s: float = 12.0
+    # The code scout is off unless asked for (--scout-budget 7000): on SWE-bench it saved Sonnet 0.9-1.4 steps a run
+    # and cost 6-7% more in total, 21% more with Haiku (15 Nov 2026; docs/design.md, "What a run costs").
     # What the scout shows System 2: at most this many characters of code (0: no code scout), only parts System 1
     # gives at least scout_min_p (None: 0.15, or 0.3 of the best part's, as before 15 Nov 2026), and the first scout_full of them in full
     # with the rest by place only (0: all in full).
-    scout_budget: int = BUDGET_CHARS
+    scout_budget: int = 0
     scout_min_p: float | None = MIN_P
     scout_full: int = 0
     scout_pad: int = 0  # lines shown before and after the best part, and between parts that lie this close
@@ -124,9 +126,9 @@ class Settings:
     # System 1 reads the change (git's diff) against the request. "back": before it ends the work; a change it doubts
     # (under review_lo) goes back to System 2 once. "sure": after every step that changed files; one it is sure of
     # (review_hi) ends the work there, with no step spent on a check. "gate": both. An experiment, off: its P does not
-    # tell a right change from a wrong one. On the 12 SWE-bench tasks it was built on, 95% of the patches it gave 0.9
-    # or more passed and 67% of those under 0.85 (584 patches, AUC 0.72); on 24 fresh tasks 87% and 90% (192 patches,
-    # AUC 0.47). Sending a doubted change back cost 8-27% more and gained no pass (15 Nov 2026).
+    # tell a right change from a wrong one. On the 12 SWE-bench tasks it was built on, 231 of the 242 patches it gave
+    # 0.9 or more passed and 112 of the 171 under 0.85 (AUC 0.72); on 24 fresh tasks 58 of 67 and 74 of 82 (AUC 0.47).
+    # Sending a doubted change back cost 8-27% more than pi and gained no pass (15 Nov 2026).
     review: str = "off"
     # "s1": System 2 is not told to check its changes; System 1, reading each, has a check run when it is not sure.
     # "off": System 2 is not told to check, and a change with no check after it is not sent back for one: System 1 is
