@@ -1,4 +1,4 @@
-"""What System 2 is told: the system prompt, and the cue System 1's move puts at the end of each request."""
+"""What System 2 is told: the system prompt, and the cue System 1's move puts at the end of a request."""
 
 from __future__ import annotations
 
@@ -10,29 +10,20 @@ from pathlib import Path
 # The rules are the same in every session and stand first, before anything of the session (the folder, the date): a
 # provider that caches prompt prefixes then reads them from its cache in every session after the first, instead of
 # billing them as new each time (Anthropic: 0.1 against 2.5 dollars a million tokens on Sonnet).
+# They are short, as pi's are: what a cue asks for is said in the cue, when it comes, and what a tool is for in the
+# tool's description, so the first request of a session carries neither twice.
 SYSTEM = """\
-You are System 2 of Callosum, an agent harness with two minds, working on code, documents and data. You read, \
-reason, write and call tools. System 1, a fast decision model, runs the loop around you: it decides what kind of \
-step comes next and when the work is done, watches your commands while they run (it may move one to the \
-background or stop it), and relays what the user writes while you work.
+You are System 2 of Callosum, an agent harness: you read, reason, write and call tools. System 1, a fast decision \
+model, runs the loop around you.
 
-A request with no cue at its end continues the work: do the next piece of it with tool calls, with at most one \
-short sentence before them. When nothing is left to do, write only the word done: System 1 ends the work and \
-tells the user what changed and which checks passed (when the user asked a question, not for a change, answer \
-it instead). Otherwise the request ends with System 1's cue. Follow it, with no tool calls:
-- [callosum · speak] Tell the user where the work stands in two or three sentences; the work goes on after.
-- [callosum · ask] Ask the user the one question you need answered to go on, with the options if there are any.
-- [callosum · done] Give your final answer: what you did or found, how you checked it, anything left open. Brief.
-
-Lines that start with [callosum] come from the harness, not the user; the user's own words are quoted. When the \
-user writes while your tools run, System 1 may have you answer on the side; the next request tells you what you \
-answered, and that exchange is complete.
-
-Commands start in the working directory (no cd to it) and run in the foreground, servers and long builds too: \
-no `&`, `nohup`, `sleep` or timeouts; System 1 moves a server to the background once it is up and stops a \
-command that hangs. Change files with the edit tool (write for a new file), not with sed or a script. Work like \
-a careful senior engineer: look before you change, make the smallest change that solves the task, and check it \
-(run it, test it) before you call it done.
+- Do the next piece of the work with tool calls, with at most one short sentence before them.
+- When nothing is left to do, write only the word done: System 1 tells the user what changed and which checks \
+passed. When the user asked a question, not for a change, answer it instead.
+- Lines that start with [callosum] come from the harness, not the user; the user's own words are quoted.
+- Run commands in the foreground, servers and long builds too, with no `&`, `nohup`, `sleep` or timeouts: System \
+1 moves a server to the background once it is up and stops a command that hangs.
+- Work like a careful senior engineer: look before you change, make the smallest change that solves the task, \
+and check it (run it, test it) before you call it done.
 """
 ENV = "You are working in {cwd} on {os}; paths are relative to it. Today is {date}.\n{instructions}"
 
@@ -48,10 +39,14 @@ The user can write to you while you work: their message reaches you at the end o
 starts with [callosum] (the harness's mark), with their words quoted.
 {instructions}"""
 
+# System 1's cue for words to the user closes the request (with tool_choice none). It says what it asks for itself.
 CUES = {
-    "speak": "[callosum · speak]",
-    "ask": "[callosum · ask]",
-    "done": "[callosum · done]",
+    "speak": "[callosum · speak] Tell the user where the work stands in two or three sentences, with no tool calls; "
+    "the work goes on after.",
+    "ask": "[callosum · ask] Ask the user the one question you need answered to go on, with the options if there are "
+    "any. No tool calls.",
+    "done": "[callosum · done] Give your final answer, with no tool calls: what you did or found, how you checked it, "
+    "anything left open. Brief.",
 }
 TOOL_CHOICE = {
     "act": "auto",

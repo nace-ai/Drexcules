@@ -29,10 +29,9 @@ HARD_LIMIT_S = 30 * 60  # shortcut: a job nobody kills still ends here; make it 
 SPECS = [
     ToolSpec(
         name="bash",
-        description="Run a shell command in the working directory (bash -c). Output is stdout and stderr together. "
-        "There is no timeout: a command that runs long is watched and may be moved to the background or stopped. "
+        description="Run a shell command in the working directory (bash -c); returns stdout and stderr together. "
         "stdin is closed, so never run anything that waits for input. For looking, running and testing: a file is "
-        "changed with edit, not with sed or a script.",
+        "changed with edit (write for a new one), not with sed or a script.",
         parameters={
             "type": "object",
             "properties": {"command": {"type": "string", "description": "The command line."}},
