@@ -81,3 +81,20 @@ async def test_a_headless_run_searches_the_project_not_its_stdin(tmp_path):
         for fd in (saved, read, write):
             os.close(fd)
     assert found.chunks and found.chunks[0].path == "billing/invoice.py"
+
+
+async def test_without_ripgrep_or_git_the_scout_still_reads_the_project(tmp_path, monkeypatch):
+    """A task container may have neither ripgrep nor git (Terminal-Bench's have neither): plain grep finds the code."""
+    import os
+    import shutil
+
+    import callosum.scout as scout_module
+
+    repo(tmp_path)
+    tools = tmp_path.parent / f"{tmp_path.name}-bin"
+    tools.mkdir()
+    os.symlink(shutil.which("grep"), tools / "grep")
+    monkeypatch.setenv("PATH", str(tools))
+    monkeypatch.setattr(scout_module, "RG", None)
+    found = await asyncio.wait_for(scout_module.scout(tmp_path, TASK, None), 10)
+    assert found.chunks and found.chunks[0].path == "billing/invoice.py"

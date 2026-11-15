@@ -80,6 +80,15 @@ STATUS_NOTE = (
 FOLD_NOTE = '[callosum] The user wrote while you were working: "{text}"'
 STEER_NOTE = '[callosum] The user interrupted your step to say: "{text}"'
 STOP_NOTE = '[callosum] The user stopped you: "{text}"'
+CARRY_ON = "[callosum] Carry on with the work."
+REOPEN = (
+    "[callosum] Your answer says the work is not done yet, so it goes on: your tools are back. Finish it, then answer."
+)
+CUT_OFF = (
+    "[callosum] Your last step was cut off at the output limit before it was complete, so nothing in it ran. Keep the "
+    "next one shorter: act on what you have worked out so far, and write a long file in parts (several write or edit "
+    "calls, or appends)."
+)
 DETACHED_RESULT = (
     "[callosum] This command is still running, in the background as job #{number}. You will get its output in a "
     "later message when it ends. Go on with work that does not need its result."

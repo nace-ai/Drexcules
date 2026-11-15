@@ -220,13 +220,18 @@ def terms(task: str, root: Path | None = None) -> list[Term]:
 
 
 async def _run(*argv: str, cwd: Path) -> str:
-    proc = await asyncio.create_subprocess_exec(
-        *argv,
-        cwd=cwd,
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *argv,
+            cwd=cwd,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+    except FileNotFoundError:
+        # a task container with neither ripgrep nor git: no output, as from an empty search, so plain grep takes over
+        # (Terminal-Bench, 14 Nov 2026: the scout died on the missing git in every run in the task container)
+        return ""
     out, _ = await proc.communicate()
     return out.decode(errors="replace")
 

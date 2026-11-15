@@ -76,6 +76,25 @@ PROMISE = (
     "something) that it has not done yet?"
 )
 
+ASKS = "Does the agent's latest message ask the user something they need to answer before the work can go on?"
+
+MORE_WORK = (
+    "The work looked done, and NOW shows the agent's next step. Is that step a new check or new work: something not "
+    "yet done or checked in this session (other inputs or edge cases, a fuzz or stress run, the whole test suite, the "
+    "program run end to end, a part of the request)? Answer no if it repeats a check that already ran, looks again at "
+    "what is already shown, or tidies up."
+)
+
+UNFINISHED = (
+    "Does the agent's answer say that it has not yet done what the user asked (not yet computed, checked, changed or "
+    "found it, or part of it still does not work), or that it will do more of the work before it is finished? An offer "
+    "of optional extra work after a complete answer does not count."
+)
+
+UNMADE = (
+    "Did the user ask for a change (to code, a document, a spreadsheet or other files) that the work has not made yet?"
+)
+
 SPEAK_STATUS = (
     "Would this status, written from the facts, tell the user what they should hear now, so that the agent need not "
     "stop to write to them?\n\n{status}"

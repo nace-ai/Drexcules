@@ -158,8 +158,12 @@ def mark_cache(system: list[Block], wire: list[WireMessage]) -> None:
     if last_reply:
         ends.add(last_reply - 1)
     for index in ends:
-        if index >= 0:
-            wire[index]["content"][-1]["cache_control"] = CACHE
+        if index < 0:
+            continue
+        # the API refuses a cache mark on a thinking block: a reply cut off mid-call can be its thinking alone
+        marked = [b for b in wire[index]["content"] if b.get("type") not in ("thinking", "redacted_thinking")]
+        if marked:
+            marked[-1]["cache_control"] = CACHE
     last = wire[-1]["content"] if wire else []
     if len(last) >= 2 and last[-1].get("type") == "text" and last[-2].get("type") == "tool_result":
         last[-2]["cache_control"] = CACHE  # the fourth: everything but the closing note

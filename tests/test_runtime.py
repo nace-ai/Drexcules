@@ -8,6 +8,8 @@ import re
 import subprocess
 import time
 
+import pytest
+
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from conftest import bash, check_thread, cue, say
@@ -231,6 +233,73 @@ async def test_watch_moves_a_server_to_the_background(make_runtime):
     assert server.status == "killed"
 
 
+@pytest.mark.parametrize(
+    ("command", "how"),
+    [("python3 -c 'while True: pass' | head -1", "busy computing"), ("sleep 30", "idle: waiting, not computing")],
+)
+async def test_system1_sees_whether_a_silent_command_computes_or_waits(make_runtime, command, how):
+    """A command that prints nothing may be a long search or a hang: its processor time tells which (Terminal-Bench,
+    14 Nov 2026: System 1 stopped silent searches after 6-54 s at kill 0.50-0.64)."""
+    watched: list[str] = []
+
+    def rule(name, state):
+        if name == "watch":
+            watched.append(state.split("NOW")[-1])
+            return {"kill": 0.9} if len(watched) >= 2 else {"wait": 0.9}
+        return {"move": {"done": 0.9}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    replies = iter([bash(command), say("Stopped it.")])
+    runtime, _, _, _ = make_runtime(rule, lambda m, c: next(replies), first_watch_s=1.0, busy_kill_after_s=0)
+    runtime.say("run it")
+    await asyncio.wait_for(runtime.wait_idle(), 20)
+    assert how in watched[0] and how in watched[1] and "in the last" in watched[1]
+
+
+async def test_system1_does_not_wait_on_a_command_it_moved_to_the_background(make_runtime):
+    """System 1 moved a server to the background, so the agent goes on without it: waiting for it to end is not a
+    move then (Terminal-Bench, 14 Nov 2026: a server never ends, and such waits held runs until the 30-minute limit).
+    Locally, every wait was for the document index."""
+
+    def script(messages, choice):
+        return say("The server is up.") if choice == "none" else bash("sleep 30", "starting the server")
+
+    def rule(name, state):
+        if name == "watch":
+            return {"background": 0.9}
+        return {"move": {"wait": 0.9, "done": 0.9}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, script, first_watch_s=0.3)
+    runtime.say("start the server")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert not any(e["type"] == "decision" and e["action"] == "wait" for e in events)
+    assert [e["text"] for e in events if e["type"] == "agent"][-1] == "The server is up."
+
+
+@pytest.mark.parametrize(
+    ("command", "p_kill", "first_kill_at"),
+    [("python3 -c 'while True: pass'", 0.6, 3.0), ("python3 -c 'while True: pass'", 0.9, 0.0), ("sleep 30", 0.6, 0.0)],
+)
+async def test_a_command_that_computes_is_stopped_early_only_on_a_clear_call(
+    make_runtime, command, p_kill, first_kill_at
+):
+    """A busy command is stopped before busy_kill_after_s only when System 1 is sure; an unsure kill waits until then.
+    An idle one is stopped on the usual call."""
+    replies = iter([bash(command), say("Stopped it.")])
+
+    def rule(name, state):
+        return {"watch": {"kill": p_kill}, "move": {"done": 0.9}, "finish": {"compose": 0.9}}.get(
+            name, {"routine": 1.0}
+        )
+
+    runtime, _, _, _ = make_runtime(
+        rule, lambda m, c: next(replies), first_watch_s=0.5, max_watch_s=0.5, busy_kill_after_s=3.0
+    )
+    runtime.say("run it")
+    await asyncio.wait_for(runtime.wait_idle(), 20)
+    job = next(iter(runtime.jobs.values()))
+    assert job.status == "killed" and first_kill_at <= job.elapsed < first_kill_at + 2.5
+
+
 async def test_guard_holds_a_risky_call(make_runtime, tmp_path):
     victim = tmp_path / "keep.txt"
     victim.write_text("precious")
@@ -320,6 +389,85 @@ async def test_speculative_act_is_kept_or_dropped_by_system1(make_runtime):
     assert [e["text"] for e in events if e["type"] == "agent"] == ["Finished."]
     for messages, _ in provider.requests:
         check_thread(messages)
+
+
+async def test_system1_sees_what_the_request_has_changed_before_it_ends_the_work(make_runtime, tmp_path):
+    """A change request read but not yet made looked done to System 1 (14 Nov): at a move that may end the work, it
+    sees the files this request has changed so far, none included."""
+    seen: list[str] = []
+
+    def rule(name, state):
+        if name == "move":
+            seen.append(state.split("NOW", 1)[1])
+            return {"act": 0.9} if len(seen) < 3 else {"done": 0.9}
+        return {"routine": 1.0}
+
+    replies = iter([bash("cat notes.md"), bash("echo more >> notes.md"), say("Added a line.")])
+    (tmp_path / "notes.md").write_text("one\n")
+    runtime, _, _, _ = make_runtime(rule, lambda m, c: next(replies))
+    runtime.say("add a line to notes.md")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert "changed so far: none" in seen[1] and "`notes.md`" in seen[2]
+
+
+async def test_system2s_next_step_is_not_held_behind_git_status(make_runtime):
+    """git status takes 0.3 s on a large tree (django): it runs once per move, after System 2's speculative step is
+    already on its way, not before it."""
+    replies = iter([bash("echo one"), bash("echo two"), say("Done: printed both.")])
+    runtime, provider, _, _ = make_runtime(
+        lambda name, state: {"act": 0.4, "done": 0.35, "speak": 0.25} if name == "move" else {"routine": 1.0},
+        lambda m, c: next(replies),
+        speculate=True,
+    )
+    real, requested = runtime._changes, []
+
+    def slow():
+        time.sleep(0.3)
+        requested.append(len(provider.requests))  # System 2 steps asked for by the time git status is back
+        return real()
+
+    runtime._changes = slow
+    runtime.say("print one, then two")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert requested[1:3] == [2, 3]  # [0] is the request's baseline, before System 2's first step
+
+
+@pytest.mark.parametrize("classic", [False, True])
+async def test_a_step_cut_off_at_the_output_limit_is_not_the_answer(make_runtime, classic):
+    """A file written whole in one call ran past the output limit: the call was dropped and the empty step taken for
+    the answer, in both loops (Terminal-Bench, 14 Nov 2026: 10 of 24 runs). System 2 is told, and carries on."""
+    replies = iter([AssistantMessage(stop="length"), bash("echo part one"), say("Done: wrote it in parts.")])
+    runtime, provider, _, events = make_runtime(
+        lambda name, state: {"done": 0.9} if name == "move" else {"routine": 1.0},
+        lambda m, c: next(replies),
+        threshold=1.1 if classic else 0.5,
+    )
+    runtime.say("write the report")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    messages, choice = provider.requests[1]
+    assert "cut off at the output limit" in cue(messages) and choice == "auto"  # a step of work, not an answer
+    assert [e["text"] for e in events if e["type"] == "agent"][-1] == "Done: wrote it in parts."
+
+
+async def test_after_telling_the_user_where_things_stand_the_agent_goes_back_to_work(make_runtime):
+    """A request ending on the agent's own words (its status for the user) left DeepSeek writing to the user again,
+    as the speak cue had said, until the run ended without the work (14 Nov 2026)."""
+    moves = iter(["act", "speak", "act"])  # the first move comes before System 2 has seen the request
+
+    def script(messages, choice):
+        if isinstance(messages[-1], AssistantMessage):
+            return say("I have not run it yet.")  # what DeepSeek wrote when the request ended on its own words
+        if choice == "none":
+            return say("Read the script; running it next." if "speak" in cue(messages) else "12 passed.")
+        ran = sum(isinstance(m, ToolResultMessage) for m in messages)
+        return [bash("cat slow_tests.sh"), bash("./slow_tests.sh")][ran] if ran < 2 else say("12 passed.")
+
+    runtime, _, _, events = make_runtime(
+        lambda name, state: {next(moves, "done"): 1.0} if name == "move" else {"routine": 1.0}, script
+    )
+    runtime.say("run ./slow_tests.sh and tell me the result")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert "./slow_tests.sh" in [e["summary"] for e in events if e["type"] == "tool_start"]
 
 
 async def test_an_unsure_system1_keeps_the_speculative_request(make_runtime):
@@ -420,6 +568,48 @@ async def test_system1_ends_a_change_with_a_receipt_and_no_system2_round(make_ru
     assert "pycache" not in final["text"]
 
 
+async def test_a_receipt_lists_only_checks_that_ran_after_a_commands_change(make_runtime, tmp_path):
+    """A change made by a command (a script, `sed -i`), not by edit: the receipt said "checks after the last change"
+    over a look at the file taken before it (14 Nov 2026)."""
+    (tmp_path / "vendors.csv").write_text("vendor,terms\nAcme,net 30\n")
+    steps = iter(
+        [bash("cat vendors.csv"), bash("sed -i.orig 's/net 30/net 45/' vendors.csv"), bash("grep -c 45 vendors.csv")]
+    )
+
+    def rule(name, state):
+        done = "grep -c 45" in state.split("NOW")[-1]
+        return {"move": {"done": 0.9} if done else {"act": 0.9}, "finish": {"receipt": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("Acme moved us to net 45")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    receipt = [e for e in events if e["type"] == "agent"][-1]["text"]
+    assert "grep -c 45" in receipt and "cat vendors.csv" not in receipt
+
+
+async def test_a_receipt_lists_no_check_from_before_a_file_was_changed_again(make_runtime, tmp_path):
+    """Off git, a file changed a second time still reads "M": the receipt listed a check from before the second change
+    as one after the last change (Terminal-Bench in the task container, 14 Nov 2026)."""
+    (tmp_path / "vendors.csv").write_text("vendor,terms\nAcme,net 30\n")
+    steps = iter(
+        [
+            bash("sed -i.orig 's/net 30/net 45/' vendors.csv"),
+            bash("grep -c 45 vendors.csv"),
+            bash("printf 'vendor,terms\\nAcme,net 45\\nTern,card\\n' > vendors.csv"),
+        ]
+    )
+
+    def rule(name, state):
+        done = "printf" in state.split("NOW")[-1]
+        return {"move": {"done": 0.9} if done else {"act": 0.9}, "finish": {"receipt": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("Acme moved us to net 45, and add Tern on card terms")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    receipt = [e for e in events if e["type"] == "agent"][-1]["text"]
+    assert "vendors.csv" in receipt and "grep -c 45" not in receipt
+
+
 async def test_a_step_that_says_what_comes_next_is_not_cut_off(make_runtime):
     """System 1 finds the work done, but System 2's step said it would run the tests: it gets to."""
     steps = iter([bash("echo fixed", "Fixed. Now let me run the tests."), bash("echo 3 passed"), say("All good.")])
@@ -434,6 +624,126 @@ async def test_a_step_that_says_what_comes_next_is_not_cut_off(make_runtime):
     runtime.say("fix it")
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert any("echo 3 passed" in str(e.get("summary")) for e in events if e["type"] == "tool_start")
+
+
+async def test_a_change_request_does_not_end_while_nothing_has_changed(make_runtime, tmp_path):
+    """System 1 finds the work done after a look at the file, but the edit asked for is not there: System 2 makes it.
+    (DeepSeek, 14 Nov 2026: a budget line still there after its script failed, and the work ended.)"""
+    steps = iter(
+        [bash("cat budget.csv"), bash("cat budget.csv"), bash("sed -i.orig 1d budget.csv"), say("Dropped it.")]
+    )
+
+    def rule(name, state):
+        if name == "unmade":
+            return {"yes": 0.9 if "changed so far: none" in state else 0.05}
+        return {"move": {"done": 0.9}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    (tmp_path / "budget.csv").write_text("Training,6500\nRent,9000\n")  # the same folder as the runtime's
+    runtime, _, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("drop the Training line from the budget")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert any("sed -i" in str(e.get("summary")) for e in events if e["type"] == "tool_start")
+
+
+async def test_an_answer_that_says_the_work_is_not_done_does_not_end_it(make_runtime, tmp_path):
+    """System 1 ends the work, and System 2's answer, written with tools off, says it is not done: System 2 gets its
+    tools back, and the work ends on its next answer. (DeepSeek on Terminal-Bench, 14 Nov 2026: it found a bug in its
+    answer file while writing the answer, said it would fix it, and the run ended.)"""
+    (tmp_path / "answer.txt").write_text("red\n")
+    steps = iter(
+        [
+            bash("cat answer.txt"),
+            say("The answer file says red, and the evidence says blue. Let me fix it before finalizing."),
+            bash("echo blue > answer.txt"),
+            say("Fixed: the answer file says blue."),
+        ]
+    )
+
+    def rule(name, state):
+        if name == "unfinished":
+            return {"yes": 0.9 if "Fixed:" not in state else 0.05}
+        return {"move": {"done": 0.9}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("put the right colour in answer.txt")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert (tmp_path / "answer.txt").read_text() == "blue\n"
+    assert [e["text"] for e in events if e["type"] == "agent"][-1] == "Fixed: the answer file says blue."
+    messages, choice = provider.requests[2]
+    assert choice == "auto" and "your tools are back" in cue(messages)
+    check_thread(messages)
+
+
+async def test_headless_system1_ends_the_work_only_past_a_next_step_that_finds_nothing_new(make_runtime):
+    """With nobody there to ask for more, System 1's done waits for System 2's next step, already being written: a new
+    check (a fuzz run) goes ahead, a repeat of a passed check does not. (Terminal-Bench, 14 Nov 2026: Callosum stopped
+    at half the classic loop's steps; the classic loop's fuzz test after its own tests passed won the hidden tests.)"""
+
+    def script(messages, choice):
+        if choice == "none":
+            return say("Done: fixed, and a fuzz run found nothing.")
+        results = sum(isinstance(m, ToolResultMessage) for m in messages)
+        return [bash("echo fixed"), bash("echo fuzz ok"), bash("echo fixed")][min(results, 2)]
+
+    def rule(name, state):
+        if name == "more":
+            return {"yes": 0.9 if "fuzz" in state.split("NOW")[-1] else 0.05}
+        return {"move": {"done": 0.9, "act": 0.1}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, script, speculate=True, user_present=False, next_step_after_s=0)
+    runtime.say("fix it")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    ran = [e["summary"] for e in events if e["type"] == "tool_start"]
+    assert ran == ["echo fixed", "echo fuzz ok"]
+    assert [e["text"] for e in events if e["type"] == "agent"][-1] == "Done: fixed, and a fuzz run found nothing."
+
+
+async def test_a_question_that_asks_nothing_does_not_stall_the_work(make_runtime):
+    """System 1 has the agent ask, and System 2 asks nothing ("the request was clear, so I'll just run it now"): the
+    work goes on instead of waiting for an answer no one needs to give (DeepSeek, 14 Nov 2026: 3 of 45 runs)."""
+    steps = iter(
+        [bash("cat slow_tests.sh"), say("The request was already clear, so I'll just run it now."), bash("echo ran")]
+    )
+
+    def script(messages, choice):
+        return say("Ran it: 12 passed.") if choice == "none" and "done" in cue(messages) else next(steps)
+
+    def rule(name, state):
+        if name == "asks":
+            return {"yes": 0.05}
+        now = state.split("NOW")[-1]
+        move = {"done": 0.9} if "echo ran" in state else {"act": 0.9} if "run it now" in now else {"ask": 0.9}
+        return {"move": move, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, script)
+    runtime.say("run the slow tests")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert any(e["summary"] == "echo ran" for e in events if e["type"] == "tool_start")
+    assert [e["text"] for e in events if e["type"] == "agent"][-1] == "Ran it: 12 passed."
+
+
+async def test_headless_a_next_step_that_changes_a_file_is_not_dropped(make_runtime, tmp_path):
+    """After System 1's done, System 2's next step edits a file: that is new work, not a re-check, whatever System 1
+    would make of a bare path (Terminal-Bench, 14 Nov 2026: a fix to submitLead.ts was dropped, and the task failed)."""
+
+    def script(messages, choice):
+        if choice == "none":
+            return say("Done.")
+        results = sum(isinstance(m, ToolResultMessage) for m in messages)
+        if results == 0:
+            return bash("echo checked")
+        fix = ToolCall(id=new_id(), name="write", arguments={"path": "fix.txt", "content": "fixed\n"})
+        return AssistantMessage(tool_calls=[fix]) if results == 1 else bash("echo checked")
+
+    def rule(name, state):
+        if name == "more":
+            return {"yes": 0.05}
+        return {"move": {"done": 0.9, "act": 0.1}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, _ = make_runtime(rule, script, speculate=True, user_present=False, next_step_after_s=0)
+    runtime.say("fix it")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert (tmp_path / "fix.txt").read_text() == "fixed\n"
 
 
 async def test_before_system2s_first_step_system1_cannot_end_the_work(make_runtime):
