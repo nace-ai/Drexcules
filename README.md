@@ -26,9 +26,10 @@ means for the work in flight.
 
 System 1 also does what it can from facts alone, so System 2 spends no round on it:
 
-- **It reads the code first.** For a new request it greps the project for the request's names and words, cuts the
-  files it finds into definitions and judges 48 of them at once (~1.5 s); the best go into System 2's first message,
-  so System 2 starts where the work is instead of spending its first rounds exploring.
+- **It can read the code first** (`--scout-budget 7000`). For a new request it greps the project for the request's
+  names and words, cuts the files it finds into definitions and judges 24 of them at once (~1 s); the best go into
+  System 2's first message, so System 2 starts where the work is. Off by default: with today's models it saves a
+  step or so a run and costs more than that step does. [Below](#against-pi).
 - **It ends a change with a receipt.** When the changed files and the checks run after the last edit already show
   what was done, System 1 writes the final message itself (what changed, which checks passed), with no System 2
   round to say so.
@@ -176,32 +177,44 @@ system prompt and the scout's digest. [What changed since](docs/design.md#what-a
 session shares and reads from the cache, a lean tool list, fewer and smaller System 1 asks, an ending System 2 does
 not write, an index of documents only when the request is about them, and no code scout.
 
-Side by side with pi in one queue, on SWE-bench Verified tasks that were never run before (15 Nov 2026). Cost is
-System 2's bill plus System 1's asks; differences are paired over tasks, with 95% bootstrap intervals. pi ran with
-`--no-approve`; Callosum's guard stays on and its asks are in the cost.
+Side by side with pi in one queue, on 36 SWE-bench Verified tasks that had never been run (15 Nov 2026; builds 38 and
+41 with `--scout-budget 0`, the default since). Cost is System 2's bill plus System 1's asks; differences are paired
+over tasks, with 95% bootstrap intervals. pi ran with `--no-approve`; Callosum's guard stays on and its asks are in
+the cost.
 
 | System 2 | tasks | harness | passed | total $ a run | wall time a run | against pi: cost | time |
 |---|---|---|---|---|---|---|---|
-| Sonnet 5.5 (medium) | 24 fresh, x1 | **Callosum** (build 38) | 21/24 | **0.0189** | 19.0 s | **−19% (−29 to −9)** | +30% (+8 to +60) |
+| Sonnet 5.5 (medium) | 24, one run each | **Callosum** | 21/24 | **0.0189** | 19.0 s | **−19% (−29 to −9)** | +30% (+8 to +60) |
 | | | pi | 21/24 | 0.0233 | 14.6 s | | |
-HELD_SONNET
-| Haiku 5.5 (medium) | 24 fresh, x1 | Callosum (build 38) | 21/24 | 0.0049 | 42.3 s | +6% (−16 to +32) | −2% (−19 to +21) |
+| | 12 more, two runs each | **Callosum** | 19/24 | **0.0252** | 34.0 s | **−21% (−29 to −15)** | +5% (−20 to +35) |
+| | | pi | 18/24 | 0.0318 | 32.6 s | | |
+| | all 36 | **Callosum** | 40/48 | | | **−20% (−27 to −13)** | +17% (−3 to +39) |
+| | | pi | 39/48 | | | | |
+| Haiku 5.5 (medium) | 24, one run each | Callosum | 21/24 | 0.0049 | 42.3 s | +6% (−16 to +32) | −2% (−19 to +21) |
 | | | pi | 21/24 | 0.0047 | 43.3 s | | |
-HELD_HAIKU
+| | 12 more, two runs each | Callosum | 17/24 | 0.0055 | 69.9 s | −1% (−12 to +16) | −20% (−31 to −4) |
+| | | pi | 18/24 | 0.0055 | 86.8 s | | |
+| | all 36 | Callosum | 38/48 | | | +3% (−11 to +21) | −11% (−22 to +4) |
+| | | pi | 39/48 | | | | |
 
-- **Sonnet: a fifth cheaper than pi, with the same passes, and slower.** A run is typically look, change, check,
-  then System 1's receipt: 3.7 requests against pi's 4.0, 3,896 tokens written to the cache against 4,557, and 757
-  tokens of output against 1,033. The extra time is the check: Callosum tells System 2 to check its change, and it
-  runs the project's tests (3-25 s each in these containers); with Sonnet, pi changed the file and answered.
-- **Haiku: the same cost as pi.** System 2's bill is 14% lower (−31% to +5%) and System 1's asks, $0.0009 a run, take
-  that back: System 1's input costs 60% of Haiku's, so a move ask costs what 40% of a Haiku step does.
-HELD_NOTES
+- **Sonnet: a fifth cheaper than pi, with the same passes, and not faster.** Cheaper on 30 of the 36 tasks. On the
+  first 24 a run is typically look, change, check, then System 1's receipt: 3.7 requests against pi's 4.0, 3,896
+  tokens written to the cache against 4,557, and 757 tokens of output against 1,033. The time is the check: Callosum
+  tells System 2 to check its change, and it runs the project's tests (3-25 s each in these containers); with Sonnet,
+  pi mostly changed the file and answered.
+- **Haiku: the same cost as pi.** System 2's bill is 16% lower (−27% to −3%) and System 1's asks, $0.0009 a run, take
+  that back. System 1's input costs 60% of Haiku's, so one of its asks costs what 10-40% of a Haiku step does: System
+  1 pays for itself in dollars where System 2 costs many times what it does, not twice.
+- **Leaving the check out did not make Sonnet faster.** With System 2 not told to check its change (two variants, on
+  the 12 tasks run twice), wall time against pi was −3% and −5%, both within noise, cost 30% and 10% lower, and 16/24
+  and 17/24 passed where the default passed 19/24 and pi 18/24. In 6 of 24 runs System 2 wrote its answer after a
+  change alone and System 1, asked whether the work was over, had it go on and check.
 - **The code scout buys steps, not dollars**, so it is now off unless asked for (`--scout-budget 7000`). On the
   twelve tasks it saved Sonnet 0.9 and 1.4 steps a run, and its digest and its asks cost more than those steps: +6%
   and +7% in total, +21% with Haiku. Wall time was 18% lower in one round with Sonnet and unchanged in the other.
 - **System 1 cannot tell a right change from a wrong one by reading it.** Asked whether the diff fully resolves the
-  request, its answer separated passing from failing patches on the twelve tasks (AUC 0.72) and not on the 24 fresh
-  ones (0.47). Sending a change it doubted back to System 2 cost 8-27% more than pi and gained no pass.
+  request, its answer separated passing from failing patches on the twelve tasks (AUC 0.72) and not on the first
+  24 of the 36 (0.47). Sending a change it doubted back to System 2 cost 8-27% more than pi and gained no pass.
 - The twelve tasks were tuned on and are not in the table. [The rounds on them](docs/design.md#what-a-run-costs).
 
 ## Terminal-Bench 4.0

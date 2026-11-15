@@ -215,10 +215,11 @@ What changed, each on its own measurement:
 - **System 2 writes one word to end.** When nothing is left it writes `done` and System 1 writes the ending; before,
   it wrote a summary that the receipt then replaced.
 - **Documents are indexed only when the request is about them.** A third of the SWE-bench repositories hold a few
-  PDFs or spreadsheets among the code, and each run there built an index no step used (10-11k System 1 tokens). One
+  PDFs or spreadsheets among the code, and each run there built an index no step used (10-12k System 1 tokens). One
   bug report named `/tmp` in a traceback and had 2,775 documents of that folder indexed. Now a folder that is mostly
-  documents is indexed as before, and otherwise System 1 reads the request first (one ask of ~400 tokens: 13 of 13
-  hand-made cases right, bug reports at 0.00-0.04, questions about documents at 0.96-1.00).
+  documents is indexed as before, and otherwise System 1 reads the request first (one ask of ~400 tokens; on 13
+  hand-made cases it gave bug reports and code requests 0.00-0.04, questions about documents 0.96-1.00, and a test
+  that fails on a CSV 0.16).
 - On macOS, System 2 is told that `sed -i` needs `''` (Sonnet's `sed -i` edits failed 0.54 times a run) and that the
   edit tool changes files.
 
@@ -239,18 +240,26 @@ bootstrap intervals:
 | | | Haiku | 17/24 (19) | 0.0047 (0.0038) | +24% (+8 to +45) | +2% (−11 to +17) |
 | 24 fresh, x1 | 38, none | Sonnet | 21/24 (21) | 0.0189 (0.0233) | **−19% (−29 to −9)** | +30% (+8 to +60) |
 | | | Haiku | 21/24 (21) | 0.0049 (0.0047) | +6% (−16 to +32) | −2% (−19 to +21) |
-HELD_ROWS
+| 12 held out, x2 | 41, none | Sonnet | 19/24 (18) | 0.0252 (0.0318) | **−21% (−29 to −15)** | +5% (−20 to +35) |
+| | | Haiku | 17/24 (18) | 0.0055 (0.0055) | −1% (−12 to +16) | −20% (−31 to −4) |
+| those 36 | 38 and 41, none | Sonnet | 40/48 (39) | 0.0210 (0.0261) | **−20% (−27 to −13)** | +17% (−3 to +39) |
+| | | Haiku | 38/48 (39) | 0.0051 (0.0049) | +3% (−11 to +21) | −11% (−22 to +4) |
 
-The twelve tasks were tuned on; the 24 fresh ones and the 12 held out were never run before.
+The twelve tasks were tuned on; the 24 fresh ones and the 12 held out had never been run. The last two rows weigh
+each of the 36 tasks the same. "None" is `--scout-budget 0`, the default since.
 
-- **Sonnet: a fifth cheaper than pi on fresh tasks, with the same passes, and slower.** A run is typically look,
-  change, check, then System 1's receipt: 3.7 requests against pi's 4.0, 3,896 tokens written to the cache against
-  4,557, 757 tokens of output against 1,033. The time is the check. Callosum's prompt tells System 2 to check its
-  change, and it runs the project's tests (3-25 s each in these containers); pi's prompt does not, and with Sonnet
-  it changed the file and answered.
-- **Haiku: the same cost as pi.** System 2's share is 14% lower (−31% to +5%), and System 1's asks, $0.0009 a run,
-  take that back. Haiku's input costs $0.10 a million tokens and System 1's $0.06: a move ask (about 3.5k tokens)
-  costs what 40% of a Haiku step does, a guard ask (about 1.8k) 20%. pi ran with `--no-approve`: it has no guard.
+- **Sonnet: a fifth cheaper than pi on tasks never run before, with the same passes.** Cheaper on 30 of the 36
+  tasks. On the 24 fresh ones a run is typically look, change, check, then System 1's receipt: 3.7 requests against
+  pi's 4.0, 3,896 tokens written to the cache against 4,557, 757 tokens of output against 1,033. It is not faster
+  (+17%, −3% to +39%; faster on 8 of the 36 tasks), and the time is the check: Callosum's prompt tells System 2 to
+  check its change, and it runs the project's tests (3-25 s each in these containers); pi's prompt does not, and with
+  Sonnet it mostly changed the file and answered.
+- **Haiku: the same cost as pi.** System 2's bill is 16% lower (−27% to −3%), and System 1's asks, $0.0009 a run,
+  take that back; wall time is −11% (−22% to +4%). Haiku's input costs $0.10 a million tokens and System 1's $0.06:
+  a move ask (about 3k tokens) costs what a third or more of a Haiku step does, a watch or a guard ask (1-2k) a
+  tenth to a fifth. So System 1 pays for itself in dollars where System 2 costs many times what it does (Sonnet's
+  input is 33 times its price), and not where it costs twice as much. pi ran with `--no-approve`: it has no guard to
+  pay for.
 - **The scout buys steps, not dollars.** With it Sonnet took 3.4 and 2.8 steps a run instead of 4.3 and 4.2, and
   the digest's tokens and the scout's asks cost more than those steps did: +6% and +7% in total (means of the two
   rounds on the twelve tasks), and +21% both times with Haiku, whose steps cost a tenth. Wall time was 18% lower in
@@ -270,6 +279,15 @@ same two groups passed 58 of 67 and 74 of 82 times (AUC 0.47): its answer follow
 2 once cost 8% more than pi with Sonnet and 27% more with Haiku and gained no pass; ending the work at 0.9 or more
 without a check came out at −23% (−30% to −16%) with Sonnet, at pi's wall time (+6%, −8% to +23%), and +19% (−19% to
 +73%) with Haiku, with 21/24 and 22/24 passed.
+
+**Leaving the check to System 1, or out** (`--checks s1` with `--review sure`, and `--checks off`; experiments, off),
+on the 12 held-out tasks. With System 2 not told to check and System 1 asking for a check unless it gave the change
+0.9, Sonnet cost 30% less than pi (−43% to −19%) and passed 16/24, where the default passed 19/24 and pi 18/24; Haiku
+cost 7% more (−6% to +19%) and passed 18/24. With no check asked for by anyone, Sonnet cost 10% less than pi (−21% to
+−4%), 17/24, and Haiku 3% less (−21% to +22%), 16/24, in 35% less time (−54% to −7%). System 1 itself sent
+unchecked work back: in 6 of Sonnet's 24 runs System 2 wrote its answer after a change alone, System 1 gave `done`
+0.03-0.36 and had it go on, and the check came a step later than when System 2 is told to make it.
+
 
 ## Folders of documents and data
 
