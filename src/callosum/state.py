@@ -6,8 +6,10 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 
-FULL_ENTRIES = 24
-FULL_PREVIEW = 900
+# On 245 replayed SWE-bench runs System 1 ended the work at the same moments with 12 entries in full and 500
+# characters of each as with 24 and 900.
+FULL_ENTRIES = 12
+FULL_PREVIEW = 500
 SHORT_PREVIEW = 160
 MAX_CHARS = 60_000  # about 15k tokens; drex reads 131k+, but less is faster and as accurate for these choices
 # The user's words are what every decision is judged against; a long message is shown by its start and end. On 245

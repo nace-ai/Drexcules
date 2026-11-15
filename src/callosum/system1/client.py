@@ -15,7 +15,7 @@ from callosum.system1.protocol import Answer, DecisionBackend, DecisionsApiBacke
 CONSOLE_URL = "https://console.nace.ai/v1"
 # The console reports tokens and no cost. OpenRouter's Decisions API billed nace-ai/drex-max $0.001982 for 33,039
 # input tokens on 15 Nov 2026 ($0.06 a million): an ask without a reported cost is counted at that price.
-PRICE_PER_M_INPUT = 0.06
+PRICE_PER_M_INPUT = float(os.environ.get("CALLOSUM_S1_PRICE") or 0.06)  # dollars a million input tokens
 DEFAULT_MODEL = "drex-latest"
 _answer = TypeAdapter(Answer)
 
