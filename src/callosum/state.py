@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 # On 245 replayed SWE-bench runs System 1 ended the work at the same moments with 12 entries in full and 500
 # characters of each as with 24 and 900.
 FULL_ENTRIES = 12
+SHOWN_ENTRIES = 30  # older ones are not shown: the same endings on the replayed runs, a quarter fewer tokens an ask
 FULL_PREVIEW = 500
 SHORT_PREVIEW = 160
 MAX_CHARS = 60_000  # about 15k tokens; drex reads 131k+, but less is faster and as accurate for these choices
@@ -86,7 +87,7 @@ class Timeline:
         shown = 0
         for i, entry in enumerate(reversed(self.entries[-recent:] if recent else self.entries)):
             text = entry.render(self.start, full=i < FULL_ENTRIES)
-            if size + len(text) > MAX_CHARS:
+            if size + len(text) > MAX_CHARS or i >= SHOWN_ENTRIES:
                 break
             lines.append(text)
             size += len(text) + 1
