@@ -62,6 +62,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--scout-min-p", type=float, default=0.5, help=argparse.SUPPRESS)  # below 0: the old cut-off
     p.add_argument("--scout-full", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--no-hold", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--scout-lean", action="store_true", help=argparse.SUPPRESS)  # 16 parts of 20 lines, one ask
     p.add_argument("--py", action="store_true", help=argparse.SUPPRESS)
     p.add_argument(
         "--say",
@@ -81,6 +82,10 @@ def journal_path() -> Path:
 
 
 def build(args: argparse.Namespace, emit) -> Runtime:
+    if getattr(args, "scout_lean", False):  # experiment: half the scout's System 1 tokens (dev/scout_bench: 68% vs 75%)
+        from callosum import scout
+
+        scout.JUDGED, scout.PER_STATE, scout.CARD_LINES, scout.CARD_CHARS = 16, 16, 20, 800
     settings = Settings(
         threshold=2.0 if args.classic else args.threshold,
         max_steps=args.max_steps,
