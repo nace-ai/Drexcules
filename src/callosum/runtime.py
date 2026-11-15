@@ -1001,7 +1001,10 @@ class Runtime:
         if ending is not None and not news:
             failed = bool(msg.error) or msg.stop == "error"
             empty = not msg.tool_calls and not msg.text.strip() and msg.stop != "length"
-            if failed or empty or (msg.tool_calls and not await self._more_work(msg)):
+            # a write or an edit is new work whatever System 1 would make of it: it sees only the path (Terminal-Bench,
+            # 14 Nov 2026: DeepSeek's fix to submitLead.ts was taken for a re-check and dropped, and the task failed)
+            changes = any(c.name in ("write", "edit") for c in msg.tool_calls)
+            if failed or empty or (msg.tool_calls and not changes and not await self._more_work(msg)):
                 await self._end(ending)  # this step is dropped, as when System 1 ends the work at once
                 return
             if msg.tool_calls:

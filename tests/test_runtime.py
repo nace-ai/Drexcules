@@ -722,6 +722,30 @@ async def test_a_question_that_asks_nothing_does_not_stall_the_work(make_runtime
     assert [e["text"] for e in events if e["type"] == "agent"][-1] == "Ran it: 12 passed."
 
 
+async def test_headless_a_next_step_that_changes_a_file_is_not_dropped(make_runtime, tmp_path):
+    """After System 1's done, System 2's next step edits a file: that is new work, not a re-check, whatever System 1
+    would make of a bare path (Terminal-Bench, 14 Nov 2026: a fix to submitLead.ts was dropped, and the task failed)."""
+
+    def script(messages, choice):
+        if choice == "none":
+            return say("Done.")
+        results = sum(isinstance(m, ToolResultMessage) for m in messages)
+        if results == 0:
+            return bash("echo checked")
+        fix = ToolCall(id=new_id(), name="write", arguments={"path": "fix.txt", "content": "fixed\n"})
+        return AssistantMessage(tool_calls=[fix]) if results == 1 else bash("echo checked")
+
+    def rule(name, state):
+        if name == "more":
+            return {"yes": 0.05}
+        return {"move": {"done": 0.9, "act": 0.1}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, _ = make_runtime(rule, script, speculate=True, user_present=False, next_step_after_s=0)
+    runtime.say("fix it")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert (tmp_path / "fix.txt").read_text() == "fixed\n"
+
+
 async def test_before_system2s_first_step_system1_cannot_end_the_work(make_runtime):
     """Sure the scout's findings answer it, System 1 says done at once: System 2 still answers with tools allowed, so
     it can look further when they fall short, in the one round a tools-off answer would have cost."""
