@@ -16,6 +16,7 @@ that carries what happened since (user messages, notes) and System 1's cue.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 import subprocess
@@ -93,6 +94,8 @@ class Settings:
     # Who ends the work. "s1": System 1's done ends it (headless and past next_step_after_s, after a look at System 2's
     # next step). "next": System 1's done always waits for System 2's next step, headless. "s2": System 1 never ends
     # it; System 2's own answer does, as in the classic loop (the scout, the watch and the guard stay System 1's).
+    # In "s2" System 1 is still asked at every move, in System 2's shadow: its done is noted with a fingerprint of
+    # the change so far, so a run shows what ending there would have saved and whether the change was final.
     end: str = "s1"
     big_steps: bool = False  # System 2 is told to make each step as large as it can
     py: bool = False  # System 2 has the `py` tool (code mode) and is told to use it for whole pieces of work
@@ -245,6 +248,7 @@ class Runtime:
         self.reopened = False  # an answer that was to end the work said it was not done, and no step has run since
         self.forget_at = self.settings.forget_above  # the prompt size at which the next forgetting is due
         self.forgot = False  # the latest request was written before a forgetting: its size is not what is left
+        self.shadowed = False  # end == "s2": System 1 would have ended the work before the step now being written
         # System 1 would end the work, headless: the generation of System 2's next step it waits on, and its decision
         self.ending: tuple[str, Decision] | None = None
         self.nothing_new = True  # no work since the agent last talked to the user (or since the request)
@@ -450,6 +454,20 @@ class Runtime:
                 elif len(bits := line.split("\t")) == 3:
                     out[bits[2]] = f"{out.get(bits[2], 'M')} +{bits[0]} -{bits[1]}"
         return "git", out
+
+    def _fingerprint(self) -> str:
+        """The change so far, as a hash: git's diff, or off git the changed files' sizes and times."""
+        try:
+            run = subprocess.run(["git", "diff", "HEAD"], cwd=self.cwd, capture_output=True, timeout=10)
+            if run.returncode == 0:
+                return hashlib.sha1(run.stdout).hexdigest()[:12]
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        kind, now = self._changes()
+        before = self.changes_before[1] if kind == self.changes_before[0] else {}
+        return hashlib.sha1(
+            repr(sorted(_diff(before, now).items() if kind == "files" else now.items())).encode()
+        ).hexdigest()[:12]
 
     def _snapshot(self) -> tuple[str, dict[str, str]]:
         if not self.settings.workspace:
@@ -814,15 +832,13 @@ class Runtime:
             self._finish()  # System 2 answered instead of working on: its answer ends the work, as in its own loop
             return
         allowed = ["act", "speak", "ask", "done"] if self.settings.user_present else ["act", "done"]
-        if self.settings.end == "s2":
-            allowed.remove("done")
         # the index is worth a wait while its next search is seconds away: before a big folder's first pages are in
         soon = (job := self._indexing()) is not None and not job.glimpsed
         if soon:  # not for a command System 1 moved to the background: a server never ends (Terminal-Bench, 5 stalls)
             allowed.insert(3, "wait")
         if (self.nothing_new or self.unseen) and "speak" in allowed:
             allowed.remove("speak")
-        if (self.unseen or news or not self.steps) and "done" in allowed:
+        if self.unseen or news or not self.steps:
             # Before System 2's first step there is nothing to finish: an answer from what System 1 found is one
             # round either way, and act's is already running, free to look further when that falls short.
             allowed.remove("done")
@@ -883,6 +899,18 @@ class Runtime:
             kind = "act"
             self.timeline.add("note", "The work looked done, but the change asked for has not been made")
             self.emit(Decision("unmade", moment, "act", probabilities={"unmade": unmade, "made": 1 - unmade}).event())
+        if kind == "done" and self.settings.end == "s2":
+            # in System 2's shadow: here System 1 would have ended the work
+            self.emit(
+                {
+                    "type": "shadow_done",
+                    "step": self.steps,
+                    "elapsed": round(time.monotonic() - self.request_at, 2),
+                    "p": decision.probabilities.get("done"),
+                    "fingerprint": await asyncio.to_thread(self._fingerprint),
+                }
+            )
+            self.shadowed, kind = True, "act"
         long = self.settings.end == "next" or time.monotonic() - self.request_at >= self.settings.next_step_after_s
         if kind == "done" and spec is not None and not self.settings.user_present and long:
             # Nobody is there to ask for more, so System 1 does not throw away System 2's next step, already being
@@ -1047,6 +1075,9 @@ class Runtime:
             return
         self.thread.append(msg)
         self.steps += 1
+        if self.shadowed and msg.tool_calls:  # System 1's word on the step it would have cut, for the record
+            self._spawn(self._more_work(msg))
+        self.shadowed = False
         for bad in msg.invalid_tool_calls:
             self.inbox.append(
                 f"[callosum] Your call to {bad.name} had unparsable arguments ({bad.error}); it did not run."
@@ -1481,6 +1512,7 @@ class Runtime:
                 "stopped": stopped,
                 "steps": self.steps,
                 "elapsed": round(time.monotonic() - self.request_at, 2),
+                **({"fingerprint": self._fingerprint()} if self.settings.end == "s2" else {}),
                 **self.stats(),
             }
         )

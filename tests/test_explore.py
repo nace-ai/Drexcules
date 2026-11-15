@@ -36,17 +36,17 @@ async def test_a_py_program_does_a_whole_piece_of_work_in_one_step(make_runtime)
 
 
 async def test_end_s2_system1_never_ends_the_work(make_runtime):
-    """System 1 would say done after the first step; with end=s2 it is not asked, and System 2's own answer ends it."""
-    replies = iter([bash("echo one"), bash("echo two"), say("Both ran.")])
-    asked: list[str] = []
-
-    def rule(name, state):
-        asked.append(name)
-        return {"done": 0.99, "routine": 1.0}
-
+    """System 1 would say done after each step; with end=s2 that is only noted (with a fingerprint of the change so
+    far), and System 2's own answer ends the work."""
+    replies = iter([bash("echo one > a.txt"), bash("echo two"), say("Both ran.")])
+    rule = lambda name, state: {"done": 0.99, "routine": 1.0, "yes": 0.0}  # noqa: E731
     runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), end="s2", user_present=False)
     runtime.say("run both")
     await asyncio.wait_for(runtime.wait_idle(), 10)
-    assert [c for _, c in provider.requests] == ["auto", "auto", "auto"] and "move" not in asked
+    assert [c for _, c in provider.requests] == ["auto", "auto", "auto"]
     assert [e["text"] for e in events if e["type"] == "agent"] == ["Both ran."]
+    shadows = [e for e in events if e["type"] == "shadow_done"]
+    assert [e["step"] for e in shadows] == [1, 2] and all(e["p"] == 0.99 for e in shadows)
+    assert shadows[0]["fingerprint"] == shadows[1]["fingerprint"] == events[-1]["fingerprint"]  # nothing changed since
     assert events[-1]["type"] == "finished" and events[-1]["steps"] == 3
+    assert any(e["type"] == "decision" and e["name"] == "next" for e in events)  # its word on the step it would cut
