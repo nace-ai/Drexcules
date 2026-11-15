@@ -55,7 +55,7 @@ async def test_end_s2_system1_never_ends_the_work(make_runtime):
 async def test_done_sure_system1_ends_unfinished_work_only_when_sure(make_runtime):
     """System 1 says done at 0.7 after each step: with done_sure 0.9 System 2 works on until it answers itself; its
     answer then ends the work at the usual bar."""
-    replies = iter([bash("echo one"), bash("echo two"), say("Both ran.")])
+    replies = iter([bash("echo one > one.txt"), bash("echo two"), say("Both ran.")])
     rule = lambda name, state: {"done": 0.7, "act": 0.3, "routine": 1.0, "yes": 0.0}  # noqa: E731
     runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), done_sure=0.9, user_present=False)
     runtime.say("run both")
@@ -65,7 +65,7 @@ async def test_done_sure_system1_ends_unfinished_work_only_when_sure(make_runtim
     assert [e["action"] for e in events if e["type"] == "decision" and e["name"] == "sure"] == ["act", "act"]
     assert events[-1]["type"] == "finished" and events[-1]["steps"] == 3
 
-    work = iter([bash("echo one"), bash("echo two")])
+    work = iter([bash("echo one > one.txt"), bash("echo two")])
     sure = lambda name, state: {"done": 0.95, "act": 0.05, "compose": 1.0, "routine": 1.0, "yes": 0.0}  # noqa: E731
     runtime, provider, _, events = make_runtime(
         sure, lambda m, c: say("One ran.") if c == "none" else next(work), done_sure=0.9, user_present=False
@@ -73,3 +73,26 @@ async def test_done_sure_system1_ends_unfinished_work_only_when_sure(make_runtim
     runtime.say("run both")
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert [c for _, c in provider.requests] == ["auto", "none"]  # sure after the first step: the work ends there
+
+
+async def test_headless_system1_is_not_asked_for_a_move_before_anything_is_written(make_runtime):
+    """Nobody there and nothing written yet: the work is not over, so no ask (and no tokens) goes to System 1; once a
+    command has written, it is asked again. And where the work may be over, System 2's next step is not started
+    ahead of System 1's answer, so nothing is sent to be thrown away."""
+    replies = iter([bash("cat notes.txt"), bash("ls"), bash("echo fixed > notes.txt"), bash("cat notes.txt")])
+    asked: list[str] = []
+
+    def rule(name, state):
+        asked.append(name)
+        return {"done": 0.95, "compose": 1.0, "routine": 1.0, "yes": 0.0}
+
+    runtime, provider, _, events = make_runtime(
+        rule, lambda m, c: say("Fixed.") if c == "none" else next(replies), user_present=False, speculate=True
+    )
+    (runtime.cwd / "notes.txt").write_text("broken")
+    runtime.say("fix the notes")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert asked.count("move") == 1  # after the write, not after the two looks
+    assert [c for _, c in provider.requests] == ["auto", "auto", "auto", "none"]  # no step started and dropped
+    assert events[-1]["moves"].get("speculation_cancelled", 0) == 0
+    assert events[-1]["s1_cost_usd"] >= 0 and [e["text"] for e in events if e["type"] == "agent"] == ["Fixed."]

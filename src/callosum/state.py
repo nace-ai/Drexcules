@@ -11,6 +11,8 @@ FULL_PREVIEW = 900
 SHORT_PREVIEW = 160
 MAX_CHARS = 60_000  # about 15k tokens; drex reads 131k+, but less is faster and as accurate for these choices
 USER_CHARS = 12_000  # the user's words are what every decision is judged against
+USER_SHORT = 300  # in the session's entries, where they stand a second time
+USER_BRIEF = 2_000  # in a brief state (the watch, the guard)
 
 
 def clock(seconds: float) -> str:
@@ -39,7 +41,8 @@ class Entry:
         at = f"[{clock(self.t - start)}]"
         n = FULL_PREVIEW if full else SHORT_PREVIEW
         if self.kind == "user":
-            return f'{at} USER{f" ({self.label})" if self.label else ""}: "{_clip(self.text, USER_CHARS)}"'
+            # in full under THE USER'S MESSAGES: twice would double what every ask sends
+            return f'{at} USER{f" ({self.label})" if self.label else ""}: "{_clip(self.text, USER_SHORT)}"'
         if self.kind == "step":
             return f"{at} agent{f' ({self.label})' if self.label else ''}: {_clip(self.text, n) or '(no text)'}"
         if self.kind == "call":
@@ -65,15 +68,18 @@ class Timeline:
     def add(self, kind: str, text: str, label: str = "") -> None:
         self.entries.append(Entry(time.monotonic(), kind, text, label))
 
-    def render(self, now: str) -> str:
+    def render(self, now: str, recent: int | None = None) -> str:
+        """The state for an ask. `recent`: only that many latest entries and the start of the user's messages, for a
+        question about the moment (a running command, a call about to run) rather than about the whole work."""
         users = [e for e in self.entries if e.kind == "user"][-6:]
+        chars = USER_CHARS if recent is None else USER_BRIEF
         head = "THE USER'S MESSAGES (oldest first)\n" + (
-            "\n".join(f'- "{_clip(e.text, USER_CHARS)}"' for e in users) or "- (none yet)"
+            "\n".join(f'- "{_clip(e.text, chars)}"' for e in users) or "- (none yet)"
         )
         lines: list[str] = []
         size = 0
         shown = 0
-        for i, entry in enumerate(reversed(self.entries)):
+        for i, entry in enumerate(reversed(self.entries[-recent:] if recent else self.entries)):
             text = entry.render(self.start, full=i < FULL_ENTRIES)
             if size + len(text) > MAX_CHARS:
                 break

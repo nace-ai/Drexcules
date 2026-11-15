@@ -58,6 +58,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--end", choices=["s1", "next", "s2"], default="s1", help=argparse.SUPPRESS)  # experiments
     p.add_argument("--big-steps", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--done-sure", type=float, default=0.5, help=argparse.SUPPRESS)
+    p.add_argument("--scout-budget", type=int, default=7_000, metavar="CHARS", help=argparse.SUPPRESS)
+    p.add_argument("--scout-min-p", type=float, default=0.5, help=argparse.SUPPRESS)  # below 0: the old cut-off
+    p.add_argument("--scout-full", type=int, default=0, help=argparse.SUPPRESS)
+    p.add_argument("--no-hold", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--py", action="store_true", help=argparse.SUPPRESS)
     p.add_argument(
         "--say",
@@ -83,6 +87,10 @@ def build(args: argparse.Namespace, emit) -> Runtime:
         forget_above=args.forget_above,
         end=args.end,
         done_sure=args.done_sure,
+        scout_budget=args.scout_budget,
+        scout_min_p=None if args.scout_min_p < 0 else args.scout_min_p,
+        scout_full=args.scout_full,
+        hold_speculation=not args.no_hold,
         big_steps=args.big_steps,
         py=args.py,
         user_present=not (getattr(args, "headless", None) and not args.say),  # `-p` alone: nobody is there

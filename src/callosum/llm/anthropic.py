@@ -150,7 +150,9 @@ def wire_messages(messages: list[Message], model_ref: str | None = None) -> tupl
 
 def mark_cache(system: list[Block], wire: list[WireMessage]) -> None:
     if system:
-        system[-1]["cache_control"] = CACHE
+        # With several system blocks the first holds what every session shares (the rules, after the tools): marked,
+        # it is read from the cache by other sessions too; the session's own facts are cached with its first message.
+        system[0 if len(system) > 1 else -1]["cache_control"] = CACHE
     ends = {len(wire) - 1}
     # The previous request ended just before the latest assistant reply; marking it again lets this
     # request find that cache entry even when the latest turn added many blocks.

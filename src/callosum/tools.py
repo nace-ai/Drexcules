@@ -95,6 +95,25 @@ SQL = ToolSpec(
     },
 )
 SPECS.append(SQL)
+# For a folder with no documents or tables: no `sql`, and a `read` that says nothing of pages and tabs. Fewer tokens in
+# every session's first request.
+CODE_SPECS = [
+    SPECS[0],
+    ToolSpec(
+        name="read",
+        description="Read a text file, with line numbers; use offset and limit for long files.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "offset": {"type": "integer", "description": "First line, 1-based."},
+                "limit": {"type": "integer", "description": f"Lines to read (default {READ_LINES})."},
+            },
+            "required": ["path"],
+        },
+    ),
+    *SPECS[2:4],
+]
 # Code mode: one program for a whole piece of work, so a System 2 round is not spent on each command.
 PY = ToolSpec(
     name="py",
