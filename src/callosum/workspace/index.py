@@ -1,0 +1,289 @@
+"""The index of a folder's documents, in `<folder>/.callosum_workspace/`, built by a process of its own.
+
+    index.sqlite   every document listed (path, size, mtime, state), and an FTS5 table of passages: one per page,
+                   titled by its path and section, and one by name only for a document not read yet
+    text/<path>.txt  each document's text, page-marked, for grep
+    tables/          workbook tabs staged as CSV (the `sql` tool's views read them)
+    ocr/             OCR boxes by file content, so no page is OCR'd twice
+
+`build` is incremental: a file whose size and mtime are unchanged keeps its entry, removed files leave, the rest are
+read again. It lists every document first (so a search can find one by its name at once), then reads them, the ones
+whose path matches the request first and small ones before big ones, committing each: readers (the scout, `read`,
+`sql`) use whatever is in so far. SQLite's WAL lets them read while it writes. A file the reader crashed on (a native
+OCR fault) is marked so the next build skips it.
+
+Adapted in part from Nace's nace-harness (`intern/locate/index.py`, Apache-2.0): the sampled walk that tells a
+folder of documents from one of code, the incremental build by size and mtime.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import itertools
+import json
+import os
+import re
+import sqlite3
+import sys
+import time
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+from callosum.workspace.extract import DOCUMENTS, INDEXED, Table, extract
+
+HOME = ".callosum_workspace"
+DB = "index.sqlite"
+VERSION = "1"
+SAMPLE_FILES = 2000  # names a folder is judged by: enough to tell documents from code, quick even in a home folder
+MAX_DOCUMENTS = 20_000
+MAX_FILE_BYTES = 200 * 1024 * 1024
+PAGE_MARK = "--- page {n}: {title} ---"
+SKIP_DIRS = frozenset(
+    {"node_modules", "__pycache__", "venv", "site-packages", "dist", "build", "target", "Library", "Applications"}
+)
+_WORD = re.compile(r"[^\W_]+")
+
+
+def walk(root: Path) -> Iterator[tuple[str, os.stat_result]]:
+    """Every file under `root` as (relative path, stat), sorted, without hidden folders and tool caches."""
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in SKIP_DIRS)
+        if "CACHEDIR.TAG" in files and folder != str(root):
+            dirs[:] = []
+            continue
+        for name in sorted(files):
+            if name.startswith("."):
+                continue
+            path = os.path.join(folder, name)
+            with contextlib.suppress(OSError):
+                st = os.stat(path)
+                yield os.path.relpath(path, root).replace(os.sep, "/"), st
+
+
+def sample(root: Path, limit: int = SAMPLE_FILES) -> list[str]:
+    return [rel for rel, _ in itertools.islice(walk(root), limit)]
+
+
+def needs_index(root: Path) -> bool:
+    """Whether the folder holds documents grep cannot read: by the first SAMPLE_FILES names, as nace-harness does."""
+    return any(Path(rel).suffix.lower() in DOCUMENTS for rel in sample(root))
+
+
+def connect(root: Path) -> sqlite3.Connection:
+    home = root / HOME
+    home.mkdir(parents=True, exist_ok=True)
+    (home / ".gitignore").write_text("*\n")  # out of git status, and of ripgrep, like a tool cache
+    con = sqlite3.connect(home / DB, timeout=10)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, size INTEGER, mtime_ns INTEGER, state TEXT,
+            pages INTEGER DEFAULT 0, note TEXT DEFAULT '', tables TEXT DEFAULT '[]', titles TEXT DEFAULT '[]');
+        CREATE VIRTUAL TABLE IF NOT EXISTS passages USING fts5(path UNINDEXED, page UNINDEXED, title, body,
+            tokenize='unicode61 remove_diacritics 2');
+        """
+    )
+    version = con.execute("SELECT value FROM meta WHERE key='version'").fetchone()
+    if version is None or version[0] != VERSION:
+        con.executescript("DELETE FROM files; DELETE FROM passages;")
+        con.execute("INSERT OR REPLACE INTO meta VALUES('version', ?)", (VERSION,))
+        con.commit()
+    return con
+
+
+def _name_words(rel: str) -> str:
+    return " ".join(_WORD.findall(rel))
+
+
+def build(root: Path, first: list[str] | None = None, out=sys.stdout) -> None:
+    """Index the documents under `root`, those whose path holds a word of `first` before the rest."""
+    started = time.monotonic()
+    root = root.resolve()
+    con = connect(root)
+    home = root / HOME
+    listed: dict[str, os.stat_result] = {}
+    for rel, st in walk(root):
+        if Path(rel).suffix.lower() in INDEXED and st.st_size <= MAX_FILE_BYTES:
+            listed[rel] = st
+            if len(listed) >= MAX_DOCUMENTS:
+                break
+    known = {p: (s, m, state) for p, s, m, state in con.execute("SELECT path, size, mtime_ns, state FROM files")}
+    for rel in set(known) - set(listed):
+        _forget(con, home, rel)
+    todo: list[str] = []
+    for rel, st in listed.items():
+        size, mtime, state = known.get(rel, (None, None, None))
+        if (size, mtime) == (st.st_size, st.st_mtime_ns):
+            if state == "started":  # the reader died on it last time: do not die on it again
+                con.execute("UPDATE files SET state='failed', note='the reader crashed on it' WHERE path=?", (rel,))
+            elif state == "listed":
+                todo.append(rel)
+            continue
+        _forget(con, home, rel)
+        con.execute(
+            "INSERT INTO files(path, size, mtime_ns, state) VALUES(?, ?, ?, 'listed')",
+            (rel, st.st_size, st.st_mtime_ns),
+        )
+        con.execute("INSERT INTO passages VALUES(?, 0, ?, '')", (rel, _name_words(rel)))
+        todo.append(rel)
+    con.execute("INSERT OR REPLACE INTO meta VALUES('done', '0')")
+    con.commit()
+    print(f"listed {len(listed)} documents, {len(todo)} to read", file=out, flush=True)
+    words = {w.lower() for w in (first or []) if len(w) >= 3}
+
+    def priority(rel: str) -> tuple[int, int]:
+        hits = sum(1 for w in _WORD.findall(rel.lower()) if any(w.startswith(x) or x.startswith(w) for x in words))
+        return (-hits, listed[rel].st_size)
+
+    todo.sort(key=priority)
+    for n, rel in enumerate(todo, 1):
+        con.execute("UPDATE files SET state='started' WHERE path=?", (rel,))
+        con.commit()
+        try:
+            doc = extract(root / rel, root, home)
+        except Exception as e:  # one unreadable file costs that file
+            con.execute("UPDATE files SET state='failed', note=? WHERE path=?", (f"{type(e).__name__}: {e}"[:300], rel))
+            con.commit()
+            print(f"failed {n}/{len(todo)} {rel}: {type(e).__name__}", file=out, flush=True)
+            continue
+        text = home / "text" / f"{rel}.txt"
+        text.parent.mkdir(parents=True, exist_ok=True)
+        text.write_text(
+            "\n\n".join(
+                f"{PAGE_MARK.format(n=i, title=t)}\n{p}"
+                for i, (p, t) in enumerate(zip(doc.pages, doc.titles, strict=True), 1)
+            )
+        )
+        con.execute("DELETE FROM passages WHERE path=?", (rel,))
+        con.executemany(
+            "INSERT INTO passages VALUES(?, ?, ?, ?)",
+            [
+                (rel, i, f"{_name_words(rel)} {t}", p)
+                for i, (p, t) in enumerate(zip(doc.pages, doc.titles, strict=True), 1)
+            ],
+        )
+        con.execute(
+            "UPDATE files SET state='indexed', pages=?, note=?, tables=?, titles=? WHERE path=?",
+            (len(doc.pages), doc.note, json.dumps([t.to_json() for t in doc.tables]), json.dumps(doc.titles), rel),
+        )
+        con.commit()
+        print(f"read {n}/{len(todo)} {rel} ({doc.note})", file=out, flush=True)
+    con.execute("INSERT OR REPLACE INTO meta VALUES('done', '1')")
+    con.commit()
+    con.close()
+    print(f"done: {len(listed)} documents indexed in {time.monotonic() - started:.1f}s", file=out, flush=True)
+
+
+def _forget(con: sqlite3.Connection, home: Path, rel: str) -> None:
+    con.execute("DELETE FROM files WHERE path=?", (rel,))
+    con.execute("DELETE FROM passages WHERE path=?", (rel,))
+    with contextlib.suppress(OSError):
+        (home / "text" / f"{rel}.txt").unlink()
+
+
+# ------------------------------------------------------------------ reading
+@dataclass
+class Hit:
+    path: str
+    page: int  # 0: the document is known by its name only, not read yet
+    title: str
+    body: str
+    rank: float  # bm25: lower is better
+
+
+class Index:
+    """The reading side: what is indexed so far."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root.resolve()
+        self.path = self.root / HOME / DB
+
+    def exists(self) -> bool:
+        return self.path.exists()
+
+    def _con(self) -> sqlite3.Connection:
+        return sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=5)
+
+    def progress(self) -> tuple[int, int, bool]:
+        """(documents read, documents listed, whether the build finished)."""
+        if not self.exists():
+            return 0, 0, False
+        with contextlib.closing(self._con()) as con:
+            read = con.execute("SELECT count(*) FROM files WHERE state IN ('indexed', 'failed')").fetchone()[0]
+            listed = con.execute("SELECT count(*) FROM files").fetchone()[0]
+            done = con.execute("SELECT value FROM meta WHERE key='done'").fetchone()
+        return read, listed, bool(done and done[0] == "1")
+
+    def entry(self, rel: str) -> dict | None:
+        """The file's entry when it is read and unchanged since."""
+        if not self.exists():
+            return None
+        try:
+            st = (self.root / rel).stat()
+        except OSError:
+            return None
+        with contextlib.closing(self._con()) as con:
+            row = con.execute(
+                "SELECT size, mtime_ns, state, pages, note, tables, titles FROM files WHERE path=?", (rel,)
+            ).fetchone()
+            if row is None or row[2] != "indexed" or (row[0], row[1]) != (st.st_size, st.st_mtime_ns):
+                return None
+            pages = [
+                b for (b,) in con.execute("SELECT body FROM passages WHERE path=? AND page>0 ORDER BY page", (rel,))
+            ]
+        return {
+            "pages": pages,
+            "titles": json.loads(row[6]),
+            "note": row[4],
+            "tables": [Table(**t) for t in json.loads(row[5])],
+        }
+
+    def tables(self) -> list[Table]:
+        if not self.exists():
+            return []
+        with contextlib.closing(self._con()) as con:
+            rows = con.execute("SELECT tables FROM files WHERE state='indexed' AND tables != '[]'").fetchall()
+        return [Table(**t) for (raw,) in rows for t in json.loads(raw)]
+
+    def search(self, words: list[str], limit: int = 80) -> list[Hit]:
+        """Passages holding any of `words` (a word ending in * matches as a prefix), best first by BM25 (title words
+        count double)."""
+        terms = []
+        for w in words:
+            prefix = w.endswith("*")
+            for part in _WORD.findall(w.rstrip("*")):
+                if len(part) >= 2:
+                    terms.append(f'"{part}"' + ("*" if prefix else ""))
+        if not terms or not self.exists():
+            return []
+        query = " OR ".join(dict.fromkeys(terms))
+        with contextlib.closing(self._con()) as con:
+            try:
+                rows = con.execute(
+                    "SELECT path, page, title, body, bm25(passages, 0, 0, 2.0, 1.0) AS r FROM passages "
+                    "WHERE passages MATCH ? ORDER BY r LIMIT ?",
+                    (query, limit),
+                ).fetchall()
+            except sqlite3.OperationalError:
+                return []
+        return [Hit(p, int(n), t, b, r) for p, n, t, b, r in rows]
+
+
+def find_home(path: Path) -> Path | None:
+    """The folder whose index covers `path`: the nearest one up with a `.callosum_workspace`."""
+    for folder in [path, *path.parents]:
+        if (folder / HOME / DB).exists():
+            return folder
+    return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="python -m callosum.workspace", description="index a folder's documents")
+    p.add_argument("folder", type=Path)
+    p.add_argument("--first", nargs="*", default=[], help="words: documents whose path holds one are read first")
+    args = p.parse_args(argv)
+    build(args.folder, args.first)
+    return 0

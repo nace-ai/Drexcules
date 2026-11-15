@@ -434,3 +434,16 @@ async def test_a_step_that_says_what_comes_next_is_not_cut_off(make_runtime):
     runtime.say("fix it")
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert any("echo 3 passed" in str(e.get("summary")) for e in events if e["type"] == "tool_start")
+
+
+async def test_before_system2s_first_step_system1_cannot_end_the_work(make_runtime):
+    """Sure the scout's findings answer it, System 1 says done at once: System 2 still answers with tools allowed, so
+    it can look further when they fall short, in the one round a tools-off answer would have cost."""
+    runtime, provider, _, events = make_runtime(
+        lambda name, state: {"move": {"done": 0.95}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0}),
+        lambda m, c: say("It is 42."),
+    )
+    runtime.say("what is the answer?")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert [choice for _, choice in provider.requests] == ["auto"]
+    assert [e["text"] for e in events if e["type"] == "agent"] == ["It is 42."]

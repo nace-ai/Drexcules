@@ -30,6 +30,10 @@ System 1 also does what it can from facts alone, so System 2 spends no round on 
 - **It ends a change with a receipt.** When the changed files and the checks run after the last edit already show
   what was done, System 1 writes the final message itself (what changed, which checks passed), with no System 2
   round to say so.
+- **It reads your documents too.** In a folder of PDFs, Word files and spreadsheets (no git needed), a background
+  process indexes their text as System 2 starts; System 1 searches what is indexed and judges the best passages
+  within ~1.5 s, so System 2's first step starts on the right page. System 2 reads a document by page or tab and
+  queries every spreadsheet and CSV with `sql`. [Below](#folders-of-documents-and-data).
 - **It tells you where the work stands.** "How is it going?" mid-work gets an answer from the facts (the running
   command and its latest output, what changed so far, the agent's latest note) in ~0.4 s, while the work goes on.
 
@@ -56,6 +60,7 @@ same model, with passes within noise of it.
 ```bash
 git clone git@github.com:nace-ai/callosum.git && cd callosum
 uv tool install --editable .        # puts `callosum` on your PATH
+uv tool install --editable '.[workspace,ocr]'   # or with documents and data: PDFs, Word, workbooks; OCR for scans
 export DREX_API_KEY=...              # System 1: a Nace console key (https://console.nace.ai)
 export ANTHROPIC_API_KEY=...         # System 2 (or OPENAI_API_KEY with -m openai/...)
 ```
@@ -157,6 +162,54 @@ Differences are paired over tasks, with 95% bootstrap intervals.
 - Earlier rounds on the ten tasks used while building it are not counted here: they were tuned on.
 - **Not counted:** System 1's own asks (drex on the Nace console, 10-50 per task).
 
+## Folders of documents and data
+
+With `callosum[workspace]` installed, a folder of PDFs, Word files and spreadsheets gets what code gets
+([design](docs/design.md#folders-of-documents-and-data)):
+- a background index of the folder the request names (else the working directory; never a home folder) in
+  `<folder>/.callosum_workspace/`;
+- System 1's search of it before System 2's first step: it waits at most 1 s for the index and spends at most 1.5 s
+  on System 1 asks;
+- `read` by page or tab, and `sql` over every tab, CSV and Parquet file;
+- a receipt outside git, from the folder's files before and after.
+
+Two suites, each run 3 times per task and loop. Both use a made-up company drive with no git: 104 files, including
+leases and contracts in Word, board minutes and a handbook as PDFs, a scanned memo, a budget workbook, payroll
+Parquet, card transactions as CSV, and invoices. Both also ask where code is, over a copy of `nace-harness`.
+Numbers come from frozen builds; differences are paired over tasks, with 95% bootstrap intervals.
+
+| suite | System 2 | Callosum | classic | wall time | System 2 cost |
+|---|---|---|---|---|---|
+| first: 13 document tasks + nace-harness's 15 workspace questions (build `6bb46c4`) | Haiku 5.5 | 75/84, 541 s, $0.112 | 79/84, 754 s, $0.181 | −28% (−37 to −18) | −38% (−47 to −27) |
+| | DeepSeek V4.1 Flash | 79/84, 821 s, $0.477 | 83/84, 1400 s, $1.429 | −41% (−54 to −27) | −67% (−77 to −54) |
+| fresh: 14 document + 8 code-location tasks, written after the fix (build `b83bfc7`) | Haiku 5.5 | **66/66, 442 s, $0.085** | 66/66, 604 s, $0.141 | **−27% (−39 to −11)** | **−40% (−48 to −28)** |
+| | DeepSeek V4.1 Flash | **66/66, 523 s, $0.315** | 66/66, 1121 s, $1.034 | **−53% (−63 to −43)** | **−70% (−80 to −57)** |
+
+- **The first suite found a bug.** Every Callosum miss was System 1 choosing `done` before System 2's first step:
+  System 2 then had to answer from the scout's passages with its tools off, and wrote "I'll query the table" as its
+  answer. Since `b83bfc7`, `done` is not offered before the first step.
+- **The fix was judged on the fresh suite**, written before any build ran on it.
+  - The build without the fix missed 9 of 66 runs with Haiku and 5 with DeepSeek: 12 by `done` at the first move,
+    and 2 where System 1 ended a DeepSeek spreadsheet edit before the edit was made.
+  - The fixed build passed all 66 with both models.
+  - The fix costs Haiku some speed: 13% more time than the build without it (−0.4% to +31%).
+- **Where it helps most:** answers inside documents or tables, not in a file name.
+  - DeepSeek on parental leave, the year's largest transaction, Q2 legal spend and a team's payroll took
+    0.23–0.28× classic's time.
+  - With Haiku, 6 of the 8 code-location questions took a single System 2 round, where classic took 3–7. System
+    1's passages held the answer. Those 6 took 0.31–0.96× classic's time.
+- **Where it does not help:** questions that classic answers in about 5 s with one `ls` or `pdftotext`.
+  - There, the document search's 1.5–2 s before System 2 starts is the whole difference.
+  - Haiku was slower than classic on 5 of the 22 tasks (1.16–1.39×).
+- **Spreadsheet edits stay slow in both loops.** `sql` reads workbooks but cannot write them. Where the machine's
+  Python has no spreadsheet library, System 2 unzips the workbook and edits its XML.
+- **Not counted:** System 1's own asks, about 6–7 per run.
+- **Code tasks did not get worse.** The [everyday tasks](#everyday-tasks) on build `b83bfc7` pass 42/42 with both
+  models. Compared with build `d5df205`, Callosum's time changed by −4% with Haiku (−10% to +1%) and −14% with DeepSeek
+  (−28% to +4%).
+- **Tried and not built:** Spotlight (`mdfind`) to find "somewhere on this machine". It answers in 0.7–2.1 s, but
+  the right folder was 1 of 342 results for "Harbor Street lease".
+
 ## Limits
 
 - Tested on macOS with Claude (Anthropic) and DeepSeek V4.1 Flash (Fireworks); the OpenAI providers are wired but
@@ -165,6 +218,8 @@ Differences are paired over tasks, with 95% bootstrap intervals.
 - The guard is a check, not a sandbox. Commands that only read, test or build in the project run directly;
   everything else is judged by System 1 and held only when it is ≥ 0.7 sure the call is risky.
 - The SWE-bench sample is 12 tasks × 2 runs a model: a difference of one or two passes is within noise.
+- Indexing writes `.callosum_workspace/` into the folder (ignored by git and by the receipt). PyMuPDF, in
+  `callosum[workspace]`, is AGPL.
 
 ## Credits
 

@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 SYSTEM = """\
-You are a coding agent working in {cwd} on {os}. Today is {date}.
+You are an agent working in {cwd} on {os}, on code, documents and data. Today is {date}.
 
 You work inside Callosum, a harness with two minds. You are System 2: you read, reason, write code and call \
 tools. A fast decision model, System 1, runs the loop around you. It decides what kind of step comes next and \
@@ -39,7 +39,7 @@ and check it (run it, test it) before you call it done. Paths are relative to {c
 {instructions}"""
 
 CLASSIC = """\
-You are a coding agent working in {cwd} on {os}. Today is {date}.
+You are an agent working in {cwd} on {os}, on code, documents and data. Today is {date}.
 
 Use the tools to do what the user asks. Commands time out after 120 seconds; run long-lived processes such as \
 servers in the background (with `&`, output redirected to a file). When the work is done, answer the user \

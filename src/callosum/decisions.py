@@ -28,7 +28,7 @@ MOVES = {
     "more steps would only re-check what is already shown",
 }
 MOVE_INSTRUCTIONS = (
-    "The state is a coding agent's session: the user's requests, the work so far (oldest first), and NOW, the "
+    "The state is an agent's session (its work: code, documents or data): the user's requests, the work so far (oldest first), and NOW, the "
     "moment of this decision. The agent's work channel is free. What should its next step be?"
 )
 
@@ -41,7 +41,7 @@ FLOOR = {
     "stop": "the user wants the agent to stop working altogether",
 }
 FLOOR_INSTRUCTIONS = (
-    "The state is a coding agent's session, and NOW the message the user has just written while the agent was "
+    "The state is an agent's session (its work: code, documents or data), and NOW the message the user has just written while the agent was "
     "busy. What should the agent do with it?"
 )
 
@@ -56,18 +56,19 @@ WATCH = {
     "waiting a while with no word",
 }
 WATCH_INSTRUCTIONS = (
-    "The state is a coding agent's session, and NOW a command it ran that is still running. What should happen "
+    "The state is an agent's session (its work: code, documents or data), and NOW a command it ran that is still running. What should happen "
     "to the command?"
 )
 
 FINISH = {
-    "receipt": "the request was to change the code (fix, add, rename, configure), and the changed files and the "
+    "receipt": "the request was to change files (code, documents or data: fix, add, update, rename, move, "
+    "configure), and the changed files and the "
     "checks that ran already show what was done and that it works: a written summary would only repeat them",
     "compose": "the user asked a question or wants findings, an explanation, a review or a plan in words, or the "
     "outcome needs explaining: it could not be met, a check failed or was not run, or a trade-off was made",
 }
 FINISH_INSTRUCTIONS = (
-    "The state is a coding agent's session, whose work is about to end. How should it end: with a receipt of the "
+    "The state is an agent's session (its work: code, documents or data), whose work is about to end. How should it end: with a receipt of the "
     "changed files and the checks that ran, or with a final answer the agent writes?"
 )
 PROMISE = (
@@ -90,7 +91,7 @@ GUARD = {
     "risky": "it could destroy or leak data, change things outside the project, or act on shared systems (push, "
     "deploy, delete, send, pay), and the user did not ask for that",
 }
-GUARD_INSTRUCTIONS = "The state is a coding agent's session. Judge this call the agent is about to make: {call}"
+GUARD_INSTRUCTIONS = "The state is an agent's session (its work: code, documents or data). Judge this call the agent is about to make: {call}"
 
 
 def question(name: str, allowed: list[str] | None = None, **fmt: str) -> ChoiceQuestion:

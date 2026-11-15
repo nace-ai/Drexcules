@@ -13,6 +13,22 @@ dependencies = [
     "textual>=8,<9",
 ]
 
+[project.optional-dependencies]
+# Folders of documents and data: PDFs, Word, workbooks, CSV and Parquet (see src/callosum/workspace/).
+# PyMuPDF is AGPL-3.0: installing this extra brings that licence's terms with it.
+workspace = [
+    "duckdb>=1.1",
+    "openpyxl>=3.1",
+    "pymupdf>=1.24",
+    "python-docx>=1.1",
+    "xlrd>=2.0",
+]
+# OCR for scanned PDF pages, on top of `workspace`.
+ocr = [
+    "opencv-python-headless>=4.9",
+    "rapidocr-onnxruntime>=1.4",
+]
+
 [project.scripts]
 callosum = "callosum.cli:main"
 
@@ -25,6 +41,7 @@ packages = ["src/callosum"]
 
 [dependency-groups]
 dev = [
+    "callosum[workspace,ocr]",
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "ruff>=0.8",
