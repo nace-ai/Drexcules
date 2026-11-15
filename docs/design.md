@@ -147,6 +147,39 @@ suffice, System 1 does the work itself and System 2 is not asked:
   run it now"), System 1 says so and System 2 carries on, instead of the work waiting for an answer no one needs to
   give.
 
+## Forgetting
+
+A long run's context is mostly what System 2 thought, not what it saw. In the Terminal-Bench runs that reached
+230-460k prompt tokens (14 Nov 2026), 60-65% of the prompt was System 2's own earlier reasoning, replayed with every
+request (Anthropic's thinking blocks, DeepSeek's reasoning), 10-12% the arguments of its calls and 8-22% tool output.
+A long prompt costs twice. Haiku's price is five times higher above 100k tokens. And DeepSeek's first token came
+1.1 s after the request under 50k tokens of prompt, 5 s at 100-200k and 13 s above 300k: an hour-long run spent 45%
+of its time waiting for first tokens.
+
+A classic agent keeps everything until the context is full, then has the model summarise its own history: a long
+generation, after which the thread starts over from a paraphrase. Callosum generates nothing (`forget.py`). Once a
+request's prompt passes 80k tokens (`--forget-above`; 0: never), between two steps:
+
+- **System 2's reasoning from before its latest six steps is no longer replayed.** What it concluded is in its words,
+  its calls and their results, which stay. Anthropic, DeepSeek on Fireworks and OpenAI's Responses API all take a
+  tool loop whose earlier steps carry no reasoning (checked 15 Nov 2026), as they do after a user's turn.
+- **System 1 judges every earlier tool output** of 1,500 characters or more, eight to a state, all states at once
+  (~0.5 s): does the agent still need it (inputs, a specification, figures or code that the work still to do must
+  match), or did later steps replace it, did it only confirm something, did it lead nowhere? Each card also says
+  what later steps did to the same file or command. An output System 1 is at least 0.8 sure is spent is replaced by
+  one line and its last lines, and System 2 can make the call again; an output it is unsure of, or gave no answer
+  for, stays. The bar is higher than a move's 0.5: an output wrongly put away costs a step to get back, or a figure
+  remembered wrong, and one wrongly kept costs a few hundred tokens a request. On a recorded run of a finance task,
+  System 1 kept the task's input files (0.97 needed) and the sections of the regulation the code implements
+  (0.5-0.79) and put away the failed attempts to scrape that regulation (0.01-0.14).
+- The harness's notes inside a result (a message the user wrote mid-work, a background job's end) are never put away,
+  nor are the outputs of the latest six steps.
+
+Everything else stays word for word, the thread stays valid for its provider, and the prompt cache is rebuilt once,
+from the first change. The next forgetting is due only when the prompt has grown by half that size again, so the
+cache is rebuilt rarely. The classic loop never forgets. What does not shrink: the arguments of System 2's calls
+(a script rewritten ten times is in the thread ten times), so a very long run's prompt still grows, more slowly.
+
 ## Folders of documents and data
 
 The same three takeovers work on a folder of PDFs, Word files and spreadsheets, where grep is blind and each read is
@@ -231,6 +264,7 @@ src/callosum/
   system2.py        one streaming generation with a given tool_choice
   system1/          the console client (protocol models copied from intern) with timeout, retry, usage
   tools.py          bash/read/write/edit as killable, detachable jobs
+  forget.py         past a prompt size: old reasoning is not replayed, System 1 judges which old outputs are spent
   llm/              provider layer copied from intern (Anthropic, OpenAI-compatible, OpenAI Responses), prices
   cli.py            headless (`-p`, `--json`, `--say`) and the TUI
   tui/              Textual app: conversation, System 2's work, System 1's decisions
