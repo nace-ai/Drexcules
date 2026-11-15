@@ -54,6 +54,9 @@ Screen {
     border-left: thick #f5a524;
     background: #12141a;
 }
+.bubble.system1 {
+    border-left: thick #a78bfa;
+}
 .step {
     margin: 1 0 0 0;
 }

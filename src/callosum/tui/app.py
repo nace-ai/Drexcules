@@ -30,6 +30,9 @@ MUTED = "#6b7280"
 OK = "#34d399"
 BAD = "#f87171"
 OPTION_COLORS = {
+    "receipt": "#34d399",
+    "compose": "#60a5fa",
+    "as_expected": "#34d399",
     "answer": "#a78bfa",
     "act": "#60a5fa",
     "speak": "#34d399",
@@ -50,6 +53,8 @@ OPTION_COLORS = {
     "hold": "#f87171",
 }
 KIND_LABEL = {
+    "receipt": "done (System 1's receipt)",
+    "status": "status (System 1)",
     "answer": "answer",
     "act": "act",
     "auto": "your call",
@@ -92,7 +97,8 @@ class Bubble(Static):
     """One message in the conversation; agent messages stream in as System 2 writes them."""
 
     def __init__(self, who: str, kind: str, text: str = "") -> None:
-        super().__init__(classes=f"bubble {who}")
+        by_system1 = kind in ("receipt", "status")  # System 1 wrote it, not System 2
+        super().__init__(classes=f"bubble {who}" + (" system1" if by_system1 else ""))
         self.who, self.kind, self.body = who, kind, text
         self.redraw()
 
@@ -100,7 +106,7 @@ class Bubble(Static):
         if self.who == "user":
             head = Text("you", style=f"bold {USER_COLOR}")
         else:
-            head = Text("callosum", style=f"bold {S2_COLOR}")
+            head = Text("callosum", style=f"bold {S1_COLOR if self.kind in ('receipt', 'status') else S2_COLOR}")
             head.append(
                 f" · {KIND_LABEL.get(self.kind, self.kind)}", style=color(self.kind) if self.kind != "error" else BAD
             )
@@ -204,7 +210,35 @@ class DecisionView(Static):
             t.append("  ↺ unsure: fallback", style=MUTED)
         if e["latency_ms"]:
             t.append(f"  {e['latency_ms']:.0f}ms", style=MUTED)
+        extra = e.get("extra") or {}
+        if e["action"] == "done" and isinstance(finish := extra.get("finish"), dict) and finish:
+            best = max(finish, key=lambda k: finish[k])
+            t.append(f"  → {best} {finish[best]:.2f}", style=color(best))
+        status = extra.get("status")
+        if e["action"] in ("reply", "speak") and isinstance(status, float):
+            t.append(f"  · status says it {status:.2f}", style=S1_COLOR)  # System 1 answers itself when sure
         t.append(f"\n      {' '.join(e['moment'].split())[:100]}", style="#4b5563")
+        self.update(t)
+
+
+class ScoutView(Static):
+    """System 1 read the code before System 2's first step: what it judged, and what it showed System 2."""
+
+    def __init__(self, e: dict, at: float) -> None:
+        super().__init__(classes="decision")
+        t = Text()
+        t.append(f"{clock(at)} ", style=MUTED)
+        t.append("read  ", style=f"bold {S1_COLOR}")
+        if e.get("error") or not e["shown"]:
+            t.append(e.get("error") or "nothing in the code looked involved", style=MUTED)
+        else:
+            t.append(f"judged {e['judged']} parts of {e['files']} files in {e['seconds']:.1f}s", style="#9ca3af")
+            for c in e["shown"]:
+                t.append(
+                    f"\n      {c['p']:.2f} ", style=f"bold {OPTION_COLORS['as_expected'] if c['p'] >= 0.5 else MUTED}"
+                )
+                t.append(f"{c['path']}:{c['start']}-{c['end']} ", style="#9ca3af")
+                t.append(c["name"][:60], style=MUTED)
         self.update(t)
 
 
@@ -355,6 +389,8 @@ class CallosumApp(App):
             self.mount_in("#conversation", Bubble("user", "user", e["text"]))
         elif t == "decision":
             self.mount_in("#decisions", DecisionView(e, self.at()))
+        elif t == "scout":
+            self.mount_in("#decisions", ScoutView(e, self.at()))
         elif t == "s2_start":
             if e["kind"] in ("act", "auto"):
                 view = StepView(e["kind"], self.at())
@@ -396,7 +432,11 @@ class CallosumApp(App):
                 bubble.body += " *(cancelled)*"
                 bubble.redraw()
         elif t == "agent":
-            if e["kind"] in ("act", "auto", "error"):  # a work step that only wrote: its answer to the user
+            if e.get("receipt"):  # System 1 ended the work itself: no System 2 stream carried it
+                self.mount_in("#conversation", Bubble("agent", "receipt", e["text"]))
+            elif e.get("status"):  # System 1 told the user where the work stands: no System 2 stream either
+                self.mount_in("#conversation", Bubble("agent", "status", e["text"]))
+            elif e["kind"] in ("act", "auto", "error"):  # a work step that only wrote: its answer to the user
                 kind = "error" if e["kind"] == "error" else "answer"
                 self.mount_in("#conversation", Bubble("agent", kind, e["text"]))
         elif t == "tool_start":

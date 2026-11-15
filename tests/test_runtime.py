@@ -5,8 +5,11 @@ from __future__ import annotations
 
 import asyncio
 import re
+import subprocess
 import time
 
+from callosum.ids import new_id
+from callosum.llm.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from conftest import bash, check_thread, cue, say
 
 
@@ -104,6 +107,99 @@ async def test_reply_on_the_side_while_a_command_runs(make_runtime):
     final = provider.requests[-1][0]
     check_thread(final)
     assert "answered them on the side" in cue(final)
+
+
+async def test_system1_answers_how_it_is_going_itself(make_runtime):
+    """A question about progress gets System 1's status at once: no System 2 generation, the work goes on."""
+
+    def script(messages, choice):
+        if "[callosum · done]" in cue(messages):
+            return say("Finished.")
+        return bash("sleep 1.5")
+
+    def rule(name, state):
+        if name == "move":
+            return {"done": 0.9} if "#1 ended" in state or "sleep 1.5` ended" in state else {"act": 0.9}
+        return {"floor": {"reply": 0.9}, "status": {"yes": 0.9}, "watch": {"wait": 1.0}}.get(name, {"routine": 1.0})
+
+    runtime, provider, _, events = make_runtime(rule, script, first_watch_s=60)
+    runtime.say("run it")
+    await asyncio.sleep(0.4)
+    runtime.say("how is it going?")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    status = next(e for e in events if e["type"] == "agent")
+    assert status.get("status") and "Running `sleep 1.5`" in status["text"]
+    order = [e["type"] for e in events if e["type"] in ("agent", "tool_done")]
+    assert order[0] == "agent"  # answered before the command ended
+    assert not any("[callosum · reply]" in cue(m) for m, _ in provider.requests)
+    assert "System 1 showed them" in cue(provider.requests[-1][0])
+
+
+async def test_system1_tells_a_waiting_user_what_takes_long(make_runtime):
+    def script(messages, choice):
+        if "[callosum · done]" in cue(messages):
+            return say("Finished.")
+        return bash("sleep 1")
+
+    def rule(name, state):
+        if name == "move":
+            return {"done": 0.9} if "#1 ended" in state or "sleep 1` ended" in state else {"act": 0.9}
+        return {"watch": {"update": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, provider, _, events = make_runtime(rule, script, first_watch_s=0.3)
+    runtime.say("run it")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    updates = [e for e in events if e["type"] == "agent" and e["kind"] == "update"]
+    assert len(updates) == 1 and updates[0].get("status") and "sleep 1" in updates[0]["text"]
+    assert len(provider.requests) == 2  # the step and the final answer: no generation for the update
+
+
+async def test_system1_keeps_the_user_posted_without_stopping_the_work(make_runtime):
+    """When the user should hear where things stand and the facts say it, System 1 tells them; System 2 is not
+    stopped for a progress message."""
+
+    def script(messages, choice):
+        if "[callosum · done]" in cue(messages):
+            return say("Finished.")
+        ran = sum(isinstance(m, ToolResultMessage) for m in messages)
+        return bash(f"echo step{ran}")
+
+    def rule(name, state):
+        if name == "move":
+            return (
+                {"done": 0.9}
+                if "step2" in state
+                else {"speak": 0.9}
+                if "step0" in state and "step1" not in state
+                else {"act": 0.9}
+            )
+        return {"status": {"yes": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, provider, _, events = make_runtime(rule, script, user_present=True)
+    runtime.say("do the three steps")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    told = [e for e in events if e["type"] == "agent"]
+    assert [e["kind"] for e in told] == ["speak", "done"] and told[0].get("status")
+    assert "echo step0" in told[0]["text"] or "step 1" in told[0]["text"]
+    assert not any("[callosum · speak]" in cue(m) for m, _ in provider.requests)
+
+
+async def test_an_empty_answer_does_not_end_the_work(make_runtime):
+    """System 2 asked for its final answer may write nothing (its tool calls dropped): it then carries on, with its
+    tools, instead of the user getting an empty answer."""
+
+    def script(messages, choice):
+        if choice == "none":
+            return say("")
+        return say("The function is db_for_read in django/db/utils.py.")
+
+    runtime, provider, _, events = make_runtime(lambda name, state: {"move": {"done": 0.9}}.get(name, {}), script)
+    runtime.say("which function picks the read database?")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    answers = [e["text"] for e in events if e["type"] == "agent"]
+    assert answers == ["The function is db_for_read in django/db/utils.py."]
+    assert [c for _, c in provider.requests][-1] == "auto"
+    check_thread(provider.requests[-1][0])
 
 
 async def test_watch_moves_a_server_to_the_background(make_runtime):
@@ -260,3 +356,81 @@ async def test_with_nobody_there_system1_is_not_offered_ask_or_speak(make_runtim
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert offered and all(not ({"speak", "ask"} & o) for o in offered)
     assert [e["kind"] for e in events if e["type"] == "agent"] in (["auto"], ["done"])
+
+
+async def test_a_note_for_carrying_on_rides_in_the_latest_tool_result(make_runtime):
+    """What the user adds mid-work reaches System 2 inside the latest tool result, not as a new user turn (which
+    would make the provider drop the turn's reasoning, and its cache from there on)."""
+
+    def script(messages, choice):
+        if choice == "none":
+            return say("Done.")
+        ran = any(isinstance(m, ToolResultMessage) for m in messages)
+        return bash("echo checked") if ran else bash("sleep 0.6")
+
+    def rule(name, state):
+        if name == "floor":
+            return {"fold": 0.9}
+        return {"move": {"done": 0.9} if "checked" in state else {"act": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, provider, _, _ = make_runtime(rule, script)
+    runtime.say("run the slow thing")
+    await asyncio.sleep(0.3)
+    runtime.say("also use the -v flag")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    messages, choice = next((m, c) for m, c in provider.requests if "-v flag" in str(m))
+    assert choice == "auto"
+    assert isinstance(messages[-1], ToolResultMessage) and "-v flag" in messages[-1].result.content
+    assert sum(isinstance(m, UserMessage) for m in messages) == 1  # the user's first request only
+    check_thread(messages)
+
+
+async def test_system1_ends_a_change_with_a_receipt_and_no_system2_round(make_runtime, tmp_path):
+    (tmp_path / "calc.py").write_text("def add(a, b):\n    return a - b\n")
+    git = "git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm calc"
+    subprocess.run(git, shell=True, cwd=tmp_path, check=True)  # noqa: ASYNC221 - setup, before the loop runs
+    steps = iter(
+        [
+            AssistantMessage(
+                text="",
+                tool_calls=[
+                    ToolCall(
+                        id=new_id(),
+                        name="edit",
+                        arguments={"path": "calc.py", "old_text": "a - b", "new_text": "a + b"},
+                    )
+                ],
+            ),
+            bash("python3 -c 'from calc import add; assert add(2, 3) == 5; print(\"1 passed\")'"),
+        ]
+    )
+
+    def rule(name, state):
+        checked = "1 passed" in state
+        return {"move": {"done": 0.9} if checked else {"act": 0.9}, "finish": {"receipt": 0.9}}.get(
+            name, {"routine": 1.0}
+        )
+
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("add() subtracts; fix it")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert all(choice != "none" for _, choice in provider.requests)  # System 2 was not asked for a summary
+    final = [e for e in events if e["type"] == "agent"][-1]
+    assert final["kind"] == "done" and "`calc.py` (M +1 -1)" in final["text"] and "1 passed" in final["text"]
+    assert "pycache" not in final["text"]
+
+
+async def test_a_step_that_says_what_comes_next_is_not_cut_off(make_runtime):
+    """System 1 finds the work done, but System 2's step said it would run the tests: it gets to."""
+    steps = iter([bash("echo fixed", "Fixed. Now let me run the tests."), bash("echo 3 passed"), say("All good.")])
+
+    def rule(name, state):
+        if name == "promise":
+            return {"yes": 0.9 if "let me run the tests" in state.split("NOW")[-1] else 0.05}
+        move = {"done": 0.9} if "echo fixed" in state else {"act": 0.9}
+        return {"move": move, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("fix it")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert any("echo 3 passed" in str(e.get("summary")) for e in events if e["type"] == "tool_start")

@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
+import subprocess
 import time
 import traceback
 from collections.abc import Callable
@@ -24,16 +26,20 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from callosum import prompts
-from callosum.decisions import FLOOR, WATCH, Decision, question, threshold_choice
+from callosum.decisions import FLOOR, PROMISE, SPEAK_STATUS, STATUS, WATCH, Decision, question, threshold_choice
 from callosum.guard import plainly_safe
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, Message, SystemMessage, ToolResult, ToolResultMessage, UserMessage
+from callosum.scout import scout
 from callosum.state import Timeline, ago
 from callosum.system1.client import System1
+from callosum.system1.protocol import ChoiceAnswer, NoulAnswer, NoulQuestion, Question
 from callosum.system2 import System2
 from callosum.tools import READ_ONLY, SPECS, Job, Toolbox, summary
 
 # A bash command that only looks: no redirection, no chaining, no substitution, and a reading program first.
+# Files a run leaves behind that no one means as a change: caches and build output, when no .gitignore hides them.
+JUNK = re.compile(r"(^|/)(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|node_modules|\.DS_Store)(/|$)|\.py[co]$")
 QUIET_S = 1.5  # a command that printed and then went this long without output gets an early watch
 
 
@@ -49,10 +55,36 @@ class Settings:
     max_watch_s: float = 60.0
     speculate: bool = True  # start System 2's act while System 1 decides; keep it if System 1 says act
     classic_timeout_s: float = 120.0  # the classic loop's fixed command timeout (Claude Code's default)
+    scout: bool = True  # System 1 reads the code for a new request before System 2's first step
+    scout_timeout_s: float = 12.0
 
     @property
     def classic(self) -> bool:
         return self.threshold > 1
+
+
+def _plain(answer: object) -> object:
+    """An answer as the journal keeps it: a noul's probability, a choice's probabilities."""
+    if isinstance(answer, NoulAnswer):
+        return answer.noul
+    if isinstance(answer, ChoiceAnswer):
+        return dict(answer.probabilities) or {answer.choice: 1.0}
+    return None
+
+
+def _command(job: Job) -> str:
+    return re.sub(r"^cd \S+ && ", "", summary(job.call))  # the agent's habit of cd-ing to the project first
+
+
+def with_note(messages: list[Message], note: str) -> list[Message]:
+    """`messages` with System 1's cue or notes at the end: inside the latest tool result when the thread ends on one,
+    as Claude Code puts its reminders, so System 2 stays in its tool loop. A new user turn would make Anthropic and
+    DeepSeek drop the reasoning of the turn so far, and with it the provider's prompt cache from that point on."""
+    last = messages[-1] if messages else None
+    if isinstance(last, ToolResultMessage):
+        r = last.result
+        return [*messages[:-1], ToolResultMessage(result=r.model_copy(update={"content": f"{r.content}\n\n{note}"}))]
+    return [*messages, UserMessage(content=note)]
 
 
 @dataclass
@@ -111,6 +143,7 @@ class Runtime:
             SystemMessage(content=prompts.system_prompt(cwd, classic=self.baseline, thinking=s2.thinking))
         ]
         self.inbox: list[str] = []
+        self.changes_before: dict[str, str] = {}
         self.unseen = 0  # messages the user wrote mid-work that are in the inbox, not yet sent to System 2
         self.timeline = Timeline()
         self.toolbox = Toolbox(cwd, on_output=self._on_output)
@@ -236,12 +269,20 @@ class Runtime:
 
     # ------------------------------------------------------------------ System 1
     async def _decide(
-        self, name: str, allowed: list[str], fallback: str, now: str, moment: str, subject: str | None = None
+        self,
+        name: str,
+        allowed: list[str],
+        fallback: str,
+        now: str,
+        moment: str,
+        subject: str | None = None,
+        extra: dict[str, Question] | None = None,
     ) -> Decision:
+        """One decision, and any `extra` questions asked along in the same request (no added latency)."""
         if self.settings.classic:
             decision = Decision(name, moment, fallback, fallback=True, subject=subject)
         else:
-            asked = await self.s1.ask(self.timeline.render(now), {name: question(name, allowed)})
+            asked = await self.s1.ask(self.timeline.render(now), {name: question(name, allowed), **(extra or {})})
             choice, probs = threshold_choice(asked.answers.get(name), self.settings.threshold)
             if choice is not None and choice not in allowed:
                 choice = None
@@ -255,6 +296,7 @@ class Runtime:
                 latency_ms=round(asked.latency_ms),
                 error=asked.error,
                 subject=subject,
+                extra={k: _plain(asked.answers.get(k)) for k in extra or {}},
             )
         self.decisions.append(decision)
         self.emit(decision.event())
@@ -274,6 +316,92 @@ class Runtime:
             for j in running
         )
 
+    def _latest_text(self) -> str:
+        last = next((m for m in reversed(self.thread) if isinstance(m, AssistantMessage)), None)
+        return last.text.strip() if last is not None else ""
+
+    def _changes(self) -> dict[str, str]:
+        """The project's uncommitted changes, by path: `git status` and `git diff --numstat` lines (empty off git)."""
+        out: dict[str, str] = {}
+        for argv in (["git", "status", "--porcelain", "-uall"], ["git", "diff", "HEAD", "--numstat"]):
+            try:
+                run = subprocess.run(argv, cwd=self.cwd, capture_output=True, text=True, timeout=5)
+            except (OSError, subprocess.TimeoutExpired):
+                return {}
+            if run.returncode != 0:
+                return {}
+            for line in run.stdout.splitlines():
+                if JUNK.search(line):
+                    continue
+                if argv[1] == "status":
+                    out[line[3:]] = line[:2].strip()
+                elif len(bits := line.split("\t")) == 3:
+                    out[bits[2]] = f"{out.get(bits[2], 'M')} +{bits[0]} -{bits[1]}"
+        return out
+
+    async def _changed(self) -> dict[str, str]:
+        """What this request changed: by git, or (off git) the files the agent wrote or edited."""
+        now = await asyncio.to_thread(self._changes)  # git status takes ~0.3 s on a large tree: not on the loop
+        if not now:
+            mine = [j for j in self.jobs.values() if j.started >= self.request_at and j.result is not None]
+            return {str(j.call.arguments.get("path")): "edited" for j in mine if j.call.name in ("edit", "write")}
+        return {p: v for p, v in now.items() if self.changes_before.get(p) != v}
+
+    async def _receipt(self) -> str:
+        """System 1's end of the work, from facts only: what changed in this request and the checks run since."""
+        changed = await self._changed()
+        mine = [j for j in self.jobs.values() if j.started >= self.request_at and j.result is not None]
+        if not changed:
+            return ""
+        last_edit = max((j.number for j in mine if j.call.name in ("edit", "write")), default=0)
+        checks = [j for j in sorted(mine, key=lambda j: j.number) if j.call.name == "bash" and j.number > last_edit]
+        lines = ["Done. Changed: " + ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:12]) + "."]
+        if checks:
+            lines.append("\nChecks after the last change:")
+            for j in checks[-3:]:
+                assert j.result is not None
+                tail = next((x.strip() for x in reversed(j.result.content.splitlines()) if x.strip()), "")
+                mark = "✓" if j.result.status == "ok" else "✗"
+                lines.append(f"- {mark} `{_command(j)[:120]}` → {tail[:160]}")
+        if text := self._latest_text():
+            lines.append(f"\nThe agent's last note: {text[:400]}")
+        lines.append(
+            "\n(System 1 wrote this receipt from the changes and the checks; ask for details if you want them.)"
+        )
+        return "\n".join(lines)
+
+    async def _status(self) -> str:
+        """System 1's word on the work in flight, from facts only (no System 2 round): what runs, what changed so
+        far, the agent's latest note."""
+        lines = [f"Working on it: step {self.steps}, {ago(time.monotonic() - self.request_at)} since your request."]
+        running = [j for j in self.batch if j.status == "running" and j.attached]
+        for j in running:
+            out = next((x.strip() for x in reversed(j.tail(2000).splitlines()) if x.strip()), "")
+            seen = f"latest output: `{out[:160]}`" if out else "no output yet"
+            lines.append(f"- Running `{_command(j)[:120]}` ({ago(j.elapsed)}), {seen}.")
+        if not running and self.gen is not None:
+            lines.append("- The agent is writing its next step.")
+        lines += [
+            f"- In the background: `{_command(j)[:120]}` ({ago(j.elapsed)})."
+            for j in self.jobs.values()
+            if j.status == "running" and not j.attached
+        ]
+        if changed := await self._changed():
+            lines.append("- Changed so far: " + ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:8]) + ".")
+        if text := self._latest_text():
+            lines.append(f"\nThe agent's latest note: {text[:300]}")
+        lines.append("\n(System 1 wrote this from what it sees; ask again for the agent's own words.)")
+        return "\n".join(lines)
+
+    def _show_status(self, status: str, kind: str, text: str | None = None) -> None:
+        """System 1 tells the user where the work stands itself: no System 2 generation, no wait for one."""
+        self.counts["status"] = self.counts.get("status", 0) + 1
+        self.emit({"type": "agent", "kind": kind, "text": status, "status": True})
+        self.timeline.add("say", status, "System 1's status")
+        self.last_said = time.monotonic()
+        if text:
+            self.inbox.append(prompts.STATUS_NOTE.format(text=text, context=self._context()))
+
     def _latest_output(self) -> str:
         for m in reversed(self.thread):
             if isinstance(m, AssistantMessage):
@@ -286,12 +414,18 @@ class Runtime:
     async def _on_user(self, text: str) -> None:
         self.emit({"type": "user", "text": text})
         if self.phase in ("idle", "asking"):
-            if self.phase == "idle":
+            new = self.phase == "idle"  # a new request, not the answer to the agent's question
+            before = asyncio.ensure_future(asyncio.to_thread(self._changes)) if new and not self.baseline else None
+            if new:
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
             self.idle.clear()
+            if new and self.settings.scout and not self.baseline:
+                await self._scout(text)
+            if before is not None:  # read alongside the scout; System 2 has changed nothing yet
+                self.changes_before = await before  # what System 1's receipt will not count as this request's
             await self._step("the user has just written")
             return
         if not self.busy:  # between steps, waiting on background jobs
@@ -306,14 +440,22 @@ class Runtime:
         if running:
             doing = "was running " + ", ".join(f"`{summary(j.call)[:120]}` ({ago(j.elapsed)})" for j in running)
         now = f'While the agent {doing}, the user wrote: "{text}"\n{self._heard()}'
-        decision = await self._decide("floor", list(FLOOR), "fold", now, moment=f'user: "{text[:60]}"')
+        status = await self._status()
+        extra: dict[str, Question] = {"status": NoulQuestion(instructions=STATUS.format(status=status))}
+        decision = await self._decide("floor", list(FLOOR), "fold", now, moment=f'user: "{text[:60]}"', extra=extra)
         self.timeline.add("user", text, f"written while the agent worked; taken as {decision.action}")
         match decision.action:
             case "fold":
                 self.inbox.append(prompts.FOLD_NOTE.format(text=text))
                 self.unseen += 1
             case "reply":
-                self._launch_side("reply", text)
+                enough = decision.extra.get("status")
+                if isinstance(enough, float) and enough >= self.settings.threshold:
+                    self._show_status(
+                        status, "reply", text
+                    )  # "how is it going?": System 1 knows, System 2 need not stop
+                else:
+                    self._launch_side("reply", text)
             case "steer":
                 self.inbox.append(prompts.STEER_NOTE.format(text=text))
                 await self._halt("the user changed course")
@@ -323,6 +465,38 @@ class Runtime:
                 self.inbox.append(prompts.STOP_NOTE.format(text=text))
                 await self._halt("the user stopped the work", everything=True)
                 self._finish(stopped=True)
+
+    async def _scout(self, text: str) -> None:
+        """System 1 reads the code a new request points at, so System 2 starts where the work is (scout.py)."""
+        self.emit({"type": "scout_start"})
+        try:
+            found = await asyncio.wait_for(scout(self.cwd, text, self.s1), self.settings.scout_timeout_s)
+        except Exception as e:  # the scout only saves time: without it, System 2 explores as usual
+            self.emit({"type": "scout", "error": f"{type(e).__name__}: {e}"[:200], "shown": []})
+            return
+        if digest := found.digest():
+            self.inbox.append(digest)
+            self.timeline.add(
+                "note",
+                "System 1 read the code first and showed the agent: "
+                + "; ".join(f"{c.path}:{c.start}-{c.end} {c.name}" for c in found.chunks),
+            )
+        self.emit(
+            {
+                "type": "scout",
+                "seconds": round(found.seconds, 2),
+                "s1_seconds": round(found.s1_seconds, 2),
+                "files": found.files,
+                "judged": found.judged,
+                "terms": found.terms[:12],
+                "s1_failed": found.s1_failed,
+                "chars": len(digest),
+                "shown": [
+                    {"path": c.path, "start": c.start, "end": c.end, "name": c.name, "p": round(c.score, 3)}
+                    for c in found.chunks
+                ],
+            }
+        )
 
     # ------------------------------------------------------------------ moves
     async def _step(self, why: str) -> None:
@@ -355,23 +529,40 @@ class Runtime:
 
         spec = None
         if self.settings.speculate and not self.settings.classic and fallback != "done":
-            cue = UserMessage(content="\n\n".join(self.inbox)) if self.inbox else None  # carrying on needs no cue
+            # carrying on needs no cue: only the notes, if any
+            messages = with_note(self.thread, "\n\n".join(self.inbox)) if self.inbox else list(self.thread)
             spec_id = new_id()
-            task = self._spawn(
-                self._generate(spec_id, "act", [*self.thread, *([cue] if cue else [])], "auto", _GenDone)
-            )
-            spec = (spec_id, cue, task)
-        decision = await self._decide("move", allowed, fallback, now, moment=f"step {self.steps}: {why}")
+            task = self._spawn(self._generate(spec_id, "act", messages, "auto", _GenDone))
+            spec = (spec_id, messages, task)
+        extra: dict[str, Question] = {}
+        if "done" in allowed:
+            extra["finish"] = question("finish")
+            if self.text_only is None and self._latest_text():
+                extra["promise"] = NoulQuestion(instructions=PROMISE)
+        status = await self._status() if "speak" in allowed else ""
+        if status:
+            extra["status"] = NoulQuestion(instructions=SPEAK_STATUS.format(status=status))
+        moment = f"step {self.steps}: {why}"
+        decision = await self._decide("move", allowed, fallback, now, moment=moment, extra=extra)
         kind = decision.action
+        enough = decision.extra.get("status")
+        if kind == "speak" and isinstance(enough, float) and enough >= self.settings.threshold:
+            self._show_status(status, "speak")  # where the work stands, from the facts; System 2 works on meanwhile
+            kind = "act"
+        promise = decision.extra.get("promise")
+        if kind == "done" and isinstance(promise, float) and promise >= self.settings.threshold:
+            # System 2 said what it does next: finishing now would cut it off before its own check
+            kind = "act"
+            self.timeline.add("note", "The work looked done, but the agent's latest step says more is coming")
+            self.emit(Decision("promise", moment, "act", probabilities={"more": promise, "none": 1 - promise}).event())
         if spec is not None:
             # The speculative generation serves act and an unsure System 1 (auto): with no cue, System 2 carries on
             # or answers, as in its own loop. Any other move (done included) cancels it. The inbox cannot have
             # changed: no other event runs while this one waits.
             if kind in ("act", "auto"):
-                spec_id, cue, task = spec
+                spec_id, messages, task = spec
                 self.counts[kind] = self.counts.get(kind, 0) + 1
-                if cue:
-                    self.thread.append(cue)
+                self.thread = messages
                 self.inbox.clear()
                 self.unseen = 0
                 self.gen = (spec_id, "act", task)
@@ -386,6 +577,16 @@ class Runtime:
         if kind == "done" and self.text_only:
             self._finish()  # its latest step already answered the user
             return
+        finish = decision.extra.get("finish")
+        by_receipt = isinstance(finish, dict) and finish.get("receipt", 0) >= self.settings.threshold
+        if kind == "done" and by_receipt and (receipt := await self._receipt()):
+            # the changes and the checks speak for themselves: no System 2 round to say so
+            self.counts["receipt"] = self.counts.get("receipt", 0) + 1
+            self.timeline.add("say", receipt, "System 1's receipt")
+            self.inbox.append(prompts.RECEIPT_NOTE.format(receipt=receipt))
+            self.emit({"type": "agent", "kind": "done", "text": receipt, "receipt": True})
+            self._finish()
+            return
         self._launch(kind)
 
     def _launch(self, kind: str) -> None:
@@ -395,7 +596,16 @@ class Runtime:
         cue = "" if kind in ("act", "auto") else prompts.CUES[kind]
         choice = prompts.TOOL_CHOICE[kind]
         if content := "\n\n".join(x for x in [*self.inbox, cue] if x):  # the classic loop may end on tool results
-            self.thread.append(UserMessage(content=content))
+            # Notes for carrying on ride in the latest tool result; a cue for an answer (speak, ask, done) is a user
+            # turn of its own: inside a tool result, Claude sometimes ended the turn without a word (14 Nov 2026).
+            self.thread = (
+                with_note(self.thread, content)
+                if kind in ("act", "auto")
+                else [
+                    *self.thread,
+                    UserMessage(content=content),
+                ]
+            )
         self.inbox.clear()
         self.unseen = 0
         gen_id = new_id()
@@ -439,6 +649,12 @@ class Runtime:
             self.timeline.add("note", f"System 2 failed: {msg.error}")
             self.emit({"type": "agent", "kind": "error", "text": f"System 2 failed: {msg.error}"})
             self._finish(stopped=True)
+            return
+        if kind in ("speak", "ask", "done") and not msg.tool_calls and not msg.text.strip():
+            # An answer was asked for and none came, even when asked again (DeepSeek on Fireworks, 14 Nov 2026: calls
+            # despite tool_choice none, dropped): System 2 carries on as in its own loop, tools allowed.
+            self.timeline.add("note", f"System 2 wrote nothing when asked to {kind}; it carries on as it sees fit")
+            self._launch("auto")
             return
         self.thread.append(msg)
         self.steps += 1
@@ -652,8 +868,8 @@ class Runtime:
             return
         match d.action:
             case "wait" | "update":
-                if d.action == "update" and not self.sides:
-                    self._launch_side("update", summary(job.call), job)
+                if d.action == "update":  # what is taking so long: System 1 sees that itself
+                    self._show_status(await self._status(), "update")
                 if not quiet:  # the regular timer is still pending after a quiet check
                     self._watch_in(job, min(job.next_watch_s * 2, self.settings.max_watch_s))
             case "background":
@@ -682,25 +898,20 @@ class Runtime:
             )
         return messages
 
-    def _launch_side(self, kind: str, text: str, job: Job | None = None) -> None:
-        if kind == "reply":
-            cue = prompts.REPLY_CUE.format(text=text)
-        else:
-            assert job is not None
-            cue = prompts.UPDATE_CUE.format(command=summary(job.call)[:200], elapsed=ago(job.elapsed))
-        messages = [*self._fork(), UserMessage(content="\n\n".join([*self.inbox, cue]))]
+    def _launch_side(self, kind: str, text: str) -> None:
+        cue = prompts.REPLY_CUE.format(text=text)
+        messages = [*self._fork(), UserMessage(content="\n\n".join([*self.inbox, cue]))]  # an answer: its own turn
         side_id = new_id()
         self.counts[kind] = self.counts.get(kind, 0) + 1
-        running = [j for j in self.batch if j.status == "running"]
-        context = (
-            f"while `{summary(running[0].call)[:120]}` was still running"
-            if running
-            else "while you were writing your next step"
-            if self.gen
-            else "between your steps"
-        )
+        context = self._context()
         self.sides[side_id] = self._spawn(self._generate(side_id, kind, messages, "none", _SideDone, text, context))
         self.emit({"type": "s2_start", "id": side_id, "kind": kind})
+
+    def _context(self) -> str:
+        running = [j for j in self.batch if j.status == "running"]
+        if running:
+            return f"while `{summary(running[0].call)[:120]}` was still running"
+        return "while you were writing your next step" if self.gen else "between your steps"
 
     def _on_side_done(self, event: _SideDone) -> None:
         if self.sides.pop(event.id, None) is None:
@@ -722,8 +933,7 @@ class Runtime:
         self.emit({"type": "agent", "kind": event.kind, "text": msg.text})
         self.timeline.add("say", msg.text, event.kind)
         self.last_said = time.monotonic()
-        note = prompts.REPLIED_NOTE if event.kind == "reply" else prompts.UPDATED_NOTE
-        self.inbox.append(note.format(text=event.text, reply=msg.text.strip(), context=event.context))
+        self.inbox.append(prompts.REPLIED_NOTE.format(text=event.text, reply=msg.text.strip(), context=event.context))
 
     # ------------------------------------------------------------------ ending
     async def _halt(self, why: str, everything: bool = False) -> None:

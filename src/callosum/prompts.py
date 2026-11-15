@@ -46,6 +46,8 @@ servers in the background (with `&`, output redirected to a file). When the work
 without calling a tool: what you did, what you found, how you checked it, anything left open. Be brief and \
 concrete. Work like a careful senior engineer: look before you change, make the smallest change that solves the \
 task, and check it (run it, test it) before you call it done. Paths are relative to {cwd}.
+The user can write to you while you work: their message reaches you at the end of a tool result, in a line that \
+starts with [callosum] (the harness's mark), with their words quoted.
 {instructions}"""
 
 CUES = {
@@ -60,22 +62,21 @@ TOOL_CHOICE = {
     "ask": "none",
     "done": "none",
     "reply": "none",
-    "update": "none",
 }
 
 REPLY_CUE = (
     '[callosum · reply] While you work, the user wrote: "{text}"\n'
     "Answer them now, briefly, from what you know so far. No tool calls: your work goes on separately."
 )
-UPDATE_CUE = (
-    "[callosum · update] `{command}` has been running for {elapsed}. Tell the user in one or two sentences what "
-    "is running and why it takes a while. No tool calls."
-)
 REPLIED_NOTE = (
     '[callosum] For your record, nothing to act on: {context}, the user asked "{text}" and you answered them on the '
     'side, correctly for that moment: "{reply}". That exchange is complete.'
 )
-UPDATED_NOTE = '[callosum] For your record, nothing to act on: {context}, you told the user: "{reply}"'
+RECEIPT_NOTE = "[callosum] System 1 ended your last piece of work and told the user, for you:\n{receipt}"
+STATUS_NOTE = (
+    '[callosum] For your record, nothing to act on: {context}, the user asked "{text}" and System 1 showed them '
+    "where the work stands (what runs, what changed, your latest note)."
+)
 FOLD_NOTE = '[callosum] The user wrote while you were working: "{text}"'
 STEER_NOTE = '[callosum] The user interrupted your step to say: "{text}"'
 STOP_NOTE = '[callosum] The user stopped you: "{text}"'
