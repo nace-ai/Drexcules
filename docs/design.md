@@ -184,11 +184,11 @@ cache is rebuilt rarely. The classic loop never forgets. What does not shrink: t
 
 ## What a run costs
 
-On twelve SWE-bench Verified tasks (two runs each, 15 Nov 2026), `main`'s build cost more than pi 1.5.2, a plain loop
-with a short prompt, on the same model and effort: $0.0292 a run against $0.0223 with Sonnet 5.5, and $0.0041 against
-$0.0043 with Haiku 5.5. System 1's own asks were in no figure until then. OpenRouter bills `drex-max` at $0.06 per
-million input tokens (the Nace console reports no cost, so its asks are priced at that rate, `$CALLOSUM_S1_PRICE`),
-and with them a run cost 44% more than pi's with Sonnet and 94% more with Haiku.
+On twelve SWE-bench Verified tasks (two runs each, 15 Nov 2026), System 2's bill with `main`'s build was $0.0292 a
+run with Sonnet 5.5 and $0.0041 with Haiku 5.5, against $0.0223 and $0.0043 for pi 1.5.2, a plain loop with a short
+prompt, on the same model and effort. System 1's own asks were in no figure until then. OpenRouter bills `drex-max`
+at $0.06 per million input tokens (the Nace console reports no cost, so its asks are priced at that rate,
+`$CALLOSUM_S1_PRICE`), and with them a run cost 44% more than pi's with Sonnet and 94% more with Haiku.
 
 Where the dollars went. A Sonnet run was 3.2 steps. 63% of its cost was cache writes (7,344 tokens a run), and the
 first prompt alone was 5,982 tokens: tools, rules, the task and the scout's digest (7,146 characters in 3 parts, one
