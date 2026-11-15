@@ -50,3 +50,26 @@ async def test_end_s2_system1_never_ends_the_work(make_runtime):
     assert shadows[0]["fingerprint"] == shadows[1]["fingerprint"] == events[-1]["fingerprint"]  # nothing changed since
     assert events[-1]["type"] == "finished" and events[-1]["steps"] == 3
     assert any(e["type"] == "decision" and e["name"] == "next" for e in events)  # its word on the step it would cut
+
+
+async def test_done_sure_system1_ends_unfinished_work_only_when_sure(make_runtime):
+    """System 1 says done at 0.7 after each step: with done_sure 0.9 System 2 works on until it answers itself; its
+    answer then ends the work at the usual bar."""
+    replies = iter([bash("echo one"), bash("echo two"), say("Both ran.")])
+    rule = lambda name, state: {"done": 0.7, "act": 0.3, "routine": 1.0, "yes": 0.0}  # noqa: E731
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), done_sure=0.9, user_present=False)
+    runtime.say("run both")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert [c for _, c in provider.requests] == ["auto", "auto", "auto"]
+    assert [e["text"] for e in events if e["type"] == "agent"] == ["Both ran."]
+    assert [e["action"] for e in events if e["type"] == "decision" and e["name"] == "sure"] == ["act", "act"]
+    assert events[-1]["type"] == "finished" and events[-1]["steps"] == 3
+
+    work = iter([bash("echo one"), bash("echo two")])
+    sure = lambda name, state: {"done": 0.95, "act": 0.05, "compose": 1.0, "routine": 1.0, "yes": 0.0}  # noqa: E731
+    runtime, provider, _, events = make_runtime(
+        sure, lambda m, c: say("One ran.") if c == "none" else next(work), done_sure=0.9, user_present=False
+    )
+    runtime.say("run both")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert [c for _, c in provider.requests] == ["auto", "none"]  # sure after the first step: the work ends there

@@ -97,6 +97,9 @@ class Settings:
     # In "s2" System 1 is still asked at every move, in System 2's shadow: its done is noted with a fingerprint of
     # the change so far, so a run shows what ending there would have saved and whether the change was final.
     end: str = "s1"
+    # How sure System 1 must be to end work System 2 has not ended itself (once System 2 has answered, `threshold`).
+    # One more step costs seconds; a change cut short costs the task.
+    done_sure: float = 0.5
     big_steps: bool = False  # System 2 is told to make each step as large as it can
     py: bool = False  # System 2 has the `py` tool (code mode) and is told to use it for whole pieces of work
 
@@ -882,6 +885,12 @@ class Runtime:
         moment = f"step {self.steps}: {why}"
         decision = await self._decide("move", allowed, fallback, now, moment=moment, extra=extra)
         kind = decision.action
+        p_done = decision.probabilities.get("done", 1.0)
+        if kind == "done" and not self.text_only and not decision.fallback and p_done < self.settings.done_sure:
+            kind = "act"  # not sure enough to end System 2's work for it: its next step, already being written, stands
+            self.emit(
+                Decision("sure", moment, "act", probabilities={"done": p_done, "bar": self.settings.done_sure}).event()
+            )
         enough = decision.extra.get("status")
         if kind == "speak" and isinstance(enough, float) and enough >= self.settings.threshold:
             self._show_status(status, "speak")  # where the work stands, from the facts; System 2 works on meanwhile

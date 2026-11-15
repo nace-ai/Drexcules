@@ -57,6 +57,7 @@ def parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--end", choices=["s1", "next", "s2"], default="s1", help=argparse.SUPPRESS)  # experiments
     p.add_argument("--big-steps", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--done-sure", type=float, default=0.5, help=argparse.SUPPRESS)
     p.add_argument("--py", action="store_true", help=argparse.SUPPRESS)
     p.add_argument(
         "--say",
@@ -81,6 +82,7 @@ def build(args: argparse.Namespace, emit) -> Runtime:
         max_steps=args.max_steps,
         forget_above=args.forget_above,
         end=args.end,
+        done_sure=args.done_sure,
         big_steps=args.big_steps,
         py=args.py,
         user_present=not (getattr(args, "headless", None) and not args.say),  # `-p` alone: nobody is there
