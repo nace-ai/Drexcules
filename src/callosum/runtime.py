@@ -556,8 +556,8 @@ class Runtime:
             )
         except (OSError, subprocess.TimeoutExpired):
             return ""
-        if run.returncode != 0:
-            return ""
+        if run.returncode != 0 or not run.stdout.strip():
+            return ""  # nothing git tracks has changed: a script of its own is not the change to read
         parts = [run.stdout]
         for path in new.stdout.splitlines()[:5]:
             if not JUNK.search(path):
@@ -973,7 +973,8 @@ class Runtime:
             if self._doubted(p):
                 self._launch("act")
                 return
-        quiet = not self.settings.user_present and not self.settings.classic and not self.text_only and not soon
+        # (also while a folder's index is being built: System 2 has work in hand, and a wait is for when it has none)
+        quiet = not self.settings.user_present and not self.settings.classic and not self.text_only
         if quiet and not (self.wrote and self.last_ok and not self.unchecked):
             # Nobody to speak to, System 2 still working, and nothing written yet or the latest call failed: the work
             # is not over, and System 1 is not asked (on 245 replayed SWE-bench runs it said done at 1 of 979 moments
