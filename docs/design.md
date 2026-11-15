@@ -71,8 +71,8 @@ Invariants the runtime keeps (tested in `tests/test_runtime.py`):
 2. **What happened since the last request reaches System 2 without breaking its tool loop.** For `act` and `auto`,
    the user's messages and harness notes ride at the end of the latest tool result, so the thread is the one System 2's
    own loop would have: a new user turn makes Anthropic and DeepSeek drop the turn's reasoning, and with it the prompt
-   cache from there on. A cue for an answer (`speak`, `ask`, `done`) is a user message of its own (inside a tool
-   result, Claude sometimes ended its turn without a word). After a text-only step (a `speak`, or an answer System 1
+   cache from there on. A cue for an answer (`speak`, `ask`, `done`) says what it asks for and is a user message of
+   its own (inside a tool result, Claude sometimes ended its turn without a word). After a text-only step (a `speak`, or an answer System 1
    did not take as the end), the next `act` adds `[callosum] Carry on with the work.` as a user turn: a request
    ending on System 2's own words is a prefill to finish, and DeepSeek kept writing to the user as the last cue had
    said. An answer that comes back empty, even when asked again, is no answer: System 2 carries on with its tools.
@@ -200,7 +200,21 @@ What changed, each on its own measurement:
   then the session's facts (folder, system, date, project instructions). With the tools they form a prefix that
   Anthropic caches across sessions: Sonnet 5.5 and Haiku 5.5 both read its 1,274 tokens from the cache in a second
   and a third session in other folders. The tool list is the lean one (no `sql`, no pages or tabs in `read`) unless
-  the first request is about documents or tables.
+  the first request is about documents or tables. (`main`'s prompt was one block that began with the folder and the
+  date, so no two sessions shared a prefix: its first request read 0 tokens from the cache and wrote 5,978, where
+  pi's read 1,255 and wrote 2,369.) On the 12 held-out tasks below, the first request read 1,113 tokens from an
+  earlier session's cache with Sonnet (in 20 of 24 runs) and 1,225 with Haiku (22 of 24); pi's read 1,037 (19) and
+  1,201 (22).
+- **A shorter system prompt** (build 44, after the runs below). The rules are 280 tokens where they were 570: what
+  a cue asks for is said in the cue when it comes, not in every session's prompt, and the bash tool's description
+  says nothing the rules say. The shared prefix is 1,022 cached tokens where it was 1,336, and the first request of
+  four local tasks 1,259 tokens where it was 1,573. It was read from the cache in 7 of 8 sessions per model (the
+  first writes it). Those tasks (a fix, a question, a server, a message mid-work; twice each, Sonnet and Haiku)
+  passed 16/16 on both builds, at $0.0088 against $0.0084 a run with Sonnet and $0.0009 against $0.0010 with Haiku:
+  no difference at this size. Not run on SWE-bench. What is left of the prefix is the tools: 810 tokens, about 320
+  of them the API's own for any tool. (Both models cache a prefix of 571 tokens and not one of 474, so the tools alone
+  keep it cached.) Read from the cache, 314 tokens are $0.00003 a request with Sonnet; written in a session that
+  finds no cache, $0.0008.
 - **A smaller scout, or none.** 24 parts instead of 48, 30 lines of each, a digest of 7,000 characters at most and
   only parts System 1 gives 0.5 or more (above).
 - **Fewer asks.** Headless, System 1 is not asked for the move before anything is written (on 245 replayed runs it
