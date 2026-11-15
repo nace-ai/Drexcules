@@ -48,6 +48,14 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--cwd", type=Path, default=Path.cwd())
     p.add_argument("--max-steps", type=int, default=120)
     p.add_argument(
+        "--forget-above",
+        type=int,
+        default=80_000,
+        metavar="TOKENS",
+        help="past this prompt size System 2's old reasoning and the outputs System 1 judges spent leave its "
+        "context (default 80000; 0: never)",
+    )
+    p.add_argument(
         "--say",
         action="append",
         default=[],
@@ -68,6 +76,7 @@ def build(args: argparse.Namespace, emit) -> Runtime:
     settings = Settings(
         threshold=2.0 if args.classic else args.threshold,
         max_steps=args.max_steps,
+        forget_above=args.forget_above,
         user_present=not (getattr(args, "headless", None) and not args.say),  # `-p` alone: nobody is there
     )
     return Runtime(
@@ -105,6 +114,12 @@ class Printer:
             )
             out = self.c(
                 MAGENTA, f"  S1 read  → {shown}  [{e.get('judged', 0)} parts judged, {e.get('seconds', 0):.1f}s]"
+            )
+        elif t == "forget":
+            out = self.c(
+                MAGENTA,
+                f"  S1 forgot → {e['put_away']} of {e['judged']} old outputs ({e['chars']:,} characters) and the "
+                f"reasoning of {e['reasoning_steps']} steps, at {e['prompt_tokens']:,} tokens  [{e['seconds']:.1f}s]",
             )
         elif t == "doc_scout":
             shown = (

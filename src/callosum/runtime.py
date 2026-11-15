@@ -25,7 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from callosum import prompts
+from callosum import forget, prompts
 from callosum.decisions import (
     ASKS,
     FLOOR,
@@ -87,6 +87,9 @@ class Settings:
     workspace: bool = True
     index_wait_s: float = 1.0  # from the index's start: how long the document scout waits for it at most
     snapshot_files: int = 20_000  # off git, the receipt compares the folder before and after: up to this many files
+    # A prompt of this many tokens starts forgetting (forget.py); 0: never. Under 100k, where Haiku's price is five
+    # times lower and DeepSeek's first token comes in 1-2 s (at 300k+: 13 s; Terminal-Bench, 14 Nov 2026).
+    forget_above: int = 80_000
 
     @property
     def classic(self) -> bool:
@@ -225,6 +228,8 @@ class Runtime:
         self.text_only: str | None = None  # the kind of the latest work step when it wrote text only, nothing since
         self.text_only_streak = 0
         self.reopened = False  # an answer that was to end the work said it was not done, and no step has run since
+        self.forget_at = self.settings.forget_above  # the prompt size at which the next forgetting is due
+        self.forgot = False  # the latest request was written before a forgetting: its size is not what is left
         # System 1 would end the work, headless: the generation of System 2's next step it waits on, and its decision
         self.ending: tuple[str, Decision] | None = None
         self.nothing_new = True  # no work since the agent last talked to the user (or since the request)
@@ -1256,7 +1261,43 @@ class Runtime:
             self.thread.append(ToolResultMessage(result=result))
         self.batch = []
         if step:
+            await self._forget()
             await self._step("its tool calls have returned")
+
+    async def _forget(self) -> None:
+        """Past a prompt size, System 2's old reasoning and the outputs System 1 is sure are spent leave the thread
+        (forget.py). Between steps, before the next one is written: the prompt cache is rebuilt once from there."""
+        above = self.settings.forget_above
+        last = next((m for m in reversed(self.thread) if isinstance(m, AssistantMessage)), None)
+        if self.settings.classic or not above or last is None:
+            return
+        size = last.usage.input_tokens + last.usage.output_tokens
+        if self.forgot:  # the first request since: what the forgetting left, and half the size again is due
+            self.forgot, self.forget_at = False, max(above, size + above // 2)
+        if size < self.forget_at:
+            return
+        started = time.monotonic()
+        cards = forget.candidates(self.thread)
+        request = "\n\n".join(e.text for e in self.timeline.entries if e.kind == "user")
+        await forget.judge(self.s1, request, self.thread, cards)
+        self.thread, saved = forget.put_away(self.thread, cards)
+        self.thread, reasoning = forget.without_old_reasoning(self.thread)
+        if not saved and not reasoning:  # a few huge steps and nothing old yet: look again once it has grown
+            self.forget_at = size + above // 2
+            return
+        self.forgot = True
+        self.emit(
+            {
+                "type": "forget",
+                "prompt_tokens": size,
+                "judged": len(cards),
+                "put_away": sum(1 for c in cards if c.p is not None and 1 - c.p >= forget.SURE),
+                "unanswered": sum(1 for c in cards if c.p is None),
+                "chars": saved,
+                "reasoning_steps": reasoning,
+                "seconds": round(time.monotonic() - started, 2),
+            }
+        )
 
     async def _on_watch(self, job: Job, quiet: bool = False) -> None:
         if job.status != "running" or not job.attached or job not in self.batch:
