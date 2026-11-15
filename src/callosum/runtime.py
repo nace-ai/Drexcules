@@ -123,8 +123,10 @@ class Settings:
     done_sure: float = 0.5
     # System 1 reads the change (git's diff) against the request. "back": before it ends the work; a change it doubts
     # (under review_lo) goes back to System 2 once. "sure": after every step that changed files; one it is sure of
-    # (review_hi) ends the work there, with no step spent on a check. "gate": both. On 584 graded
-    # patches (15 Nov 2026) 96% of those it gave 0.9 or more passed, 67% of those under 0.85; 84% overall.
+    # (review_hi) ends the work there, with no step spent on a check. "gate": both. An experiment, off: its P does not
+    # tell a right change from a wrong one. On the 12 SWE-bench tasks it was built on, 95% of the patches it gave 0.9
+    # or more passed and 67% of those under 0.85 (584 patches, AUC 0.72); on 24 fresh tasks 87% and 90% (192 patches,
+    # AUC 0.47). Sending a doubted change back cost 8-27% more and gained no pass (15 Nov 2026).
     review: str = "off"
     # "s1": System 2 is not told to check its changes; System 1, reading each, has a check run when it is not sure.
     # "off": System 2 is not told to check, and a change with no check after it is not sent back for one: System 1 is
