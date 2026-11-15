@@ -199,23 +199,42 @@ class Printer:
 
 
 async def headless(args: argparse.Namespace) -> int:
-    emit = (lambda e: print(json.dumps(e, default=str), flush=True)) if args.json else Printer(sys.stdout.isatty())
+    show = (lambda e: print(json.dumps(e, default=str), flush=True)) if args.json else Printer(sys.stdout.isatty())
+    unread = asyncio.Event()
+
+    def emit(event: dict) -> None:
+        # `callosum --json -p ... | head -1`: the reader closes the pipe and the next print raises. Raised inside the
+        # runtime's loop it ended the loop, and the run waited for good. Nobody reads the run any more: it stops.
+        if not unread.is_set():
+            try:
+                show(event)
+            except OSError:
+                unread.set()
+
     runtime = build(args, emit)
     runtime.start()
     runtime.say(args.headless)
-    scheduled = []
-    for item in args.say:
-        seconds, _, text = item.partition(":")
 
-        async def later(s: float = float(seconds), t: str = text) -> None:
-            await asyncio.sleep(s)
-            runtime.say(t)
+    async def later(seconds: float, text: str) -> None:
+        await asyncio.sleep(seconds)
+        runtime.say(text)
 
-        scheduled.append(asyncio.create_task(later()))
-    await asyncio.gather(*scheduled)
-    await runtime.wait_idle()
+    async def work() -> None:
+        await asyncio.gather(*(later(float(s), text) for s, _, text in (item.partition(":") for item in args.say)))
+        await runtime.wait_idle()
+
+    run, left = asyncio.create_task(work()), asyncio.create_task(unread.wait())
+    await asyncio.wait({run, left}, return_when=asyncio.FIRST_COMPLETED)
+    left.cancel()
     await runtime.close()
-    return 0
+    if not unread.is_set():
+        run.result()  # an error in the run is raised here, as before
+        return 0
+    run.cancel()
+    devnull = os.open(os.devnull, os.O_WRONLY)  # Python flushes stdout as it exits, and would report the pipe again
+    os.dup2(devnull, sys.stdout.fileno())
+    os.close(devnull)
+    return 141  # what a shell reports for a process that a closed pipe ended
 
 
 def main() -> None:
