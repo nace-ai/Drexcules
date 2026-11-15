@@ -96,6 +96,7 @@ class Settings:
     scout_budget: int = BUDGET_CHARS
     scout_min_p: float | None = MIN_P
     scout_full: int = 0
+    scout_pad: int = 0  # lines shown before and after the best part, and between parts that lie this close
     # Speculation is held where the work may be over (a change is made and the latest commands succeeded): there
     # System 1 mostly says done, and the request for a next step would be sent, billed and thrown away.
     hold_speculation: bool = True
@@ -774,7 +775,8 @@ class Runtime:
         try:
             found = (
                 await asyncio.wait_for(
-                    scout(self.cwd, text, self.s1, s.scout_budget, s.scout_min_p, s.scout_full), s.scout_timeout_s
+                    scout(self.cwd, text, self.s1, s.scout_budget, s.scout_min_p, s.scout_full, s.scout_pad),
+                    s.scout_timeout_s,
                 )
                 if s.scout_budget > 0
                 else None

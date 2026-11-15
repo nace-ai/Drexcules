@@ -61,6 +61,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--scout-budget", type=int, default=7_000, metavar="CHARS", help=argparse.SUPPRESS)
     p.add_argument("--scout-min-p", type=float, default=0.5, help=argparse.SUPPRESS)  # below 0: the old cut-off
     p.add_argument("--scout-full", type=int, default=0, help=argparse.SUPPRESS)
+    p.add_argument("--scout-pad", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--no-hold", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--scout-lean", action="store_true", help=argparse.SUPPRESS)  # 16 parts of 20 lines, one ask
     p.add_argument("--py", action="store_true", help=argparse.SUPPRESS)
@@ -95,6 +96,7 @@ def build(args: argparse.Namespace, emit) -> Runtime:
         scout_budget=args.scout_budget,
         scout_min_p=None if args.scout_min_p < 0 else args.scout_min_p,
         scout_full=args.scout_full,
+        scout_pad=args.scout_pad,
         hold_speculation=not args.no_hold,
         big_steps=args.big_steps,
         py=args.py,

@@ -381,6 +381,36 @@ def _lexical(chunk: Chunk, weights: dict[str, float], ts: list[Term]) -> float:
     return score
 
 
+def _widened(root: Path, chunks: list[Chunk], pad: int) -> list[Chunk]:
+    """The parts with the lines around them: the best part with `pad` lines before and after, and parts of one file
+    that lie within `pad` lines of each other as one stretch. With the right file in front of it, System 2 spent its
+    first step reading exactly those lines in 19 of 40 runs (Sonnet, 15 Nov 2026: the method between two that
+    matched, the helper just above); a step costs more than the lines do."""
+    if not chunks:
+        return chunks
+    best = max(chunks, key=lambda c: c.score)
+    spans: dict[str, list[list]] = {}
+    for c in sorted(chunks, key=lambda c: (c.path, c.start)):
+        start, end = (c.start - pad, c.end + pad) if c is best else (c.start, c.end)
+        runs = spans.setdefault(c.path, [])
+        if runs and start - runs[-1][1] <= pad:
+            runs[-1][1] = max(runs[-1][1], end)
+            runs[-1][2] = max(runs[-1][2], c.score)
+            runs[-1][3] = runs[-1][3] if c.name in runs[-1][3] else f"{runs[-1][3]}, {c.name}"
+        else:
+            runs.append([start, end, c.score, c.name, c.lexical])
+    out = []
+    for path, runs in spans.items():
+        try:
+            lines = (root / path).read_text(errors="replace").splitlines()
+        except OSError:
+            return chunks
+        for start, end, score, name, lexical in runs:
+            start, end = max(start, 1), min(end, len(lines))
+            out.append(Chunk(path, start, end, name, "\n".join(lines[start - 1 : end]), lexical, score))
+    return sorted(out, key=lambda c: -c.score)
+
+
 def _card(c: Chunk) -> str:
     lines = c.text.splitlines()[:CARD_LINES]
     return f"{c.path} lines {c.start}-{c.end} ({c.name}):\n" + "\n".join(lines)[:CARD_CHARS]
@@ -393,6 +423,7 @@ async def scout(
     budget_chars: int = BUDGET_CHARS,
     min_p: float | None = MIN_P,
     full: int = 0,
+    pad: int = 0,
 ) -> Scouted:
     started = time.monotonic()
     result = Scouted()
@@ -493,5 +524,9 @@ async def scout(
         used += size
     shown = {(c.path, c.start) for c in result.chunks}
     result.also = [c for c in ranked if (c.path, c.start) not in shown and c.score >= 0.15][:8]
+    if pad:
+        whole = result.chunks[:full] if full else result.chunks
+        wide = _widened(root, whole, pad)
+        result.chunks, result.full = [*wide, *result.chunks[len(whole) :]], (len(wide) if full else 0)
     result.seconds = time.monotonic() - started
     return result
