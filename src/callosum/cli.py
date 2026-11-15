@@ -55,6 +55,9 @@ def parser() -> argparse.ArgumentParser:
         help="past this prompt size System 2's old reasoning and the outputs System 1 judges spent leave its "
         "context (default 80000; 0: never)",
     )
+    p.add_argument("--end", choices=["s1", "next", "s2"], default="s1", help=argparse.SUPPRESS)  # experiments
+    p.add_argument("--big-steps", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--py", action="store_true", help=argparse.SUPPRESS)
     p.add_argument(
         "--say",
         action="append",
@@ -77,6 +80,9 @@ def build(args: argparse.Namespace, emit) -> Runtime:
         threshold=2.0 if args.classic else args.threshold,
         max_steps=args.max_steps,
         forget_above=args.forget_above,
+        end=args.end,
+        big_steps=args.big_steps,
+        py=args.py,
         user_present=not (getattr(args, "headless", None) and not args.say),  # `-p` alone: nobody is there
     )
     return Runtime(

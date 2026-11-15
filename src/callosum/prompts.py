@@ -115,7 +115,18 @@ THINK_IN_WRITING = (
 )
 
 
-def system_prompt(cwd: Path, classic: bool = False, thinking: bool = True) -> str:
+BIG_STEPS = (
+    "\nEach step you take costs the user a round trip of seconds, so make every step as large as it can be. Put "
+    "every call whose arguments you already know into one step (they run in order). When one command's output "
+    "decides the next command, do not take a step for each: write the logic into one program that looks at "
+    "everything you need, makes the change, runs its check and prints only the lines that matter."
+)
+PY_STEPS = " The `py` tool is made for this: one Python program with sh(), read(), write() and edit() to call."
+
+
+def system_prompt(
+    cwd: Path, classic: bool = False, thinking: bool = True, big_steps: bool = False, py: bool = False
+) -> str:
     os_name = f"{platform.system()} {platform.release()}"
     try:
         branch = subprocess.run(
@@ -128,4 +139,5 @@ def system_prompt(cwd: Path, classic: bool = False, thinking: bool = True) -> st
     text = (CLASSIC if classic else SYSTEM).format(
         cwd=cwd, os=os_name, date=datetime.date.today().isoformat(), instructions=""
     )
-    return text.rstrip("\n") + ("" if thinking else THINK_IN_WRITING) + "\n" + instructions(cwd)
+    steps = (BIG_STEPS + (PY_STEPS if py else "")) if big_steps or py else ""
+    return text.rstrip("\n") + steps + ("" if thinking else THINK_IN_WRITING) + "\n" + instructions(cwd)

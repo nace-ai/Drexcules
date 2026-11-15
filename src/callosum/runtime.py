@@ -48,7 +48,7 @@ from callosum.state import Timeline, ago
 from callosum.system1.client import System1
 from callosum.system1.protocol import ChoiceAnswer, NoulAnswer, NoulQuestion, Question
 from callosum.system2 import System2
-from callosum.tools import READ_ONLY, SPECS, Job, Toolbox, cpu_seconds, summary
+from callosum.tools import PY, READ_ONLY, SPECS, Job, Toolbox, cpu_seconds, summary
 from callosum.workspace.extract import missing as workspace_missing
 from callosum.workspace.index import Index, needs_index, walk
 from callosum.workspace.job import IndexJob, folder_for
@@ -90,6 +90,12 @@ class Settings:
     # A prompt of this many tokens starts forgetting (forget.py); 0: never. Under 100k, where Haiku's price is five
     # times lower and DeepSeek's first token comes in 1-2 s (at 300k+: 13 s; Terminal-Bench, 14 Nov 2026).
     forget_above: int = 80_000
+    # Who ends the work. "s1": System 1's done ends it (headless and past next_step_after_s, after a look at System 2's
+    # next step). "next": System 1's done always waits for System 2's next step, headless. "s2": System 1 never ends
+    # it; System 2's own answer does, as in the classic loop (the scout, the watch and the guard stay System 1's).
+    end: str = "s1"
+    big_steps: bool = False  # System 2 is told to make each step as large as it can
+    py: bool = False  # System 2 has the `py` tool (code mode) and is told to use it for whole pieces of work
 
     @property
     def classic(self) -> bool:
@@ -204,8 +210,17 @@ class Runtime:
         self.journal = journal.open("a") if journal else None
         self.baseline = self.settings.classic  # started as the classic loop: its prompt, no cues, no System 1
         self.thread: list[Message] = [
-            SystemMessage(content=prompts.system_prompt(cwd, classic=self.baseline, thinking=s2.thinking))
+            SystemMessage(
+                content=prompts.system_prompt(
+                    cwd,
+                    classic=self.baseline,
+                    thinking=s2.thinking,
+                    big_steps=self.settings.big_steps,
+                    py=self.settings.py,
+                )
+            )
         ]
+        self.specs = [*SPECS, PY] if self.settings.py else SPECS
         self.inbox: list[str] = []
         self.changes_before: tuple[str, dict[str, str]] = ("none", {})
         self.changed_seen: dict[str, str] = {}  # what this request had changed at the latest move that looked
@@ -795,14 +810,19 @@ class Runtime:
         if self.text_only_streak >= 2:  # System 2 twice found nothing left to do: its answer stands
             self._finish()
             return
+        if self.settings.end == "s2" and self.text_only and not self.settings.classic:
+            self._finish()  # System 2 answered instead of working on: its answer ends the work, as in its own loop
+            return
         allowed = ["act", "speak", "ask", "done"] if self.settings.user_present else ["act", "done"]
+        if self.settings.end == "s2":
+            allowed.remove("done")
         # the index is worth a wait while its next search is seconds away: before a big folder's first pages are in
         soon = (job := self._indexing()) is not None and not job.glimpsed
         if soon:  # not for a command System 1 moved to the background: a server never ends (Terminal-Bench, 5 stalls)
             allowed.insert(3, "wait")
         if (self.nothing_new or self.unseen) and "speak" in allowed:
             allowed.remove("speak")
-        if self.unseen or news or not self.steps:
+        if (self.unseen or news or not self.steps) and "done" in allowed:
             # Before System 2's first step there is nothing to finish: an answer from what System 1 found is one
             # round either way, and act's is already running, free to look further when that falls short.
             allowed.remove("done")
@@ -863,7 +883,7 @@ class Runtime:
             kind = "act"
             self.timeline.add("note", "The work looked done, but the change asked for has not been made")
             self.emit(Decision("unmade", moment, "act", probabilities={"unmade": unmade, "made": 1 - unmade}).event())
-        long = time.monotonic() - self.request_at >= self.settings.next_step_after_s
+        long = self.settings.end == "next" or time.monotonic() - self.request_at >= self.settings.next_step_after_s
         if kind == "done" and spec is not None and not self.settings.user_present and long:
             # Nobody is there to ask for more, so System 1 does not throw away System 2's next step, already being
             # written: if it answers, its answer ends the work; if it calls tools, System 1 judges whether they find
@@ -973,7 +993,7 @@ class Runtime:
     ) -> None:
         message = await self.s2.generate(
             messages,
-            SPECS,
+            self.specs,
             choice,
             on_text=lambda t: self.emit({"type": "s2_text", "id": gen_id, "kind": kind, "text": t}),
             on_reasoning=lambda t: self.emit({"type": "s2_reasoning", "id": gen_id, "kind": kind, "text": t}),
@@ -1124,6 +1144,8 @@ class Runtime:
     def _needs_guard(self, job_call) -> bool:
         if job_call.name == "bash":
             return not plainly_safe(str(job_call.arguments.get("command", "")), self.cwd)
+        if job_call.name == "py":
+            return True  # a program can do anything: System 1 reads it
         if job_call.name in ("write", "edit"):
             path = self.toolbox.path(job_call.arguments.get("path", "")).resolve()
             return not path.is_relative_to(self.cwd.resolve())
