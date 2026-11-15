@@ -205,6 +205,16 @@ What changed, each on its own measurement:
   pi's read 1,255 and wrote 2,369.) On the 12 held-out tasks below, the first request read 1,113 tokens from an
   earlier session's cache with Sonnet (in 20 of 24 runs) and 1,225 with Haiku (22 of 24); pi's read 1,037 (19) and
   1,201 (22).
+- **The next session in a folder reads the folder's part too** (build 45, after the runs below). The session's facts
+  (folder, system, date: 74 tokens, once a session) and the project's instructions stay in the second block, after
+  the rules. Only the rules block was marked, so that block was cached with the first user message alone and every
+  session wrote it again. A session's first request now marks the end of the system prompt as well. With an
+  AGENTS.md of 5,200 characters, a second session in the same folder with another request read 2,986 of its 3,082
+  first-request tokens from the cache and wrote 92, where build 44 read 1,022 and wrote 2,056 (Haiku; Sonnet the
+  same: 2,986 read, 84 written). pi there read 5,025 and wrote 84. In a folder no session has worked in, Callosum
+  reads 1,022 and writes 2,056, pi 1,310 and 3,799. This is for repeat sessions in one folder within the cache's five
+  minutes, and it grows with the project's instructions; the SWE-bench runs have one folder a task and no
+  instructions, so the numbers below would not change.
 - **A shorter system prompt** (build 44, after the runs below). The rules are 280 tokens where they were 570: what
   a cue asks for is said in the cue when it comes, not in every session's prompt, and the bash tool's description
   says nothing the rules say. The shared prefix is 1,022 cached tokens where it was 1,336, and the first request of
