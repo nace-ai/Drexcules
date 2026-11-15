@@ -32,7 +32,7 @@ so nothing needs a lock. Generations, tool calls and timers run as tasks of thei
 | event | System 1 is asked | options |
 |---|---|---|
 | the user wrote a new request while idle | the **scout**'s questions | is this part of the code where the work is? (one yes/no per candidate) |
-| the work channel is free (a generation or a batch of calls just ended, the user wrote while idle, a background job ended while waiting) | **move**, and with it **finish** and **promise** | `act` · `speak` · `ask` · `wait` (only while a background job runs) · `done`; finish with a `receipt` or a `compose`d answer?; does System 2's latest step promise more work? |
+| the work channel is free (a generation or a batch of calls just ended, the user wrote while idle, a background job ended while waiting) | **move**, and with it **finish** and **promise** | `act` · `speak` · `ask` · `wait` (only while a big folder's first pages are seconds away) · `done`; finish with a `receipt` or a `compose`d answer?; does System 2's latest step promise more work? |
 | the user wrote while the agent was busy | **floor**, and with it **status** | `steer` (stop the step, take the message in now) · `fold` (take it in at the next step) · `reply` (answer on the side, work goes on) · `stop`; does the status of the work answer the message? |
 | a command has run 5 s, 15 s, 35 s, ... (backoff to 60 s), or printed and then went quiet for 1.5 s (a server that is up) | **watch** | `wait` · `background` (detach it; the work goes on) · `kill` · `update` (tell the user what is taking long) |
 | System 2 asked for a call that is not plainly harmless (`guard.py` parses the command, quotes, heredocs and substitutions included: reading, testing, building, writing where the write tool may (the project, the temp dir), curl to localhost and programs in `$CALLOSUM_ALLOW` skip it; arbitrary code such as `python -c`, deleting outside the temp dir, writing elsewhere, pushing or reaching the network is asked) | **guard** | `routine` · `risky` (held if P ≥ 0.7) |
@@ -102,7 +102,8 @@ When nobody is there to ask for more (`-p` without a scripted user) and the work
 not cancel it either: System 1 waits for that step. An answer ends the work, as in the classic loop. Tool calls go to
 System 1 with one question: is this a new check or new work (other inputs or edge cases, a fuzz run, the whole test
 suite, a part of the request), or a repeat of a check that already ran, a look at what is already shown, or tidying
-up? A new check goes on; a repeat is dropped and the work ends as System 1 decided. On Terminal-Bench, Callosum had
+up? A new check goes on; a repeat is dropped and the work ends as System 1 decided. A step that writes or edits a file
+is new work without asking (System 1 would see only a path). On Terminal-Bench, Callosum had
 stopped at half to two-thirds of the classic loop's steps, and the classic loop's later steps were often such checks
 (a fuzz test after its own tests passed won DeepSeek a task). Under 30 s, the wait cost more than it found: it added
 17-34% to the local suites' time, where 92% of requests reach `done` within 30 s, against 3% of Terminal-Bench runs.
@@ -114,7 +115,8 @@ suffice, System 1 does the work itself and System 2 is not asked:
 
 - **It reads the code first** (`scout.py`). A coding agent spends its first rounds finding where the work is:
   50-70% of a SWE-bench run's wall time went to exploring before the first edit. On a new request, Callosum pulls
-  the request's terms (identifiers, paths, quoted strings, and its rarer plain words), finds them in one ripgrep pass,
+  the request's terms (identifiers, paths, quoted strings, and its rarer plain words), finds them in one ripgrep pass
+  (else `git grep`, else plain `grep`: a task container may have neither ripgrep nor git),
   cuts the best files into definitions with `ast`, ranks them lexically, and has System 1 judge the top 48 in one
   wave of parallel yes/no asks (~1 s). The best parts, at most 14k characters, go into System 2's first message as
   `read` would show them. On 40 SWE-bench Verified tasks (not those of the evaluation), the edited file is among them
@@ -189,8 +191,13 @@ wrote and called (its own proposal of what comes next is evidence for System 1, 
 command's latest output, how long it has been silent, and its processor time (in all and since the last look: busy
 computing, partly busy, or idle). Silence alone does not tell a long search from a hang: on Terminal-Bench, System 1
 stopped silent searches after 6-54 s at kill 0.50-0.64. With the processor time, a command waiting on input reads kill
-0.95 where it read 0.30, and the local `hang` task ends in 12 s instead of 19-21 s. It is read from `/proc` on Linux,
-where a task container may have no `ps`, and from `ps` elsewhere, over the command's whole session.
+0.95 where it read 0.30. It is read from `/proc` on Linux, where a task container may have no `ps`, and from `ps`
+elsewhere, over the command's whole session. A busy infinite loop and a long search still look alike (the local
+`hang` task's stuck loop was stopped at kill 0.59-0.75, Terminal-Bench's searches at 0.54-0.64), and a stop cannot be
+undone: before the classic loop's 120 s timeout, a command busy computing is stopped only at kill 0.7 or more; after
+it, at the usual bar (0.7 was set with both sets of runs in view). A command System 1 moved to the background is not
+waited on: it was moved there because the work goes on without it, and a server never ends (waits on one held five
+Terminal-Bench runs until the 30-minute hard limit).
 
 ## Tools
 
@@ -199,7 +206,8 @@ closed and streams its output (into a pipe Callosum owns, so a call ends when it
 server running in the background holding the pipe); it has no timeout of its own (System 1's watch replaces one; a 30-minute hard limit
 remains). Within a batch, mutating calls run in order and read-only ones in parallel. Results are bounded to the
 first 8k and last 12k characters. System 2 is told to run everything in the foreground, servers too: System 1 moves
-a server to the background once it is up.
+a server to the background once it is up. A System 2 stream that breaks mid-reply (a provider closing the
+connection minutes into a step) is sent again, up to twice: nothing of it reached the thread.
 
 ## The classic baseline
 
