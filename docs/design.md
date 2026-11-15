@@ -71,8 +71,8 @@ Invariants the runtime keeps (tested in `tests/test_runtime.py`):
 2. **What happened since the last request reaches System 2 without breaking its tool loop.** For `act` and `auto`,
    the user's messages and harness notes ride at the end of the latest tool result, so the thread is the one System 2's
    own loop would have: a new user turn makes Anthropic and DeepSeek drop the turn's reasoning, and with it the prompt
-   cache from there on. A cue for an answer (`speak`, `ask`, `done`) is a user message of its own (inside a tool
-   result, Claude sometimes ended its turn without a word). After a text-only step (a `speak`, or an answer System 1
+   cache from there on. A cue for an answer (`speak`, `ask`, `done`) says what it asks for and is a user message of
+   its own (inside a tool result, Claude sometimes ended its turn without a word). After a text-only step (a `speak`, or an answer System 1
    did not take as the end), the next `act` adds `[callosum] Carry on with the work.` as a user turn: a request
    ending on System 2's own words is a prefill to finish, and DeepSeek kept writing to the user as the last cue had
    said. An answer that comes back empty, even when asked again, is no answer: System 2 carries on with its tools.
@@ -117,10 +117,12 @@ suffice, System 1 does the work itself and System 2 is not asked:
   50-70% of a SWE-bench run's wall time went to exploring before the first edit. On a new request, Callosum pulls
   the request's terms (identifiers, paths, quoted strings, and its rarer plain words), finds them in one ripgrep pass
   (else `git grep`, else plain `grep`: a task container may have neither ripgrep nor git),
-  cuts the best files into definitions with `ast`, ranks them lexically, and has System 1 judge the top 48 in one
-  wave of parallel yes/no asks (~1 s). The best parts, at most 14k characters, go into System 2's first message as
-  `read` would show them. On 40 SWE-bench Verified tasks (not those of the evaluation), the edited file is among them
-  85% of the time and a gold hunk 78%, against 60% and 50% for the lexical ranking alone; median 1.5 s.
+  cuts the best files into definitions with `ast`, ranks them lexically, and has System 1 judge the top 24 (30 lines
+  of each) in one wave of parallel yes/no asks (~1 s). The parts it gives 0.5 or more, at most 7,000 characters
+  (`--scout-budget`; 0 turns the scout off), go into System 2's first message as `read` would show them. On 40
+  SWE-bench Verified tasks (not those of the evaluation) a gold hunk is among them 75% of the time, for 8.8k System 1
+  tokens a task; judging 48 parts of 60 lines, as before 15 Nov 2026, showed one 78% of the time for 24.5k tokens.
+  What the scout is worth is measured [below](#what-a-run-costs): fewer steps, no fewer dollars.
 - **It ends a change with a receipt.** The move ask also asks how the work should end. When System 1 says `done`
   and judges that the changed files and the checks run since the last change say it all, it writes the receipt
   from facts (git's view of what this request changed, or outside git the folder's files before and after by size and
@@ -147,6 +149,170 @@ suffice, System 1 does the work itself and System 2 is not asked:
   run it now"), System 1 says so and System 2 carries on, instead of the work waiting for an answer no one needs to
   give.
 
+## Forgetting
+
+A long run's context is mostly what System 2 thought, not what it saw. In the Terminal-Bench runs that reached
+230-460k prompt tokens (14 Nov 2026), 60-65% of the prompt was System 2's own earlier reasoning, replayed with every
+request (Anthropic's thinking blocks, DeepSeek's reasoning), 10-12% the arguments of its calls and 8-22% tool output.
+A long prompt costs twice. Haiku's price is five times higher above 100k tokens. And DeepSeek's first token came
+1.1 s after the request under 50k tokens of prompt, 5 s at 100-200k and 13 s above 300k: an hour-long run spent 45%
+of its time waiting for first tokens.
+
+A classic agent keeps everything until the context is full, then has the model summarise its own history: a long
+generation, after which the thread starts over from a paraphrase. Callosum generates nothing (`forget.py`). Once a
+request's prompt passes 80k tokens (`--forget-above`; 0: never), between two steps:
+
+- **System 2's reasoning from before its latest six steps is no longer replayed.** What it concluded is in its words,
+  its calls and their results, which stay. Anthropic, DeepSeek on Fireworks and OpenAI's Responses API all take a
+  tool loop whose earlier steps carry no reasoning (checked 15 Nov 2026), as they do after a user's turn.
+- **System 1 judges every earlier tool output** of 1,500 characters or more, eight to a state, all states at once
+  (~0.5 s): does the agent still need it (inputs, a specification, figures or code that the work still to do must
+  match), or did later steps replace it, did it only confirm something, did it lead nowhere? Each card also says
+  what later steps did to the same file or command. An output System 1 is at least 0.8 sure is spent is replaced by
+  one line and its last lines, and System 2 can make the call again; an output it is unsure of, or gave no answer
+  for, stays. The bar is higher than a move's 0.5: an output wrongly put away costs a step to get back, or a figure
+  remembered wrong, and one wrongly kept costs a few hundred tokens a request. On a recorded run of a finance task,
+  System 1 kept the task's input files (0.97 needed) and the sections of the regulation the code implements
+  (0.5-0.79) and put away the failed attempts to scrape that regulation (0.01-0.14).
+- The harness's notes inside a result (a message the user wrote mid-work, a background job's end) are never put away,
+  nor are the outputs of the latest six steps.
+
+Everything else stays word for word, the thread stays valid for its provider, and the prompt cache is rebuilt once,
+from the first change. The next forgetting is due only when the prompt has grown by half that size again, so the
+cache is rebuilt rarely. The classic loop never forgets. What does not shrink: the arguments of System 2's calls
+(a script rewritten ten times is in the thread ten times), so a very long run's prompt still grows, more slowly.
+
+## What a run costs
+
+On twelve SWE-bench Verified tasks (two runs each, 15 Nov 2026), System 2's bill with `main`'s build was $0.0292 a
+run with Sonnet 5.5 and $0.0041 with Haiku 5.5, against $0.0223 and $0.0043 for pi 1.5.2, a plain loop with a short
+prompt, on the same model and effort. System 1's own asks were in no figure until then. OpenRouter bills `drex-max`
+at $0.06 per million input tokens (the Nace console reports no cost, so its asks are priced at that rate,
+`$CALLOSUM_S1_PRICE`), and with them a run cost 44% more than pi's with Sonnet and 94% more with Haiku.
+
+Where the dollars went. A Sonnet run was 3.2 steps. 63% of its cost was cache writes (7,344 tokens a run), and the
+first prompt alone was 5,982 tokens: tools, rules, the task and the scout's digest (7,146 characters in 3 parts, one
+of them under 0.5). System 1 read about 24.5k tokens for the scout and 2.2-2.7k for every other ask.
+
+What changed, each on its own measurement:
+
+- **A prefix every session shares.** The system prompt is now two blocks: the rules, the same in every session,
+  then the session's facts (folder, system, date, project instructions). With the tools they form a prefix that
+  Anthropic caches across sessions: Sonnet 5.5 and Haiku 5.5 both read its 1,274 tokens from the cache in a second
+  and a third session in other folders. The tool list is the lean one (no `sql`, no pages or tabs in `read`) unless
+  the first request is about documents or tables. (`main`'s prompt was one block that began with the folder and the
+  date, so no two sessions shared a prefix: its first request read 0 tokens from the cache and wrote 5,978, where
+  pi's read 1,255 and wrote 2,369.) On the 12 held-out tasks below, the first request read 1,113 tokens from an
+  earlier session's cache with Sonnet (in 20 of 24 runs) and 1,225 with Haiku (22 of 24); pi's read 1,037 (19) and
+  1,201 (22).
+- **The next session in a folder reads the folder's part too** (build 45, after the runs below). The session's facts
+  (folder, system, date: 74 tokens, once a session) and the project's instructions stay in the second block, after
+  the rules. Only the rules block was marked, so that block was cached with the first user message alone and every
+  session wrote it again. A session's first request now marks the end of the system prompt as well. With an
+  AGENTS.md of 5,200 characters, a second session in the same folder with another request read 2,986 of its 3,082
+  first-request tokens from the cache and wrote 92, where build 44 read 1,022 and wrote 2,056 (Haiku; Sonnet the
+  same: 2,986 read, 84 written). pi there read 5,025 and wrote 84. In a folder no session has worked in, Callosum
+  reads 1,022 and writes 2,056, pi 1,310 and 3,799. This is for repeat sessions in one folder within the cache's five
+  minutes, and it grows with the project's instructions; the SWE-bench runs have one folder a task and no
+  instructions, so the numbers below would not change.
+- **A shorter system prompt** (build 44, after the runs below). The rules are 280 tokens where they were 570: what
+  a cue asks for is said in the cue when it comes, not in every session's prompt, and the bash tool's description
+  says nothing the rules say. The shared prefix is 1,022 cached tokens where it was 1,336, and the first request of
+  four local tasks 1,259 tokens where it was 1,573. It was read from the cache in 7 of 8 sessions per model (the
+  first writes it). Those tasks (a fix, a question, a server, a message mid-work; twice each, Sonnet and Haiku)
+  passed 16/16 on both builds, at $0.0088 against $0.0084 a run with Sonnet and $0.0009 against $0.0010 with Haiku:
+  no difference at this size. Not run on SWE-bench. What is left of the prefix is the tools: 810 tokens, about 320
+  of them the API's own for any tool. (Both models cache a prefix of 571 tokens and not one of 474, so the tools alone
+  keep it cached.) Read from the cache, 314 tokens are $0.00003 a request with Sonnet; written in a session that
+  finds no cache, $0.0008.
+- **A smaller scout, or none.** 24 parts instead of 48, 30 lines of each, a digest of 7,000 characters at most and
+  only parts System 1 gives 0.5 or more (above).
+- **Fewer asks.** Headless, System 1 is not asked for the move before anything is written (on 245 replayed runs it
+  said `done` at 1 of 979 such moments), after a failed call, or after a change no command has run since: System 2
+  is told that the change is unchecked, with the change's result, and carries on (before, Sonnet wrote its answer
+  after a change alone in 0.5 of a step a run, and System 1 sent it back to check). System 2's speculative next step
+  is not started where the work may be over.
+- **Smaller asks.** A watch or a guard ask sees the latest 8 entries, not the session. A move sees 30 entries, 12 in
+  full at 500 characters, and 4,000 characters of each of the user's messages: 4.0k tokens an ask on long recorded
+  runs where it was 5.5k, with the endings of 245 replayed runs unchanged. (18 entries with 9 in full was tried and
+  rejected: on DeepSeek's runs the share of endings after which the source changed again rose from 13-15% to 21%.)
+- **System 2 writes one word to end.** When nothing is left it writes `done` and System 1 writes the ending; before,
+  it wrote a summary that the receipt then replaced.
+- **Documents are indexed only when the request is about them.** A third of the SWE-bench repositories hold a few
+  PDFs or spreadsheets among the code, and each run there built an index no step used (10-12k System 1 tokens). One
+  bug report named `/tmp` in a traceback and had 2,775 documents of that folder indexed. Now a folder that is mostly
+  documents is indexed as before, and otherwise System 1 reads the request first (one ask of ~400 tokens; on 13
+  hand-made cases it gave bug reports and code requests 0.00-0.04, questions about documents 0.96-1.00, and a test
+  that fails on a CSV 0.16).
+- On macOS, System 2 is told that `sed -i` needs `''` (Sonnet's `sed -i` edits failed 0.54 times a run) and that the
+  edit tool changes files.
+
+Against pi, side by side in the same queue, total cost with System 1's asks counted, paired over tasks with 95%
+bootstrap intervals:
+
+| tasks | build, scout | System 2 | passed (pi) | total $ a run (pi) | against pi | wall time against pi |
+|---|---|---|---|---|---|---|
+| the 12, x2 | 26 (`main`), 14k | Sonnet | 20/24 (21) | 0.0321 (0.0223) | +44% | +31% (−5 to +89) |
+| | | Haiku | 16/24 (17) | 0.0083 (0.0043) | +94% | −12% |
+| the 12, x2 | 31, 7k | Sonnet | 22/24 (20) | 0.0237 (0.0236) | +1% (−13 to +13) | +25% (0 to +64) |
+| | | Haiku | 18/24 (16) | 0.0057 (0.0038) | +51% (+26 to +69) | +5% (−10 to +20) |
+| | 31, none | Sonnet | 21/24 (20) | 0.0224 (0.0236) | −5% (−16 to +9) | +52% (+17 to +103) |
+| | | Haiku | 18/24 (16) | 0.0047 (0.0038) | +26% (+12 to +38) | −1% (−11 to +9) |
+| the 12, x2 | 35, 7k | Sonnet | 20/24 (20) | 0.0225 (0.0228) | −1% (−21 to +20) | +15% (−5 to +45) |
+| | | Haiku | 19/24 (19) | 0.0057 (0.0038) | +48% (+20 to +80) | +18% (−11 to +54) |
+| | 35, none | Sonnet | 21/24 (20) | 0.0211 (0.0228) | −7% (−21 to +9) | +17% (0 to +47) |
+| | | Haiku | 17/24 (19) | 0.0047 (0.0038) | +24% (+8 to +45) | +2% (−11 to +17) |
+| 24 fresh, x1 | 38, none | Sonnet | 21/24 (21) | 0.0189 (0.0233) | **−19% (−29 to −9)** | +30% (+8 to +60) |
+| | | Haiku | 21/24 (21) | 0.0049 (0.0047) | +6% (−16 to +32) | −2% (−19 to +21) |
+| 12 held out, x2 | 41, none | Sonnet | 19/24 (18) | 0.0252 (0.0318) | **−21% (−29 to −15)** | +5% (−20 to +35) |
+| | | Haiku | 17/24 (18) | 0.0055 (0.0055) | −1% (−12 to +16) | −20% (−31 to −4) |
+| those 36 | 38 and 41, none | Sonnet | 40/48 (39) | 0.0210 (0.0261) | **−20% (−27 to −13)** | +17% (−3 to +39) |
+| | | Haiku | 38/48 (39) | 0.0051 (0.0049) | +3% (−11 to +21) | −11% (−22 to +4) |
+
+The twelve tasks were tuned on; the 24 fresh ones and the 12 held out had never been run. The last two rows weigh
+each of the 36 tasks the same. "None" is `--scout-budget 0`, the default since.
+
+- **Sonnet: a fifth cheaper than pi on tasks never run before, with the same passes.** Cheaper on 30 of the 36
+  tasks. On the 24 fresh ones a run is typically look, change, check, then System 1's receipt: 3.7 requests against
+  pi's 4.0, 3,896 tokens written to the cache against 4,557, 757 tokens of output against 1,033. It is not faster
+  (+17%, −3% to +39%; faster on 8 of the 36 tasks), and the time is the check: Callosum's prompt tells System 2 to
+  check its change, and it runs the project's tests (3-25 s each in these containers); pi's prompt does not, and with
+  Sonnet it mostly changed the file and answered.
+- **Haiku: the same cost as pi.** System 2's bill is 16% lower (−27% to −3%), and System 1's asks, $0.0009 a run,
+  take that back; wall time is −11% (−22% to +4%). Haiku's input costs $0.10 a million tokens and System 1's $0.06:
+  a move ask (about 3k tokens) costs what a third or more of a Haiku step does, a watch or a guard ask (1-2k) a
+  tenth to a fifth. So System 1 pays for itself in dollars where System 2 costs many times what it does (Sonnet's
+  input is 33 times its price), and not where it costs twice as much. pi ran with `--no-approve`: it has no guard to
+  pay for.
+- **The scout buys steps, not dollars.** With it Sonnet took 3.4 and 2.8 steps a run instead of 4.3 and 4.2, and
+  the digest's tokens and the scout's asks cost more than those steps did: +6% and +7% in total (means of the two
+  rounds on the twelve tasks), and +21% both times with Haiku, whose steps cost a tenth. Wall time was 18% lower in
+  one round with Sonnet and the same in the other; with Haiku it was 6% and 16% higher.
+
+Tried on the twelve tasks and not kept, mean total cost against the same build's default (24 runs an arm; against
+pi an arm's interval is about ±15 points, so only the larger of these are differences): a digest of 3,000
+characters (Sonnet −10%, Haiku +4%), of 14,000 with the old cut-off (+4%, −2%), only the best part in full and
+pointers to the rest (−1%, +5%), the best part with 30 lines around it (+25%, −14%), a prompt that asks for large
+steps (+2%, −4%), and a `done` only at 0.9 or more (+18%, +16%).
+
+**System 1 does not tell a right change from a wrong one by reading it** (`--review`, an experiment, off). Asked
+whether git's diff fully resolves the request, it gave 0.9 or more to 242 of the 584 patches of the twelve tasks, of
+which 231 passed, and under 0.85 to 171, of which 112 passed (AUC 0.72). On the 192 patches of the 24 fresh tasks the
+same two groups passed 58 of 67 and 74 of 82 times (AUC 0.47): its answer follows the task, not the patch (20 of the
+24 tasks passed in every run and 2 in none). Run live on the fresh tasks, sending a change it doubted back to System
+2 once cost 8% more than pi with Sonnet and 27% more with Haiku and gained no pass; ending the work at 0.9 or more
+without a check came out at −23% (−30% to −16%) with Sonnet, at pi's wall time (+6%, −8% to +23%), and +19% (−19% to
++73%) with Haiku, with 21/24 and 22/24 passed.
+
+**Leaving the check to System 1, or out** (`--checks s1` with `--review sure`, and `--checks off`; experiments, off),
+on the 12 held-out tasks. With System 2 not told to check and System 1 asking for a check unless it gave the change
+0.9, Sonnet cost 30% less than pi (−43% to −19%) and passed 16/24, where the default passed 19/24 and pi 18/24; Haiku
+cost 7% more (−6% to +19%) and passed 18/24. With no check asked for by anyone, Sonnet cost 10% less than pi (−21% to
+−4%), 17/24, and Haiku 3% less (−21% to +22%), 16/24, in 35% less time (−54% to −7%). System 1 itself sent
+unchecked work back: in 6 of Sonnet's 24 runs System 2 wrote its answer after a change alone, System 1 gave `done`
+0.03-0.36 and had it go on, and the check came a step later than when System 2 is told to make it.
+
+
 ## Folders of documents and data
 
 The same three takeovers work on a folder of PDFs, Word files and spreadsheets, where grep is blind and each read is
@@ -155,7 +321,10 @@ RapidOCR for scanned pages), `workspace/`:
 
 - **Indexes only the folder the task is about**: the directory the request names, else the working directory; never
   a home folder or anything above it. It indexes only where extraction is expensive: a sample of up to 2,000 file
-  names must include a document (PDF, Word, workbook, Parquet). A code repo with a few CSVs is left to the code scout.
+  names must include a document (PDF, Word, workbook, Parquet). And only when the request is about them: a working
+  directory where half the sampled files or more are documents or tables is indexed at once; in a folder of code that
+  holds a few, or for a folder the request only names, System 1 reads the request first (one ask of ~400 tokens;
+  [above](#what-a-run-costs)). A code repo with a few CSVs is left to the code scout.
 - **Builds the index in the background.** A process of its own writes `.callosum_workspace/index.sqlite` (an FTS5
   table of passages: a PDF page, a Word section under its heading, a workbook tab or table's profile) and each
   document's page-marked text to `.callosum_workspace/text/<path>.txt`. It lists every document by name first, then
@@ -183,9 +352,9 @@ background job and the time-boxed scout are Callosum's.
 
 ## What System 1 sees
 
-`state.py` renders the session as text (≤ ~60k characters): the user's messages; the work so far, oldest first, with
-the newest 24 entries in full and older ones shortened (System 2's step text, each call, each result head and tail,
-every decision taken, what was said to the user); and **NOW**, the moment of the question: how many steps since the
+`state.py` renders the session as text: the user's messages (4,000 characters of each); the latest 30 entries of the
+work, oldest first, with the newest 12 in full (500 characters of each) and older ones shortened (System 2's step
+text, each call, each result head and tail, every decision taken, what was said to the user); and **NOW**, the moment of the question: how many steps since the
 request, how long ago the user last heard anything, which jobs run in the background, what System 2's latest step
 wrote and called (its own proposal of what comes next is evidence for System 1, not an order), and for a watch, the
 command's latest output, how long it has been silent, and its processor time (in all and since the last look: busy
@@ -201,7 +370,8 @@ Terminal-Bench runs until the 30-minute hard limit).
 
 ## Tools
 
-`bash`, `read`, `write`, `edit` (`tools.py`), and `sql` over a folder's tables (see above). Each call is a `Job`: bash runs in its own process group with stdin
+`bash`, `read`, `write`, `edit` (`tools.py`), and `sql` over a folder's tables (see above) when the session's first
+request is about documents or tables: the list is fixed at that request, so the prompt cache holds. Each call is a `Job`: bash runs in its own process group with stdin
 closed and streams its output (into a pipe Callosum owns, so a call ends when its shell exits even if it left a
 server running in the background holding the pipe); it has no timeout of its own (System 1's watch replaces one; a 30-minute hard limit
 remains). Within a batch, mutating calls run in order and read-only ones in parallel. Results are bounded to the
@@ -231,6 +401,7 @@ src/callosum/
   system2.py        one streaming generation with a given tool_choice
   system1/          the console client (protocol models copied from intern) with timeout, retry, usage
   tools.py          bash/read/write/edit as killable, detachable jobs
+  forget.py         past a prompt size: old reasoning is not replayed, System 1 judges which old outputs are spent
   llm/              provider layer copied from intern (Anthropic, OpenAI-compatible, OpenAI Responses), prices
   cli.py            headless (`-p`, `--json`, `--say`) and the TUI
   tui/              Textual app: conversation, System 2's work, System 1's decisions

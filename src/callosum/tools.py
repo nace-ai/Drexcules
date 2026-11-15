@@ -6,9 +6,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import shlex
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -27,9 +29,9 @@ HARD_LIMIT_S = 30 * 60  # shortcut: a job nobody kills still ends here; make it 
 SPECS = [
     ToolSpec(
         name="bash",
-        description="Run a shell command in the working directory (bash -c). Output is stdout and stderr together. "
-        "There is no timeout: a command that runs long is watched and may be moved to the background or stopped. "
-        "stdin is closed, so never run anything that waits for input.",
+        description="Run a shell command in the working directory (bash -c); returns stdout and stderr together. "
+        "stdin is closed, so never run anything that waits for input. For looking, running and testing: a file is "
+        "changed with edit (write for a new one), not with sed or a script.",
         parameters={
             "type": "object",
             "properties": {"command": {"type": "string", "description": "The command line."}},
@@ -93,6 +95,40 @@ SQL = ToolSpec(
     },
 )
 SPECS.append(SQL)
+# For a folder with no documents or tables: no `sql`, and a `read` that says nothing of pages and tabs. Fewer tokens in
+# every session's first request.
+CODE_SPECS = [
+    SPECS[0],
+    ToolSpec(
+        name="read",
+        description="Read a text file, with line numbers; use offset and limit for long files.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "offset": {"type": "integer", "description": "First line, 1-based."},
+                "limit": {"type": "integer", "description": f"Lines to read (default {READ_LINES})."},
+            },
+            "required": ["path"],
+        },
+    ),
+    *SPECS[2:4],
+]
+# Code mode: one program for a whole piece of work, so a System 2 round is not spent on each command.
+PY = ToolSpec(
+    name="py",
+    description="Run a Python program in the working directory: a whole piece of work in one step, instead of a "
+    "step for each command. Besides the standard library it has sh(command) (runs a shell command and returns its "
+    "output as a str, with .code the exit status), read(path), write(path, text) and edit(path, old, new) (old must "
+    "occur exactly once). Only what the program prints comes back: print what you need to see and nothing else. Use "
+    "it to look at several things at once, to make a change and run its check together, to branch on a command's "
+    "result, or to loop over files.",
+    parameters={
+        "type": "object",
+        "properties": {"code": {"type": "string", "description": "The program."}},
+        "required": ["code"],
+    },
+)
 READ_ONLY = frozenset({"read", "sql"})
 
 JobStatus = Literal["running", "done", "killed", "refused"]
@@ -142,6 +178,8 @@ def summary(call: ToolCall) -> str:
         return f"{a.get('path', '')}{extra}"
     if call.name == "sql":
         return str(a.get("query", ""))
+    if call.name == "py":
+        return str(a.get("code", ""))
     if call.name == "write":
         return f"{a.get('path', '')} ({len(str(a.get('content', '')))} chars)"
     if call.name == "edit":
@@ -267,6 +305,17 @@ class Toolbox:
             return _result(call, "ok", f"{verb} {path} ({content.count(chr(10)) + 1} lines)", job.started)
         if call.name == "edit":
             return self._edit(job, self.path(a.get("path", "")), a)
+        if call.name == "py":
+            # The program is a file, so a traceback names its own lines; it runs under the harness's Python, which
+            # has callosum.pytool, while sh() finds the project's own programs on PATH as bash does.
+            with tempfile.NamedTemporaryFile("w", suffix=".py", prefix="step-", delete=False) as f:
+                f.write(str(a.get("code", "")))
+            runner = f"from callosum.pytool import *; import runpy; runpy.run_path({f.name!r}, init_globals=globals())"
+            try:
+                return await self._bash(job, f"{shlex.quote(sys.executable)} -c {shlex.quote(runner)}")
+            finally:
+                with contextlib.suppress(OSError):
+                    os.unlink(f.name)
         return _result(
             call, "error", f"unknown tool {call.name!r}; the tools are bash, read, write, edit, sql", job.started
         )

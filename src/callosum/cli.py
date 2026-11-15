@@ -48,6 +48,32 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--cwd", type=Path, default=Path.cwd())
     p.add_argument("--max-steps", type=int, default=120)
     p.add_argument(
+        "--forget-above",
+        type=int,
+        default=80_000,
+        metavar="TOKENS",
+        help="past this prompt size System 2's old reasoning and the outputs System 1 judges spent leave its "
+        "context (default 80000; 0: never)",
+    )
+    p.add_argument("--end", choices=["s1", "next", "s2"], default="s1", help=argparse.SUPPRESS)  # experiments
+    p.add_argument("--big-steps", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--done-sure", type=float, default=0.5, help=argparse.SUPPRESS)
+    p.add_argument(
+        "--scout-budget",
+        type=int,
+        default=0,
+        metavar="CHARS",
+        help="System 1 reads the code first and puts up to CHARS of it in System 2's first message (0: off; 7000)",
+    )
+    p.add_argument("--scout-min-p", type=float, default=0.5, help=argparse.SUPPRESS)  # below 0: the old cut-off
+    p.add_argument("--scout-full", type=int, default=0, help=argparse.SUPPRESS)
+    p.add_argument("--scout-pad", type=int, default=0, help=argparse.SUPPRESS)
+    p.add_argument("--no-hold", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--review", choices=["off", "back", "sure", "gate"], default="off", help=argparse.SUPPRESS)
+    p.add_argument("--checks", choices=["s2", "s1", "off"], default="s2", help=argparse.SUPPRESS)
+    p.add_argument("--scout-lean", action="store_true", help=argparse.SUPPRESS)  # 16 parts of 20 lines, one ask
+    p.add_argument("--py", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument(
         "--say",
         action="append",
         default=[],
@@ -65,9 +91,25 @@ def journal_path() -> Path:
 
 
 def build(args: argparse.Namespace, emit) -> Runtime:
+    if getattr(args, "scout_lean", False):  # experiment: half the scout's System 1 tokens (dev/scout_bench: 68% vs 75%)
+        from callosum import scout
+
+        scout.JUDGED, scout.PER_STATE, scout.CARD_LINES, scout.CARD_CHARS = 16, 16, 20, 800
     settings = Settings(
         threshold=2.0 if args.classic else args.threshold,
         max_steps=args.max_steps,
+        forget_above=args.forget_above,
+        end=args.end,
+        done_sure=args.done_sure,
+        scout_budget=args.scout_budget,
+        scout_min_p=None if args.scout_min_p < 0 else args.scout_min_p,
+        scout_full=args.scout_full,
+        scout_pad=args.scout_pad,
+        hold_speculation=not args.no_hold,
+        review=args.review,
+        checks=args.checks,
+        big_steps=args.big_steps,
+        py=args.py,
         user_present=not (getattr(args, "headless", None) and not args.say),  # `-p` alone: nobody is there
     )
     return Runtime(
@@ -105,6 +147,12 @@ class Printer:
             )
             out = self.c(
                 MAGENTA, f"  S1 read  → {shown}  [{e.get('judged', 0)} parts judged, {e.get('seconds', 0):.1f}s]"
+            )
+        elif t == "forget":
+            out = self.c(
+                MAGENTA,
+                f"  S1 forgot → {e['put_away']} of {e['judged']} old outputs ({e['chars']:,} characters) and the "
+                f"reasoning of {e['reasoning_steps']} steps, at {e['prompt_tokens']:,} tokens  [{e['seconds']:.1f}s]",
             )
         elif t == "doc_scout":
             shown = (

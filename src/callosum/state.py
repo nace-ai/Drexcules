@@ -6,11 +6,19 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 
-FULL_ENTRIES = 24
-FULL_PREVIEW = 900
+# On 245 replayed SWE-bench runs System 1 ended the work at the same moments with 12 entries in full and 500
+# characters of each as with 24 and 900.
+FULL_ENTRIES = 12
+SHOWN_ENTRIES = 30  # older ones are not shown: the same endings on the replayed runs, a quarter fewer tokens an ask
+FULL_PREVIEW = 500
 SHORT_PREVIEW = 160
 MAX_CHARS = 60_000  # about 15k tokens; drex reads 131k+, but less is faster and as accurate for these choices
-USER_CHARS = 12_000  # the user's words are what every decision is judged against
+# The user's words are what every decision is judged against; a long message is shown by its start and end. On 245
+# replayed SWE-bench runs System 1's endings were the same with 4,000 characters as with 12,000, for a third fewer
+# tokens an ask.
+USER_CHARS = 4_000
+USER_SHORT = 300  # in the session's entries, where they stand a second time
+USER_BRIEF = 2_000  # in a brief state (the watch, the guard)
 
 
 def clock(seconds: float) -> str:
@@ -39,7 +47,8 @@ class Entry:
         at = f"[{clock(self.t - start)}]"
         n = FULL_PREVIEW if full else SHORT_PREVIEW
         if self.kind == "user":
-            return f'{at} USER{f" ({self.label})" if self.label else ""}: "{_clip(self.text, USER_CHARS)}"'
+            # in full under THE USER'S MESSAGES: twice would double what every ask sends
+            return f'{at} USER{f" ({self.label})" if self.label else ""}: "{_clip(self.text, USER_SHORT)}"'
         if self.kind == "step":
             return f"{at} agent{f' ({self.label})' if self.label else ''}: {_clip(self.text, n) or '(no text)'}"
         if self.kind == "call":
@@ -65,17 +74,20 @@ class Timeline:
     def add(self, kind: str, text: str, label: str = "") -> None:
         self.entries.append(Entry(time.monotonic(), kind, text, label))
 
-    def render(self, now: str) -> str:
+    def render(self, now: str, recent: int | None = None) -> str:
+        """The state for an ask. `recent`: only that many latest entries and the start of the user's messages, for a
+        question about the moment (a running command, a call about to run) rather than about the whole work."""
         users = [e for e in self.entries if e.kind == "user"][-6:]
+        chars = USER_CHARS if recent is None else USER_BRIEF
         head = "THE USER'S MESSAGES (oldest first)\n" + (
-            "\n".join(f'- "{_clip(e.text, USER_CHARS)}"' for e in users) or "- (none yet)"
+            "\n".join(f'- "{_clip(e.text, chars)}"' for e in users) or "- (none yet)"
         )
         lines: list[str] = []
         size = 0
         shown = 0
-        for i, entry in enumerate(reversed(self.entries)):
+        for i, entry in enumerate(reversed(self.entries[-recent:] if recent else self.entries)):
             text = entry.render(self.start, full=i < FULL_ENTRIES)
-            if size + len(text) > MAX_CHARS:
+            if size + len(text) > MAX_CHARS or i >= SHOWN_ENTRIES:
                 break
             lines.append(text)
             size += len(text) + 1

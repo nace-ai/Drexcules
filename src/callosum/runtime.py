@@ -16,6 +16,8 @@ that carries what happened since (user messages, notes) and System 1's cue.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import hashlib
 import json
 import re
 import subprocess
@@ -25,12 +27,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from callosum import prompts
+from callosum import forget, prompts
 from callosum.decisions import (
     ASKS,
+    DOCUMENTS_WANTED,
     FLOOR,
     MORE_WORK,
     PROMISE,
+    REVIEW,
     SPEAK_STATUS,
     STATUS,
     UNFINISHED,
@@ -43,21 +47,29 @@ from callosum.decisions import (
 from callosum.guard import plainly_safe
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, Message, SystemMessage, ToolResult, ToolResultMessage, UserMessage
-from callosum.scout import scout, terms
+from callosum.scout import MIN_P, scout, terms
 from callosum.state import Timeline, ago
 from callosum.system1.client import System1
 from callosum.system1.protocol import ChoiceAnswer, NoulAnswer, NoulQuestion, Question
 from callosum.system2 import System2
-from callosum.tools import READ_ONLY, SPECS, Job, Toolbox, cpu_seconds, summary
+from callosum.tools import CODE_SPECS, PY, READ_ONLY, SPECS, Job, Toolbox, cpu_seconds, summary
+from callosum.workspace.extract import DOCUMENTS, TABLE_FILES
 from callosum.workspace.extract import missing as workspace_missing
-from callosum.workspace.index import Index, needs_index, walk
+from callosum.workspace.index import Index, needs_index, sample, walk
 from callosum.workspace.job import IndexJob, folder_for
 from callosum.workspace.scout import DocScouted, scout_documents
 
 # A bash command that only looks: no redirection, no chaining, no substitution, and a reading program first.
 # Files a run leaves behind that no one means as a change: caches and build output, when no .gitignore hides them.
 JUNK = re.compile(r"(^|/)(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|node_modules|\.DS_Store)(/|$)|\.py[co]$")
+DOCUMENT_SHARE = 0.5  # of a folder's files: from here it is a folder of documents, and no ask is needed
 QUIET_S = 1.5  # a command that printed and then went this long without output gets an early watch
+BRIEF = 8  # timeline entries in the state of an ask about the moment (watch, guard)
+# A command that may change files (a cheap test, for holding speculation: the receipt still asks git)
+WRITES = re.compile(
+    r"(?<![0-9&])>(?!&)(?!\s*/dev/null)|sed -i|\btee\b|\b(mv|cp|rm|touch|mkdir|patch)\b"
+    r"|git (apply|checkout|stash|restore|reset|commit|mv|rm)|\.write\(|<<"
+)
 
 
 @dataclass
@@ -80,13 +92,52 @@ class Settings:
     # 0.59-0.75; set with both in view)
     busy_kill_after_s: float = 120.0
     busy_kill_p: float = 0.7
-    scout: bool = True  # System 1 reads the code for a new request before System 2's first step
+    scout: bool = True  # System 1 reads the folder for a new request before System 2's first step
     scout_timeout_s: float = 12.0
+    # The code scout is off unless asked for (--scout-budget 7000): on SWE-bench it saved Sonnet 0.9-1.4 steps a run
+    # and cost 6-7% more in total, 21% more with Haiku (15 Nov 2026; docs/design.md, "What a run costs").
+    # What the scout shows System 2: at most this many characters of code (0: no code scout), only parts System 1
+    # gives at least scout_min_p (None: 0.15, or 0.3 of the best part's, as before 15 Nov 2026), and the first scout_full of them in full
+    # with the rest by place only (0: all in full).
+    scout_budget: int = 0
+    scout_min_p: float | None = MIN_P
+    scout_full: int = 0
+    scout_pad: int = 0  # lines shown before and after the best part, and between parts that lie this close
+    # Speculation is held where the work may be over (a change is made and the latest commands succeeded): there
+    # System 1 mostly says done, and the request for a next step would be sent, billed and thrown away.
+    hold_speculation: bool = True
     # A folder of documents is indexed in the background (System 1 watches the build) and System 1 searches it
     # before System 2's first step, as it greps code.
     workspace: bool = True
     index_wait_s: float = 1.0  # from the index's start: how long the document scout waits for it at most
     snapshot_files: int = 20_000  # off git, the receipt compares the folder before and after: up to this many files
+    # A prompt of this many tokens starts forgetting (forget.py); 0: never. Under 100k, where Haiku's price is five
+    # times lower and DeepSeek's first token comes in 1-2 s (at 300k+: 13 s; Terminal-Bench, 14 Nov 2026).
+    forget_above: int = 80_000
+    # Who ends the work. "s1": System 1's done ends it (headless and past next_step_after_s, after a look at System 2's
+    # next step). "next": System 1's done always waits for System 2's next step, headless. "s2": System 1 never ends
+    # it; System 2's own answer does, as in the classic loop (the scout, the watch and the guard stay System 1's).
+    # In "s2" System 1 is still asked at every move, in System 2's shadow: its done is noted with a fingerprint of
+    # the change so far, so a run shows what ending there would have saved and whether the change was final.
+    end: str = "s1"
+    # How sure System 1 must be to end work System 2 has not ended itself (once System 2 has answered, `threshold`).
+    # One more step costs seconds; a change cut short costs the task.
+    done_sure: float = 0.5
+    # System 1 reads the change (git's diff) against the request. "back": before it ends the work; a change it doubts
+    # (under review_lo) goes back to System 2 once. "sure": after every step that changed files; one it is sure of
+    # (review_hi) ends the work there, with no step spent on a check. "gate": both. An experiment, off: its P does not
+    # tell a right change from a wrong one. On the 12 SWE-bench tasks it was built on, 231 of the 242 patches it gave
+    # 0.9 or more passed and 112 of the 171 under 0.85 (AUC 0.72); on 24 fresh tasks 58 of 67 and 74 of 82 (AUC 0.47).
+    # Sending a doubted change back cost 8-27% more than pi and gained no pass (15 Nov 2026).
+    review: str = "off"
+    # "s1": System 2 is not told to check its changes; System 1, reading each, has a check run when it is not sure.
+    # "off": System 2 is not told to check, and a change with no check after it is not sent back for one: System 1 is
+    # asked whether the work is over as after any step.
+    checks: str = "s2"
+    review_hi: float = 0.9
+    review_lo: float = 0.85
+    big_steps: bool = False  # System 2 is told to make each step as large as it can
+    py: bool = False  # System 2 has the `py` tool (code mode) and is told to use it for whole pieces of work
 
     @property
     def classic(self) -> bool:
@@ -201,8 +252,22 @@ class Runtime:
         self.journal = journal.open("a") if journal else None
         self.baseline = self.settings.classic  # started as the classic loop: its prompt, no cues, no System 1
         self.thread: list[Message] = [
-            SystemMessage(content=prompts.system_prompt(cwd, classic=self.baseline, thinking=s2.thinking))
+            SystemMessage(content=part)
+            for part in prompts.system_prompt(
+                cwd,
+                classic=self.baseline,
+                thinking=s2.thinking,
+                big_steps=self.settings.big_steps,
+                py=self.settings.py,
+                checks=self.settings.checks,
+            )
         ]
+        # The tools, fixed for the session at its first request (a stable list keeps the prompt cache): `sql` and
+        # `read`'s pages and tabs only where there are documents or tables.
+        self.specs: list | None = None
+        self.wrote = False  # this request has run something that may have changed files
+        self.last_ok = False  # the latest batch's calls all succeeded
+        self.unchecked = False  # the latest change has had no command run after it
         self.inbox: list[str] = []
         self.changes_before: tuple[str, dict[str, str]] = ("none", {})
         self.changed_seen: dict[str, str] = {}  # what this request had changed at the latest move that looked
@@ -225,6 +290,12 @@ class Runtime:
         self.text_only: str | None = None  # the kind of the latest work step when it wrote text only, nothing since
         self.text_only_streak = 0
         self.reopened = False  # an answer that was to end the work said it was not done, and no step has run since
+        self.forget_at = self.settings.forget_above  # the prompt size at which the next forgetting is due
+        self.forgot = False  # the latest request was written before a forgetting: its size is not what is left
+        self.shadowed = False  # end == "s2": System 1 would have ended the work before the step now being written
+        self.bare = False  # System 2's latest step was only the word done: nothing left to do, no answer written
+        self.reviewed: tuple[str, float | None] = ("", None)  # the change System 1 last read, and what it gave it
+        self.sent_back = False  # this request's change has gone back to System 2 on System 1's doubt once
         # System 1 would end the work, headless: the generation of System 2's next step it waits on, and its decision
         self.ending: tuple[str, Decision] | None = None
         self.nothing_new = True  # no work since the agent last talked to the user (or since the request)
@@ -282,6 +353,7 @@ class Runtime:
             "s1_failed": s1.failed,
             "s1_ms": round(s1.total_ms),
             "s1_input_tokens": s1.input_tokens,
+            "s1_cost_usd": round(s1.cost_usd, 6),
             "moves": dict(self.counts),
         }
 
@@ -359,7 +431,9 @@ class Runtime:
         elif len(allowed) == 1 and not extra:  # nothing to choose: no ask
             decision = Decision(name, moment, allowed[0], subject=subject)
         else:
-            asked = await self.s1.ask(self.timeline.render(now), {name: question(name, allowed), **(extra or {})})
+            # the watch is about the running command, not the whole work: a brief state (a third of the tokens)
+            state = self.timeline.render(now, recent=BRIEF if name == "watch" else None)
+            asked = await self.s1.ask(state, {name: question(name, allowed), **(extra or {})})
             choice, probs = threshold_choice(asked.answers.get(name), self.settings.threshold)
             if choice is not None and choice not in allowed:
                 choice = None
@@ -408,8 +482,8 @@ class Runtime:
         return job if job is not None and job.running and self.doc_request is not None else None
 
     def _latest_text(self) -> str:
-        last = next((m for m in reversed(self.thread) if isinstance(m, AssistantMessage)), None)
-        return last.text.strip() if last is not None else ""
+        said = (m.text.strip() for m in reversed(self.thread) if isinstance(m, AssistantMessage))
+        return next((t for t in said if t.lower().strip(".!`* ") != "done"), "")  # not the bare word: what it last said
 
     def _changes(self) -> tuple[str, dict[str, str]]:
         """What the folder holds now, to compare with later: ("git", `git status` and `git diff --numstat` lines by
@@ -430,6 +504,20 @@ class Runtime:
                 elif len(bits := line.split("\t")) == 3:
                     out[bits[2]] = f"{out.get(bits[2], 'M')} +{bits[0]} -{bits[1]}"
         return "git", out
+
+    def _fingerprint(self) -> str:
+        """The change so far, as a hash: git's diff, or off git the changed files' sizes and times."""
+        try:
+            run = subprocess.run(["git", "diff", "HEAD"], cwd=self.cwd, capture_output=True, timeout=10)
+            if run.returncode == 0:
+                return hashlib.sha1(run.stdout).hexdigest()[:12]
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        kind, now = self._changes()
+        before = self.changes_before[1] if kind == self.changes_before[0] else {}
+        return hashlib.sha1(
+            repr(sorted(_diff(before, now).items() if kind == "files" else now.items())).encode()
+        ).hexdigest()[:12]
 
     def _snapshot(self) -> tuple[str, dict[str, str]]:
         if not self.settings.workspace:
@@ -466,6 +554,61 @@ class Runtime:
                 out[path] = f"{how} {st.st_size}:{st.st_mtime_ns}"
         return out
 
+    def _diff(self) -> str:
+        """The request's change as git shows it, with files git does not track yet; "" off git."""
+        try:
+            run = subprocess.run(["git", "diff", "HEAD"], cwd=self.cwd, capture_output=True, text=True, timeout=10)
+            new = subprocess.run(
+                ["git", "ls-files", "--others", "--exclude-standard"],
+                cwd=self.cwd,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+        if run.returncode != 0 or not run.stdout.strip():
+            return ""  # nothing git tracks has changed: a script of its own is not the change to read
+        parts = [run.stdout]
+        for path in new.stdout.splitlines()[:5]:
+            if not JUNK.search(path):
+                with contextlib.suppress(OSError):
+                    parts.append(f"new file {path}:\n{(self.cwd / path).read_text(errors='replace')[:2000]}")
+        return "\n".join(x for x in parts if x.strip())
+
+    async def _review(self, moment: str) -> float | None:
+        """System 1's reading of the change against the request: P(it resolves it). Asked once per state of the change."""
+        diff = await asyncio.to_thread(self._diff)
+        mark = hashlib.sha1(diff.encode()).hexdigest()
+        if not diff or mark == self.reviewed[0]:
+            return self.reviewed[1] if diff else None
+        request = "\n\n".join(e.text for e in self.timeline.entries if e.kind == "user")
+        state = f"THE REQUEST\n{request[:9000]}\n\nTHE CHANGE THE AGENT MADE (git diff)\n{diff[:9000]}"
+        asked = await self.s1.ask(state, {"resolves": NoulQuestion(instructions=REVIEW)})
+        answer = asked.answers.get("resolves")
+        p = answer.noul if isinstance(answer, NoulAnswer) else None
+        self.reviewed = (mark, p)
+        if p is not None:
+            self.timeline.add("note", f"System 1 read the change against the request: {p:.2f} that it resolves it")
+            self.emit(
+                Decision(
+                    "review",
+                    moment,
+                    "read",
+                    probabilities={"resolves": p, "not": 1 - p},
+                    latency_ms=round(asked.latency_ms),
+                ).event()
+            )
+        return p
+
+    def _doubted(self, p: float | None) -> bool:
+        """A change System 1 doubts goes back to System 2, once a request."""
+        if p is None or p >= self.settings.review_lo or self.sent_back:
+            return False
+        self.sent_back = True
+        self.inbox.append(prompts.DOUBTED.format(p=p))
+        return True
+
     async def _receipt(self) -> str:
         """System 1's end of the work, from facts only: what changed in this request and the checks run since."""
         changed = await self._changed()
@@ -482,6 +625,10 @@ class Runtime:
                 tail = next((x.strip() for x in reversed(j.result.content.splitlines()) if x.strip()), "")
                 mark = "✓" if j.result.status == "ok" else "✗"
                 lines.append(f"- {mark} `{_command(j)[:120]}` → {tail[:160]}")
+        else:
+            lines.append("\nNo command has run since the last change.")
+        if self.reviewed[1] is not None:
+            lines.append(f"\nSystem 1 read the change against the request: {self.reviewed[1]:.2f} that it resolves it.")
         if text := self._latest_text():
             lines.append(f"\nThe agent's last note: {text[:400]}")
         lines.append(
@@ -537,15 +684,21 @@ class Runtime:
         if self.phase in ("idle", "asking"):
             new = self.phase == "idle"  # a new request, not the answer to the agent's question
             before = asyncio.ensure_future(asyncio.to_thread(self._changes)) if new and not self.baseline else None
+            folder = folder_for(text, self.cwd) if new or self.specs is None else None
+            documents = folder is not None and not self.baseline and await self._documents_wanted(text, folder)
+            if self.specs is None:
+                self.specs = self._tools(documents)
             if new:
+                self.wrote = self.unchecked = self.sent_back = False
+                self.reviewed = ("", None)
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
                 self.changed_seen, self.changed_after, self.reopened = {}, 0, False
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
             self.idle.clear()
-            if new and self.settings.workspace and not self.baseline:
-                await self._start_index(text)
+            if new and documents and folder is not None and self.settings.workspace:
+                await self._start_index(text, folder)
             if new and self.settings.scout and not self.baseline:
                 await self._scout(text)
             if before is not None:  # read alongside the scout; System 2 has changed nothing yet
@@ -591,11 +744,41 @@ class Runtime:
                 self._finish(stopped=True)
 
     # ------------------------------------------------------------------ documents
-    async def _start_index(self, text: str) -> None:
+    async def _documents_wanted(self, text: str, folder: Path) -> bool:
+        """Whether the request is about the folder's documents and tables. A folder that is mostly documents: yes. One
+        of code that holds a few, or a folder the request only names (a path in a pasted traceback): System 1 reads
+        the request. Without this a bug report that named /tmp had 2,775 of its documents indexed, and a third of
+        the SWE-bench repositories (a few PDFs among the code) had an index built that no step used."""
+        names = await asyncio.to_thread(sample, folder)
+        held = [n for n in names if Path(n).suffix.lower() in DOCUMENTS | TABLE_FILES]
+        if not held:
+            return False
+        if folder == self.cwd.resolve() and len(held) >= DOCUMENT_SHARE * len(names):
+            return True
+        state = (
+            f"Request:\n{text[:2500]}\n\nThe folder `{folder}` holds {len(names)} files or more; {len(held)} of "
+            f"them are documents or data files, such as: {', '.join(held[:8])}."
+        )
+        asked = await self.s1.ask(state, {"documents": NoulQuestion(instructions=DOCUMENTS_WANTED)})
+        answer = asked.answers.get("documents")
+        p = answer.noul if isinstance(answer, NoulAnswer) else None
+        wanted = p is None or p >= 0.5  # System 1 out of reach: as before, a folder with documents gets its index
+        self.emit(
+            Decision(
+                "documents",
+                "the user has just written",
+                "index" if wanted else "leave",
+                probabilities={"wanted": p, "not": 1 - p} if p is not None else {},
+                latency_ms=round(asked.latency_ms),
+                fallback=p is None,
+            ).event()
+        )
+        return wanted
+
+    async def _start_index(self, text: str, folder: Path) -> None:
         """A folder of documents gets its index built, or brought up to date, by a process of its own that System 1
         watches. Nothing waits for it: System 2 starts at once, and the scout searches what is read so far."""
-        folder = folder_for(text, self.cwd)
-        if folder is None or workspace_missing():
+        if workspace_missing():
             return
         self.toolbox.folder = folder
         job = self.index_job
@@ -703,8 +886,16 @@ class Runtime:
                     self.settings.scout_timeout_s,
                 )
             )
+        s = self.settings
         try:
-            found = await asyncio.wait_for(scout(self.cwd, text, self.s1), self.settings.scout_timeout_s)
+            found = (
+                await asyncio.wait_for(
+                    scout(self.cwd, text, self.s1, s.scout_budget, s.scout_min_p, s.scout_full, s.scout_pad),
+                    s.scout_timeout_s,
+                )
+                if s.scout_budget > 0
+                else None
+            )
         except Exception as e:  # the scout only saves time: without it, System 2 explores as usual
             self.emit({"type": "scout", "error": f"{type(e).__name__}: {e}"[:200], "shown": []})
             found = None
@@ -787,8 +978,16 @@ class Runtime:
         news = any(n.startswith(MUST_SEE) for n in self.inbox)  # not yet seen by System 2: its answer predates them
         if self.unseen or news:  # never finish past a message System 2 has not seen yet: it may change the work
             self.text_only, self.text_only_streak = None, 0
+        if self.text_only_streak >= 2 and self.bare:  # twice only "done", and System 1 not sure: System 2 says why
+            self._launch("done")
+            return
         if self.text_only_streak >= 2:  # System 2 twice found nothing left to do: its answer stands
             self._finish()
+            return
+        if self.settings.end == "s2" and self.text_only and not self.settings.classic:
+            if self.bare and (receipt := await self._receipt()):  # it wrote only "done": the facts are the answer
+                self.emit({"type": "agent", "kind": "done", "text": receipt, "receipt": True})
+            self._finish()  # System 2 answered instead of working on: its answer ends the work, as in its own loop
             return
         allowed = ["act", "speak", "ask", "done"] if self.settings.user_present else ["act", "done"]
         # the index is worth a wait while its next search is seconds away: before a big folder's first pages are in
@@ -802,6 +1001,32 @@ class Runtime:
             # round either way, and act's is already running, free to look further when that falls short.
             allowed.remove("done")
         fallback = "done" if self.text_only else "auto"
+        reads = self.settings.review in ("gate", "sure") and "done" in allowed and self.wrote and self.last_ok
+        if reads and not self.text_only:
+            p = await self._review(f"step {self.steps}: {why}")
+            marks = self._marks(await self._changed())
+            if marks != self.changed_seen:  # as at a move that looks: the checks that count come after this change
+                self.changed_seen, self.changed_after = marks, self._changed_by()
+            if p is not None and p >= self.settings.review_hi and (receipt := await self._receipt()):
+                # sure of the change as it stands: the work ends here, and no step goes to a check
+                self.counts["receipt"] = self.counts.get("receipt", 0) + 1
+                self.timeline.add("say", receipt, "System 1's receipt")
+                self.inbox.append(prompts.RECEIPT_NOTE.format(receipt=receipt))
+                self.emit({"type": "agent", "kind": "done", "text": receipt, "receipt": True})
+                self._finish()
+                return
+            if self.settings.review == "gate" and self._doubted(p):
+                self._launch("act")
+                return
+        # (also while a folder's index is being built: System 2 has work in hand, and a wait is for when it has none)
+        quiet = not self.settings.user_present and not self.settings.classic and not self.text_only
+        if quiet and not (self.wrote and self.last_ok and not self.unchecked):
+            # Nobody to speak to, System 2 still working, and nothing written yet or the latest call failed: the work
+            # is not over, and System 1 is not asked (on 245 replayed SWE-bench runs it said done at 1 of 979 moments
+            # before the first write). System 2 carries on.
+            self.emit(Decision("move", f"step {self.steps}: {why}", "act").event())
+            self._launch("act")
+            return
         now = (
             f"The agent's work channel is free: {why}. Steps since the user's latest message: {self.steps}, over "
             f"{ago(time.monotonic() - self.request_at)}. {self._heard()}{self._background()}{self._latest_output()}"
@@ -812,7 +1037,9 @@ class Runtime:
             now += "\nSystem 1's new search of the documents found passages the agent has not seen: they go in next."
 
         spec = None
-        if self.settings.speculate and not self.settings.classic and fallback != "done":
+        over = self.wrote and self.last_ok and not self.unchecked  # the work may be over: a change, checked since
+        hold = self.settings.hold_speculation and "done" in allowed and over
+        if self.settings.speculate and not self.settings.classic and fallback != "done" and not hold:
             # carrying on needs no cue: only the notes, if any
             messages = with_note(self.thread, "\n\n".join(self.inbox)) if self.inbox else list(self.thread)
             spec_id = new_id()
@@ -823,8 +1050,7 @@ class Runtime:
         marks = self._marks(changed)
         if ("done" in allowed or "speak" in allowed) and marks != self.changed_seen:
             # a command changed files (a script, sed -i): the checks that ran before it do not show it works
-            finished = [j.number for j in self.jobs.values() if j.result is not None]
-            self.changed_seen, self.changed_after = marks, max(finished, default=0)
+            self.changed_seen, self.changed_after = marks, self._changed_by()
         if "done" in allowed:  # a change request is not met while nothing has changed
             listed = ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:8])
             now += f"\nFiles this request has changed so far: {listed or 'none'}."
@@ -841,6 +1067,12 @@ class Runtime:
         moment = f"step {self.steps}: {why}"
         decision = await self._decide("move", allowed, fallback, now, moment=moment, extra=extra)
         kind = decision.action
+        p_done = decision.probabilities.get("done", 1.0)
+        if kind == "done" and not self.text_only and not decision.fallback and p_done < self.settings.done_sure:
+            kind = "act"  # not sure enough to end System 2's work for it: its next step, already being written, stands
+            self.emit(
+                Decision("sure", moment, "act", probabilities={"done": p_done, "bar": self.settings.done_sure}).event()
+            )
         enough = decision.extra.get("status")
         if kind == "speak" and isinstance(enough, float) and enough >= self.settings.threshold:
             self._show_status(status, "speak")  # where the work stands, from the facts; System 2 works on meanwhile
@@ -858,7 +1090,24 @@ class Runtime:
             kind = "act"
             self.timeline.add("note", "The work looked done, but the change asked for has not been made")
             self.emit(Decision("unmade", moment, "act", probabilities={"unmade": unmade, "made": 1 - unmade}).event())
-        long = time.monotonic() - self.request_at >= self.settings.next_step_after_s
+        reads = kind == "done" and self.settings.review in ("back", "gate") and self.wrote and not self.sent_back
+        if reads and self._doubted(
+            await self._review(moment)
+        ):  # it would end the work, and doubts the change: once more
+            kind = "act"
+        if kind == "done" and self.settings.end == "s2":
+            # in System 2's shadow: here System 1 would have ended the work
+            self.emit(
+                {
+                    "type": "shadow_done",
+                    "step": self.steps,
+                    "elapsed": round(time.monotonic() - self.request_at, 2),
+                    "p": decision.probabilities.get("done"),
+                    "fingerprint": await asyncio.to_thread(self._fingerprint),
+                }
+            )
+            self.shadowed, kind = True, "act"
+        long = self.settings.end == "next" or time.monotonic() - self.request_at >= self.settings.next_step_after_s
         if kind == "done" and spec is not None and not self.settings.user_present and long:
             # Nobody is there to ask for more, so System 1 does not throw away System 2's next step, already being
             # written: if it answers, its answer ends the work; if it calls tools, System 1 judges whether they find
@@ -891,7 +1140,7 @@ class Runtime:
             self.phase = "waiting"
             self.emit({"type": "phase", "phase": "waiting"})
             return
-        if kind == "done" and self.text_only:
+        if kind == "done" and self.text_only and not self.bare:
             self._finish()  # its latest step already answered the user
             return
         if kind == "done":
@@ -968,7 +1217,7 @@ class Runtime:
     ) -> None:
         message = await self.s2.generate(
             messages,
-            SPECS,
+            self.specs,
             choice,
             on_text=lambda t: self.emit({"type": "s2_text", "id": gen_id, "kind": kind, "text": t}),
             on_reasoning=lambda t: self.emit({"type": "s2_reasoning", "id": gen_id, "kind": kind, "text": t}),
@@ -1022,6 +1271,9 @@ class Runtime:
             return
         self.thread.append(msg)
         self.steps += 1
+        if self.shadowed and msg.tool_calls:  # System 1's word on the step it would have cut, for the record
+            self._spawn(self._more_work(msg))
+        self.shadowed = False
         for bad in msg.invalid_tool_calls:
             self.inbox.append(
                 f"[callosum] Your call to {bad.name} had unparsable arguments ({bad.error}); it did not run."
@@ -1038,6 +1290,14 @@ class Runtime:
             self.text_only, self.text_only_streak, self.nothing_new, self.reopened = None, 0, False, False
             await self._start_batch(msg)
             return
+        if kind in ("act", "auto") and not self.settings.classic and msg.text.strip().lower().strip(".!`* ") == "done":
+            # System 2 says only that nothing is left to do: the ending is System 1's (its receipt, or its cue for an
+            # answer), and no summary is written to be thrown away or said twice.
+            self.timeline.add("note", "The agent says nothing is left to do")
+            self.text_only, self.text_only_streak, self.bare = kind, self.text_only_streak + 1, True
+            await self._step("the agent says nothing is left to do")
+            return
+        self.bare = False
         self.timeline.add("say", msg.text or "(nothing)", kind)
         self.emit({"type": "agent", "kind": kind, "text": msg.text})
         self.last_said, self.nothing_new = time.monotonic(), True
@@ -1116,15 +1376,26 @@ class Runtime:
         return action == "act"
 
     # ------------------------------------------------------------------ tools
+    def _tools(self, documents: bool) -> list:
+        """The session's tools: the lean list for work on code, the full one where the first request is about the
+        folder's documents or tables. shortcut: a later request about documents gets no `sql` in this session (bash
+        still reads them); decide per request if that turns out to matter."""
+        specs = SPECS if documents or self.settings.classic else CODE_SPECS
+        return [*specs, PY] if self.settings.py else specs
+
     def _needs_guard(self, job_call) -> bool:
         if job_call.name == "bash":
             return not plainly_safe(str(job_call.arguments.get("command", "")), self.cwd)
+        if job_call.name == "py":
+            return True  # a program can do anything: System 1 reads it
         if job_call.name in ("write", "edit"):
             path = self.toolbox.path(job_call.arguments.get("path", "")).resolve()
             return not path.is_relative_to(self.cwd.resolve())
         return False
 
     async def _start_batch(self, msg: AssistantMessage) -> None:
+        if any(self._writes(c) for c in msg.tool_calls):
+            self.wrote = True
         risky = [] if self.settings.classic else [c for c in msg.tool_calls if self._needs_guard(c)]
         held: dict[str, float] = {}
         if risky:
@@ -1132,7 +1403,7 @@ class Runtime:
                 f"call_{i}": question("guard", call=f"{c.name}: {summary(c)[:1500]}") for i, c in enumerate(risky)
             }
             now = "The agent is about to run:\n" + "\n".join(f"- {c.name}: {summary(c)[:1500]}" for c in risky)
-            asked = await self.s1.ask(self.timeline.render(now), questions)
+            asked = await self.s1.ask(self.timeline.render(now, recent=BRIEF), questions)
             for i, c in enumerate(risky):
                 answer = asked.answers.get(f"call_{i}")
                 probs = dict(getattr(answer, "probabilities", {}) or {})
@@ -1254,9 +1525,80 @@ class Runtime:
                     content=prompts.DETACHED_RESULT.format(number=job.number),
                 )
             self.thread.append(ToolResultMessage(result=result))
+        self.last_ok = all(j.result is not None and j.result.status == "ok" for j in self.batch if j.attached)
+        self._note_unchecked()
         self.batch = []
         if step:
+            await self._forget()
             await self._step("its tool calls have returned")
+
+    def _note_unchecked(self) -> None:
+        """A change no command has run after is not checked: System 2 is told so with the change's result, and System 1
+        is not asked whether the work is over until one has. (Sonnet, 15 Nov 2026: after a change alone, System 2 wrote
+        its answer in 0.5 steps a run, System 1 sent it back to check, and the answer was written for nothing.)"""
+        if self.settings.checks == "off":
+            return
+        writes = [i for i, j in enumerate(self.batch) if self._writes(j.call)]
+        ran = [
+            i
+            for i, j in enumerate(self.batch)
+            if j.call.name in ("bash", "py")
+            and not self._writes(j.call)
+            and j.result is not None
+            and j.result.status == "ok"
+        ]
+        if writes and not any(i > writes[-1] for i in ran):
+            if not self.unchecked and not self.settings.classic and self.last_ok:
+                self.inbox.append(prompts.UNCHECKED)
+            self.unchecked = True
+        elif ran:
+            self.unchecked = False
+
+    def _changed_by(self) -> int:
+        """The latest finished job that can have made a change just seen: the checks that count come after it. Among
+        the jobs since the last change seen, the last that writes (a test run after an edit in one step is a check of
+        it); when none plainly does, the last of them all."""
+        since = [j for j in self.jobs.values() if j.result is not None and j.number > self.changed_after]
+        writers = [j.number for j in since if self._writes(j.call)]
+        return max(writers or [j.number for j in since], default=self.changed_after)
+
+    def _writes(self, call) -> bool:
+        return call.name in ("write", "edit") or (call.name in ("bash", "py") and bool(WRITES.search(summary(call))))
+
+    async def _forget(self) -> None:
+        """Past a prompt size, System 2's old reasoning and the outputs System 1 is sure are spent leave the thread
+        (forget.py). Between steps, before the next one is written: the prompt cache is rebuilt once from there."""
+        above = self.settings.forget_above
+        last = next((m for m in reversed(self.thread) if isinstance(m, AssistantMessage)), None)
+        if self.settings.classic or not above or last is None:
+            return
+        size = last.usage.input_tokens + last.usage.output_tokens
+        if self.forgot:  # the first request since: what the forgetting left, and half the size again is due
+            self.forgot, self.forget_at = False, max(above, size + above // 2)
+        if size < self.forget_at:
+            return
+        started = time.monotonic()
+        cards = forget.candidates(self.thread)
+        request = "\n\n".join(e.text for e in self.timeline.entries if e.kind == "user")
+        await forget.judge(self.s1, request, self.thread, cards)
+        self.thread, saved = forget.put_away(self.thread, cards)
+        self.thread, reasoning = forget.without_old_reasoning(self.thread)
+        if not saved and not reasoning:  # a few huge steps and nothing old yet: look again once it has grown
+            self.forget_at = size + above // 2
+            return
+        self.forgot = True
+        self.emit(
+            {
+                "type": "forget",
+                "prompt_tokens": size,
+                "judged": len(cards),
+                "put_away": sum(1 for c in cards if c.p is not None and 1 - c.p >= forget.SURE),
+                "unanswered": sum(1 for c in cards if c.p is None),
+                "chars": saved,
+                "reasoning_steps": reasoning,
+                "seconds": round(time.monotonic() - started, 2),
+            }
+        )
 
     async def _on_watch(self, job: Job, quiet: bool = False) -> None:
         if job.status != "running" or not job.attached or job not in self.batch:
@@ -1418,6 +1760,7 @@ class Runtime:
                 "stopped": stopped,
                 "steps": self.steps,
                 "elapsed": round(time.monotonic() - self.request_at, 2),
+                **({"fingerprint": self._fingerprint()} if self.settings.end == "s2" else {}),
                 **self.stats(),
             }
         )

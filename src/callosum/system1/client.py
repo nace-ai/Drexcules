@@ -13,6 +13,9 @@ from pydantic import SecretStr, TypeAdapter
 from callosum.system1.protocol import Answer, DecisionBackend, DecisionsApiBackend, Question
 
 CONSOLE_URL = "https://console.nace.ai/v1"
+# The console reports tokens and no cost. OpenRouter's Decisions API billed nace-ai/drex-max $0.001982 for 33,039
+# input tokens on 15 Nov 2026 ($0.06 a million): an ask without a reported cost is counted at that price.
+PRICE_PER_M_INPUT = float(os.environ.get("CALLOSUM_S1_PRICE") or 0.06)  # dollars a million input tokens
 DEFAULT_MODEL = "drex-latest"
 _answer = TypeAdapter(Answer)
 
@@ -70,7 +73,7 @@ class System1:
                         self.usage.asks += 1
                         self.usage.input_tokens += result.input_tokens
                         self.usage.output_tokens += result.output_tokens
-                        self.usage.cost_usd += result.cost_usd
+                        self.usage.cost_usd += result.cost_usd or result.input_tokens * PRICE_PER_M_INPUT / 1e6
                         self.usage.total_ms += ms
                         return Asked(answers, ms)
                     error = f"{type(task.exception()).__name__}: {task.exception()}"[:300]

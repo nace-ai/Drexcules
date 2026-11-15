@@ -84,14 +84,18 @@ ENGLISH = set(
 )
 MAX_TERMS = 24
 MAX_FILES = 24
-JUDGED = 48  # chunks System 1 judges: six states of eight, all at once
-PER_STATE = 8
-CARD_LINES = 60
-CARD_CHARS = 2400
+# What System 1 judges: 24 parts in two states of twelve, each by its first 30 lines. On 40 SWE-bench Verified tasks
+# (dev/scout_bench) a gold hunk is among the parts shown for 75%, against 78% with 48 parts of 60 lines, for 8.8k
+# System 1 input tokens against 24.5k.
+JUDGED = 24
+PER_STATE = 12
+CARD_LINES = 30
+CARD_CHARS = 1200
 CHUNK_LINES = 120  # a longer definition is cut into windows of this many lines
-BUDGET_CHARS = 14_000  # the code that goes to System 2
+BUDGET_CHARS = 7_000  # the code that goes to System 2
+MIN_P = 0.5  # of parts System 1 gives less, System 2 gets the place only
 MAX_SHOWN = 8
-TASK_CHARS = 6000
+TASK_CHARS = 2500
 
 QUESTION = (
     "Is the code or text shown as [{id}] where this task's subject lives (where it is defined, stated or done) or "
@@ -129,6 +133,7 @@ class Chunk:
 class Scouted:
     chunks: list[Chunk] = field(default_factory=list)  # shown to System 2, best first
     also: list[Chunk] = field(default_factory=list)  # judged likely, not shown
+    full: int = 0  # how many of the chunks are shown in full; the rest by place only (0: all in full)
     judged: int = 0
     files: int = 0
     terms: list[str] = field(default_factory=list)
@@ -142,23 +147,20 @@ class Scouted:
         """What System 2 reads before it starts, in the `read` tool's format."""
         if not self.chunks:
             return ""
+        shown = self.chunks[: self.full] if self.full else self.chunks
+        places = [*self.chunks[len(shown) :], *self.also]
         parts = [
-            f"[callosum · System 1 read the code first] It searched the repository for the task's names "
-            f"({', '.join(self.terms[:12])}), and judged {self.judged} parts of {self.files} files in "
-            f"{self.seconds:.1f}s. The parts most likely involved, best first:"
+            f"[callosum · System 1 read the code first] It judged {self.judged} parts of {self.files} files. Most "
+            "likely involved, best first, as the files are now:"
         ]
-        for c in self.chunks:
-            body = "\n".join(f"{n:>6}\t{line}" for n, line in enumerate(c.text.splitlines(), c.start))
-            parts.append(f"{c.path} lines {c.start}-{c.end} ({c.name}; System 1: {c.score:.2f})\n{body}")
-        if self.also:
+        for c in shown:
+            parts.append(f"{c.path} lines {c.start}-{c.end} ({c.name}; System 1: {c.score:.2f})\n{c.text}")
+        if places:
             parts.append(
                 "Also possibly involved: "
-                + "; ".join(f"{c.path}:{c.start} {c.name} ({c.score:.2f})" for c in self.also)
+                + "; ".join(f"{c.path}:{c.start}-{c.end} {c.name} ({c.score:.2f})" for c in places)
             )
-        parts.append(
-            "These are already read for you: start from them, and search or read further only for what they do not "
-            "show."
-        )
+        parts.append("Work from these; read further only for what they do not show.")
         return "\n\n".join(parts)
 
 
@@ -379,12 +381,50 @@ def _lexical(chunk: Chunk, weights: dict[str, float], ts: list[Term]) -> float:
     return score
 
 
+def _widened(root: Path, chunks: list[Chunk], pad: int) -> list[Chunk]:
+    """The parts with the lines around them: the best part with `pad` lines before and after, and parts of one file
+    that lie within `pad` lines of each other as one stretch. With the right file in front of it, System 2 spent its
+    first step reading exactly those lines in 19 of 40 runs (Sonnet, 15 Nov 2026: the method between two that
+    matched, the helper just above); a step costs more than the lines do."""
+    if not chunks:
+        return chunks
+    best = max(chunks, key=lambda c: c.score)
+    spans: dict[str, list[list]] = {}
+    for c in sorted(chunks, key=lambda c: (c.path, c.start)):
+        start, end = (c.start - pad, c.end + pad) if c is best else (c.start, c.end)
+        runs = spans.setdefault(c.path, [])
+        if runs and start - runs[-1][1] <= pad:
+            runs[-1][1] = max(runs[-1][1], end)
+            runs[-1][2] = max(runs[-1][2], c.score)
+            runs[-1][3] = runs[-1][3] if c.name in runs[-1][3] else f"{runs[-1][3]}, {c.name}"
+        else:
+            runs.append([start, end, c.score, c.name, c.lexical])
+    out = []
+    for path, runs in spans.items():
+        try:
+            lines = (root / path).read_text(errors="replace").splitlines()
+        except OSError:
+            return chunks
+        for start, end, score, name, lexical in runs:
+            start, end = max(start, 1), min(end, len(lines))
+            out.append(Chunk(path, start, end, name, "\n".join(lines[start - 1 : end]), lexical, score))
+    return sorted(out, key=lambda c: -c.score)
+
+
 def _card(c: Chunk) -> str:
     lines = c.text.splitlines()[:CARD_LINES]
     return f"{c.path} lines {c.start}-{c.end} ({c.name}):\n" + "\n".join(lines)[:CARD_CHARS]
 
 
-async def scout(root: Path, task: str, s1: System1 | None, budget_chars: int = BUDGET_CHARS) -> Scouted:
+async def scout(
+    root: Path,
+    task: str,
+    s1: System1 | None,
+    budget_chars: int = BUDGET_CHARS,
+    min_p: float | None = MIN_P,
+    full: int = 0,
+    pad: int = 0,
+) -> Scouted:
     started = time.monotonic()
     result = Scouted()
     ts = terms(task, root)
@@ -465,9 +505,13 @@ async def scout(root: Path, task: str, s1: System1 | None, budget_chars: int = B
     ranked = sorted(judged, key=lambda c: (-c.score, -c.lexical))
     best_p = ranked[0].score
     used = 0
+    result.full = full
     for c in ranked:
-        if len(result.chunks) >= MAX_SHOWN or c.score < max(0.15, best_p * 0.3):
+        if len(result.chunks) >= MAX_SHOWN or c.score < (max(0.15, best_p * 0.3) if min_p is None else min_p):
             break
+        if full and len(result.chunks) >= full:  # shown by place only: no budget to fit
+            result.chunks.append(c)
+            continue
         size = len(c.text) + 80
         if used + size > budget_chars:
             if c.end - c.start > 40 and used + 2400 < budget_chars:  # a long one: its head
@@ -480,5 +524,9 @@ async def scout(root: Path, task: str, s1: System1 | None, budget_chars: int = B
         used += size
     shown = {(c.path, c.start) for c in result.chunks}
     result.also = [c for c in ranked if (c.path, c.start) not in shown and c.score >= 0.15][:8]
+    if pad:
+        whole = result.chunks[:full] if full else result.chunks
+        wide = _widened(root, whole, pad)
+        result.chunks, result.full = [*wide, *result.chunks[len(whole) :]], (len(wide) if full else 0)
     result.seconds = time.monotonic() - started
     return result

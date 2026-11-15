@@ -242,6 +242,22 @@ class ScoutView(Static):
         self.update(t)
 
 
+class ForgetView(Static):
+    """Past a prompt size, System 2's old reasoning and the outputs System 1 judged spent left its context."""
+
+    def __init__(self, e: dict, at: float) -> None:
+        super().__init__(classes="decision")
+        t = Text()
+        t.append(f"{clock(at)} ", style=MUTED)
+        t.append("forgot ", style=f"bold {S1_COLOR}")
+        t.append(
+            f"{e['put_away']} of {e['judged']} old outputs and the reasoning of {e['reasoning_steps']} steps, "
+            f"at {e['prompt_tokens']:,} tokens, in {e['seconds']:.1f}s",
+            style="#9ca3af",
+        )
+        self.update(t)
+
+
 class DocScoutView(Static):
     """System 1 searched the folder's documents before System 2's first step (or again, as the index grew)."""
 
@@ -415,6 +431,8 @@ class CallosumApp(App):
             self.mount_in("#decisions", ScoutView(e, self.at()))
         elif t == "doc_scout":
             self.mount_in("#decisions", DocScoutView(e, self.at()))
+        elif t == "forget":
+            self.mount_in("#decisions", ForgetView(e, self.at()))
         elif t in ("index_start", "index_done"):
             what = f"indexing the documents in {e['folder']}" if t == "index_start" else e["line"] or "index stopped"
             self.notify(what if not e.get("killed") else f"index stopped: {e['killed']}", timeout=4)

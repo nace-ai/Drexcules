@@ -78,6 +78,13 @@ PROMISE = (
 
 ASKS = "Does the agent's latest message ask the user something they need to answer before the work can go on?"
 
+DOCUMENTS_WANTED = (
+    "Is the request about what the folder's documents or data files say (PDF, Word, Excel, CSV and the like): does "
+    "the work need them read or queried, rather than only the folder's code and text?"
+)
+# System 1 reads a change against the request (--review, an experiment). Its P follows the task, not whether the change
+# is right: AUC 0.72 on the patches of the 12 tasks it was built on, 0.47 on those of 24 fresh tasks.
+REVIEW = "Does the change shown fully resolve what the request describes, including every case it names or shows?"
 MORE_WORK = (
     "The work looked done, and NOW shows the agent's next step. Is that step a new check or new work: something not "
     "yet done or checked in this session (other inputs or edge cases, a fuzz or stress run, the whole test suite, the "

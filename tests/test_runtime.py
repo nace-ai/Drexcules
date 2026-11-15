@@ -486,7 +486,7 @@ async def test_an_unsure_system1_keeps_the_speculative_request(make_runtime):
 
 async def test_with_nobody_there_system1_is_not_offered_ask_or_speak(make_runtime):
     """A headless run nobody watches: an update or a question would cost a generation and reach no one."""
-    replies = iter([bash("echo one"), bash("echo two"), say("Done.")])
+    replies = iter([bash("echo one > one.txt"), bash("echo two"), say("Done.")])
     offered: list[set[str]] = []
 
     def rule(name, state):
@@ -683,18 +683,21 @@ async def test_headless_system1_ends_the_work_only_past_a_next_step_that_finds_n
         if choice == "none":
             return say("Done: fixed, and a fuzz run found nothing.")
         results = sum(isinstance(m, ToolResultMessage) for m in messages)
-        return [bash("echo fixed"), bash("echo fuzz ok"), bash("echo fixed")][min(results, 2)]
+        return [bash("echo fixed > fix.txt"), bash("echo fuzz ok"), bash("echo fixed > fix.txt")][min(results, 2)]
 
     def rule(name, state):
         if name == "more":
             return {"yes": 0.9 if "fuzz" in state.split("NOW")[-1] else 0.05}
         return {"move": {"done": 0.9, "act": 0.1}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
 
-    runtime, _, _, events = make_runtime(rule, script, speculate=True, user_present=False, next_step_after_s=0)
+    # the step is under way when System 1 answers: speculation not held back where the work may be over
+    runtime, _, _, events = make_runtime(
+        rule, script, speculate=True, user_present=False, next_step_after_s=0, hold_speculation=False
+    )
     runtime.say("fix it")
     await asyncio.wait_for(runtime.wait_idle(), 10)
     ran = [e["summary"] for e in events if e["type"] == "tool_start"]
-    assert ran == ["echo fixed", "echo fuzz ok"]
+    assert ran == ["echo fixed > fix.txt", "echo fuzz ok"]
     assert [e["text"] for e in events if e["type"] == "agent"][-1] == "Done: fixed, and a fuzz run found nothing."
 
 
