@@ -64,7 +64,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--scout-pad", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--no-hold", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--review", choices=["off", "back", "sure", "gate"], default="off", help=argparse.SUPPRESS)
-    p.add_argument("--checks", choices=["s2", "s1"], default="s2", help=argparse.SUPPRESS)
+    p.add_argument("--checks", choices=["s2", "s1", "off"], default="s2", help=argparse.SUPPRESS)
     p.add_argument("--scout-lean", action="store_true", help=argparse.SUPPRESS)  # 16 parts of 20 lines, one ask
     p.add_argument("--py", action="store_true", help=argparse.SUPPRESS)
     p.add_argument(

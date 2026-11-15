@@ -127,6 +127,8 @@ class Settings:
     # patches (15 Nov 2026) 96% of those it gave 0.9 or more passed, 67% of those under 0.85; 84% overall.
     review: str = "off"
     # "s1": System 2 is not told to check its changes; System 1, reading each, has a check run when it is not sure.
+    # "off": System 2 is not told to check, and a change with no check after it is not sent back for one: System 1 is
+    # asked whether the work is over as after any step.
     checks: str = "s2"
     review_hi: float = 0.9
     review_lo: float = 0.85
@@ -253,7 +255,7 @@ class Runtime:
                 thinking=s2.thinking,
                 big_steps=self.settings.big_steps,
                 py=self.settings.py,
-                s1_checks=self.settings.checks == "s1",
+                checks=self.settings.checks,
             )
         ]
         # The tools, fixed for the session at its first request (a stable list keeps the prompt cache): `sql` and
@@ -1530,6 +1532,8 @@ class Runtime:
         """A change no command has run after is not checked: System 2 is told so with the change's result, and System 1
         is not asked whether the work is over until one has. (Sonnet, 15 Nov 2026: after a change alone, System 2 wrote
         its answer in 0.5 steps a run, System 1 sent it back to check, and the answer was written for nothing.)"""
+        if self.settings.checks == "off":
+            return
         writes = [i for i, j in enumerate(self.batch) if self._writes(j.call)]
         ran = [
             i
