@@ -5,7 +5,15 @@ import asyncio
 
 from callosum.llm.anthropic import mark_cache, wire_messages
 from callosum.llm.base import Billed, Completed
-from callosum.llm.messages import AssistantMessage, Usage, UserMessage
+from callosum.llm.messages import (
+    AssistantMessage,
+    SystemMessage,
+    ToolCall,
+    ToolResult,
+    ToolResultMessage,
+    Usage,
+    UserMessage,
+)
 from callosum.system2 import System2
 
 
@@ -85,3 +93,31 @@ def test_no_cache_mark_lands_on_a_thinking_block():
     system, wire = wire_messages(messages, "anthropic/m")
     mark_cache(system, wire)
     assert wire[-1]["content"] == [thinking] and "cache_control" in wire[0]["content"][-1]
+
+
+def test_sessions_share_the_cache_as_far_as_they_are_the_same(tmp_path):
+    """Anthropic reads a prompt from its cache only up to a mark, and only when all before it is the same. The rules
+    come first and are the same in every folder (in `main` the folder and the date came first: no session read
+    another's prefix, and a short Sonnet run cost a third more than pi's). A session's first request marks the rules,
+    for sessions anywhere, and the end of the system prompt, for the next session in this folder: its facts and its
+    AGENTS.md are then read, not written again. No request carries more than the four marks the API takes."""
+    from callosum import prompts
+
+    (tmp_path / "AGENTS.md").write_text("Run the tests with uv.")
+    here, there = prompts.system_prompt(tmp_path), prompts.system_prompt(tmp_path.parent)
+    assert here[0] == there[0] and str(tmp_path) not in here[0] and "AGENTS.md" in here[1] and here[1] != there[1]
+
+    first = [*(SystemMessage(content=part) for part in here), UserMessage(content="fix the bug")]
+    system, wire = wire_messages(first, "anthropic/m")
+    mark_cache(system, wire)
+    assert all("cache_control" in block for block in system) and "cache_control" in wire[-1]["content"][-1]
+
+    step = [
+        AssistantMessage(model="anthropic/m", tool_calls=[ToolCall(id="c1", name="bash", arguments={"command": "ls"})]),
+        ToolResultMessage(result=ToolResult(call_id="c1", tool_name="bash", status="ok", content="a.py")),
+        UserMessage(content="[callosum] The user wrote while you were working", source="harness"),
+    ]
+    system, wire = wire_messages([*first, *step], "anthropic/m")
+    mark_cache(system, wire)
+    marks = sum("cache_control" in b for b in system) + sum("cache_control" in b for m in wire for b in m["content"])
+    assert marks == 4 and "cache_control" in system[0] and "cache_control" not in system[-1]

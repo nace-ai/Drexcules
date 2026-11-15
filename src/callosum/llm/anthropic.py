@@ -149,14 +149,19 @@ def wire_messages(messages: list[Message], model_ref: str | None = None) -> tupl
 
 
 def mark_cache(system: list[Block], wire: list[WireMessage]) -> None:
+    last_reply = max((i for i, m in enumerate(wire) if m["role"] == "assistant"), default=None)
     if system:
         # With several system blocks the first holds what every session shares (the rules, after the tools): marked,
-        # it is read from the cache by other sessions too; the session's own facts are cached with its first message.
+        # it is read from the cache by a session in any folder.
         system[0 if len(system) > 1 else -1]["cache_control"] = CACHE
+        if last_reply is None:
+            # A session's first request marks the end of the system prompt too: the folder's own facts and its
+            # project instructions (AGENTS.md) are then read from the cache by the next session in that folder, not
+            # written again. Later requests find the session's own entries, and have no mark to spare (four at most).
+            system[-1]["cache_control"] = CACHE
     ends = {len(wire) - 1}
     # The previous request ended just before the latest assistant reply; marking it again lets this
     # request find that cache entry even when the latest turn added many blocks.
-    last_reply = max((i for i, m in enumerate(wire) if m["role"] == "assistant"), default=None)
     if last_reply:
         ends.add(last_reply - 1)
     for index in ends:
