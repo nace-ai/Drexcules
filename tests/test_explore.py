@@ -38,17 +38,17 @@ async def test_a_py_program_does_a_whole_piece_of_work_in_one_step(make_runtime)
 async def test_end_s2_system1_never_ends_the_work(make_runtime):
     """System 1 would say done after each step; with end=s2 that is only noted (with a fingerprint of the change so
     far), and System 2's own answer ends the work."""
-    replies = iter([bash("echo one > a.txt"), bash("echo two"), say("Both ran.")])
+    replies = iter([bash("echo one > a.txt"), bash("echo two"), bash("echo three"), say("Both ran.")])
     rule = lambda name, state: {"done": 0.99, "routine": 1.0, "yes": 0.0}  # noqa: E731
     runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), end="s2", user_present=False)
     runtime.say("run both")
     await asyncio.wait_for(runtime.wait_idle(), 10)
-    assert [c for _, c in provider.requests] == ["auto", "auto", "auto"]
+    assert [c for _, c in provider.requests] == ["auto", "auto", "auto", "auto"]
     assert [e["text"] for e in events if e["type"] == "agent"] == ["Both ran."]
     shadows = [e for e in events if e["type"] == "shadow_done"]
-    assert [e["step"] for e in shadows] == [1, 2] and all(e["p"] == 0.99 for e in shadows)
+    assert [e["step"] for e in shadows] == [2, 3] and shadows[0]["p"] == 0.99  # not after the change alone, unchecked
     assert shadows[0]["fingerprint"] == shadows[1]["fingerprint"] == events[-1]["fingerprint"]  # nothing changed since
-    assert events[-1]["type"] == "finished" and events[-1]["steps"] == 3
+    assert events[-1]["type"] == "finished" and events[-1]["steps"] == 4
     assert any(e["type"] == "decision" and e["name"] == "next" for e in events)  # its word on the step it would cut
 
 
@@ -62,7 +62,7 @@ async def test_done_sure_system1_ends_unfinished_work_only_when_sure(make_runtim
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert [c for _, c in provider.requests] == ["auto", "auto", "auto"]
     assert [e["text"] for e in events if e["type"] == "agent"] == ["Both ran."]
-    assert [e["action"] for e in events if e["type"] == "decision" and e["name"] == "sure"] == ["act", "act"]
+    assert [e["action"] for e in events if e["type"] == "decision" and e["name"] == "sure"] == ["act"]
     assert events[-1]["type"] == "finished" and events[-1]["steps"] == 3
 
     work = iter([bash("echo one > one.txt"), bash("echo two")])
@@ -72,7 +72,7 @@ async def test_done_sure_system1_ends_unfinished_work_only_when_sure(make_runtim
     )
     runtime.say("run both")
     await asyncio.wait_for(runtime.wait_idle(), 10)
-    assert [c for _, c in provider.requests] == ["auto", "none"]  # sure after the first step: the work ends there
+    assert [c for _, c in provider.requests] == ["auto", "auto", "none"]  # sure once the change is checked
 
 
 async def test_headless_system1_is_not_asked_for_a_move_before_anything_is_written(make_runtime):
@@ -92,8 +92,10 @@ async def test_headless_system1_is_not_asked_for_a_move_before_anything_is_writt
     (runtime.cwd / "notes.txt").write_text("broken")
     runtime.say("fix the notes")
     await asyncio.wait_for(runtime.wait_idle(), 10)
-    assert asked.count("move") == 1  # after the write, not after the two looks
-    assert [c for _, c in provider.requests] == ["auto", "auto", "auto", "none"]  # no step started and dropped
+    assert asked.count("move") == 1  # once the change is made and a command has run after it, not before
+    assert [c for _, c in provider.requests] == ["auto", "auto", "auto", "auto", "none"]  # no step started and dropped
+    written = [m.result.content for m in provider.requests[3][0] if isinstance(m, ToolResultMessage)][-1]
+    assert "has not been checked yet" in written  # the change's result says so, and System 2 checks next
     assert events[-1]["moves"].get("speculation_cancelled", 0) == 0
     assert events[-1]["s1_cost_usd"] >= 0 and [e["text"] for e in events if e["type"] == "agent"] == ["Fixed."]
 
@@ -102,14 +104,9 @@ async def test_system2_says_only_done_and_system1_writes_the_ending(make_runtime
     """System 2 has nothing left to do and writes the one word, not a summary: System 1 ends the work with its
     receipt, and the user is not shown the word."""
     replies = iter([bash("echo fixed > notes.txt"), say("done"), say("unused")])
-    asks = 0
 
     def rule(name, state):
-        nonlocal asks
-        if name == "move":
-            asks += 1
-            return {"act": 1.0} if asks == 1 else {"done": 1.0}
-        return {"receipt": 1.0, "routine": 1.0, "yes": 0.0}
+        return {"done": 1.0, "receipt": 1.0, "routine": 1.0, "yes": 0.0}
 
     runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), user_present=False)
     (runtime.cwd / "notes.txt").write_text("broken")

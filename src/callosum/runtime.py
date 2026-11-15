@@ -247,6 +247,7 @@ class Runtime:
         self.specs: list | None = None
         self.wrote = False  # this request has run something that may have changed files
         self.last_ok = False  # the latest batch's calls all succeeded
+        self.unchecked = False  # the latest change has had no command run after it
         self.inbox: list[str] = []
         self.changes_before: tuple[str, dict[str, str]] = ("none", {})
         self.changed_seen: dict[str, str] = {}  # what this request had changed at the latest move that looked
@@ -605,7 +606,7 @@ class Runtime:
             if self.specs is None:
                 self.specs = await asyncio.to_thread(self._tools, text)
             if new:
-                self.wrote = False
+                self.wrote = self.unchecked = False
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
                 self.changed_seen, self.changed_after, self.reopened = {}, 0, False
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
@@ -887,7 +888,7 @@ class Runtime:
             allowed.remove("done")
         fallback = "done" if self.text_only else "auto"
         quiet = not self.settings.user_present and not self.settings.classic and not self.text_only and not soon
-        if quiet and not (self.wrote and self.last_ok):
+        if quiet and not (self.wrote and self.last_ok and not self.unchecked):
             # Nobody to speak to, System 2 still working, and nothing written yet or the latest call failed: the work
             # is not over, and System 1 is not asked (on 245 replayed SWE-bench runs it said done at 1 of 979 moments
             # before the first write). System 2 carries on.
@@ -904,7 +905,8 @@ class Runtime:
             now += "\nSystem 1's new search of the documents found passages the agent has not seen: they go in next."
 
         spec = None
-        hold = self.settings.hold_speculation and "done" in allowed and self.wrote and self.last_ok
+        over = self.wrote and self.last_ok and not self.unchecked  # the work may be over: a change, checked since
+        hold = self.settings.hold_speculation and "done" in allowed and over
         if self.settings.speculate and not self.settings.classic and fallback != "done" and not hold:
             # carrying on needs no cue: only the notes, if any
             messages = with_note(self.thread, "\n\n".join(self.inbox)) if self.inbox else list(self.thread)
@@ -1258,10 +1260,7 @@ class Runtime:
         return False
 
     async def _start_batch(self, msg: AssistantMessage) -> None:
-        if any(
-            c.name in ("write", "edit", "py") or (c.name == "bash" and WRITES.search(summary(c)))
-            for c in msg.tool_calls
-        ):
+        if any(self._writes(c) for c in msg.tool_calls):
             self.wrote = True
         risky = [] if self.settings.classic else [c for c in msg.tool_calls if self._needs_guard(c)]
         held: dict[str, float] = {}
@@ -1393,10 +1392,34 @@ class Runtime:
                 )
             self.thread.append(ToolResultMessage(result=result))
         self.last_ok = all(j.result is not None and j.result.status == "ok" for j in self.batch if j.attached)
+        self._note_unchecked()
         self.batch = []
         if step:
             await self._forget()
             await self._step("its tool calls have returned")
+
+    def _note_unchecked(self) -> None:
+        """A change no command has run after is not checked: System 2 is told so with the change's result, and System 1
+        is not asked whether the work is over until one has. (Sonnet, 15 Nov 2026: after a change alone, System 2 wrote
+        its answer in 0.5 steps a run, System 1 sent it back to check, and the answer was written for nothing.)"""
+        writes = [i for i, j in enumerate(self.batch) if self._writes(j.call)]
+        ran = [
+            i
+            for i, j in enumerate(self.batch)
+            if j.call.name in ("bash", "py")
+            and not self._writes(j.call)
+            and j.result is not None
+            and j.result.status == "ok"
+        ]
+        if writes and not any(i > writes[-1] for i in ran):
+            if not self.unchecked and not self.settings.classic and self.last_ok:
+                self.inbox.append(prompts.UNCHECKED)
+            self.unchecked = True
+        elif ran:
+            self.unchecked = False
+
+    def _writes(self, call) -> bool:
+        return call.name in ("write", "edit") or (call.name in ("bash", "py") and bool(WRITES.search(summary(call))))
 
     async def _forget(self) -> None:
         """Past a prompt size, System 2's old reasoning and the outputs System 1 is sure are spent leave the thread
