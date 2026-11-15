@@ -30,6 +30,7 @@ from pathlib import Path
 from callosum import forget, prompts
 from callosum.decisions import (
     ASKS,
+    DOCUMENTS_WANTED,
     FLOOR,
     MORE_WORK,
     PROMISE,
@@ -61,6 +62,7 @@ from callosum.workspace.scout import DocScouted, scout_documents
 # A bash command that only looks: no redirection, no chaining, no substitution, and a reading program first.
 # Files a run leaves behind that no one means as a change: caches and build output, when no .gitignore hides them.
 JUNK = re.compile(r"(^|/)(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|node_modules|\.DS_Store)(/|$)|\.py[co]$")
+DOCUMENT_SHARE = 0.5  # of a folder's files: from here it is a folder of documents, and no ask is needed
 QUIET_S = 1.5  # a command that printed and then went this long without output gets an early watch
 BRIEF = 8  # timeline entries in the state of an ask about the moment (watch, guard)
 # A command that may change files (a cheap test, for holding speculation: the receipt still asks git)
@@ -79,6 +81,9 @@ class Settings:
     user_present: bool = True
     max_steps: int = 120  # System 2 work steps per request
     first_watch_s: float = 5.0
+    # With nobody watching, a command's first watch comes later: at 5 s System 1 said wait to nearly every test run
+    # (SWE-bench, 15 Nov 2026: 1.6 such asks a run), and an early word on what takes long has no reader.
+    headless_watch_s: float = 10.0
     max_watch_s: float = 60.0
     speculate: bool = True  # start System 2's act while System 1 decides; keep it if System 1 says act
     # headless, System 1's done waits for System 2's next step once the work has run this long: one more step is then
@@ -120,8 +125,8 @@ class Settings:
     # One more step costs seconds; a change cut short costs the task.
     done_sure: float = 0.5
     # System 1 reads the change (git's diff) against the request. "back": before it ends the work; a change it doubts
-    # (under review_lo) goes back to System 2 once. "gate": after every step that changed files; one it is sure of
-    # (review_hi) ends the work there, with no step spent on a check, and one it doubts goes back. On 584 graded
+    # (under review_lo) goes back to System 2 once. "sure": after every step that changed files; one it is sure of
+    # (review_hi) ends the work there, with no step spent on a check. "gate": both. On 584 graded
     # patches (15 Nov 2026) 96% of those it gave 0.9 or more passed, 67% of those under 0.85; 84% overall.
     review: str = "off"
     review_hi: float = 0.9
@@ -614,6 +619,8 @@ class Runtime:
                 tail = next((x.strip() for x in reversed(j.result.content.splitlines()) if x.strip()), "")
                 mark = "✓" if j.result.status == "ok" else "✗"
                 lines.append(f"- {mark} `{_command(j)[:120]}` → {tail[:160]}")
+        else:
+            lines.append("\nNo command has run since the last change.")
         if self.reviewed[1] is not None:
             lines.append(f"\nSystem 1 read the change against the request: {self.reviewed[1]:.2f} that it resolves it.")
         if text := self._latest_text():
@@ -671,8 +678,10 @@ class Runtime:
         if self.phase in ("idle", "asking"):
             new = self.phase == "idle"  # a new request, not the answer to the agent's question
             before = asyncio.ensure_future(asyncio.to_thread(self._changes)) if new and not self.baseline else None
+            folder = folder_for(text, self.cwd) if new or self.specs is None else None
+            documents = folder is not None and not self.baseline and await self._documents_wanted(text, folder)
             if self.specs is None:
-                self.specs = await asyncio.to_thread(self._tools, text)
+                self.specs = self._tools(documents)
             if new:
                 self.wrote = self.unchecked = self.sent_back = False
                 self.reviewed = ("", None)
@@ -682,8 +691,8 @@ class Runtime:
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
             self.idle.clear()
-            if new and self.settings.workspace and not self.baseline:
-                await self._start_index(text)
+            if new and documents and folder is not None and self.settings.workspace:
+                await self._start_index(text, folder)
             if new and self.settings.scout and not self.baseline:
                 await self._scout(text)
             if before is not None:  # read alongside the scout; System 2 has changed nothing yet
@@ -729,11 +738,41 @@ class Runtime:
                 self._finish(stopped=True)
 
     # ------------------------------------------------------------------ documents
-    async def _start_index(self, text: str) -> None:
+    async def _documents_wanted(self, text: str, folder: Path) -> bool:
+        """Whether the request is about the folder's documents and tables. A folder that is mostly documents: yes. One
+        of code that holds a few, or a folder the request only names (a path in a pasted traceback): System 1 reads
+        the request. Without this a bug report that named /tmp had 2,775 of its documents indexed, and a third of
+        the SWE-bench repositories (a few PDFs among the code) had an index built that no step used."""
+        names = await asyncio.to_thread(sample, folder)
+        held = [n for n in names if Path(n).suffix.lower() in DOCUMENTS | TABLE_FILES]
+        if not held:
+            return False
+        if folder == self.cwd.resolve() and len(held) >= DOCUMENT_SHARE * len(names):
+            return True
+        state = (
+            f"Request:\n{text[:2500]}\n\nThe folder `{folder}` holds {len(names)} files or more; {len(held)} of "
+            f"them are documents or data files, such as: {', '.join(held[:8])}."
+        )
+        asked = await self.s1.ask(state, {"documents": NoulQuestion(instructions=DOCUMENTS_WANTED)})
+        answer = asked.answers.get("documents")
+        p = answer.noul if isinstance(answer, NoulAnswer) else None
+        wanted = p is None or p >= 0.5  # System 1 out of reach: as before, a folder with documents gets its index
+        self.emit(
+            Decision(
+                "documents",
+                "the user has just written",
+                "index" if wanted else "leave",
+                probabilities={"wanted": p, "not": 1 - p} if p is not None else {},
+                latency_ms=round(asked.latency_ms),
+                fallback=p is None,
+            ).event()
+        )
+        return wanted
+
+    async def _start_index(self, text: str, folder: Path) -> None:
         """A folder of documents gets its index built, or brought up to date, by a process of its own that System 1
         watches. Nothing waits for it: System 2 starts at once, and the scout searches what is read so far."""
-        folder = folder_for(text, self.cwd)
-        if folder is None or workspace_missing():
+        if workspace_missing():
             return
         self.toolbox.folder = folder
         job = self.index_job
@@ -956,7 +995,8 @@ class Runtime:
             # round either way, and act's is already running, free to look further when that falls short.
             allowed.remove("done")
         fallback = "done" if self.text_only else "auto"
-        if self.settings.review == "gate" and "done" in allowed and self.wrote and self.last_ok and not self.text_only:
+        reads = self.settings.review in ("gate", "sure") and "done" in allowed and self.wrote and self.last_ok
+        if reads and not self.text_only:
             p = await self._review(f"step {self.steps}: {why}")
             marks = self._marks(await self._changed())
             if marks != self.changed_seen:  # as at a move that looks: the checks that count come after this change
@@ -970,7 +1010,7 @@ class Runtime:
                 self.emit({"type": "agent", "kind": "done", "text": receipt, "receipt": True})
                 self._finish()
                 return
-            if self._doubted(p):
+            if self.settings.review == "gate" and self._doubted(p):
                 self._launch("act")
                 return
         # (also while a folder's index is being built: System 2 has work in hand, and a wait is for when it has none)
@@ -1332,13 +1372,11 @@ class Runtime:
         return action == "act"
 
     # ------------------------------------------------------------------ tools
-    def _tools(self, text: str) -> list:
-        """The session's tools: the lean list for a folder of code, the full one where the folder (or the one the first
-        request names) holds documents or tables. shortcut: a later request about another folder of documents gets no
-        `sql` in this session (bash still reads them); decide per request if that turns out to matter."""
-        folders = {self.cwd, folder_for(text, self.cwd) or self.cwd}
-        full = any(Path(rel).suffix.lower() in DOCUMENTS | TABLE_FILES for f in folders for rel in sample(f))
-        specs = SPECS if full or self.settings.classic else CODE_SPECS
+    def _tools(self, documents: bool) -> list:
+        """The session's tools: the lean list for work on code, the full one where the first request is about the
+        folder's documents or tables. shortcut: a later request about documents gets no `sql` in this session (bash
+        still reads them); decide per request if that turns out to matter."""
+        specs = SPECS if documents or self.settings.classic else CODE_SPECS
         return [*specs, PY] if self.settings.py else specs
 
     def _needs_guard(self, job_call) -> bool:
@@ -1400,7 +1438,10 @@ class Runtime:
                 if call.name not in READ_ONLY:
                     previous = job
                 if call.name == "bash":
-                    self._watch_in(job, self.settings.first_watch_s)
+                    first = self.settings.first_watch_s
+                    self._watch_in(
+                        job, first if self.settings.user_present else max(first, self.settings.headless_watch_s)
+                    )
             self.jobs[call.id] = job
             self.batch.append(job)
             self.timeline.add(

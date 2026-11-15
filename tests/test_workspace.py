@@ -299,3 +299,28 @@ async def test_system2_is_told_a_python_that_can_edit_a_workbook(make_runtime, t
     python = shlex.split(first.split("use openpyxl with ", 1)[1].split(", which has it")[0])[0]
     check = await asyncio.create_subprocess_exec(python, "-c", "import openpyxl")
     assert await check.wait() == 0
+
+
+async def test_a_folder_of_code_with_a_few_documents_is_indexed_only_when_the_request_is_about_them(
+    make_runtime, tmp_path
+):
+    """System 1 reads the request: a bug report leaves the documents alone (no index, no `sql` tool); a question about
+    them gets both. A folder that is mostly documents needs no ask (the tests above)."""
+    office(tmp_path)
+    for i in range(12):
+        (tmp_path / f"module_{i}.py").write_text("x = 1\n")
+
+    def rule(name, state):
+        if name == "documents":
+            return {"yes": 0.9 if "handbook say" in state else 0.05}
+        return {"move": {"done": 0.9}}.get(name, {"routine": 1.0, "yes": 0.0})
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: say("Fixed."), index_wait_s=10)
+    runtime.say("module_3.py raises on import, fix it")
+    await asyncio.wait_for(runtime.wait_idle(), 15)
+    assert not [e for e in events if e["type"] == "index_start"]
+    assert "sql" not in [spec.name for spec in runtime.specs]
+    assert [e["action"] for e in events if e["type"] == "decision" and e["name"] == "documents"] == ["leave"]
+    runtime.say("What does the handbook say about parking?")
+    await asyncio.wait_for(runtime.wait_idle(), 15)
+    assert [e for e in events if e["type"] == "index_start"]

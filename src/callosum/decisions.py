@@ -81,6 +81,10 @@ ASKS = "Does the agent's latest message ask the user something they need to answ
 # System 1 reads a change against the request. Its P is not a calibrated chance of passing (it runs high: half of 584
 # graded patches got 0.9 or more), but it orders patches of one task well (AUC 0.78 within tasks, 0.98-1.0 on three
 # where a narrow fix and a full one both occurred): 96% of patches at 0.9 or more passed, 67% of those under 0.85.
+DOCUMENTS_WANTED = (
+    "Is the request about what the folder's documents or data files say (PDF, Word, Excel, CSV and the like): does "
+    "the work need them read or queried, rather than only the folder's code and text?"
+)
 REVIEW = "Does the change shown fully resolve what the request describes, including every case it names or shows?"
 MORE_WORK = (
     "The work looked done, and NOW shows the agent's next step. Is that step a new check or new work: something not "
