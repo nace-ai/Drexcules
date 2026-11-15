@@ -958,6 +958,10 @@ class Runtime:
         fallback = "done" if self.text_only else "auto"
         if self.settings.review == "gate" and "done" in allowed and self.wrote and self.last_ok and not self.text_only:
             p = await self._review(f"step {self.steps}: {why}")
+            marks = self._marks(await self._changed())
+            if marks != self.changed_seen:  # as at a move that looks: the checks that count come after this change
+                finished = [j.number for j in self.jobs.values() if j.result is not None]
+                self.changed_seen, self.changed_after = marks, max(finished, default=0)
             if p is not None and p >= self.settings.review_hi and (receipt := await self._receipt()):
                 # sure of the change as it stands: the work ends here, and no step goes to a check
                 self.counts["receipt"] = self.counts.get("receipt", 0) + 1
