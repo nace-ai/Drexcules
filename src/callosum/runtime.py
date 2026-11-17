@@ -1520,8 +1520,9 @@ class Runtime:
         """A call that failed in the step before, made again with nothing changed since, would fail again: it is not
         run, and its result says why without quoting it. Small models repeat the call they just watched fail, drawn
         by its text in the context; a note that tells them not to does not help ("Feedback That Backfires", arXiv
-        2608.23651). Not while a background job runs (a server coming up can make the same call pass), and once: a
-        held call has not failed, so the same call made again after it runs."""
+        2608.23651). Not while a background job runs (a server coming up can make the same call pass), not after
+        another call in the same step that may change things (`pip install`, a fix script: `_writes` does not see
+        those), and once: a held call has not failed, so the same call made again after it runs."""
         if not self.failed_calls or not self.settings.repeat_block or self.settings.classic:
             return
         if any(j.status == "running" for j in self.jobs.values()):
@@ -1530,8 +1531,8 @@ class Runtime:
             if c.id not in held and (why := self.failed_calls.get(_signature(c))) is not None:
                 held[c.id] = prompts.REPEAT_RESULT.format(why=why)
                 self.emit(Decision("repeat", f"{c.name}: {summary(c)[:60]}", "hold", subject=c.id).event())
-            elif self._writes(c):
-                return  # a change first: the same call after it is a check of the change
+            elif c.id not in held and c.name not in READ_ONLY:
+                return  # it runs first and may change what the repeat depends on: the repeat is then a check
 
     def _job_done(self, job: Job) -> None:
         self.queue.put_nowait(_ToolDone(job))
@@ -1600,11 +1601,14 @@ class Runtime:
         self.failed_calls = {}
         for job in self.batch:
             r = job.result
-            if job.attached and job.status == "done" and r is not None and r.status == "error":  # ran and failed
+            # only calls the guard runs unasked (a check, a read, an edit): a failed one changed nothing, so the same
+            # call fails the same way. An install or a script may have changed things before failing, or met a network.
+            plain = not self._needs_guard(job.call)
+            if plain and job.attached and job.status == "done" and r is not None and r.status == "error":
                 lines = [x.strip() for x in r.content.splitlines() if x.strip()]
                 self.failed_calls[_signature(job.call)] = " / ".join(lines[-2:])[-240:] or "no output"
-            elif self._writes(job.call) and r is not None and r.status == "ok":
-                self.failed_calls = {}  # a change after those failures: the same call again is a check of it
+            elif job.call.name not in READ_ONLY and r is not None and r.status != "refused":
+                self.failed_calls = {}  # it ran after those failures and may have changed what they depend on
         self._note_unchecked()
         self.batch = []
         if step:

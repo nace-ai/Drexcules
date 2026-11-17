@@ -813,7 +813,9 @@ async def test_after_a_failed_call_system2_goes_on_without_an_ask(make_runtime, 
 
 async def test_a_call_that_just_failed_is_not_run_again_unchanged(make_runtime, tmp_path):
     """System 2 makes the call that failed in its previous step again, with nothing changed: it is not run, and its
-    result says why without quoting it. Once: the same call made after that runs. After a change it is a check."""
+    result says why without quoting it. Once: the same call made after that runs. After a call that may change
+    things, in the same step, it is a check: a script that writes the file runs first, and then the call runs too."""
+    (tmp_path / "make.py").write_text("open('out.txt', 'w').write('hi\\n')\n")
     steps = iter(
         [
             bash("cat out.txt"),
@@ -822,7 +824,7 @@ async def test_a_call_that_just_failed_is_not_run_again_unchanged(make_runtime, 
             AssistantMessage(
                 text="",
                 tool_calls=[
-                    ToolCall(id=new_id(), name="bash", arguments={"command": "echo hi > out.txt"}),
+                    ToolCall(id=new_id(), name="bash", arguments={"command": "python3 make.py"}),
                     ToolCall(id=new_id(), name="bash", arguments={"command": "cat out.txt"}),
                 ],
             ),

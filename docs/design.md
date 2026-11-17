@@ -180,7 +180,10 @@ two papers on harnesses for small models, Mingbird (arXiv 2610.02001) and "Feedb
   and that a note telling the model not to repeat it does nothing; describing the failure instead of quoting it
   removed 76% of the effect. Callosum cannot take the call out of the thread (the prompt cache and the provider's
   reasoning depend on it as written), so it keeps a second copy from running and from adding a second failure to the
-  context. Once: a held call has not failed, so the same call made after it runs. Today's models rarely do this: 13
+  context. Only for calls the guard runs without an ask (a check, a read, an edit whose text was not found), which
+  change nothing when they fail; an install or a script may have changed something first, or met a network. Any
+  such call that runs in between, even in the same step, lifts it. Once: a held call has not failed, so the same
+  call made after it runs. Today's models rarely do this: 13
   of 32,555 calls in the recorded runs.
 
 ## Forgetting
