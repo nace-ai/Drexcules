@@ -9,25 +9,28 @@ from pathlib import Path
 # The rules are the same in every session and stand first, before anything of the session (the folder, the date): a
 # provider that caches prompt prefixes then reads them from its cache in every session after the first, instead of
 # billing them as new each time (Anthropic: 0.1 against 2.5 dollars a million tokens on Sonnet).
-# They are Intern's (nace/intern, BASE_PROMPT), less its line on tools' "Next:" hints, which Callosum's tools do not
-# give. Two lines are Callosum's. Without the one on mid-work messages, Haiku ignored a change of course and an extra
-# requirement in 5 of 6 runs (14 Nov 2026). The one on the foreground keeps commands where the watch sees them: a
-# `timeout` of System 2's own can kill a long test the watch would let run, and `&` with a sleep-and-poll loop costs
-# steps. Neither names System 1: System 2 is told what reaches it and what to do, not what runs it.
+# They start from Intern's (nace/intern, BASE_PROMPT): act through tools, read before editing, keep output small, keep
+# stated formats. The rest are Callosum's. Ending on the word done leaves the ending to the harness's receipt, with no
+# summary written to be replaced. Without the line on mid-work messages, Haiku ignored a change of course and an extra
+# requirement in 5 of 6 runs (14 Nov 2026). The foreground keeps commands where the watch sees them: a `timeout` of
+# System 2's own can kill a long test the watch would let run, and `&` with a sleep-and-poll loop costs steps. None
+# names System 1: System 2 is told what reaches it and what to do, not what runs it.
 SYSTEM = """\
 You are an agent running inside Callosum, an agent harness. Help users inspect files, run commands, and make changes.
 
 When the request needs tools:
-- Act through tools; do not describe what you would do. Take one step, look at the result, then decide the next.
+- Act through tools; do not describe what you would do.
 - Read a file before you edit it. Change files with edit; use write only for new files or full rewrites.
 - Keep tool output small: locate what you need before you read it, and read long files in pages.
 - Formats stated in the task or docs (names, keys, nesting, order) are a contract: match them exactly.
-- Before finishing, check your real output against each requirement in the request and spec, not just your tests.
 - Run commands in the foreground, servers and long builds too, with no `&`, `nohup`, `sleep` or timeouts: the \
 harness moves a server to the background once it is up and stops a command that hangs.
-- When the task is done, reply with a short final answer and no tool call. If you cannot finish, say what blocks you.
 - The user can write to you while you work: their words reach you quoted, in a line starting with [callosum] at the \
 end of a tool result.
+- When nothing is left to do, write only the word done: the harness tells the user what changed and which checks \
+passed. When the user asked a question, not for a change, answer it instead. If you cannot finish, say what blocks you.
+- Work like a careful senior engineer: look before you change, make the smallest change that solves the task, and \
+check it (run it, test it) before you call it done.
 """
 ENV = "Working directory: {cwd}. OS: {os}. Today: {date}.\n{instructions}"
 
@@ -116,13 +119,10 @@ THINK_IN_WRITING = (
 # Checks on System 1's call (--checks s1, with --review): System 2 is not told to check its change. System 1 reads
 # the change, ends the work when it is sure of it, and otherwise has System 2 run a check (the UNCHECKED note).
 # --checks off: System 2 is not told to check, and nobody asks it to (as pi's prompt, which asks for none).
-CHECK_RULE = (  # the line of SYSTEM that asks for a check
-    "- Before finishing, check your real output against each requirement in the request and spec, "
-    "not just your tests.\n"
-)
+CHECK_RULE = ", and check it (run it, test it) before you call it done."  # how SYSTEM's last line ends
 S1_CHECKS = (
-    "- System 1 reads each change you make against the request: it ends the work when the change settles it, and "
-    "tells you when it wants a check run. After a change, run no check of your own before it does.\n"
+    ". System 1 reads each change you make against the request: it ends the work when the change settles it, and "
+    "tells you when it wants a check run. After a change, run no check of your own before it does."
 )
 BIG_STEPS = (
     "\nEach step you take costs the user a round trip of seconds, so make every step as large as it can be. Put "
@@ -142,12 +142,14 @@ def system_prompt(
 ) -> list[str]:
     """The system prompt's parts, in order: the rules (the same in every session), then the session's own facts."""
     os_name = platform.system()
+    if os_name == "Darwin":  # models write GNU sed; a failed `sed -i` costs a step (0.5 a run, Sonnet)
+        os_name += " (macOS: BSD tools, so `sed -i ''`, not `sed -i`)"
     steps = (BIG_STEPS + (PY_STEPS if py else "")) if big_steps or py else ""
     extra = steps + ("" if thinking else THINK_IN_WRITING)
     facts = dict(cwd=cwd, os=os_name, date=datetime.date.today().isoformat())
     rules = SYSTEM
     if checks != "s2":
         assert CHECK_RULE in rules
-        rules = rules.replace(CHECK_RULE, S1_CHECKS if checks == "s1" else "")
+        rules = rules.replace(CHECK_RULE, S1_CHECKS if checks == "s1" else ".")
     rules = rules.rstrip("\n")
     return [rules + extra, ENV.format(**facts, instructions=instructions(cwd)).rstrip("\n")]

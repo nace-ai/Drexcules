@@ -286,14 +286,13 @@ What changed, each on its own measurement:
   that fails on a CSV 0.16).
 - On macOS, System 2 is told that `sed -i` needs `''` (Sonnet's `sed -i` edits failed 0.54 times a run) and that the
   edit tool changes files.
-- **Intern's system prompt** (17 Nov 2026, after all the runs here). System 2's rules are now Intern's
-  (`nace/intern`'s base prompt): act through tools a step at a time, read before editing, keep output small, match
-  stated formats, check the real output against each requirement, and end with a short final answer. Callosum adds two
-  lines: how a message the user writes mid-work reaches System 2 (without it, Haiku ignored such messages in 5 of 6
-  runs), and to run every command in the foreground, so that the watch, not a `timeout` or a polling loop of System
-  2's own, decides when one stops. Neither names System 1. Gone with the old rules: writing only `done` to end (System
-  2 now writes a short answer; System 1's receipt still ends the work when System 1 ends it), the macOS `sed -i` hint
-  and the git branch. The session's facts are Intern's line: folder, system and date.
+- **Rules from Intern's** (17 Nov 2026, after all the runs here). System 2's rules now start from Intern's
+  (`nace/intern`'s base prompt): act through tools, read before editing, keep tool output small, match stated formats.
+  Callosum's own stay: run every command in the foreground (so the watch, not a `timeout` or a polling loop of System
+  2's own, decides when one stops), how a message the user writes mid-work reaches System 2 (without it, Haiku ignored
+  such messages in 5 of 6 runs), write only `done` when nothing is left, and check a change (run it, test it) before
+  calling it done. None names System 1 any more: System 2 is told what reaches it and what to do, not what runs it.
+  The session's facts are Intern's line (folder, system, date), with the macOS `sed -i` hint; the git branch is gone.
 
 Against pi, side by side in the same queue, total cost with System 1's asks counted, paired over tasks with 95%
 bootstrap intervals:
