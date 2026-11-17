@@ -762,6 +762,90 @@ async def test_before_system2s_first_step_system1_cannot_end_the_work(make_runti
     assert [e["text"] for e in events if e["type"] == "agent"] == ["It is 42."]
 
 
+async def test_a_change_that_leaves_a_file_unparsable_goes_back_to_system2_once(make_runtime, tmp_path):
+    """The finish gate: System 1 ends the work over a change that left a Python file unparsable. System 2 goes back
+    with the error and the request, once; a second end stands, so a file meant to be broken cannot hold the work."""
+
+    def fixer(messages, choice):
+        if choice == "none":
+            return say("Added f.")
+        if "no longer parse" in cue(messages):
+            return bash("printf 'def f():\\n    return 1\\n' > mod.py")
+        return bash("printf 'def f(:\\n' > mod.py")
+
+    def rule(name, state):
+        return {"move": {"done": 0.9}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, provider, _, events = make_runtime(rule, fixer)
+    runtime.say("add f to mod.py")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    gated = [m for m, _ in provider.requests if "no longer parse" in cue(m)]
+    assert len(gated) == 1 and "mod.py: line 1" in cue(gated[0]) and "add f to mod.py" in cue(gated[0])
+    assert compile((tmp_path / "mod.py").read_text(), "mod.py", "exec")
+    assert [e["name"] for e in events if e["type"] == "decision" and e["name"] == "gate"] == ["gate"]
+    check_thread(provider.requests[-1][0])
+
+    stubborn, provider, _, events = make_runtime(
+        rule, lambda m, c: say("It is meant to be broken.") if c == "none" else bash("printf '{' > data.json")
+    )
+    stubborn.say("write a broken data.json for the parser's tests")
+    await asyncio.wait_for(stubborn.wait_idle(), 10)
+    assert sum("no longer parse" in cue(m) for m, _ in provider.requests) == 1
+    assert events[-1]["type"] == "finished" and not events[-1]["stopped"]
+
+
+@pytest.mark.parametrize("fail_rule", [True, False])
+async def test_after_a_failed_call_system2_goes_on_without_an_ask(make_runtime, fail_rule):
+    """Rules first: System 2's latest call failed, so the work is not over, and System 1 is not asked (it said act at
+    1,030 of 1,128 such moves in the everyday-task runs). With the rule off, System 1 is asked as before."""
+    replies = iter([bash("false"), say("It exits 1: that is what `false` does.")])
+    rule = lambda name, state: {"move": {"act": 0.9} if "exits 1" not in state else {"done": 0.9}}.get(  # noqa: E731
+        name, {"routine": 1.0}
+    )
+    runtime, provider, s1, events = make_runtime(rule, lambda m, c: next(replies), fail_rule=fail_rule)
+    runtime.say("run false")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    asked = [k for k, _ in s1.asked if k == "move"]
+    ruled = [e for e in events if e["type"] == "decision" and e.get("extra", {}).get("rule") == "failed"]
+    assert (len(asked), len(ruled)) == ((2, 1) if fail_rule else (3, 0))
+    assert [choice for _, choice in provider.requests] == ["auto", "auto"]
+
+
+async def test_a_call_that_just_failed_is_not_run_again_unchanged(make_runtime, tmp_path):
+    """System 2 makes the call that failed in its previous step again, with nothing changed: it is not run, and its
+    result says why without quoting it. Once: the same call made after that runs. After a call that may change
+    things, in the same step, it is a check: a script that writes the file runs first, and then the call runs too."""
+    (tmp_path / "make.py").write_text("open('out.txt', 'w').write('hi\\n')\n")
+    steps = iter(
+        [
+            bash("cat out.txt"),
+            bash("cat out.txt"),
+            bash("cat out.txt"),
+            AssistantMessage(
+                text="",
+                tool_calls=[
+                    ToolCall(id=new_id(), name="bash", arguments={"command": "python3 make.py"}),
+                    ToolCall(id=new_id(), name="bash", arguments={"command": "cat out.txt"}),
+                ],
+            ),
+            say("out.txt says hi."),
+        ]
+    )
+    rule = lambda name, state: {"move": {"done": 0.9} if "says hi" in state else {"act": 0.9}}.get(  # noqa: E731
+        name, {"routine": 1.0}
+    )
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("show out.txt")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    cats = [e for e in events if e["type"] == "tool_start" and e["summary"] == "cat out.txt"]
+    assert [e["held"] for e in cats] == [False, True, False, False]
+    held = next(m.result for m in provider.requests[2][0][::-1] if isinstance(m, ToolResultMessage))
+    assert held.status == "refused" and "Not run" in held.content and "No such file" in held.content
+    assert "cat out.txt" not in held.content
+    assert [e["name"] for e in events if e["type"] == "decision" and e["name"] == "repeat"] == ["repeat"]
+    check_thread(provider.requests[-1][0])
+
+
 async def test_a_headless_run_stops_when_nobody_reads_its_output(tmp_path, monkeypatch):
     """`callosum --json -p ... | head -1`: the reader takes a line and closes the pipe. The next event could not be
     printed, the error rose inside the runtime's loop and ended it, and the run waited for good (15 Nov 2026: a 1.3 s

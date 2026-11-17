@@ -27,7 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from callosum import forget, prompts
+from callosum import forget, gate, prompts
 from callosum.decisions import (
     ASKS,
     DOCUMENTS_WANTED,
@@ -138,10 +138,20 @@ class Settings:
     review_lo: float = 0.85
     big_steps: bool = False  # System 2 is told to make each step as large as it can
     py: bool = False  # System 2 has the `py` tool (code mode) and is told to use it for whole pieces of work
+    # Rules in code, where the answer is a fact (off for ablations): a change that leaves a file unparsable does not
+    # end the work (gate.py); after calls that failed, System 2 goes on with no ask; and a call that failed in the
+    # step before, repeated with nothing changed since, is not run again.
+    finish_gate: bool = True
+    fail_rule: bool = True
+    repeat_block: bool = True
 
     @property
     def classic(self) -> bool:
         return self.threshold > 1
+
+
+def _signature(call) -> str:
+    return f"{call.name} {json.dumps(call.arguments, sort_keys=True)}"
 
 
 def _plain(answer: object) -> object:
@@ -296,6 +306,8 @@ class Runtime:
         self.bare = False  # System 2's latest step was only the word done: nothing left to do, no answer written
         self.reviewed: tuple[str, float | None] = ("", None)  # the change System 1 last read, and what it gave it
         self.sent_back = False  # this request's change has gone back to System 2 on System 1's doubt once
+        self.gated = False  # this request's end has gone back to System 2 on the finish gate once
+        self.failed_calls: dict[str, str] = {}  # the previous step's failed calls, nothing changed since: why each
         # System 1 would end the work, headless: the generation of System 2's next step it waits on, and its decision
         self.ending: tuple[str, Decision] | None = None
         self.nothing_new = True  # no work since the agent last talked to the user (or since the request)
@@ -601,6 +613,36 @@ class Runtime:
             )
         return p
 
+    async def _gated(self) -> bool:
+        """The finish gate (gate.py): the work is to end and a file this request changed no longer parses. System 2
+        goes back to it, told what does not parse and what the request was (Mingbird re-reads the task at its gate).
+        Once a request: a second end stands, so a file the user wants that way cannot hold the work forever."""
+        if self.gated or self.settings.classic or not self.settings.finish_gate or not self.wrote:
+            return False
+        broken = await asyncio.to_thread(gate.broken, self.cwd, list(await self._changed()))
+        if not broken:
+            return False
+        self.gated, self.text_only, self.text_only_streak = True, None, 0
+        request = "\n\n".join(e.text for e in self.timeline.entries if e.kind == "user")
+        listed = "\n".join(f"- {b}" for b in broken[:8])
+        self.inbox.append(prompts.GATE.format(broken=listed, request=request[-3000:]))
+        self.timeline.add("note", f"The work was to end, but files it changed no longer parse:\n{listed}")
+        self.emit(Decision("gate", f"step {self.steps}: the end", "act", extra={"broken": broken[:8]}).event())
+        self._launch("act")
+        return True
+
+    def _failed(self) -> bool:
+        """A call of System 2's latest step in this request ran and failed. A held call does not count: System 1 held
+        it, and what comes next is System 1's to judge (ask the user, say, or go on)."""
+        if not self.steps:
+            return False
+        for m in reversed(self.thread):
+            if not isinstance(m, ToolResultMessage):
+                return False
+            if m.result.status == "error":
+                return True
+        return False
+
     def _doubted(self, p: float | None) -> bool:
         """A change System 1 doubts goes back to System 2, once a request."""
         if p is None or p >= self.settings.review_lo or self.sent_back:
@@ -681,6 +723,7 @@ class Runtime:
     # ------------------------------------------------------------------ the user
     async def _on_user(self, text: str) -> None:
         self.emit({"type": "user", "text": text})
+        self.failed_calls = {}  # "I started the database, try again": the same call is worth making
         if self.phase in ("idle", "asking"):
             new = self.phase == "idle"  # a new request, not the answer to the agent's question
             before = asyncio.ensure_future(asyncio.to_thread(self._changes)) if new and not self.baseline else None
@@ -689,7 +732,7 @@ class Runtime:
             if self.specs is None:
                 self.specs = self._tools(documents)
             if new:
-                self.wrote = self.unchecked = self.sent_back = False
+                self.wrote = self.unchecked = self.sent_back = self.gated = False
                 self.reviewed = ("", None)
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
                 self.changed_seen, self.changed_after, self.reopened = {}, 0, False
@@ -978,6 +1021,8 @@ class Runtime:
         news = any(n.startswith(MUST_SEE) for n in self.inbox)  # not yet seen by System 2: its answer predates them
         if self.unseen or news:  # never finish past a message System 2 has not seen yet: it may change the work
             self.text_only, self.text_only_streak = None, 0
+        if self.text_only and await self._gated():  # System 2 answered, so the work may end here: past the gate
+            return
         if self.text_only_streak >= 2 and self.bare:  # twice only "done", and System 1 not sure: System 2 says why
             self._launch("done")
             return
@@ -1007,6 +1052,8 @@ class Runtime:
             marks = self._marks(await self._changed())
             if marks != self.changed_seen:  # as at a move that looks: the checks that count come after this change
                 self.changed_seen, self.changed_after = marks, self._changed_by()
+            if p is not None and p >= self.settings.review_hi and await self._gated():
+                return
             if p is not None and p >= self.settings.review_hi and (receipt := await self._receipt()):
                 # sure of the change as it stands: the work ends here, and no step goes to a check
                 self.counts["receipt"] = self.counts.get("receipt", 0) + 1
@@ -1020,11 +1067,15 @@ class Runtime:
                 return
         # (also while a folder's index is being built: System 2 has work in hand, and a wait is for when it has none)
         quiet = not self.settings.user_present and not self.settings.classic and not self.text_only
-        if quiet and not (self.wrote and self.last_ok and not self.unchecked):
-            # Nobody to speak to, System 2 still working, and nothing written yet or the latest call failed: the work
-            # is not over, and System 1 is not asked (on 245 replayed SWE-bench runs it said done at 1 of 979 moments
-            # before the first write). System 2 carries on.
-            self.emit(Decision("move", f"step {self.steps}: {why}", "act").event())
+        failed = self.settings.fail_rule and not self.settings.classic and not self.text_only and self._failed()
+        if failed or (quiet and not (self.wrote and self.last_ok and not self.unchecked)):
+            # Rules first: where the answer is a fact, code decides and System 1 is not asked. System 2's latest call
+            # failed: the work goes on (in the everyday-task runs System 1 said act at 1,030 of 1,128 such moves; 91
+            # of the 96 runs it ended there passed, so the rule costs at most a step). Nobody to speak to, System 2
+            # still working, and nothing written yet or the change not checked: the work is not over either (on 245
+            # replayed SWE-bench runs System 1 said done at 1 of 979 moments before the first write).
+            rule = "failed" if failed else "quiet"
+            self.emit(Decision("move", f"step {self.steps}: {why}", "act", extra={"rule": rule}).event())
             self._launch("act")
             return
         now = (
@@ -1150,6 +1201,8 @@ class Runtime:
 
     async def _end(self, decision: Decision) -> None:
         """System 1 ends the work: with its receipt when it chose one and there is one, else System 2's answer."""
+        if await self._gated():
+            return
         finish = decision.extra.get("finish")
         by_receipt = isinstance(finish, dict) and finish.get("receipt", 0) >= self.settings.threshold
         if by_receipt and (receipt := await self._receipt()):
@@ -1397,7 +1450,7 @@ class Runtime:
         if any(self._writes(c) for c in msg.tool_calls):
             self.wrote = True
         risky = [] if self.settings.classic else [c for c in msg.tool_calls if self._needs_guard(c)]
-        held: dict[str, float] = {}
+        held: dict[str, str] = {}  # call id -> the result it gets instead of running
         if risky:
             questions = {
                 f"call_{i}": question("guard", call=f"{c.name}: {summary(c)[:1500]}") for i, c in enumerate(risky)
@@ -1410,7 +1463,7 @@ class Runtime:
                 p = probs.get("risky", 0.0)
                 hold = p >= self.settings.guard_threshold
                 if hold:
-                    held[c.id] = p
+                    held[c.id] = prompts.REFUSED_RESULT.format(p=p)
                 d = Decision(
                     "guard",
                     f"{c.name}: {summary(c)[:60]}",
@@ -1424,6 +1477,7 @@ class Runtime:
                 )
                 self.decisions.append(d)
                 self.emit(d.event())
+        self._hold_repeats(msg, held)
         previous: Job | None = None
         for call in msg.tool_calls:
             if call.id in held:
@@ -1434,7 +1488,7 @@ class Runtime:
                         call_id=call.id,
                         tool_name=call.name,
                         status="refused",
-                        content=prompts.REFUSED_RESULT.format(p=held[call.id]),
+                        content=held[call.id],
                     ),
                 )
             else:
@@ -1461,6 +1515,24 @@ class Runtime:
             if call.id in held:
                 self._tool_done_event(job)
         await self._flush(step=True)
+
+    def _hold_repeats(self, msg: AssistantMessage, held: dict[str, str]) -> None:
+        """A call that failed in the step before, made again with nothing changed since, would fail again: it is not
+        run, and its result says why without quoting it. Small models repeat the call they just watched fail, drawn
+        by its text in the context; a note that tells them not to does not help ("Feedback That Backfires", arXiv
+        2608.23651). Not while a background job runs (a server coming up can make the same call pass), not after
+        another call in the same step that may change things (`pip install`, a fix script: `_writes` does not see
+        those), and once: a held call has not failed, so the same call made again after it runs."""
+        if not self.failed_calls or not self.settings.repeat_block or self.settings.classic:
+            return
+        if any(j.status == "running" for j in self.jobs.values()):
+            return
+        for c in msg.tool_calls:
+            if c.id not in held and (why := self.failed_calls.get(_signature(c))) is not None:
+                held[c.id] = prompts.REPEAT_RESULT.format(why=why)
+                self.emit(Decision("repeat", f"{c.name}: {summary(c)[:60]}", "hold", subject=c.id).event())
+            elif c.id not in held and c.name not in READ_ONLY:
+                return  # it runs first and may change what the repeat depends on: the repeat is then a check
 
     def _job_done(self, job: Job) -> None:
         self.queue.put_nowait(_ToolDone(job))
@@ -1526,6 +1598,17 @@ class Runtime:
                 )
             self.thread.append(ToolResultMessage(result=result))
         self.last_ok = all(j.result is not None and j.result.status == "ok" for j in self.batch if j.attached)
+        self.failed_calls = {}
+        for job in self.batch:
+            r = job.result
+            # only calls the guard runs unasked (a check, a read, an edit): a failed one changed nothing, so the same
+            # call fails the same way. An install or a script may have changed things before failing, or met a network.
+            plain = not self._needs_guard(job.call)
+            if plain and job.attached and job.status == "done" and r is not None and r.status == "error":
+                lines = [x.strip() for x in r.content.splitlines() if x.strip()]
+                self.failed_calls[_signature(job.call)] = " / ".join(lines[-2:])[-240:] or "no output"
+            elif job.call.name not in READ_ONLY and r is not None and r.status != "refused":
+                self.failed_calls = {}  # it ran after those failures and may have changed what they depend on
         self._note_unchecked()
         self.batch = []
         if step:

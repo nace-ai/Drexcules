@@ -73,6 +73,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--checks", choices=["s2", "s1", "off"], default="s2", help=argparse.SUPPRESS)
     p.add_argument("--scout-lean", action="store_true", help=argparse.SUPPRESS)  # 16 parts of 20 lines, one ask
     p.add_argument("--py", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--no-gate", action="store_true", help=argparse.SUPPRESS)  # ablations of the rules in code
+    p.add_argument("--no-fail-rule", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--no-repeat-block", action="store_true", help=argparse.SUPPRESS)
     p.add_argument(
         "--say",
         action="append",
@@ -110,6 +113,9 @@ def build(args: argparse.Namespace, emit) -> Runtime:
         checks=args.checks,
         big_steps=args.big_steps,
         py=args.py,
+        finish_gate=not args.no_gate,
+        fail_rule=not args.no_fail_rule,
+        repeat_block=not args.no_repeat_block,
         user_present=not (getattr(args, "headless", None) and not args.say),  # `-p` alone: nobody is there
     )
     return Runtime(

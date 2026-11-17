@@ -22,7 +22,7 @@ async def test_a_py_program_does_a_whole_piece_of_work_in_one_step(make_runtime)
         "print(read('notes.txt'), '|', out.strip().split()[0], '| exit', out.code)\n"
         "edit('notes.txt', 'missing', 'x')\n"
     )
-    replies = iter([py(program), say("done")])
+    replies = iter([py(program), say("Made the notes; the last edit found nothing to change.")])
     rule = lambda name, state: {"done": 1.0, "compose": 1.0, "routine": 1.0}  # noqa: E731
     runtime, provider, _, _ = make_runtime(rule, lambda m, c: next(replies), py=True)
     runtime.say("make the notes")
