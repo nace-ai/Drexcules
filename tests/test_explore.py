@@ -102,8 +102,8 @@ async def test_headless_system1_is_not_asked_for_a_move_before_anything_is_writt
 
 
 async def test_system2_says_only_done_and_system1_writes_the_ending(make_runtime):
-    """System 2 has nothing left to do and writes the one word, not a summary: System 1 ends the work with its
-    receipt, and the user is not shown the word."""
+    """System 2 has nothing left to do and writes only the word done, not a summary (it is no longer told to): System
+    1 ends the work with its receipt, and the user is not shown the word."""
     replies = iter([bash("echo fixed > notes.txt"), say("done"), say("unused")])
 
     def rule(name, state):
@@ -116,7 +116,6 @@ async def test_system2_says_only_done_and_system1_writes_the_ending(make_runtime
     said = [e for e in events if e["type"] == "agent"]
     assert len(said) == 1 and said[0].get("receipt") and "notes.txt" in said[0]["text"]
     assert [c for _, c in provider.requests] == ["auto", "auto"]  # no request for an answer
-    assert "write only the word done" in provider.requests[0][0][0].content
 
 
 def repo(runtime) -> None:
@@ -188,8 +187,8 @@ async def test_with_checks_off_a_change_alone_can_end_the_work(make_runtime):
     System 1's done ends the work on its receipt, which says no command ran."""
     from callosum import prompts
 
-    assert "check it" in prompts.system_prompt(Path("."))[0]
-    assert "check" not in prompts.system_prompt(Path("."), checks="off")[0].split("Work like a careful")[1]
+    assert "check your real output" in prompts.system_prompt(Path("."))[0]
+    assert "check" not in prompts.system_prompt(Path("."), checks="off")[0]
     rule = lambda name, state: {"move": {"done": 0.9}}.get(name, {"routine": 1.0, "receipt": 1.0, "yes": 0.0})  # noqa: E731
     replies = iter([bash("echo fixed > notes.txt"), say("unused")])
     runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), user_present=False, checks="off")
