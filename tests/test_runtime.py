@@ -844,3 +844,40 @@ async def test_a_call_that_just_failed_is_not_run_again_unchanged(make_runtime, 
     assert "cat out.txt" not in held.content
     assert [e["name"] for e in events if e["type"] == "decision" and e["name"] == "repeat"] == ["repeat"]
     check_thread(provider.requests[-1][0])
+
+
+async def test_a_headless_run_stops_when_nobody_reads_its_output(tmp_path, monkeypatch):
+    """`callosum --json -p ... | head -1`: the reader takes a line and closes the pipe. The next event could not be
+    printed, the error rose inside the runtime's loop and ended it, and the run waited for good (15 Nov 2026: a 1.3 s
+    task was still there at 45 s). Nobody reads the run any more, so it stops, and its command with it."""
+    import argparse
+    import os
+    import sys
+
+    from callosum import cli
+    from callosum.runtime import Runtime, Settings
+    from callosum.system1.client import System1
+    from callosum.system2 import System2
+    from conftest import FakeProvider, FakeS1
+
+    command = "touch started; while true; do echo tick-61735; sleep 0.1; done"
+
+    def build(args, emit):
+        s1 = System1(FakeS1(moves(move={"act": 1.0}, guard={"allow": 1.0})), timeout_s=2, attempts=1)
+        s2 = System2(provider=FakeProvider(lambda messages, choice: bash(command)), ref="fake/s2", model="s2")
+        return Runtime(s1, s2, tmp_path, Settings(speculate=False, user_present=False), emit=emit)
+
+    read, write = os.pipe()
+    monkeypatch.setattr(sys, "stdout", os.fdopen(write, "w"))
+    monkeypatch.setattr(cli, "build", build)
+
+    async def reader_leaves() -> None:
+        while not (tmp_path / "started").exists():  # noqa: ASYNC110 - once the command runs
+            await asyncio.sleep(0.02)
+        os.close(read)
+
+    leaving = asyncio.create_task(reader_leaves())
+    code = await asyncio.wait_for(cli.headless(argparse.Namespace(json=True, headless="run it", say=[])), 10)
+    assert leaving.done() and code == 141  # as a shell reports a process a closed pipe ended
+    left = subprocess.run(["pgrep", "-f", "tick-61735"], capture_output=True)  # noqa: ASYNC221 - the run has ended
+    assert left.stdout == b""
