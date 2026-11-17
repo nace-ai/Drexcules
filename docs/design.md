@@ -160,7 +160,9 @@ two papers on harnesses for small models, Mingbird (arXiv 2610.02001) and "Feedb
 
 - **The finish gate** (`gate.py`). Before the work ends, by System 1's `done`, a receipt or System 2's own answer,
   each `.py`, `.json` and `.toml` file this request changed must still parse. A file that did not parse before the
-  change either (at git's HEAD) is left alone. When one does not, System 2 goes back to the work, told which file,
+  change either (at git's HEAD) is left alone. Code Callosum's Python cannot parse is tried with the project's (its
+  virtualenv's, else `python3` on the PATH), so a newer Python's syntax is not taken for a break; a `.json` file with
+  comments is read as JSON with comments (`tsconfig.json`, VS Code's settings), trailing commas allowed. When one does not, System 2 goes back to the work, told which file,
   why, and what the request was: Mingbird re-reads the task at its gate, and keeping only that re-read without its
   executable checks cost 0.10 of its score. Once a request, so a file the user wants broken cannot hold the work.
   Mingbird's gate also runs the tests; Callosum does not, as the end already knows whether a check ran since the
