@@ -42,6 +42,10 @@ System 1 also does what it can from facts alone, so System 2 spends no round on 
 - **It tells you where the work stands.** "How is it going?" mid-work gets an answer from the facts (the running
   command and its latest output, what changed so far, the agent's latest note) in ~0.4 s, while the work goes on.
 
+Where the answer is a plain fact, code decides and System 1 is not asked: the work does not end while a file the
+request changed no longer parses, it goes on after a call that failed, and a call that failed in the step before is
+not run again unchanged. [Rules in code](docs/design.md#rules-in-code).
+
 ## What it does that a classic agent loop cannot
 
 Same System 2, same tools. The classic loop is Callosum with System 1 switched off (`--classic`): a standard agent

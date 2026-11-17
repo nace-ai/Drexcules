@@ -149,6 +149,40 @@ suffice, System 1 does the work itself and System 2 is not asked:
   run it now"), System 1 says so and System 2 carries on, instead of the work waiting for an answer no one needs to
   give.
 
+## Rules in code
+
+Where the answer is a plain fact, code decides and System 1 is not asked: an ask costs ~0.4 s, a rule nothing, and
+a rule is not wrong at random. System 1 is left the judgment calls. Two rules were already of this kind (a command
+that only reads runs with no guard ask; headless, nothing written yet means the work goes on). Three more come from
+two papers on harnesses for small models, Mingbird (arXiv 2610.02001) and "Feedback That Backfires" (arXiv
+2608.23651). Each has a hidden flag that turns it off for ablations (`--no-gate`, `--no-fail-rule`,
+`--no-repeat-block`).
+
+- **The finish gate** (`gate.py`). Before the work ends, by System 1's `done`, a receipt or System 2's own answer,
+  each `.py`, `.json` and `.toml` file this request changed must still parse. A file that did not parse before the
+  change either (at git's HEAD) is left alone. When one does not, System 2 goes back to the work, told which file,
+  why, and what the request was: Mingbird re-reads the task at its gate, and keeping only that re-read without its
+  executable checks cost 0.10 of its score. Once a request, so a file the user wants broken cannot hold the work.
+  Mingbird's gate also runs the tests; Callosum does not, as the end already knows whether a check ran since the
+  last change and how it went, and of the 96 everyday-task runs System 1 ended right after a failed call, 91
+  passed. So the gate is a backstop: in the recorded SWE-bench runs with today's models, no failed run had broken
+  every test that passed before, as a module that no longer parses would. It is for a cheaper System 2, and it
+  costs a step only when it finds something.
+- **After a failed call, the work goes on.** System 2's latest call ran and failed (a test, a command that exited
+  non-zero): `act`, with no ask. In the everyday-task runs System 1 said `act` at 1,030 of 1,128 such moves, so the
+  rule costs at most a step where System 1 would have ended. A call System 1's guard held does not count: what
+  comes after a hold (ask the user, or go on another way) is a judgment.
+- **A call that just failed is not made again unchanged.** System 2 makes again a call that failed in its previous
+  step (same tool, same arguments), with no change made since, no word from the user ("I started the database")
+  and no background job running (a server coming up can make the same call pass): it is not run, and its result says it would fail the same way, with the failure's
+  last lines but not the call. The paper found that a small model repeats the call it just saw fail far more often
+  than before it failed (0.06 to 0.54 on 135M-1.7B models), that its text in the context does most of the damage,
+  and that a note telling the model not to repeat it does nothing; describing the failure instead of quoting it
+  removed 76% of the effect. Callosum cannot take the call out of the thread (the prompt cache and the provider's
+  reasoning depend on it as written), so it keeps a second copy from running and from adding a second failure to the
+  context. Once: a held call has not failed, so the same call made after it runs. Today's models rarely do this: 13
+  of 32,555 calls in the recorded runs.
+
 ## Forgetting
 
 A long run's context is mostly what System 2 thought, not what it saw. In the Terminal-Bench runs that reached
@@ -394,6 +428,7 @@ src/callosum/
   runtime.py        the event loop: moves, floor, watch, guard, side replies, speculation, receipts and status, the
                     thread invariants
   scout.py          System 1 reads the code a request points at
+  gate.py           the finish gate: the files a request changed must still parse
   workspace/        folders of documents and data: extraction, the index and its job, the document scout, sql
   decisions.py      the four questions and the threshold policy
   state.py          System 1's view of the session
