@@ -287,11 +287,12 @@ What changed, each on its own measurement:
   edit tool changes files.
 - **Intern's system prompt** (17 Nov 2026, after all the runs here). System 2's rules are now Intern's
   (`nace/intern`'s base prompt): act through tools a step at a time, read before editing, keep output small, match
-  stated formats, check the real output against each requirement, and end with a short final answer. Callosum adds one
-  line, on how a message the user writes mid-work reaches System 2 (without it, Haiku ignored such messages in 5 of 6
-  runs). Gone with the old rules: writing only `done` to end (System 2 now writes a short answer; System 1's receipt
-  still ends the work when System 1 ends it), running every command in the foreground, the macOS `sed -i` hint and the
-  git branch. The session's facts are Intern's line: folder, system and date.
+  stated formats, check the real output against each requirement, and end with a short final answer. Callosum adds two
+  lines: how a message the user writes mid-work reaches System 2 (without it, Haiku ignored such messages in 5 of 6
+  runs), and to run every command in the foreground, so that the watch, not a `timeout` or a polling loop of System
+  2's own, decides when one stops. Neither names System 1. Gone with the old rules: writing only `done` to end (System
+  2 now writes a short answer; System 1's receipt still ends the work when System 1 ends it), the macOS `sed -i` hint
+  and the git branch. The session's facts are Intern's line: folder, system and date.
 
 Against pi, side by side in the same queue, total cost with System 1's asks counted, paired over tasks with 95%
 bootstrap intervals:
@@ -421,8 +422,8 @@ request is about documents or tables: the list is fixed at that request, so the 
 closed and streams its output (into a pipe Callosum owns, so a call ends when its shell exits even if it left a
 server running in the background holding the pipe); it has no timeout of its own (System 1's watch replaces one; a 30-minute hard limit
 remains). Within a batch, mutating calls run in order and read-only ones in parallel. Results are bounded to the
-first 8k and last 12k characters. A command System 2 runs in the foreground, a server too, System 1 moves to the
-background once it is up. A System 2 stream that breaks mid-reply (a provider closing the
+first 8k and last 12k characters. System 2 is told to run everything in the foreground, servers too: System 1 moves
+a server to the background once it is up. A System 2 stream that breaks mid-reply (a provider closing the
 connection minutes into a step) is sent again, up to twice: nothing of it reached the thread.
 
 ## The classic baseline

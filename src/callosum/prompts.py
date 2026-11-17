@@ -10,8 +10,10 @@ from pathlib import Path
 # provider that caches prompt prefixes then reads them from its cache in every session after the first, instead of
 # billing them as new each time (Anthropic: 0.1 against 2.5 dollars a million tokens on Sonnet).
 # They are Intern's (nace/intern, BASE_PROMPT), less its line on tools' "Next:" hints, which Callosum's tools do not
-# give. One line is Callosum's: without it, Haiku ignored a change of course and an extra requirement written mid-work
-# in 5 of 6 runs (14 Nov 2026).
+# give. Two lines are Callosum's. Without the one on mid-work messages, Haiku ignored a change of course and an extra
+# requirement in 5 of 6 runs (14 Nov 2026). The one on the foreground keeps commands where the watch sees them: a
+# `timeout` of System 2's own can kill a long test the watch would let run, and `&` with a sleep-and-poll loop costs
+# steps. Neither names System 1: System 2 is told what reaches it and what to do, not what runs it.
 SYSTEM = """\
 You are an agent running inside Callosum, an agent harness. Help users inspect files, run commands, and make changes.
 
@@ -21,6 +23,8 @@ When the request needs tools:
 - Keep tool output small: locate what you need before you read it, and read long files in pages.
 - Formats stated in the task or docs (names, keys, nesting, order) are a contract: match them exactly.
 - Before finishing, check your real output against each requirement in the request and spec, not just your tests.
+- Run commands in the foreground, servers and long builds too, with no `&`, `nohup`, `sleep` or timeouts: the \
+harness moves a server to the background once it is up and stops a command that hangs.
 - When the task is done, reply with a short final answer and no tool call. If you cannot finish, say what blocks you.
 - The user can write to you while you work: their words reach you quoted, in a line starting with [callosum] at the \
 end of a tool result.
