@@ -80,13 +80,12 @@ export ANTHROPIC_API_KEY=...         # System 2 (or OPENAI_API_KEY with -m opena
 callosum                                  # the TUI, in the current directory
 callosum --cwd ~/code/project "the tests fail, find out why and fix it"
 callosum -m anthropic/claude-haiku-5-5    # System 2 (default: claude-sonnet-5-5)
-callosum --classic                        # the baseline: no System 1, the model runs its own loop
 callosum -p "fix the bug" --json          # headless, one JSON event per line
 callosum -p "run the tests" --say "6:how is it going?"   # headless, with a scripted user message
 ```
 
-In the TUI, write at any time; `esc` stops the work, `ctrl+t` cycles System 1's threshold (0.5, 0.7, 0.9,
-classic), or type `/threshold 0.6` or `/classic`. Sessions are logged to `~/.callosum/sessions/*.jsonl`.
+In the TUI, write at any time; `esc` stops the work, `ctrl+t` cycles System 1's threshold (0.5, 0.7,
+0.9), or type `/threshold 0.6`. Sessions are logged to `~/.callosum/sessions/*.jsonl`.
 
 Things to try while it works: ask "how is it going?" during a long test run (System 1 picks **reply** and
 answers with the status at once, the tests keep running); say "actually, do X instead" (**steer**: the running step stops
@@ -112,8 +111,9 @@ give it code that hangs (**kill**, once the output has been silent too long).
   latest tool result, so System 2 stays in its tool loop and the provider keeps its reasoning and prompt cache.
 - **Side replies fork.** Your mid-work question is answered from a snapshot of the thread plus each running
   command's output so far; the main thread learns what was said through a note.
-- **A threshold dial.** System 1's top choice is taken only when it reaches the threshold (0.5 by default); otherwise the decision falls back to what the classic loop would do. Above 1, Callosum is the
-  classic loop. If the console fails, the same fallback applies: System 1 cannot wedge a session.
+- **A threshold dial.** System 1's top choice is taken only when it reaches the threshold (0.5 by default);
+  otherwise the decision falls back to what a plain agent loop would do. If the console fails, the same fallback
+  applies: System 1 cannot wedge a session.
 - **Speculation.** While System 1 decides a move, System 2's next step has already started. It is kept when
   System 1 says act or is unsure, and cancelled for any other move; a cache breakpoint before the cue keeps a
   cancelled request cheap.

@@ -37,7 +37,6 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--model", "-m", help="System 2, as provider/model (default $CALLOSUM_SYSTEM2 or Claude Sonnet 5.5)")
     p.add_argument("--system1", help="System 1 decision model on the console (default drex-latest)")
     p.add_argument("--threshold", type=float, default=0.5, help="how sure System 1 must be to decide (default 0.5)")
-    p.add_argument("--classic", action="store_true", help="System 1 decides nothing but the guard: a classic loop")
     p.add_argument("--effort", help="System 2's reasoning effort (low, medium, high, ...)")
     p.add_argument(
         "--thinking",
@@ -99,7 +98,7 @@ def build(args: argparse.Namespace, emit) -> Runtime:
 
         scout.JUDGED, scout.PER_STATE, scout.CARD_LINES, scout.CARD_CHARS = 16, 16, 20, 800
     settings = Settings(
-        threshold=2.0 if args.classic else args.threshold,
+        threshold=args.threshold,
         max_steps=args.max_steps,
         forget_above=args.forget_above,
         end=args.end,

@@ -74,7 +74,7 @@ WRITES = re.compile(
 
 @dataclass
 class Settings:
-    threshold: float = 0.5  # how sure System 1 must be to decide; above 1 it never does (the classic loop)
+    threshold: float = 0.5  # how sure System 1 must be to decide; below it, the decision is the fallback's
     guard_threshold: float = 0.7  # P(risky) at which a call is held
     # False for a headless run nobody watches (`-p` with no scripted user): no ask, speak or update moves, and
     # System 1's state does not count how long the user has gone without news.
@@ -86,9 +86,8 @@ class Settings:
     # headless, System 1's done waits for System 2's next step once the work has run this long: one more step is then
     # a small share of it (Terminal-Bench: 97% of runs past 30 s at done; local requests: 92%, under it, end at once)
     next_step_after_s: float = 30.0
-    classic_timeout_s: float = 120.0  # the classic loop's fixed command timeout (Claude Code's default)
-    # Before the classic loop's timeout, a command busy computing is stopped only on a clear call: a long search and a
-    # busy infinite loop look alike (Terminal-Bench searches were stopped at kill 0.54-0.64, the local hang's loop at
+    # For its first two minutes (Claude Code's fixed command timeout), a command busy computing is stopped only on a
+    # clear call: a long search and a busy infinite loop look alike (Terminal-Bench searches were stopped at kill 0.54-0.64, the local hang's loop at
     # 0.59-0.75; set with both in view)
     busy_kill_after_s: float = 120.0
     busy_kill_p: float = 0.7
@@ -116,7 +115,7 @@ class Settings:
     forget_above: int = 80_000
     # Who ends the work. "s1": System 1's done ends it (headless and past next_step_after_s, after a look at System 2's
     # next step). "next": System 1's done always waits for System 2's next step, headless. "s2": System 1 never ends
-    # it; System 2's own answer does, as in the classic loop (the scout, the watch and the guard stay System 1's).
+    # it; System 2's own answer does, as in a plain agent loop (the scout, the watch and the guard stay System 1's).
     # In "s2" System 1 is still asked at every move, in System 2's shadow: its done is noted with a fingerprint of
     # the change so far, so a run shows what ending there would have saved and whether the change was final.
     end: str = "s1"
@@ -144,10 +143,6 @@ class Settings:
     finish_gate: bool = True
     fail_rule: bool = True
     repeat_block: bool = True
-
-    @property
-    def classic(self) -> bool:
-        return self.threshold > 1
 
 
 def _signature(call) -> str:
@@ -260,12 +255,10 @@ class Runtime:
         self.settings = settings or Settings()
         self._emit = emit
         self.journal = journal.open("a") if journal else None
-        self.baseline = self.settings.classic  # started as the classic loop: its prompt, no cues, no System 1
         self.thread: list[Message] = [
             SystemMessage(content=part)
             for part in prompts.system_prompt(
                 cwd,
-                classic=self.baseline,
                 thinking=s2.thinking,
                 big_steps=self.settings.big_steps,
                 py=self.settings.py,
@@ -438,9 +431,7 @@ class Runtime:
         extra: dict[str, Question] | None = None,
     ) -> Decision:
         """One decision, and any `extra` questions asked along in the same request (no added latency)."""
-        if self.settings.classic:
-            decision = Decision(name, moment, fallback, fallback=True, subject=subject)
-        elif len(allowed) == 1 and not extra:  # nothing to choose: no ask
+        if len(allowed) == 1 and not extra:  # nothing to choose: no ask
             decision = Decision(name, moment, allowed[0], subject=subject)
         else:
             # the watch is about the running command, not the whole work: a brief state (a third of the tokens)
@@ -617,7 +608,7 @@ class Runtime:
         """The finish gate (gate.py): the work is to end and a file this request changed no longer parses. System 2
         goes back to it, told what does not parse and what the request was (Mingbird re-reads the task at its gate).
         Once a request: a second end stands, so a file the user wants that way cannot hold the work forever."""
-        if self.gated or self.settings.classic or not self.settings.finish_gate or not self.wrote:
+        if self.gated or not self.settings.finish_gate or not self.wrote:
             return False
         broken = await asyncio.to_thread(gate.broken, self.cwd, list(await self._changed()))
         if not broken:
@@ -726,9 +717,9 @@ class Runtime:
         self.failed_calls = {}  # "I started the database, try again": the same call is worth making
         if self.phase in ("idle", "asking"):
             new = self.phase == "idle"  # a new request, not the answer to the agent's question
-            before = asyncio.ensure_future(asyncio.to_thread(self._changes)) if new and not self.baseline else None
+            before = asyncio.ensure_future(asyncio.to_thread(self._changes)) if new else None
             folder = folder_for(text, self.cwd) if new or self.specs is None else None
-            documents = folder is not None and not self.baseline and await self._documents_wanted(text, folder)
+            documents = folder is not None and await self._documents_wanted(text, folder)
             if self.specs is None:
                 self.specs = self._tools(documents)
             if new:
@@ -742,7 +733,7 @@ class Runtime:
             self.idle.clear()
             if new and documents and folder is not None and self.settings.workspace:
                 await self._start_index(text, folder)
-            if new and self.settings.scout and not self.baseline:
+            if new and self.settings.scout:
                 await self._scout(text)
             if before is not None:  # read alongside the scout; System 2 has changed nothing yet
                 self.changes_before = await before  # what System 1's receipt will not count as this request's
@@ -1029,7 +1020,7 @@ class Runtime:
         if self.text_only_streak >= 2:  # System 2 twice found nothing left to do: its answer stands
             self._finish()
             return
-        if self.settings.end == "s2" and self.text_only and not self.settings.classic:
+        if self.settings.end == "s2" and self.text_only:
             if self.bare and (receipt := await self._receipt()):  # it wrote only "done": the facts are the answer
                 self.emit({"type": "agent", "kind": "done", "text": receipt, "receipt": True})
             self._finish()  # System 2 answered instead of working on: its answer ends the work, as in its own loop
@@ -1066,8 +1057,8 @@ class Runtime:
                 self._launch("act")
                 return
         # (also while a folder's index is being built: System 2 has work in hand, and a wait is for when it has none)
-        quiet = not self.settings.user_present and not self.settings.classic and not self.text_only
-        failed = self.settings.fail_rule and not self.settings.classic and not self.text_only and self._failed()
+        quiet = not self.settings.user_present and not self.text_only
+        failed = self.settings.fail_rule and not self.text_only and self._failed()
         if failed or (quiet and not (self.wrote and self.last_ok and not self.unchecked)):
             # Rules first: where the answer is a fact, code decides and System 1 is not asked. System 2's latest call
             # failed: the work goes on (in the everyday-task runs System 1 said act at 1,030 of 1,128 such moves; 91
@@ -1090,7 +1081,7 @@ class Runtime:
         spec = None
         over = self.wrote and self.last_ok and not self.unchecked  # the work may be over: a change, checked since
         hold = self.settings.hold_speculation and "done" in allowed and over
-        if self.settings.speculate and not self.settings.classic and fallback != "done" and not hold:
+        if self.settings.speculate and fallback != "done" and not hold:
             # carrying on needs no cue: only the notes, if any
             messages = with_note(self.thread, "\n\n".join(self.inbox)) if self.inbox else list(self.thread)
             spec_id = new_id()
@@ -1162,8 +1153,8 @@ class Runtime:
         if kind == "done" and spec is not None and not self.settings.user_present and long:
             # Nobody is there to ask for more, so System 1 does not throw away System 2's next step, already being
             # written: if it answers, its answer ends the work; if it calls tools, System 1 judges whether they find
-            # out something new (Terminal-Bench, 14 Nov 2026: Callosum stopped at half the classic loop's steps, and
-            # the classic loop's later steps, such as a fuzz test after its own tests passed, won the hidden tests).
+            # out something new (Terminal-Bench, 14 Nov 2026: Callosum stopped at half a plain loop's steps, and the
+            # plain loop's later steps, such as a fuzz test after its own tests passed, won the hidden tests).
             spec_id, messages, task = spec
             self.thread = messages
             self.inbox.clear()
@@ -1239,7 +1230,7 @@ class Runtime:
 
     def _launch(self, kind: str) -> None:
         self.counts[kind] = self.counts.get(kind, 0) + 1
-        # Carrying on (act, auto) adds no message of its own: the thread then grows exactly as a classic agent's,
+        # Carrying on (act, auto) adds no message of its own: the thread then grows exactly as a plain agent's,
         # so a provider that drops earlier reasoning after each user turn (Anthropic, DeepSeek) keeps its cache.
         cue = "" if kind in ("act", "auto") else prompts.CUES[kind]
         if not cue and not self.inbox and isinstance(self.thread[-1], AssistantMessage):
@@ -1247,7 +1238,7 @@ class Runtime:
             # kept writing to the user as the speak cue had said (14 Nov 2026: 3 of 5 steps after one; a run ended so)
             cue = prompts.CARRY_ON
         choice = prompts.TOOL_CHOICE[kind]
-        if content := "\n\n".join(x for x in [*self.inbox, cue] if x):  # the classic loop may end on tool results
+        if content := "\n\n".join(x for x in [*self.inbox, cue] if x):  # a plain agent loop may end on tool results
             # Notes for carrying on ride in the latest tool result; a cue for an answer (speak, ask, done) is a user
             # turn of its own: inside a tool result, Claude sometimes ended the turn without a word (14 Nov 2026).
             self.thread = (
@@ -1343,7 +1334,7 @@ class Runtime:
             self.text_only, self.text_only_streak, self.nothing_new, self.reopened = None, 0, False, False
             await self._start_batch(msg)
             return
-        if kind in ("act", "auto") and not self.settings.classic and msg.text.strip().lower().strip(".!`* ") == "done":
+        if kind in ("act", "auto") and msg.text.strip().lower().strip(".!`* ") == "done":
             # System 2 says only that nothing is left to do: the ending is System 1's (its receipt, or its cue for an
             # answer), and no summary is written to be thrown away or said twice.
             self.timeline.add("note", "The agent says nothing is left to do")
@@ -1370,7 +1361,7 @@ class Runtime:
             self.idle.set()
             return
         if kind == "done":
-            if not self.reopened and not self.settings.classic and await self._unfinished():
+            if not self.reopened and await self._unfinished():
                 # The answer that was to end the work says it is not done ("let me fix it before finalizing"), and it
                 # was written with tools off: System 2 gets them back. (DeepSeek on Terminal-Bench, 14 Nov 2026: it
                 # found a bug in its answer file while writing the answer, and the run ended; earlier runs ended on
@@ -1433,7 +1424,7 @@ class Runtime:
         """The session's tools: the lean list for work on code, the full one where the first request is about the
         folder's documents or tables. shortcut: a later request about documents gets no `sql` in this session (bash
         still reads them); decide per request if that turns out to matter."""
-        specs = SPECS if documents or self.settings.classic else CODE_SPECS
+        specs = SPECS if documents else CODE_SPECS
         return [*specs, PY] if self.settings.py else specs
 
     def _needs_guard(self, job_call) -> bool:
@@ -1449,7 +1440,7 @@ class Runtime:
     async def _start_batch(self, msg: AssistantMessage) -> None:
         if any(self._writes(c) for c in msg.tool_calls):
             self.wrote = True
-        risky = [] if self.settings.classic else [c for c in msg.tool_calls if self._needs_guard(c)]
+        risky = [c for c in msg.tool_calls if self._needs_guard(c)]
         held: dict[str, str] = {}  # call id -> the result it gets instead of running
         if risky:
             questions = {
@@ -1523,7 +1514,7 @@ class Runtime:
         2608.23651). Not while a background job runs (a server coming up can make the same call pass), not after
         another call in the same step that may change things (`pip install`, a fix script: `_writes` does not see
         those), and once: a held call has not failed, so the same call made again after it runs."""
-        if not self.failed_calls or not self.settings.repeat_block or self.settings.classic:
+        if not self.failed_calls or not self.settings.repeat_block:
             return
         if any(j.status == "running" for j in self.jobs.values()):
             return
@@ -1631,7 +1622,7 @@ class Runtime:
             and j.result.status == "ok"
         ]
         if writes and not any(i > writes[-1] for i in ran):
-            if not self.unchecked and not self.settings.classic and self.last_ok:
+            if not self.unchecked and self.last_ok:
                 self.inbox.append(prompts.UNCHECKED)
             self.unchecked = True
         elif ran:
@@ -1653,7 +1644,7 @@ class Runtime:
         (forget.py). Between steps, before the next one is written: the prompt cache is rebuilt once from there."""
         above = self.settings.forget_above
         last = next((m for m in reversed(self.thread) if isinstance(m, AssistantMessage)), None)
-        if self.settings.classic or not above or last is None:
+        if not above or last is None:
             return
         size = last.usage.input_tokens + last.usage.output_tokens
         if self.forgot:  # the first request since: what the forgetting left, and half the size again is due
@@ -1686,18 +1677,10 @@ class Runtime:
     async def _on_watch(self, job: Job, quiet: bool = False) -> None:
         if job.status != "running" or not job.attached or job not in self.batch:
             return
-        if quiet and (self.settings.classic or job.proc is None):
+        if quiet and job.proc is None:
             return
         if job.proc is None:  # still queued behind an earlier call of its batch
             self._watch_in(job, job.next_watch_s)
-            return
-        if self.settings.classic:  # no watching in the classic loop: a fixed timeout
-            if job.elapsed >= self.settings.classic_timeout_s:
-                await job.kill(f"the {self.settings.classic_timeout_s:.0f}s command timeout")
-                self._tool_done_event(job)
-                await self._flush(step=True)
-            else:
-                self._watch_in(job, min(5.0, self.settings.classic_timeout_s - job.elapsed + 0.05))
             return
         tail = job.tail(1200).strip()
         if job.last_output is None:
@@ -1731,7 +1714,7 @@ class Runtime:
         action = d.action
         if action == "kill" and busy and job.elapsed < self.settings.busy_kill_after_s:
             # Stopping a command is final, and System 1 stopped computing ones at a coin flip: one that computes is
-            # stopped before the classic loop's timeout only on a clear call
+            # stopped in its first two minutes only on a clear call
             action = "kill" if d.probabilities.get("kill", 0.0) >= self.settings.busy_kill_p else "wait"
         match action:
             case "wait" | "update":

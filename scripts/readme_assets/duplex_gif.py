@@ -128,7 +128,7 @@ async def session(model: str, work: Path) -> list[tuple[str, float]]:
         await write(app, pilot, ASK)
         rt = app.runtime
         assert rt is not None
-        # the tests are running: the question a classic loop answers only when they end
+        # the tests are running: the question a plain agent loop answers only when they end
         await until(pilot, lambda: any(j.status == "running" and j.elapsed > 3 for j in rt.jobs.values()), 90)
         await write(app, pilot, HOW)
         # the agent has seen the failures: a wish that changes the fix
