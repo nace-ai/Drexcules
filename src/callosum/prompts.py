@@ -96,6 +96,14 @@ REFUSED_RESULT = (
     "[callosum] System 1 held this call: it looks risky for what the user asked (P={p:.2f}). If it is really "
     "needed, ask the user first."
 )
+REPEAT_RESULT = (
+    "[callosum] Not run: your previous step made this same call and it failed ({why}), and nothing it depends on has "
+    "changed since, so it would fail the same way. Take a different step: change what it depends on, or another way."
+)
+GATE = (
+    "[callosum] Before the work ends: files this request changed no longer parse.\n{broken}\nFix them, unless the "
+    "request wants them that way. The request:\n{request}"
+)
 
 
 def instructions(cwd: Path) -> str:
