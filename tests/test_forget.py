@@ -75,7 +75,7 @@ def test_old_reasoning_goes_the_latest_steps_keep_theirs():
     assert forget.without_old_reasoning(out)[1] == 0
 
 
-async def test_a_long_run_forgets_between_steps_and_the_classic_loop_never(make_runtime):
+async def test_a_long_run_forgets_between_steps(make_runtime):
     """Each request reports a prompt 5k tokens larger; forgetting starts at 50k. System 1 calls the `seq` outputs
     spent and the `cat spec` one needed."""
 
@@ -115,14 +115,3 @@ async def test_a_long_run_forgets_between_steps_and_the_classic_loop_never(make_
     steps = [m for m in final if isinstance(m, AssistantMessage) and m.tool_calls]
     assert steps[0].reasoning is None and steps[-1].reasoning  # old reasoning gone, the latest kept
     assert [m.text for m in steps] == [f"step {i}" for i in range(20)]  # its words: all there
-
-    classic, classic_provider, _, classic_events = make_runtime(
-        rule, worker, forget_above=50_000, threshold=2.0, scout=False, workspace=False
-    )
-    (classic.cwd / "spec").write_text("x" * 5000)
-    classic.say("do the long job")
-    await asyncio.wait_for(classic.wait_idle(), 30)
-    assert not [e for e in classic_events if e["type"] == "forget"]
-    assert all(
-        m.reasoning for m in classic_provider.requests[-1][0] if isinstance(m, AssistantMessage) and m.tool_calls
-    )

@@ -66,7 +66,7 @@ KIND_LABEL = {
     "error": "error",
 }
 BAR = 28
-THRESHOLDS = [0.5, 0.7, 0.9, 2.0]
+THRESHOLDS = [0.5, 0.7, 0.9]
 
 
 def color(option: str) -> str:
@@ -205,7 +205,7 @@ class DecisionView(Static):
             t.append("  " + "  ".join(f"{k} {v:.2f}" for k, v in top), style="#9ca3af")
         else:
             t.append("─" * BAR, style="#262a33")
-            t.append("  no answer" if e.get("error") else "  classic", style=MUTED)
+            t.append("  no answer" if e.get("error") else "  no ask", style=MUTED)
         if e["fallback"] and probs:
             t.append("  ↺ unsure: fallback", style=MUTED)
         if e["latency_ms"]:
@@ -350,10 +350,7 @@ class CallosumApp(App):
             try:
                 self.set_threshold(float(text.split()[1]))
             except (IndexError, ValueError):
-                self.notify("usage: /threshold 0.6 (above 1: the classic loop)")
-            return
-        if text == "/classic":
-            self.set_threshold(2.0)
+                self.notify("usage: /threshold 0.6")
             return
         assert self.runtime is not None
         self.runtime.say(text)
@@ -371,11 +368,7 @@ class CallosumApp(App):
     def set_threshold(self, value: float) -> None:
         assert self.runtime is not None
         self.runtime.settings.threshold = value
-        self.notify(
-            "System 1 decides nothing but the guard: the classic loop"
-            if value > 1
-            else f"System 1 decides when it is at least {value:.0%} sure"
-        )
+        self.notify(f"System 1 decides when it is at least {value:.0%} sure")
         self.draw_header()
 
     # ------------------------------------------------------------------ drawing
@@ -393,7 +386,7 @@ class CallosumApp(App):
             t.append(rt.s1.name, style=S1_COLOR)
             θ = rt.settings.threshold
             t.append("   θ ", style=MUTED)
-            t.append("classic loop" if θ > 1 else f"{θ:.2f}", style="#e5e7eb")
+            t.append(f"{θ:.2f}", style="#e5e7eb")
             phase = {
                 "idle": ("idle", MUTED),
                 "working": ("working", OK),

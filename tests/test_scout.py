@@ -55,15 +55,6 @@ async def test_system2_starts_with_the_code_system1_picked(make_runtime, tmp_pat
     assert scouted["shown"][0]["path"] == "billing/invoice.py"
 
 
-async def test_the_classic_loop_explores_by_itself(make_runtime, tmp_path):
-    repo(tmp_path)
-    runtime, provider, s1, _ = make_runtime(rule, lambda m, c: say("Fixed."), threshold=2.0)
-    runtime.say(TASK)
-    await asyncio.wait_for(runtime.wait_idle(), 15)
-    assert "System 1 read the code" not in str(provider.requests[0][0])
-    assert not any(kind == "noul" for kind, _ in s1.asked)
-
-
 async def test_a_headless_run_searches_the_project_not_its_stdin(tmp_path):
     """Run with stdin on a pipe, as harness or CI runs are: the search must still read the project's files."""
     import os

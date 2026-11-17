@@ -27,18 +27,6 @@ and check it (run it, test it) before you call it done.
 """
 ENV = "You are working in {cwd} on {os}; paths are relative to it. Today is {date}.\n{instructions}"
 
-CLASSIC = """\
-You are an agent working in {cwd} on {os}, on code, documents and data. Today is {date}.
-
-Use the tools to do what the user asks. Commands time out after 120 seconds; run long-lived processes such as \
-servers in the background (with `&`, output redirected to a file). When the work is done, answer the user \
-without calling a tool: what you did, what you found, how you checked it, anything left open. Be brief and \
-concrete. Work like a careful senior engineer: look before you change, make the smallest change that solves the \
-task, and check it (run it, test it) before you call it done. Paths are relative to {cwd}.
-The user can write to you while you work: their message reaches you at the end of a tool result, in a line that \
-starts with [callosum] (the harness's mark), with their words quoted.
-{instructions}"""
-
 # System 1's cue for words to the user closes the request (with tool_choice none). It says what it asks for itself.
 CUES = {
     "speak": "[callosum · speak] Tell the user where the work stands in two or three sentences, with no tool calls; "
@@ -140,7 +128,6 @@ PY_STEPS = " The `py` tool is made for this: one Python program with sh(), read(
 
 def system_prompt(
     cwd: Path,
-    classic: bool = False,
     thinking: bool = True,
     big_steps: bool = False,
     py: bool = False,
@@ -161,8 +148,6 @@ def system_prompt(
     if platform.system() == "Darwin":  # models write GNU sed; a failed `sed -i` costs a step (0.5 a run, Sonnet)
         os_name += " (macOS: BSD tools, so `sed -i ''`, not `sed -i`)"
     facts = dict(cwd=cwd, os=os_name, date=datetime.date.today().isoformat())
-    if classic:
-        return [CLASSIC.format(**facts, instructions="").rstrip("\n") + extra + "\n" + instructions(cwd)]
     rules = SYSTEM.rstrip("\n")
     if checks != "s2":
         assert rules.endswith(CHECK_RULE)

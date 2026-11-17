@@ -39,9 +39,9 @@ so nothing needs a lock. Generations, tool calls and timers run as tasks of thei
 
 Each question is a typed choice on the console (`decisions.py`). The answer is a probability per option, and a
 **threshold policy** (Jev's `ThresholdPolicy`) turns it into an action: the top option if it reaches the threshold,
-otherwise the fallback, which is what a classic loop would have done (`auto` for move, `fold` for floor, `wait` for
-watch). The threshold is a dial: at 0.5 System 1 decides most moments; above 1 it decides none and Callosum *is* the
-classic loop. Asks are hedged: if an answer has not come back in 1.2 s, an identical request goes out and the first
+otherwise the fallback, which is what a plain agent loop would do (`auto` for move, `fold` for floor, `wait` for
+watch). The threshold is a dial: at 0.5 System 1 decides most moments, and the higher it is the fewer it decides. Asks
+are hedged: if an answer has not come back in 1.2 s, an identical request goes out and the first
 answer wins (the console usually answers in 0.3-0.5 s, but one slow request should not hold the loop). If the console
 fails or times out (6 s), the decision falls back the same way, so System 1 can never wedge a session.
 
@@ -84,7 +84,7 @@ Invariants the runtime keeps (tested in `tests/test_runtime.py`):
    in one call can run past the limit: the step comes back with no call and no text. System 2 is told that nothing in
    it ran, to act on what it has worked out and to write long files in parts, and the work may not end before it has
    seen that. (On Terminal-Bench at a 16k limit, 11 of 32 runs had such a step: DeepSeek after 52-73k characters of
-   reasoning, Claude inside a call. The classic loop took the empty step for its answer and stopped. One Claude run
+   reasoning, Claude inside a call. A plain loop takes the empty step for its answer and stops. One Claude run
    died on an HTTP 400: the replayed reply was its thinking alone and carried the cache mark, which the API refuses on
    a thinking block. The mark now goes on the last block that is not thinking, and the limit is 32k, Claude Code's.)
 
@@ -99,12 +99,13 @@ it is cancelled. Nothing else can change the inbox while the decision is pending
 speculative request is exactly the one `act` would have sent.
 
 When nobody is there to ask for more (`-p` without a scripted user) and the work has run 30 s or more, a `done` does
-not cancel it either: System 1 waits for that step. An answer ends the work, as in the classic loop. Tool calls go to
+not cancel it either: System 1 waits for that step. An answer ends the work, as in a plain agent loop. Tool calls go to
 System 1 with one question: is this a new check or new work (other inputs or edge cases, a fuzz run, the whole test
 suite, a part of the request), or a repeat of a check that already ran, a look at what is already shown, or tidying
 up? A new check goes on; a repeat is dropped and the work ends as System 1 decided. A step that writes or edits a file
 is new work without asking (System 1 would see only a path). On Terminal-Bench, Callosum had
-stopped at half to two-thirds of the classic loop's steps, and the classic loop's later steps were often such checks
+stopped at half to two-thirds of a plain loop's steps (the same build with System 1 off), and that loop's later
+steps were often such checks
 (a fuzz test after its own tests passed won DeepSeek a task). Under 30 s, the wait cost more than it found: it added
 17-34% to the local suites' time, where 92% of requests reach `done` within 30 s, against 3% of Terminal-Bench runs.
 
@@ -197,7 +198,7 @@ A long prompt costs twice. Haiku's price is five times higher above 100k tokens.
 1.1 s after the request under 50k tokens of prompt, 5 s at 100-200k and 13 s above 300k: an hour-long run spent 45%
 of its time waiting for first tokens.
 
-A classic agent keeps everything until the context is full, then has the model summarise its own history: a long
+A plain agent loop keeps everything until the context is full, then has the model summarise its own history: a long
 generation, after which the thread starts over from a paraphrase. Callosum generates nothing (`forget.py`). Once a
 request's prompt passes 80k tokens (`--forget-above`; 0: never), between two steps:
 
@@ -218,7 +219,7 @@ request's prompt passes 80k tokens (`--forget-above`; 0: never), between two ste
 
 Everything else stays word for word, the thread stays valid for its provider, and the prompt cache is rebuilt once,
 from the first change. The next forgetting is due only when the prompt has grown by half that size again, so the
-cache is rebuilt rarely. The classic loop never forgets. What does not shrink: the arguments of System 2's calls
+cache is rebuilt rarely. What does not shrink: the arguments of System 2's calls
 (a script rewritten ten times is in the thread ten times), so a very long run's prompt still grows, more slowly.
 
 ## What a run costs
@@ -402,8 +403,8 @@ stopped silent searches after 6-54 s at kill 0.50-0.64. With the processor time,
 0.95 where it read 0.30. It is read from `/proc` on Linux, where a task container may have no `ps`, and from `ps`
 elsewhere, over the command's whole session. A busy infinite loop and a long search still look alike (the local
 `hang` task's stuck loop was stopped at kill 0.59-0.75, Terminal-Bench's searches at 0.54-0.64), and a stop cannot be
-undone: before the classic loop's 120 s timeout, a command busy computing is stopped only at kill 0.7 or more; after
-it, at the usual bar (0.7 was set with both sets of runs in view). A command System 1 moved to the background is not
+undone: in its first 120 s (Claude Code's fixed command timeout), a command busy computing is stopped only at kill 0.7
+or more; after that, at the usual bar (0.7 was set with both sets of runs in view). A command System 1 moved to the background is not
 waited on: it was moved there because the work goes on without it, and a server never ends (waits on one held five
 Terminal-Bench runs until the 30-minute hard limit).
 
@@ -418,13 +419,13 @@ first 8k and last 12k characters. System 2 is told to run everything in the fore
 a server to the background once it is up. A System 2 stream that breaks mid-reply (a provider closing the
 connection minutes into a step) is sent again, up to twice: nothing of it reached the thread.
 
-## The classic baseline
+## The baseline: pi
 
-`--classic` (any threshold above 1) is the control in every comparison: the same System 2, tools and thread, but no
-System 1 at all, a standard coding-agent system prompt ("commands time out after 120 seconds; run servers in the
-background with `&`"), no cues, a fixed 120 s command timeout, and the loop ends when a reply has no tool call. A
-message the user writes mid-work is folded into the next request, which is what today's agents do when you type
-while they work.
+Comparisons are against pi (`@earendil-works/pi-coding-agent`), a plain agent loop with a short prompt: the same
+System 2 at the same effort, run side by side in one queue by [harness_eval](https://github.com/nace-ai/harness_eval),
+with `--no-approve` (Callosum's guard stays on, and its asks are in the cost). Cost is System 2's bill plus System 1's
+asks. (Results before 17 Nov 2026 were against `--classic`, the same build with System 1 switched off, a standard
+coding-agent prompt and a fixed 120 s command timeout. It is gone: pi is the loop people run.)
 
 ## Code map
 
@@ -437,7 +438,7 @@ src/callosum/
   workspace/        folders of documents and data: extraction, the index and its job, the document scout, sql
   decisions.py      the four questions and the threshold policy
   state.py          System 1's view of the session
-  prompts.py        System 2's system prompts (Callosum, classic), cues and notes
+  prompts.py        System 2's system prompt, cues and notes
   system2.py        one streaming generation with a given tool_choice
   system1/          the console client (protocol models copied from intern) with timeout, retry, usage
   tools.py          bash/read/write/edit as killable, detachable jobs

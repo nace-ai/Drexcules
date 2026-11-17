@@ -1,6 +1,6 @@
 """The decisions System 1 makes, Jev-style: each is a typed choice asked at one kind of moment, and a policy turns
 its probabilities into an action. When System 1 is not sure enough (or does not answer), the decision falls back to
-what a classic agent loop would do, so the threshold is a dial from today's loop (above 1) to System 1's loop.
+what a plain agent loop would do: System 2 carries on, a command runs, and System 2's answer ends the work.
 
     move    the work channel is free        act / speak / ask / wait / done
     floor   the user writes while it works  steer / fold / reply / stop

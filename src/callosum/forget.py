@@ -1,6 +1,6 @@
 """Forgetting: on long work, what System 2 will not read again leaves its context, and nothing is generated to do it.
 
-A classic agent keeps everything it thought and saw in its context until the context is full, then has the model
+A plain agent loop keeps everything it thought and saw in its context until the context is full, then has the model
 write a summary of its own history: a long generation, and the thread starts over from a paraphrase. Here, once a
 request's prompt passes a size:
 - System 2's reasoning from before its latest steps is no longer replayed. It is most of a long thread (Terminal-Bench,
@@ -115,7 +115,7 @@ async def judge(s1: System1, request: str, thread: list[Message], cards: list[Ca
 
 def put_away(thread: list[Message], cards: list[Card], sure: float = SURE) -> tuple[list[Message], int]:
     """The thread without the outputs System 1 is `sure` are spent, and the characters that saved. An output it is
-    unsure of, or did not answer for, stays: as in every decision, without System 1 the classic loop's way holds."""
+    unsure of, or did not answer for, stays: as in every decision, without System 1 a plain loop's way holds."""
     out, saved = list(thread), 0
     for c in cards:
         if c.p is None or 1 - c.p < sure:

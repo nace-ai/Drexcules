@@ -20,7 +20,7 @@ def moves(**probs):
 
 
 async def test_system1_ends_a_run_that_system2_would_keep_verifying(make_runtime):
-    """A System 2 that re-runs its check forever: System 1's done stops it; the classic loop runs out of steps."""
+    """A System 2 that re-runs its check forever: System 1's done stops it; without System 1 it runs out of steps."""
 
     def verifier(messages, choice):
         return say("All good: the tests pass.") if choice == "none" else bash("echo checking again")
@@ -41,14 +41,14 @@ async def test_system1_ends_a_run_that_system2_would_keep_verifying(make_runtime
     assert provider.requests[-1][1] == "none" and "[callosum · done]" in cue(provider.requests[-1][0])
     assert [e["text"] for e in events if e["type"] == "agent"] == ["All good: the tests pass."]
 
-    classic, classic_provider, _, _ = make_runtime(rule, verifier, threshold=2.0, max_steps=6)
-    classic.say("check the tests")
-    await asyncio.wait_for(classic.wait_idle(), 10)
-    assert len(classic_provider.requests) == 7  # six checks, then the step budget forces an answer
+    alone, alone_provider, _, _ = make_runtime(lambda name, state: None, verifier, max_steps=6)
+    alone.say("check the tests")
+    await asyncio.wait_for(alone.wait_idle(), 10)
+    assert len(alone_provider.requests) == 7  # six checks, then the step budget forces an answer
 
 
-async def test_classic_fallback_when_system1_is_down(make_runtime):
-    """No answers from System 1: the run behaves as a classic loop and ends on System 2's text reply."""
+async def test_fallback_when_system1_is_down(make_runtime):
+    """No answers from System 1: the run behaves as a plain agent loop and ends on System 2's text reply."""
     replies = iter([bash("echo hi"), say("Done: printed hi.")])
     runtime, provider, _, events = make_runtime(lambda name, state: None, lambda m, c: next(replies))
     runtime.say("print hi")
@@ -353,7 +353,7 @@ async def test_a_message_written_during_the_last_step_is_not_dropped(make_runtim
         (0.5, 0.75),
         (2.0, 0.75),
         (0.5, 1.1),
-    ):  # Callosum and the classic loop; during the final answer
+    ):  # System 1 deciding, and never sure; during the final answer
         runtime, provider, _, events = make_runtime(
             lambda name, state: {"move": {"act": 0.9}, "floor": {"fold": 0.9}}.get(name, {"routine": 1.0}),
             script,
@@ -432,15 +432,16 @@ async def test_system2s_next_step_is_not_held_behind_git_status(make_runtime):
     assert requested[1:3] == [2, 3]  # [0] is the request's baseline, before System 2's first step
 
 
-@pytest.mark.parametrize("classic", [False, True])
-async def test_a_step_cut_off_at_the_output_limit_is_not_the_answer(make_runtime, classic):
+@pytest.mark.parametrize("threshold", [0.5, 1.1])
+async def test_a_step_cut_off_at_the_output_limit_is_not_the_answer(make_runtime, threshold):
     """A file written whole in one call ran past the output limit: the call was dropped and the empty step taken for
-    the answer, in both loops (Terminal-Bench, 14 Nov 2026: 10 of 24 runs). System 2 is told, and carries on."""
+    the answer (Terminal-Bench, 14 Nov 2026: 10 of 24 runs). System 2 is told, and carries on, whether System 1
+    decides or is never sure."""
     replies = iter([AssistantMessage(stop="length"), bash("echo part one"), say("Done: wrote it in parts.")])
     runtime, provider, _, events = make_runtime(
         lambda name, state: {"done": 0.9} if name == "move" else {"routine": 1.0},
         lambda m, c: next(replies),
-        threshold=1.1 if classic else 0.5,
+        threshold=threshold,
     )
     runtime.say("write the report")
     await asyncio.wait_for(runtime.wait_idle(), 10)
@@ -677,7 +678,7 @@ async def test_an_answer_that_says_the_work_is_not_done_does_not_end_it(make_run
 async def test_headless_system1_ends_the_work_only_past_a_next_step_that_finds_nothing_new(make_runtime):
     """With nobody there to ask for more, System 1's done waits for System 2's next step, already being written: a new
     check (a fuzz run) goes ahead, a repeat of a passed check does not. (Terminal-Bench, 14 Nov 2026: Callosum stopped
-    at half the classic loop's steps; the classic loop's fuzz test after its own tests passed won the hidden tests.)"""
+    at half a plain loop's steps; the plain loop's fuzz test after its own tests passed won the hidden tests.)"""
 
     def script(messages, choice):
         if choice == "none":
