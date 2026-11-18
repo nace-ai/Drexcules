@@ -57,6 +57,8 @@ from callosum.workspace.job import folder_for
 SHORT_ANSWERS = 2  # answers a request may have sent back for lacking what it asks for; the next one stands
 STEPS = (*WORK, "last")  # what System 2 writes with its tools on: a step of the work, or its word that none is left
 MUST_SEE = (AGAIN, prompts.CUT_OFF)  # notes System 2 must read before the work may end
+# Events for the live view alone: the journal has what they show (tool results, the walk's `search` event).
+UNJOURNALED = frozenset({"s1_entry", "search_trace"})
 
 
 def _plain(answer: object) -> object:
@@ -109,6 +111,9 @@ class Runtime:
         self.inbox: list[str] = []  # what System 2 reads with its next request: the user's words, notes
         self.unseen = 0  # messages the user wrote mid-work that are in the inbox, not yet sent to System 2
         self.timeline = Timeline()
+        self.timeline.on_add = lambda e: self.emit(
+            {"type": "s1_entry", "kind": e.kind, "text": e.text, "label": e.label}
+        )
         self.jobs: dict[str, Job] = {}
         self.batch: list[Job] = []
         self.gen: tuple[str, str, asyncio.Task] | None = None
@@ -221,7 +226,7 @@ class Runtime:
     # ------------------------------------------------------------------ plumbing
     def emit(self, event: dict) -> None:
         event = {"t": round(time.monotonic() - self.timeline.start, 3), **event}
-        if self.journal:
+        if self.journal and event["type"] not in UNJOURNALED:
             self.journal.write(json.dumps(event, default=str) + "\n")
             self.journal.flush()
         if self._emit:
@@ -615,7 +620,7 @@ class Runtime:
         gen_id = new_id()
         task = self.spawn(self.generate(gen_id, kind, list(self.thread), choice, GenDone))
         self.gen = (gen_id, kind, task)
-        self.emit({"type": "s2_start", "id": gen_id, "kind": kind})
+        self.emit({"type": "s2_start", "id": gen_id, "kind": kind, "cue": content})
 
     async def generate(
         self, gen_id: str, kind: str, messages: list[Message], choice: str, done, text: str = "", context: str = ""

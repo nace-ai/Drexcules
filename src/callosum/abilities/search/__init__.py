@@ -47,6 +47,7 @@ from callosum.abilities.search.client import DecisionClient
 from callosum.abilities.search.locate.index import DOCUMENT_SUFFIXES, default_processors, sample
 from callosum.abilities.search.locate.search import GAP, MIN_PROB, Questions, SearchResult, search, survivors
 from callosum.abilities.search.locate.store import PLACES_SHOWN, Store, _walked
+from callosum.abilities.search.locate.trace import SearchTrace
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall
 from callosum.tools import Job
@@ -236,7 +237,9 @@ class Search(Ability):
         async def walk() -> tuple[Index, SearchResult]:
             index = await self.store.ready(self.cwd)  # refreshed first, when files changed
             self.client = self.client or DecisionClient(self.s1.backend, usage=usage)
-            return index, await search(index, self.cwd, question, self.client, CODE, scope=scope, lexical=True)
+            return index, await search(
+                index, self.cwd, question, self.client, CODE, scope=scope, trace=self.traced, lexical=True
+            )
 
         try:
             index, result = await asyncio.wait_for(walk(), self.settings.search_timeout_s)
@@ -271,6 +274,10 @@ class Search(Ability):
         self.searched = True
         self.counts["search"] = self.counts.get("search", 0) + 1
         await self.rt.start_batch(AssistantMessage(tool_calls=[call]))
+
+    def traced(self, trace: SearchTrace) -> None:
+        """The walk as it goes, for the terminal UI's System 1 panel (`tui/search_view.py`)."""
+        self.emit({"type": "search_trace", "trace": trace.model_dump(mode="json")})
 
     async def asked(self, question: str) -> str:
         """The body of System 1's own search call: the walk, without what the thread already shows. Finding nothing

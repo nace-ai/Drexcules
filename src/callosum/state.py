@@ -4,6 +4,7 @@ The newest entries are shown in full, older ones shorter, the oldest dropped to 
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 # On 245 replayed SWE-bench runs System 1 ended the work at the same moments with 12 entries in full and 500
@@ -71,9 +72,12 @@ def _indent(text: str) -> str:
 class Timeline:
     start: float = field(default_factory=time.monotonic)
     entries: list[Entry] = field(default_factory=list)
+    on_add: Callable[[Entry], None] | None = None  # the terminal UI shows System 1's view as it grows
 
     def add(self, kind: str, text: str, label: str = "") -> None:
-        self.entries.append(Entry(time.monotonic(), kind, text, label))
+        self.entries.append(entry := Entry(time.monotonic(), kind, text, label))
+        if self.on_add is not None:
+            self.on_add(entry)
 
     def render(self, now: str, recent: int | None = None) -> str:
         """The state for an ask. `recent`: only that many latest entries and the start of the user's messages, for a
