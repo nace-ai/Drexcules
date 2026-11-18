@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from pydantic import SecretStr, TypeAdapter
@@ -103,6 +104,10 @@ def from_env(model: str | None = None, env: dict[str, str] | None = None) -> Sys
     key = env.get("DREX_API_KEY") or env.get("NACE_API_KEY")
     if not key:
         raise SystemExit("System 1 needs a key for the Nace console in $DREX_API_KEY (or $NACE_API_KEY)")
+    return System1(DecisionsApiBackend(console_url(env), SecretStr(key), [model]))
+
+
+def console_url(env: Mapping[str, str]) -> str:
+    """The console's API: `$DREX_BASE_URL`'s, else the public one."""
     base = env.get("DREX_BASE_URL")
-    url = f"{base.rstrip('/')}/v1" if base else CONSOLE_URL
-    return System1(DecisionsApiBackend(url, SecretStr(key), [model]))
+    return f"{base.rstrip('/')}/v1" if base else CONSOLE_URL

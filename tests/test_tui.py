@@ -6,6 +6,8 @@ import argparse
 import asyncio
 from pathlib import Path
 
+from textual.widgets import OptionList
+
 from callosum.runtime import Runtime, Settings
 from callosum.system1.client import System1
 from callosum.system2 import System2
@@ -27,7 +29,14 @@ def app_on(tmp_path: Path, script) -> CallosumApp:
         tmp_path,
         Settings(scout_budget=0),
     )
-    return CallosumApp(argparse.Namespace(prompt=None), runtime)
+    return CallosumApp(argparse.Namespace(prompt=None), runtime, lister=listed)
+
+
+async def listed() -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """What the providers list, for the pickers: two of OpenRouter's, the console's and one of the decisions API's."""
+    system2 = [("openrouter/qwen/qwen3.8-27b", "Qwen3.8 27B"), ("openrouter/z-ai/glm-5", "")]
+    system1 = [("drex-latest", "= drex-max-v1.1"), ("drex-max-finance", ""), ("decisions:liquid/d1.2", "LiquidAI")]
+    return system2, system1
 
 
 async def run(app: CallosumApp, pilot, seconds: float = 10) -> None:
@@ -75,3 +84,28 @@ async def test_shift_tab_cycles_system2s_thinking_and_the_commands_switch_models
         app.command("/system2", "")
         await pilot.pause(0.1)
         assert app.screen.__class__.__name__ == "Picker"
+
+
+async def test_the_pickers_list_what_the_providers_serve_grouped_by_provider(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(180, 50)) as pilot:
+        app.command("/system2", "")
+        await pilot.pause(0.2)
+        listed = app.screen.query_one("#picker-list", OptionList)
+        lines = [listed.get_option_at_index(n) for n in range(listed.option_count)]
+        heads = [o.prompt.plain for o in lines if o.disabled]
+        assert heads[0] == "fake" and {"openrouter", "anthropic"} <= set(heads)  # the model in use's provider first
+        assert listed.get_option_at_index(listed.highlighted).id == "fake/s2"
+        ids = [o.id for o in lines if not o.disabled]
+        assert "openrouter/z-ai/glm-5" in ids and "anthropic/claude-sonnet-5-5" in ids  # listed, and known by price
+        await pilot.press(*"glm", "enter")
+        await pilot.pause(0.1)
+        assert app.rt.s2.ref == "openrouter/z-ai/glm-5"
+        app.command("/system1", "")
+        await pilot.pause(0.2)
+        listed = app.screen.query_one("#picker-list", OptionList)
+        lines = [listed.get_option_at_index(n) for n in range(listed.option_count)]
+        assert [o.prompt.plain for o in lines if o.disabled] == ["Nace console", "OpenRouter decisions API"]
+        assert [o.id for o in lines if not o.disabled][-1] == "decisions:liquid/d1.2"

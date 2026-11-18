@@ -102,8 +102,8 @@ callosum -p "run the tests" --say "6:how is it going?"   # headless, with a scri
 ```
 
 In the TUI, write at any time; `esc` stops the work, `shift+tab` cycles System 2's thinking level, `ctrl+t` cycles
-System 1's threshold (0.5, 0.7, 0.9), or type `/threshold 0.6`. `/system2` and `/system1` pick the models (or set one:
-`/system2 anthropic/claude-opus-5-5`), `/dark` and `/light` switch the look, `/help` lists the rest. The conversation is
+System 1's threshold (0.5, 0.7, 0.9), or type `/threshold 0.6`. `/system2` and `/system1` pick the models from what
+each provider you have a key for lists, grouped by provider (or set one: `/system2 anthropic/claude-opus-5-5`), `/dark` and `/light` switch the look, `/help` lists the rest. The conversation is
 on the left; on the right, System 2's thread as it grows, and under it System 1's view of the same session, with its
 decisions and its walks of the code where they happened. Sessions are logged to `~/.callosum/sessions/*.jsonl`.
 
