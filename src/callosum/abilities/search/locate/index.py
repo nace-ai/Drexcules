@@ -57,10 +57,10 @@ from callosum.abilities.search.locate.symbols import CodeProcessor
 from callosum.abilities.search.locate.tree import Node
 
 #: Folders no walk enters (intern's `tools.search.SKIP_DIRS`), with the homes of both harnesses' indexes: a copy of
-#: every text they index.
+#: every text they index. The code index's folder under its old name is one of them: a project may still hold it.
 SKIP_DIRS = frozenset(
     {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache", "dist", names.PROJECT_DIR}
-    | {".intern", ".decision_workspace", ".drex_workspace", ".callosum_workspace"}
+    | {".intern", ".decision_workspace", ".drex_workspace", ".callosum_workspace", names.OLD_PROJECT_DIR}
 )
 
 INDEX_FILE = "index.json"

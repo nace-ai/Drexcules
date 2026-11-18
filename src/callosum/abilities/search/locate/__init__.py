@@ -7,7 +7,7 @@ that the search is the same one: the tree, the cards, the questions' order, the 
 untouched. What differs from intern's files, so a later copy can be checked against this list:
 
     cards, grouping, lexical, processors, symbols, tree    identical, but for the package's name in imports
-    index       the project folder is `.callosum` (`callosum.names`), and SKIP_DIRS is defined here
+    index       the project folder is `.callosum_code` (`callosum.names`), and SKIP_DIRS is defined here
     search      System 1's question and answer types come from `callosum.system1.protocol`, its client from
                 `abilities/search/client.py`
     trace       the client's type, as above
