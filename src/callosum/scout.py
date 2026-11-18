@@ -1,8 +1,9 @@
 """System 1 reads the code before System 2 starts: the exploration a coding agent spends its first rounds on.
 
     task text ─terms─▶ ripgrep (one pass for all terms) ─▶ files ranked by the terms' weight and rarity
-      ─▶ the best files cut into definitions ─▶ chunks ranked lexically ─▶ System 1 judges the top chunks, 8 a state,
-      every state at once ─▶ the best chunks, as `read` would show them, go into System 2's first message
+      ─▶ the best files cut into definitions ─▶ chunks ranked twice, by the terms and by BM25 over every word of the
+      task, the two ranks fused ─▶ System 1 judges the top chunks, 8 a state, every state at once
+      ─▶ the best chunks, as `read` would show them, go into System 2's first message
 
 No index and no new dependency: ripgrep (or git grep, one per term) finds the files in a fraction of a second, `ast` cuts them
 into functions and classes, and one wave of System 1 asks (under a second) ranks what lexical search cannot: which
@@ -88,6 +89,12 @@ MAX_FILES = 24
 # (dev/scout_bench) a gold hunk is among the parts shown for 75%, against 78% with 48 parts of 60 lines, for 8.8k
 # System 1 input tokens against 24.5k.
 JUDGED = 24
+# BM25's rank counts half the keywords' in the fusion. The right part among the first 24, for a question in plain
+# words: 58% with the keywords alone, 69% with BM25 at this weight or at 1. For a SWE-bench issue: 75% alone, 75% at
+# this weight, 65% at 1 (an issue is long, and BM25 takes every word of it for a vote). On 40 issues never tuned on,
+# 70% with and without. dev/scout_bench/pool.py, 17 Nov 2026.
+BM25_WEIGHT = 0.5
+RRF = 60
 PER_STATE = 12
 CARD_LINES = 30
 CARD_CHARS = 1200
@@ -381,6 +388,47 @@ def _lexical(chunk: Chunk, weights: dict[str, float], ts: list[Term]) -> float:
     return score
 
 
+_SUBWORD = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|\d+")
+
+
+def tokens(text: str) -> list[str]:
+    """Text as BM25 counts it: the words its names are made of (`extract_text_tool_calls` and `ToolCall` both hold
+    tool and call), in lower case, stemmed as `terms` stems a request's plain words. The words of ENGLISH are left
+    out; any other common word (`the`, `self`) BM25 weighs down itself, being in every part."""
+    out = []
+    for word in _SUBWORD.findall(text):
+        low = word.lower()
+        if len(low) < 2 or low in ENGLISH or low.isdigit():
+            continue
+        for suffix in ("ing", "ed", "es", "s"):
+            if low.endswith(suffix) and len(low) - len(suffix) >= 4:
+                low = low[: -len(suffix)]
+                break
+        out.append(low)
+    return out
+
+
+def bm25(query: list[str], docs: list[list[str]], k1: float = 1.2, b: float = 0.75) -> list[float]:
+    """Okapi BM25 of each document for the query's distinct words. The documents are the collection: a word they
+    all hold tells them apart no more than `the` does."""
+    n = len(docs)
+    average = sum(len(d) for d in docs) / max(n, 1) or 1.0
+    df: dict[str, int] = {}
+    for d in docs:
+        for t in set(d):
+            df[t] = df.get(t, 0) + 1
+    idf = {t: math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5)) for t in set(query) if t in df}
+    scores = []
+    for d in docs:
+        tf: dict[str, int] = {}
+        for t in d:
+            if t in idf:
+                tf[t] = tf.get(t, 0) + 1
+        norm = k1 * (1 - b + b * len(d) / average)
+        scores.append(sum(idf[t] * f * (k1 + 1) / (f + norm) for t, f in tf.items()))
+    return scores
+
+
 def _widened(root: Path, chunks: list[Chunk], pad: int) -> list[Chunk]:
     """The parts with the lines around them: the best part with `pad` lines before and after, and parts of one file
     that lie within `pad` lines of each other as one stretch. With the right file in front of it, System 2 spent its
@@ -470,9 +518,17 @@ async def scout(
             continue
         for c in chunks_of(path, text):
             c.lexical = _lexical(c, weights, ts) * (1 + 0.1 * math.log1p(files[path])) + named.get(path, 0.0)
-            if c.lexical > 0:
-                pool.append(c)
+            pool.append(c)
     pool.sort(key=lambda c: -c.lexical)
+    # Two rankings of the parts, fused by rank (reciprocal rank fusion): the keywords' (which part defines or names a
+    # term the request spells out) and BM25's over every word of the request, so a part can be found by the words
+    # its names are made of. System 1 judges the first JUDGED of the fused order, as before.
+    scores = bm25(tokens(task), [tokens(f"{c.name} {c.text}") for c in pool])
+    fused = [(1 / (RRF + rank) if c.lexical > 0 else 0.0) for rank, c in enumerate(pool)]
+    for rank, i in enumerate(sorted(range(len(pool)), key=lambda i: -scores[i])):
+        if scores[i] > 0:
+            fused[i] += BM25_WEIGHT / (RRF + rank)
+    pool = [pool[i] for i in sorted(range(len(pool)), key=lambda i: -fused[i]) if fused[i] > 0]
     judged = pool[:JUDGED]
     result.pool = judged
     result.judged = len(judged)
@@ -499,9 +555,8 @@ async def scout(
         result.s1_seconds = time.monotonic() - s1_started
         result.s1_failed = all(c.p is None for c in judged)
     if result.s1_failed or s1 is None:
-        top = max(c.lexical for c in judged)
-        for c in judged:
-            c.p = c.lexical / top * 0.5  # a stand-in rank, shown as such
+        for rank, c in enumerate(judged):
+            c.p = 0.5 * (1 - rank / len(judged))  # a stand-in from the fused order, shown as such
     ranked = sorted(judged, key=lambda c: (-c.score, -c.lexical))
     best_p = ranked[0].score
     used = 0
