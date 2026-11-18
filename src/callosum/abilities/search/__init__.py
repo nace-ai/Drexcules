@@ -6,7 +6,7 @@ a request with no code, or the wrong code, in view. Here System 1 walks the proj
 `decision_code` does. `locate/` is that engine, copied (see `locate/__init__.py`): the walk is the same.
 
     index   every file as a card and chunks, in a tree: folders first, then groups of files that import each other
-            (`locate/index.py`, `tree.py`). Kept in `.callosum/index.json`. Built on its own, in a thread, when a
+            (`locate/index.py`, `tree.py`). Kept in `.callosum_code/index.json`. Built on its own, in a thread, when a
             session opens in a git work tree, elsewhere at the first search; refreshed after a step that may have
             changed files. It never calls a model.
     walk    best-first down the tree, System 1 judging one card a state: folders and groups, files, the parts of

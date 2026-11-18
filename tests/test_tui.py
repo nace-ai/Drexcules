@@ -12,6 +12,8 @@ from callosum.runtime import Runtime, Settings
 from callosum.system1.client import System1
 from callosum.system2 import System2
 from callosum.tui.app import CallosumApp, CueView, EntryView, ToolView, UserMessage
+from callosum.tui.masthead import BRIDGE, MARK_COLUMNS, mark
+from callosum.tui.prompt import Prompt
 from conftest import FakeProvider, FakeS1, bash, say
 
 
@@ -176,3 +178,65 @@ async def test_the_session_picker_lists_this_folders_sessions_and_tab_every_fold
         assert [o.id for o in listed._options if not o.disabled] == ["a.jsonl", "b.jsonl"]
         await pilot.press("tab")
         assert [o.id for o in listed._options if not o.disabled] == ["a.jsonl"]
+
+
+async def test_the_prompt_edits_as_a_text_box_and_ctrl_c_copies_or_clears(tmp_path: Path):
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(180, 50)) as pilot:
+        prompt = app.query_one("#prompt", Prompt)
+        await pilot.press(*"hello world", "ctrl+j", *"two")
+        assert prompt.text == "hello world\ntwo"
+        await pilot.click("#prompt", offset=(6, 1))  # the border, then the text: a click puts the cursor where it lands
+        assert prompt.cursor_location == (0, 4)
+        await pilot.press("shift+left", "shift+left", "backspace")  # a selection goes at once
+        assert prompt.text == "heo world\ntwo"
+        await pilot.press("ctrl+z")
+        assert prompt.text == "hello world\ntwo"
+        await pilot.press("f7", "ctrl+c")
+        assert app.clipboard == "hello world\ntwo" and prompt.text == "hello world\ntwo"
+        await pilot.press("end", "ctrl+c")
+        assert prompt.text == "" and app.is_running  # Ctrl+C clears; Ctrl+Q quits
+        await pilot.press(*"/cl", "right")
+        assert prompt.text == "/clear"  # a command is completed in ghost text
+        await pilot.press("ctrl+c", *"say", "ctrl+j", *"hi", "enter")
+        await run(app, pilot)
+        assert prompt.text == "" and app.rt.thread[-2].content.startswith("say\nhi\n")
+
+
+async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: Path):
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(180, 50)) as pilot:
+        await pilot.press(*"say hi", "enter")
+        await run(app, pilot)
+        old = app.rt
+        assert old.s2.calls == 1 and app.query_one("#conversation").query(UserMessage)
+        app.command("/clear", "")
+        await app.workers.wait_for_complete()
+        await pilot.pause(0.1)
+        assert app.rt is not old and app.rt.s2 is old.s2 and app.rt.s2.calls == 0 and not app.rt.s1.usage.asks
+        assert not app.query_one("#conversation").query(UserMessage)
+        assert app.query_one("#work").query(".empty") and app.query_one("#decisions").query(".empty")
+        await pilot.press(*"again", "enter")
+        await run(app, pilot)
+        assert app.rt.s2.calls == 1
+        app.command("/reload", "")
+        await pilot.pause(0.1)
+        assert app.reloading == {
+            "session": None,
+            "system2": "fake/s2",
+            "effort": None,
+            "system1": None,
+            "threshold": 0.5,
+            "theme": "callosum-light",
+        }
+        assert not app.is_running
+
+
+def test_the_mark_glances_blinks_and_lights_the_bridge():
+    def look(*args) -> tuple:
+        return tuple((line.plain, tuple(line.spans)) for line in mark(*args))
+
+    assert len(mark()) == 6 and all(line.cell_length == MARK_COLUMNS for line in mark())
+    assert len({look(pose) for pose in ("rest", "left", "right", "shut")}) == 4
+    lit = [look("rest", step) for step in range(len(BRIDGE) + 1)]
+    assert len(set(lit)) == len(BRIDGE) + 1 and lit[-1] == look()  # each column in turn, then a beat dark

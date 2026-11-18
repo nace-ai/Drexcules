@@ -107,7 +107,7 @@ callosum --session 7e4d93 -p "and now?"   # one by its id (whole or partly) or i
 
 In the TUI, write at any time; `esc` stops the work, `shift+tab` cycles System 2's thinking level, `ctrl+t` cycles
 System 1's threshold (0.5, 0.7, 0.9), or type `/threshold 0.6`. `/system2` and `/system1` pick the models from what
-each provider you have a key for lists, grouped by provider (or set one: `/system2 anthropic/claude-opus-5-5`), `/dark` and `/light` switch the look, `/help` lists the rest. The conversation is
+each provider you have a key for lists, grouped by provider (or set one: `/system2 anthropic/claude-opus-5-5`), `/dark` and `/light` switch the look, `/clear` starts a new session with the same models, `/reload` restarts on the code as it is now and resumes the session, `/help` lists the rest. The prompt edits as a text box does: a click puts the cursor, Shift with the arrows or a drag selects, Enter sends and Shift+Enter or Ctrl+J starts a new line, `ctrl+c` copies what is selected or clears it, `ctrl+q` quits. The conversation is
 on the left; on the right, System 2's thread as it grows, and under it System 1's view of the same session, with its
 decisions and its walks of the code where they happened. Sessions are logged to `~/.callosum/sessions/*.jsonl`, and
 whenever one waits for you its state (System 2's thread, System 1's view) is saved beside its log, so that a resumed
@@ -455,9 +455,13 @@ its arXiv ID.
   longer started ahead), and a `look` is a round where System 2 names what it needs instead of grepping for it.
 - A walk of the code is about 140 System 1 asks in a few waves. An endpoint that limits an account's requests refuses
   some of them (the Nace console did while another job used the same account, 18 Nov 2026): the search then gives
-  up within seconds, the keyword search runs instead, and no walk is tried for a minute. The index is a file in
-  the project, `.callosum/index.json` (99 MB for Django's 6,500 files), kept out of git by its own ignore file. The
-  packages it is built with (numpy, scipy, networkx, the tree-sitter grammars) are in every install.
+  up within seconds, the keyword search runs instead, and no walk is tried for a minute. The index is a folder
+  Callosum writes into what it searches, `.callosum_code/` (`index.json`, 99 MB for Django's 6,500 files, and
+  `lexical.sqlite`), kept out of git by its own ignore file: in the working directory when that is a git work tree,
+  else in the repository or folder a search runs in, which can be a subfolder of the working directory
+  (`notes/.callosum_code/` in a folder of documents). A tool that compares the folder before and after sees added
+  files there. (It was `.callosum/` until 18 Nov 2026; a folder left under that name is not used and can be
+  deleted.) The packages it is built with (numpy, scipy, networkx, the tree-sitter grammars) are in every install.
 - A cue asks and does not force: System 2 can answer an `edit` cue with a command alone, and the call runs (counted
   as `off_cue`: 5 of 40 `edit` cues in the local runs). `look` cuts Python into its definitions with `ast`; a file in any other language is cut into windows
   of lines, so a name is shown by the window that defines it, not by the whole definition.

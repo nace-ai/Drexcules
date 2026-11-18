@@ -106,8 +106,8 @@ async def test_system1_searches_the_code_and_system2_starts_with_what_it_found(m
     offered = [options for kind, options in s1.options if kind == "move"]
     assert "search" in offered[0] and all("search" not in options for options in offered[1:])  # once a request
     assert events[-1]["moves"]["search"] == 1
-    assert (tmp_path / ".callosum" / "index.json").exists()
-    assert (tmp_path / ".callosum" / ".gitignore").read_text().splitlines()[0] == ".gitignore"
+    assert (tmp_path / ".callosum_code" / "index.json").exists()
+    assert (tmp_path / ".callosum_code" / ".gitignore").read_text().splitlines()[0] == ".gitignore"
 
 
 def tiers(sure: float):
@@ -190,7 +190,7 @@ async def test_where_no_walk_can_run_the_session_goes_on_by_keywords(make_runtim
     assert "turned off" in runtime.search.why
     assert all("search" not in options for kind, options in s1.options if kind == "move")
     assert "def apply_coupon(cart, code):" in cue(provider.requests[1][0])  # found by its words, as before
-    assert not [e for e in events if e["type"] == "search"] and not (tmp_path / ".callosum").exists()
+    assert not [e for e in events if e["type"] == "search"] and not (tmp_path / ".callosum_code").exists()
 
 
 async def test_the_first_read_is_the_folder_and_the_code_is_system1s_to_search_for(make_runtime, tmp_path: Path):
@@ -385,7 +385,9 @@ async def test_from_a_folder_of_repositories_the_walk_runs_in_the_one_a_request_
     assert next(options for kind, options in s1.options if kind == "move")[:4] == ["edit", "run", "answer", "search"]
     walked = next(e for e in events if e["type"] == "search")
     assert walked["root"] == str(repo)
-    assert (tmp_path / "shoprepo" / ".callosum" / "index.json").is_file() and not (tmp_path / ".callosum").exists()
+    assert (tmp_path / "shoprepo" / ".callosum_code" / "index.json").is_file() and not (
+        tmp_path / ".callosum_code"
+    ).exists()
     assert "shoprepo/shop/cart.py lines" in cue(provider.requests[0][0])
     runtime.say("and where is the total worked out?")  # a follow-up names nothing: the same repository
     await asyncio.wait_for(runtime.wait_idle(), 30)

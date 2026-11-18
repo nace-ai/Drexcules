@@ -1,7 +1,8 @@
 """The masthead: the mark, the wordmark in block letters, and a table of the two systems.
 
-The mark is two hemispheres with an eye each, joined by a bridge in the accent: the corpus callosum, the session's
-two systems talking. It glances and blinks on a loop; while the work runs, a signal crosses the bridge. Both are
+The mark is two hemispheres in the mint, folded as a brain is, with an eye each, joined by a bridge: the corpus
+callosum, the session's two systems talking. It glances and blinks on a loop; while the work runs, a signal crosses
+the bridge. Both are
 drawn as intern's are (`tui/widgets.py` on intern's brand refresh): whole pixels, two to a cell, one over the other.
 """
 
@@ -18,23 +19,34 @@ from callosum.tui.theme import DARK, LIGHT, MUTED, S_BOX, S_BOX_MUTED, S_BRAND_B
 Part = tuple[str, str]
 
 HALF = (
-    "...#####.",
-    "..######.",
-    ".#######.",
-    "########.",
-    "###oo###=",
-    "###oo###=",
-    "########=",
-    ".#######.",
-    "..######.",
-    "....###..",
-    ".........",
-    ".........",
+    "...BBBBB....",
+    "..BHHBBBBB..",
+    ".BHBBSSSBBB.",
+    ".BHBSBBBSBB.",
+    "BBBBBBBooBB.",
+    "BBSBBBooooB.",
+    "BBBSBBooooB.",
+    "BBBBSBBooBB=",
+    "BBBBBBBBBBB=",
+    ".SBBBBBBBBS.",
+    "..SSBBBBSS..",
+    "....SSSS....",
 )
-"""The left hemisphere, a pixel a character: `#` ink, `o` an eye, `=` the bridge; the right one is its mirror."""
-EYE_ROWS = (4, 5)
-EYE_COLUMNS = (3, 4)
+"""The left hemisphere, a pixel a character: `B` its body, `H` where the light catches it, `S` its folds and shade,
+`o` the white of its eye, `=` its half of the bridge; the right one is its mirror."""
+PUPIL_ROWS = (5, 6)
+PUPIL_COLUMNS = (7, 8)
+"""The left pupil looking ahead; the right one is its mirror, and both move the same way."""
+LID_ROW = 6
+"""Where a shut eye is a line."""
 MARK_COLUMNS = 2 * len(HALF[0])
+BRIDGE = sorted({x for row in HALF for x, cell in enumerate(row + row[::-1]) if cell == "="})
+"""The bridge's columns, left to right, that the signal lights in turn."""
+COLOURS = {
+    False: {"B": "#22c7a4", "H": "#8ff0d8", "S": "#00795f", "o": "#ffffff", "pupil": "#0c0c09", "=": "#00795f"},
+    True: {"B": "#0fdbb4", "H": "#c2fbe9", "S": "#079c80", "o": "#f4f4f0", "pupil": "#141411", "=": "#079c80"},
+}
+"""The mark's colours in the light and the dark: the mint of each theme's accent; the signal is `H`."""
 LOOP_S = 8.0
 """The mark's loop: it glances left, then right, and blinks twice."""
 
@@ -95,20 +107,26 @@ def pose_at(seconds: float) -> str:
 
 @functools.cache
 def mark(pose: str = "rest", signal: int = -1, dark: bool = False) -> tuple[Content, ...]:
-    """The mark, one `Content` per row: eyes in `pose`; `signal`, when 0 or more, the bridge's lit pixel row."""
-    c = DARK if dark else LIGHT
-    shift = {"left": -1, "right": 1}.get(pose, 0)
-    grid = [[""] * MARK_COLUMNS for _ in HALF]
-    for y, row in enumerate(HALF):
-        for x, cell in enumerate(row + row[::-1]):
-            if cell in "#o":  # the eyes are drawn below, where the pose puts them
-                grid[y][x] = c["ink"]
-            elif cell == "=":
-                grid[y][x] = c["glint"] if signal >= 0 and (y - EYE_ROWS[0]) == signal % 3 else c["brand"]
-    for x in EYE_COLUMNS:
-        for y in EYE_ROWS[1:] if pose == "shut" else EYE_ROWS:
-            grid[y][x + shift] = grid[y][MARK_COLUMNS - 1 - x + shift] = ""
-    return tuple(pixels(grid, c["card"]))
+    """The mark, one `Content` per row: eyes in `pose`; `signal`, an index into `BRIDGE`, the column lit (none when
+    it is past the bridge or below 0)."""
+    c = COLOURS[dark]
+    cells = {**c, "o": c["B"]} if pose == "shut" else c  # the lids down: the whites in the body's colour
+    rows = [row + row[::-1] for row in HALF]
+    grid = [[cells.get(cell, "") for cell in row] for row in rows]
+    for x in BRIDGE[signal : signal + 1] if signal >= 0 else ():
+        for y, row in enumerate(rows):
+            if row[x] == "=":
+                grid[y][x] = c["H"]
+    if pose == "shut":  # and a line where the eyes were
+        for x, cell in enumerate(HALF[LID_ROW]):
+            if cell == "o":
+                grid[LID_ROW][x] = grid[LID_ROW][MARK_COLUMNS - 1 - x] = c["pupil"]
+    else:
+        shift = {"left": -1, "right": 1}.get(pose, 0)
+        for y in PUPIL_ROWS:
+            for x in PUPIL_COLUMNS:
+                grid[y][x + shift] = grid[y][MARK_COLUMNS - 1 - x + shift] = c["pupil"]
+    return tuple(pixels(grid, (DARK if dark else LIGHT)["card"]))
 
 
 @functools.cache
@@ -141,7 +159,7 @@ class Masthead(Static):
     def show(self, rows: list[list[Part]], *, seconds: float, working: bool) -> None:
         """`rows`: the table's, label first; drawn beside the mark and the letters."""
         dark = self.app.current_theme.dark
-        signal = int(seconds * 6) if working else -1
+        signal = int(seconds * 6) % (len(BRIDGE) + 1) if working else -1  # a beat dark after each crossing
         drawn_mark = mark(pose_at(seconds), signal, dark)
         letters = wordmark(dark)
         widths = [Content.assemble(*row).cell_length for row in rows]

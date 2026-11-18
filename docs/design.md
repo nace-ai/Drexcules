@@ -209,7 +209,9 @@ takes it and System 2 is not asked:
     of config files, windows of the rest), in a tree: folders first, then groups of files that import each other.
     It is built in a thread when a session opens in a git work tree (0.3 s for this repository, 5 s for Django),
     elsewhere at the first search, and checked after any step that may have changed files. No model is called. It
-    lives in `.callosum/index.json`, out of git by its own ignore file. A home folder, a folder of documents and a
+    lives in `.callosum_code/index.json` in the folder it indexes (the name sits beside the document index's
+    `.callosum_workspace/`; it was `.callosum/` until 18 Nov 2026, and a folder left under that name is never
+    walked), out of git by its own ignore file. A home folder, a folder of documents and a
     folder of several repositories are not indexed. Its packages (numpy, scipy, networkx, the tree-sitter
     grammars) are core dependencies.
   - *The walk.* Best-first down the tree, System 1 judging one card a state: folders and groups, then files, then
