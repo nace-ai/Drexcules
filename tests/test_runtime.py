@@ -840,7 +840,7 @@ async def test_a_headless_run_stops_when_nobody_reads_its_output(tmp_path, monke
 
     command = "touch started; while true; do echo tick-61735; sleep 0.1; done"
 
-    def build(args, emit):
+    def build(args, emit, journal=None):
         s1 = System1(FakeS1(moves(move={"run": 1.0}, guard={"allow": 1.0})), timeout_s=2, attempts=1)
         s2 = System2(provider=FakeProvider(lambda messages, choice: bash(command)), ref="fake/s2", model="s2")
         return Runtime(s1, s2, tmp_path, Settings(scout_budget=0, user_present=False), emit=emit)

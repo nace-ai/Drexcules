@@ -10,7 +10,7 @@ import os
 import sys
 from pathlib import Path
 
-from callosum import __version__, names
+from callosum import __version__, sessions
 from callosum.ids import new_id
 from callosum.llm.registry import ConfigError
 from callosum.runtime import Runtime, Settings
@@ -84,17 +84,57 @@ def parser() -> argparse.ArgumentParser:
         metavar="SECONDS:TEXT",
         help="headless: the user writes TEXT this many seconds after the start (repeatable)",
     )
+    p.add_argument(
+        "--resume",
+        nargs="?",
+        const="",
+        metavar="SESSION",
+        help="go on with an earlier session: its id, or the start or end of it; with none, pick one from a list",
+    )
+    p.add_argument(
+        "-c", "--continue", dest="continue_", action="store_true", help="go on with the latest session in this folder"
+    )
     p.add_argument("--version", action="version", version=f"callosum {__version__}")
     return p
 
 
 def journal_path() -> Path:
-    folder = Path(os.environ.get("CALLOSUM_HOME") or names.HOME).expanduser() / "sessions"
+    folder = sessions.folder()
     folder.mkdir(parents=True, exist_ok=True)
     return folder / f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{new_id()[:6]}.jsonl"
 
 
-def build(args: argparse.Namespace, emit) -> Runtime:
+Resumed = tuple[Path, sessions.State]
+
+
+def resumed(args: argparse.Namespace) -> Resumed | None:
+    """The session `--resume SESSION` or `--continue` names, loaded; `args` take its folder, and its models where
+    none is given. None for a new session (or `--resume` alone, whose list the terminal UI shows)."""
+    if args.continue_:
+        found = sessions.listed(args.cwd)
+        if not found:
+            raise ConfigError(f"no session to continue in {args.cwd.resolve()}")
+        journal = found[0].journal
+    elif args.resume:
+        try:
+            journal = sessions.find(args.resume)
+        except ValueError as e:
+            raise ConfigError(str(e)) from None
+    else:
+        return None
+    return journal, take(args, journal)
+
+
+def take(args: argparse.Namespace, journal: Path) -> sessions.State:
+    try:
+        state = sessions.load(journal)
+    except ValueError as e:
+        raise ConfigError(str(e)) from None
+    args.cwd, args.model, args.system1 = state.cwd, args.model or state.s2, args.system1 or state.s1
+    return state
+
+
+def build(args: argparse.Namespace, emit, journal: Path | None = None) -> Runtime:
     if getattr(args, "scout_lean", False):  # experiment: half the scout's System 1 tokens (dev/scout_bench: 68% vs 75%)
         from callosum.abilities.look import scout
 
@@ -126,7 +166,7 @@ def build(args: argparse.Namespace, emit) -> Runtime:
         args.cwd.resolve(),
         settings,
         emit=emit,
-        journal=journal_path(),
+        journal=journal or journal_path(),
     )
 
 
@@ -222,7 +262,7 @@ class Printer:
             print(out, flush=True)
 
 
-async def headless(args: argparse.Namespace) -> int:
+async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> int:
     show = (lambda e: print(json.dumps(e, default=str), flush=True)) if args.json else Printer(sys.stdout.isatty())
     unread = asyncio.Event()
 
@@ -235,7 +275,9 @@ async def headless(args: argparse.Namespace) -> int:
             except OSError:
                 unread.set()
 
-    runtime = build(args, emit)
+    runtime = build(args, emit, picked[0] if picked else None)
+    if picked:
+        runtime.resume(picked[1], picked[0])
     runtime.start()
     runtime.say(args.headless)
 
@@ -264,11 +306,18 @@ async def headless(args: argparse.Namespace) -> int:
 def main() -> None:
     args = parser().parse_args()
     try:  # a missing key or unknown model is one line on the terminal, not a crash inside the TUI
+        picked = resumed(args)
         if args.headless:
-            sys.exit(asyncio.run(headless(args)))
-        runtime = build(args, None)
+            if args.resume == "":
+                raise ConfigError(
+                    "-p takes --resume SESSION or --continue; --resume alone lists them in the terminal UI"
+                )
+            sys.exit(asyncio.run(headless(args, picked)))
+        runtime = build(args, None, picked[0] if picked else None)
+        if picked:
+            runtime.resume(picked[1], picked[0])
     except ConfigError as e:
         sys.exit(f"callosum: {e}")
     from callosum.tui.app import CallosumApp
 
-    CallosumApp(args, runtime).run()
+    CallosumApp(args, runtime, resumed=picked[1] if picked else None).run()

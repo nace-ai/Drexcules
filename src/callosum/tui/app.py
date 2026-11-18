@@ -15,10 +15,12 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import datetime
 import os
 import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from pathlib import Path
 
 from textual import on
 from textual.app import App, ComposeResult
@@ -31,6 +33,7 @@ from textual.widget import Widget
 from textual.widgets import Input, Markdown, OptionList, Static
 from textual.widgets.option_list import Option
 
+from callosum import sessions
 from callosum.abilities.search.locate.trace import SearchTrace
 from callosum.llm import catalog
 from callosum.llm.catalog import Listed
@@ -422,19 +425,20 @@ Row = tuple[str, str, str, str]  # (group, model, how it reads in its group, not
 
 
 class Picker(ModalScreen[str | None]):
-    """A model to pick, grouped by where it is served: type to filter, Enter on a row picks it, Enter on a typed
-    name not listed takes it as is."""
+    """A model (or a session) to pick, in groups: type to filter, Enter on a row picks it, Enter on a typed name not
+    listed takes it as is."""
 
     BINDINGS = [Binding("escape", "dismiss(None)", "close")]
 
-    def __init__(self, title: str, rows: list[Row], current: str) -> None:
+    def __init__(self, title: str, rows: list[Row], current: str, noun: str = "model") -> None:
         super().__init__()
-        self.title_text, self.rows, self.current = title, rows, current
+        self.title_text, self.rows, self.current, self.noun = title, rows, current, noun
 
     def compose(self) -> ComposeResult:
         with Vertical(id="picker") as box:
-            box.border_title = tab(self.title_text, f"{len(self.rows)} models · ● in use · Enter picks · Esc closes")
-            yield Input(placeholder="filter, or type a model", id="picker-filter")
+            used = " · ● in use" if self.current else ""
+            box.border_title = tab(self.title_text, f"{len(self.rows)} {self.noun}s{used} · Enter picks · Esc closes")
+            yield Input(placeholder=f"filter, or type a {self.noun}", id="picker-filter")
             yield OptionList(id="picker-list")
 
     def on_mount(self) -> None:
@@ -450,7 +454,7 @@ class Picker(ModalScreen[str | None]):
             widths[g] = max(widths.get(g, 0), len(label))
         group, first, current = None, None, None
         for g, model, label, note in self.rows:
-            if not all(w in f"{g} {model} {note}".lower() for w in words):
+            if not all(w in f"{g} {model} {label} {note}".lower() for w in words):
                 continue
             if g != group:
                 group, width = g, min(widths[g], 48)
@@ -506,6 +510,19 @@ def system2_rows(listed: Listed, current: str, env: Mapping[str, str]) -> list[R
     return [row for _, row in sorted(rows)]
 
 
+def session_rows(saved: list[sessions.Saved], cwd: Path) -> list[Row]:
+    """The sessions to resume, by folder: this one's first, then the others by their latest session."""
+    home = str(Path.home())
+    rows = []
+    for s in sorted(saved, key=lambda s: (s.cwd != cwd, -s.updated)):
+        where = "this folder" if s.cwd == cwd else str(s.cwd).replace(home, "~", 1)
+        when = datetime.datetime.fromtimestamp(s.updated).strftime("%b %d %H:%M")
+        many = f"{s.requests} requests" if s.requests > 1 else "1 request"
+        rows.append((where, str(s.journal), clip(s.first, 56), f"{when} · {many}"))
+    groups = list(dict.fromkeys(r[0] for r in rows))
+    return sorted(rows, key=lambda r: groups.index(r[0]))
+
+
 def system1_rows(listed: Listed, current: str) -> list[Row]:
     """System 1's choices: the console's decision models (callosum's own first, and alone when it lists none), then
     OpenRouter's decisions API."""
@@ -536,10 +553,12 @@ class CallosumApp(App):
         args: argparse.Namespace,
         runtime: Runtime | None = None,
         lister: Callable[[], Awaitable[tuple[Listed, Listed]]] = catalog.listings,
+        resumed: sessions.State | None = None,
     ) -> None:
         super().__init__()
         self.args = args
         self.runtime = runtime
+        self.resumed = resumed  # the session the runtime goes on with: its conversation is shown first
         self.lister = lister
         self.listing: asyncio.Task | None = None  # what the providers list, asked for when the app opens
         self.steps: dict[str, StepView] = {}
@@ -570,20 +589,75 @@ class CallosumApp(App):
         self.query_one("#conversation").border_title = tab("Conversation", "you and the agent")
         self.query_one("#system2").border_title = tab("System 2", "thinking slow · its thread")
         self.query_one("#system1").border_title = tab("System 1", "thinking fast · the session as it reads it")
+        self.listing = asyncio.get_running_loop().create_task(self.lister())
+        self.set_interval(TICK_S, self.tick)
+        self.query_one("#prompt", Input).focus()
+        if getattr(self.args, "resume", None) == "":  # `--resume` alone: the sessions to pick from, first
+            self.run_worker(self.pick_session(), group="pick", exclusive=True)
+        else:
+            self.begin()
+
+    def begin(self) -> None:
+        """The session starts: a new one, or the one resumed, its conversation on the screen as it was."""
         if self.runtime is None:
             from callosum.cli import build
 
             self.runtime = build(self.args, self.runtime_event)
         else:
             self.runtime._emit = self.runtime_event
+        if self.resumed is not None:
+            self.replay(self.resumed)
+        else:
+            self.notice(WELCOME, MUTED)
         self.runtime.start()
-        self.listing = asyncio.get_running_loop().create_task(self.lister())
-        self.set_interval(TICK_S, self.tick)
-        self.query_one("#prompt", Input).focus()
-        self.notice(WELCOME, MUTED)
         self.draw_status()
         if self.args.prompt:
             self.runtime.say(self.args.prompt)
+
+    async def pick_session(self) -> None:
+        cwd = self.args.cwd.resolve()
+        rows = session_rows(await asyncio.to_thread(sessions.listed), cwd)
+        if not rows:
+            self.notice("No earlier session to resume: a new one starts.", AMBER)
+            self.begin()
+            return
+        self.push_screen(Picker("Resume", rows, "", noun="session"), self.picked_session)
+
+    def picked_session(self, ref: str | None) -> None:
+        """A session to go on with, by its journal (or an id typed): the runtime is built again on its folder, its
+        models where no flag names others, and its journal."""
+        from callosum.cli import build, take
+
+        if ref:
+            try:
+                journal = sessions.find(ref)
+                self.resumed = take(self.args, journal)
+                runtime = build(self.args, None, journal)
+            except (ValueError, ConfigError) as e:
+                self.resumed = None
+                self.notice(f"Not resumed: {e}", RED)
+            else:
+                if self.runtime is not None:
+                    self.runtime.drop()
+                runtime.resume(self.resumed, journal)
+                self.runtime = runtime
+        self.begin()
+
+    def replay(self, state: sessions.State) -> None:
+        """A resumed session's conversation, as it was on the screen; its work is in its journal."""
+        for e in state.conversation:
+            if e["type"] == "user":
+                self.mount_in("#conversation", UserMessage(e["text"]))
+            elif e.get("receipt") or e.get("status"):
+                self.mount_in("#conversation", AgentMessage("receipt" if e.get("receipt") else "status", e["text"]))
+            else:
+                kind = "answer" if e["kind"] in WORK_KINDS else e["kind"]
+                self.mount_in("#conversation", AgentMessage(kind, e["text"]))
+        waits = " The agent's question waits for your answer." if self.rt.phase == "asking" else ""
+        name = self.rt.journal_path.stem if self.rt.journal_path else "the session"
+        self.notice(
+            f"Resumed {name} in {self.rt.cwd}: System 2's thread and System 1's view as they were.{waits}", GREEN
+        )
 
     @property
     def rt(self) -> Runtime:

@@ -31,7 +31,7 @@ import traceback
 from collections.abc import Callable
 from pathlib import Path
 
-from callosum import prompts
+from callosum import prompts, sessions
 from callosum.abilities.check import Check
 from callosum.abilities.documents import AGAIN, Documents
 from callosum.abilities.finish import Finish
@@ -47,7 +47,7 @@ from callosum.events import GenDone, IndexMore, IndexWatch, SideDone, Stop, Tool
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, Message, SystemMessage, ToolResult, ToolResultMessage, UserMessage
 from callosum.settings import Settings
-from callosum.state import BRIEF, Timeline, ago
+from callosum.state import BRIEF, Entry, Timeline, ago
 from callosum.system1.client import System1
 from callosum.system1.protocol import ChoiceAnswer, NoulAnswer, NoulQuestion, Question
 from callosum.system2 import System2
@@ -94,6 +94,7 @@ class Runtime:
         self.s1, self.s2, self.cwd = s1, s2, cwd
         self.settings = settings or Settings()
         self._emit = emit
+        self.journal_path = journal
         self.journal = journal.open("a") if journal else None
         self.thread: list[Message] = [
             SystemMessage(content=part)
@@ -173,6 +174,41 @@ class Runtime:
         self._task = asyncio.get_running_loop().create_task(self._loop())
         self._opening = self.spawn(self.search.open())  # the code index, built beside the first request
 
+    def resume(self, state: sessions.State, journal: Path | None) -> None:
+        """Go on from a saved session (`callosum --resume`), before `start`: System 2's thread and System 1's timeline as
+        they were, the session's journal appended to. An answer the agent's question waits for is still one."""
+        if journal is not None and journal != self.journal_path:
+            self.drop()
+            self.journal_path, self.journal = journal, journal.open("a")
+        self.thread = list(state.thread)
+        now = time.monotonic()
+        self.timeline.start = now - state.elapsed
+        self.timeline.entries = [
+            Entry(self.timeline.start + e["t"], e["kind"], e["text"], e["label"]) for e in state.timeline
+        ]
+        if state.documents is not None:
+            self.specs = self._tools(state.documents)
+        if state.phase == "asking":
+            self.phase, self.request = "asking", state.request
+        self.look.oriented = len(self.thread) > 2  # the folder was shown in the session's first request
+        self.emit({"type": "resumed", "cwd": str(self.cwd), "messages": len(self.thread)})
+
+    def drop(self) -> None:
+        """Close the journal of a runtime that never started: emptied, it goes (a session resumed instead)."""
+        if self.journal is not None:
+            self.journal.close()
+            self.journal = None
+        if self.journal_path is not None and self.journal_path.is_file() and self.journal_path.stat().st_size == 0:
+            self.journal_path.unlink()
+
+    def save(self) -> None:
+        """The session's state beside its journal, to resume it from: whenever it waits for the user, and as it closes."""
+        if self.journal_path is not None:
+            try:
+                sessions.save(self, sessions.state_path(self.journal_path))
+            except OSError as e:  # a full disk must not end the session
+                self.emit({"type": "error", "text": f"the session's state was not saved: {e}"})
+
     def say(self, text: str) -> None:
         if text.strip():
             self.idle.clear()
@@ -197,6 +233,8 @@ class Runtime:
         for task in (self._opening, self.search.building):  # a build under way ends in its thread; its index is kept
             if task is not None:
                 task.cancel()
+        if not self.busy:  # mid-step the thread is half a step: the last state saved at a wait stands
+            self.save()
         if self.journal:
             self.journal.write(json.dumps({"type": "thread", "messages": [m.model_dump() for m in self.thread]}) + "\n")
             self.journal.close()
@@ -743,6 +781,7 @@ class Runtime:
         if kind == "ask":
             self.phase = "asking"
             self.emit({"type": "phase", "phase": "asking"})
+            self.save()
             self.idle.set()
             return
         if kind == "done":
@@ -940,4 +979,5 @@ class Runtime:
                 **self.stats(),
             }
         )
+        self.save()
         self.idle.set()
