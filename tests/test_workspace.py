@@ -230,10 +230,10 @@ async def test_system1_waits_for_a_big_folders_first_pages_and_shows_system2_wha
         if name != "move":
             return {"wait": 0.9} if name == "watch" else {"routine": 1.0}
         if "Steps since the user's latest message: 0" in state:
-            return {"act": 1.0}
+            return {"run": 1.0}
         if "searched the documents again" in state:
-            return {"done": 0.6, "act": 0.4}
-        return {"wait": 0.8, "done": 0.15, "act": 0.05}
+            return {"done": 0.6, "run": 0.4}
+        return {"wait": 0.8, "done": 0.15, "run": 0.05}
 
     answers = iter([say("Only a few papers are read so far, and none is about that."), say("It is 2601.00001v1.pdf.")])
     runtime, provider, _, events = make_runtime(rule, lambda m, c: next(answers), index_wait_s=0, scout_timeout_s=5)
@@ -261,7 +261,7 @@ async def test_the_receipt_off_git_names_what_a_command_changed_and_moved(make_r
     steps = iter([bash("mv a.txt done/a.txt && echo more >> notes.md && echo moved")])
 
     def rule(name, state):
-        return {"move": {"done": 0.9} if "moved" in state else {"act": 0.9}, "finish": {"receipt": 0.9}}.get(
+        return {"move": {"done": 0.9} if "moved" in state else {"run": 0.9}, "finish": {"receipt": 0.9}}.get(
             name, {"routine": 1.0}
         )
 

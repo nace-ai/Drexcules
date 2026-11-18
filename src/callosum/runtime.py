@@ -1,16 +1,19 @@
-"""The runtime: an event loop whose decisions belong to System 1.
+"""The runtime: an event loop that belongs to System 1.
 
 There are no turns. Events arrive (the user wrote, System 2 finished writing, a tool ended, a command has run for a
-while) and at each one System 1 is asked a typed question; a threshold policy turns its probabilities into an action:
-start a System 2 generation of some kind, run a call, wait, detach or kill a command, answer the user on the side,
-stop. System 2 only ever generates what it is asked for.
+while) and at each one System 1 is asked a typed question; its probabilities become an action. System 1 takes the
+steps that need no writing itself: it searches the code a request names, opens what a failure points at, runs a check
+again after a change, ends the work with a receipt. For the rest it has System 2 write one thing: a change, a
+command, or words. No move hands the loop to System 2 ("carry on"), and System 2 has no tool that looks: what it
+needs to see, it names, and System 1 finds it (look.py).
 
 Everything that changes the runtime's state happens in one task (`_loop`), one event at a time. Generations, tools and
 timers run as tasks of their own and post events back, so nothing needs a lock.
 
 System 2's thread stays a valid, append-only conversation for any provider: every assistant message with tool calls
 is followed by a result for each call (a placeholder for a detached one), and every request ends with a user message
-that carries what happened since (user messages, notes) and System 1's cue.
+that carries what happened since (user messages, notes) and System 1's cue. The calls System 1 makes itself are not
+in the thread: their results reach System 2 as notes.
 """
 
 from __future__ import annotations
@@ -40,13 +43,23 @@ from callosum.decisions import (
     UNFINISHED,
     UNMADE,
     WATCH,
+    WORK,
     Decision,
     question,
     threshold_choice,
 )
-from callosum.guard import plainly_safe
+from callosum.guard import only_looks, plainly_safe
 from callosum.ids import new_id
-from callosum.llm.messages import AssistantMessage, Message, SystemMessage, ToolResult, ToolResultMessage, UserMessage
+from callosum.llm.messages import (
+    AssistantMessage,
+    Message,
+    SystemMessage,
+    ToolCall,
+    ToolResult,
+    ToolResultMessage,
+    UserMessage,
+)
+from callosum.look import Looked, Seen, follow, look, orient, resolve
 from callosum.scout import MIN_P, scout, terms
 from callosum.state import Timeline, ago
 from callosum.system1.client import System1
@@ -65,7 +78,16 @@ JUNK = re.compile(r"(^|/)(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|n
 DOCUMENT_SHARE = 0.5  # of a folder's files: from here it is a folder of documents, and no ask is needed
 QUIET_S = 1.5  # a command that printed and then went this long without output gets an early watch
 BRIEF = 8  # timeline entries in the state of an ask about the moment (watch, guard)
-# A command that may change files (a cheap test, for holding speculation: the receipt still asks git)
+# What a failed run prints, whatever its exit status says
+FAILURE = re.compile(
+    r"Traceback \(most recent call last\)|\bFAILED\b|\bFAIL:|\b\d+ (failed|errors?)\b|\b\w+(Error|Exception)\b:"
+    r"|\berror(\[\w+\])?:|panicked at"
+)
+SHORT_ANSWERS = 2  # answers a request may have sent back for lacking what it asks for; the next one stands
+# Steps of System 2's in a row that only ask to see more and are followed by the same cue with no ask of System 1
+LOOKS_IN_A_ROW = 3
+STEPS = (*WORK, "last")  # what System 2 writes with its tools on: a step of the work, or its word that none is left
+# A command that may change files (a cheap test: the receipt still asks git)
 WRITES = re.compile(
     r"(?<![0-9&])>(?!&)(?!\s*/dev/null)|sed -i|\btee\b|\b(mv|cp|rm|touch|mkdir|patch)\b"
     r"|git (apply|checkout|stash|restore|reset|commit|mv|rm)|\.write\(|<<"
@@ -82,10 +104,6 @@ class Settings:
     max_steps: int = 120  # System 2 work steps per request
     first_watch_s: float = 5.0
     max_watch_s: float = 60.0
-    speculate: bool = True  # start System 2's act while System 1 decides; keep it if System 1 says act
-    # headless, System 1's done waits for System 2's next step once the work has run this long: one more step is then
-    # a small share of it (Terminal-Bench: 97% of runs past 30 s at done; local requests: 92%, under it, end at once)
-    next_step_after_s: float = 30.0
     # For its first two minutes (Claude Code's fixed command timeout), a command busy computing is stopped only on a
     # clear call: a long search and a busy infinite loop look alike (Terminal-Bench searches were stopped at kill 0.54-0.64, the local hang's loop at
     # 0.59-0.75; set with both in view)
@@ -93,18 +111,24 @@ class Settings:
     busy_kill_p: float = 0.7
     scout: bool = True  # System 1 reads the folder for a new request before System 2's first step
     scout_timeout_s: float = 12.0
-    # The code scout is off unless asked for (--scout-budget 7000): on SWE-bench it saved Sonnet 0.9-1.4 steps a run
-    # and cost 6-7% more in total, 21% more with Haiku (15 Nov 2026; docs/design.md, "What a run costs").
+    # The code scout is System 1's first step on a request: System 2 cannot search, so without it the first round
+    # goes to a look call. Under the old loop (System 2 grepping for itself) it saved Sonnet 0.9-1.4 steps a run on
+    # SWE-bench and cost 6-7% more in total at 7,000 characters, 21% more with Haiku; a digest of 3,000 cost Sonnet
+    # 10% less than that (15 Nov 2026; docs/design.md, "What a run costs"). Not yet measured under this loop.
     # What the scout shows System 2: at most this many characters of code (0: no code scout), only parts System 1
     # gives at least scout_min_p (None: 0.15, or 0.3 of the best part's, as before 15 Nov 2026), and the first scout_full of them in full
     # with the rest by place only (0: all in full).
-    scout_budget: int = 0
+    scout_budget: int = 3_000
     scout_min_p: float | None = MIN_P
     scout_full: int = 0
     scout_pad: int = 0  # lines shown before and after the best part, and between parts that lie this close
-    # Speculation is held where the work may be over (a change is made and the latest commands succeeded): there
-    # System 1 mostly says done, and the request for a next step would be sent, billed and thrown away.
-    hold_speculation: bool = True
+    look_budget: int = 6_000  # characters of code one look shows: System 2's call, or what a failure points at
+    # System 1's own steps, each off for ablations: it opens the code a failed command's output points at before
+    # System 2 is asked for the fix, and after a change it may run again a check that ran before it (not one that
+    # took longer than recheck_max_s: System 2 may know a narrower one).
+    follow: bool = True
+    recheck: bool = True
+    recheck_max_s: float = 120.0
     # A folder of documents is indexed in the background (System 1 watches the build) and System 1 searches it
     # before System 2's first step, as it greps code.
     workspace: bool = True
@@ -113,11 +137,10 @@ class Settings:
     # A prompt of this many tokens starts forgetting (forget.py); 0: never. Under 100k, where Haiku's price is five
     # times lower and DeepSeek's first token comes in 1-2 s (at 300k+: 13 s; Terminal-Bench, 14 Nov 2026).
     forget_above: int = 80_000
-    # Who ends the work. "s1": System 1's done ends it (headless and past next_step_after_s, after a look at System 2's
-    # next step). "next": System 1's done always waits for System 2's next step, headless. "s2": System 1 never ends
-    # it; System 2's own answer does, as in a plain agent loop (the scout, the watch and the guard stay System 1's).
-    # In "s2" System 1 is still asked at every move, in System 2's shadow: its done is noted with a fingerprint of
-    # the change so far, so a run shows what ending there would have saved and whether the change was final.
+    # Who ends the work. "s1": System 1's done ends it. "next": headless, System 1's done first has System 2 asked
+    # whether anything is left (the `last` cue), and ends the work unless that step is new work. "s2": System 1 never
+    # ends it; System 2's answer to that cue does. In "s2" System 1's done is noted with a fingerprint of the change
+    # so far, so a run shows what ending there would have saved and whether the change was final.
     end: str = "s1"
     # How sure System 1 must be to end work System 2 has not ended itself (once System 2 has answered, `threshold`).
     # One more step costs seconds; a change cut short costs the task.
@@ -138,8 +161,8 @@ class Settings:
     big_steps: bool = False  # System 2 is told to make each step as large as it can
     py: bool = False  # System 2 has the `py` tool (code mode) and is told to use it for whole pieces of work
     # Rules in code, where the answer is a fact (off for ablations): a change that leaves a file unparsable does not
-    # end the work (gate.py); after calls that failed, System 2 goes on with no ask; and a call that failed in the
-    # step before, repeated with nothing changed since, is not run again.
+    # end the work (gate.py); after calls that failed, the work goes on (System 1 is asked only how); and a call that
+    # failed in the step before, repeated with nothing changed since, is not run again.
     finish_gate: bool = True
     fail_rule: bool = True
     repeat_block: bool = True
@@ -266,7 +289,7 @@ class Runtime:
             )
         ]
         # The tools, fixed for the session at its first request (a stable list keeps the prompt cache): `sql` and
-        # `read`'s pages and tabs only where there are documents or tables.
+        # `read` (documents by page and tab) only where there are documents or tables.
         self.specs: list | None = None
         self.wrote = False  # this request has run something that may have changed files
         self.last_ok = False  # the latest batch's calls all succeeded
@@ -281,6 +304,15 @@ class Runtime:
         self.unseen = 0  # messages the user wrote mid-work that are in the inbox, not yet sent to System 2
         self.timeline = Timeline()
         self.toolbox = Toolbox(cwd, on_output=self._on_output)
+        self.toolbox.look = self._look
+        self.seen = Seen()  # the parts of files the thread already shows
+        self.own: set[str] = set()  # the calls System 1 made itself: their results reach System 2 as notes
+        self.rechecked = False  # System 1 has run a check of its own since System 2's latest change
+        self.own_failed = False  # System 1's latest check of its own failed, and System 2 has not been asked since
+        self.followed: set[str] = set()  # the failed calls whose output System 1 has looked into
+        self.trigger: str | None = None  # the latest step of the work System 2 was asked for (edit, run, answer)
+        self.look_held: set[str] = set()  # System 2's commands that only looked, and so did not run
+        self.looked = 0  # steps in a row in which System 2 only asked to see more
         self.jobs: dict[str, Job] = {}
         self.batch: list[Job] = []
         self.gen: tuple[str, str, asyncio.Task] | None = None
@@ -293,6 +325,8 @@ class Runtime:
         self.text_only: str | None = None  # the kind of the latest work step when it wrote text only, nothing since
         self.text_only_streak = 0
         self.reopened = False  # an answer that was to end the work said it was not done, and no step has run since
+        self.oriented = False  # System 1 has shown System 2 code or the folder in this session
+        self.short = 0  # answers of this request that said they lacked what it asks for, and were asked for again
         self.forget_at = self.settings.forget_above  # the prompt size at which the next forgetting is due
         self.forgot = False  # the latest request was written before a forgetting: its size is not what is left
         self.shadowed = False  # end == "s2": System 1 would have ended the work before the step now being written
@@ -301,7 +335,7 @@ class Runtime:
         self.sent_back = False  # this request's change has gone back to System 2 on System 1's doubt once
         self.gated = False  # this request's end has gone back to System 2 on the finish gate once
         self.failed_calls: dict[str, str] = {}  # the previous step's failed calls, nothing changed since: why each
-        # System 1 would end the work, headless: the generation of System 2's next step it waits on, and its decision
+        # System 1 would end the work (end == "next"): the step System 2 was asked for first, and System 1's decision
         self.ending: tuple[str, Decision] | None = None
         self.nothing_new = True  # no work since the agent last talked to the user (or since the request)
         self.request_at = time.monotonic()
@@ -429,15 +463,19 @@ class Runtime:
         moment: str,
         subject: str | None = None,
         extra: dict[str, Question] | None = None,
+        threshold: float | None = None,
     ) -> Decision:
-        """One decision, and any `extra` questions asked along in the same request (no added latency)."""
+        """One decision, and any `extra` questions asked along in the same request (no added latency). Under
+        `threshold` (the setting's, unless given) the decision is the fallback's; at 0 System 1's likeliest option
+        always stands, and the fallback is only for when it does not answer."""
         if len(allowed) == 1 and not extra:  # nothing to choose: no ask
             decision = Decision(name, moment, allowed[0], subject=subject)
         else:
             # the watch is about the running command, not the whole work: a brief state (a third of the tokens)
             state = self.timeline.render(now, recent=BRIEF if name == "watch" else None)
             asked = await self.s1.ask(state, {name: question(name, allowed), **(extra or {})})
-            choice, probs = threshold_choice(asked.answers.get(name), self.settings.threshold)
+            bar = self.settings.threshold if threshold is None else threshold
+            choice, probs = threshold_choice(asked.answers.get(name), bar)
             if choice is not None and choice not in allowed:
                 choice = None
             decision = Decision(
@@ -618,8 +656,8 @@ class Runtime:
         listed = "\n".join(f"- {b}" for b in broken[:8])
         self.inbox.append(prompts.GATE.format(broken=listed, request=request[-3000:]))
         self.timeline.add("note", f"The work was to end, but files it changed no longer parse:\n{listed}")
-        self.emit(Decision("gate", f"step {self.steps}: the end", "act", extra={"broken": broken[:8]}).event())
-        self._launch("act")
+        self.emit(Decision("gate", f"step {self.steps}: the end", "edit", extra={"broken": broken[:8]}).event())
+        self._launch("edit")
         return True
 
     def _failed(self) -> bool:
@@ -724,9 +762,11 @@ class Runtime:
                 self.specs = self._tools(documents)
             if new:
                 self.wrote = self.unchecked = self.sent_back = self.gated = False
+                self.rechecked = self.own_failed = False
+                self.trigger = None
                 self.reviewed = ("", None)
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
-                self.changed_seen, self.changed_after, self.reopened = {}, 0, False
+                self.changed_seen, self.changed_after, self.reopened, self.short = {}, 0, False, 0
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
@@ -939,12 +979,30 @@ class Runtime:
         if found is None:
             return
         if digest := found.digest():
+            for c in found.chunks[: found.full] if found.full else found.chunks:
+                self.seen.add(c.path, c.start, c.end)
+            self.counts["look"] = self.counts.get("look", 0) + 1
             self.inbox.append(digest)
+            # in System 1's own state too: what it judges later (a command that hangs, the end of the work) it
+            # judges with the code in view that System 2 has
             self.timeline.add(
-                "note",
+                "result",
+                "\n\n".join(c.text for c in found.chunks),
                 "System 1 read the code first and showed the agent: "
                 + "; ".join(f"{c.path}:{c.start}-{c.end} {c.name}" for c in found.chunks),
             )
+            self.oriented = True
+        elif documents is None and not self.oriented:
+            # The request names nothing the search finds ("run the tests and fix what is wrong"): the folder, and
+            # its files where they are few and short. A plain loop's first step is `ls`, in every recorded run.
+            here = await asyncio.to_thread(orient, self.cwd, s.scout_budget)
+            for part in here.parts:
+                self.seen.add(part.path, part.start, part.end)
+            self.oriented = True
+            self.counts["look"] = self.counts.get("look", 0) + 1
+            self.inbox.append(prompts.FOLDER_NOTE.format(folder=here.text()))
+            self.timeline.add("result", here.text(), "System 1 opened the folder for the agent")
+            self._emit_look("s1", "the folder", here)
         self.emit(
             {
                 "type": "scout",
@@ -1001,7 +1059,10 @@ class Runtime:
         )
 
     # ------------------------------------------------------------------ moves
-    async def _step(self, why: str) -> None:
+    async def _step(self, why: str, without: tuple[str, ...] = ()) -> None:
+        """The work channel is free. System 1 takes a step of its own (it opens what a failure points at, runs a check
+        again, ends the work) or has System 2 write one thing: a change, a command, words. Nothing here hands the
+        loop to System 2: every request it gets ends on the cue of the one thing System 1 decided comes next."""
         if self.busy or self.phase not in ("working", "waiting"):
             return
         self.phase = "working"
@@ -1023,23 +1084,43 @@ class Runtime:
         if self.settings.end == "s2" and self.text_only:
             if self.bare and (receipt := await self._receipt()):  # it wrote only "done": the facts are the answer
                 self.emit({"type": "agent", "kind": "done", "text": receipt, "receipt": True})
-            self._finish()  # System 2 answered instead of working on: its answer ends the work, as in its own loop
+            self._finish()  # System 2 answered the `last` cue: in this mode its answer ends the work
             return
-        allowed = ["act", "speak", "ask", "done"] if self.settings.user_present else ["act", "done"]
+        moment = f"step {self.steps}: {why}"
+        if not self.text_only:
+            await self._follow()  # System 1's own step: it opens the code the latest failure points at
+        if (
+            self._only_looked()
+            and self.trigger in WORK
+            and self.looked < LOOKS_IN_A_ROW
+            and not self.unseen
+            and not news
+        ):
+            # A step that only asked to see more changes nothing about what comes next: System 2 is asked for the
+            # same thing again, with what it needed now in view. A fact, so no ask. Not for ever: after a few such
+            # steps in a row System 1 is asked what should happen.
+            looked = self.looked + 1
+            self.emit(Decision("move", moment, self.trigger, extra={"rule": "looked"}).event())
+            self._launch(self.trigger)
+            self.looked = looked
+            return
+        check = None if self.text_only else self._check()
+        mine = [*WORK, *(["check"] if check is not None else [])]  # the steps that carry the work on
+        allowed = [*mine, "speak", "ask", "done"] if self.settings.user_present else [*mine, "done"]
         # the index is worth a wait while its next search is seconds away: before a big folder's first pages are in
         soon = (job := self._indexing()) is not None and not job.glimpsed
         if soon:  # not for a command System 1 moved to the background: a server never ends (Terminal-Bench, 5 stalls)
-            allowed.insert(3, "wait")
+            allowed.insert(allowed.index("done"), "wait")
         if (self.nothing_new or self.unseen) and "speak" in allowed:
             allowed.remove("speak")
         if self.unseen or news or not self.steps:
-            # Before System 2's first step there is nothing to finish: an answer from what System 1 found is one
-            # round either way, and act's is already running, free to look further when that falls short.
+            # Before System 2's first step there is nothing to end: an answer from what System 1 found is one round
+            # either way, and with its tools on System 2 can ask to see more when that falls short.
             allowed.remove("done")
-        fallback = "done" if self.text_only else "auto"
+        fallback = "done" if self.text_only else self._default(check)
         reads = self.settings.review in ("gate", "sure") and "done" in allowed and self.wrote and self.last_ok
         if reads and not self.text_only:
-            p = await self._review(f"step {self.steps}: {why}")
+            p = await self._review(moment)
             marks = self._marks(await self._changed())
             if marks != self.changed_seen:  # as at a move that looks: the checks that count come after this change
                 self.changed_seen, self.changed_after = marks, self._changed_by()
@@ -1054,21 +1135,22 @@ class Runtime:
                 self._finish()
                 return
             if self.settings.review == "gate" and self._doubted(p):
-                self._launch("act")
+                self._launch("edit")
                 return
-        # (also while a folder's index is being built: System 2 has work in hand, and a wait is for when it has none)
+        # Rules first: where the answer is a fact, code decides it, and System 1 is asked only what is left to judge.
         quiet = not self.settings.user_present and not self.text_only
-        failed = self.settings.fail_rule and not self.text_only and self._failed()
-        if failed or (quiet and not (self.wrote and self.last_ok and not self.unchecked)):
-            # Rules first: where the answer is a fact, code decides and System 1 is not asked. System 2's latest call
-            # failed: the work goes on (in the everyday-task runs System 1 said act at 1,030 of 1,128 such moves; 91
-            # of the 96 runs it ended there passed, so the rule costs at most a step). Nobody to speak to, System 2
-            # still working, and nothing written yet or the change not checked: the work is not over either (on 245
-            # replayed SWE-bench runs System 1 said done at 1 of 979 moments before the first write).
-            rule = "failed" if failed else "quiet"
-            self.emit(Decision("move", f"step {self.steps}: {why}", "act", extra={"rule": rule}).event())
-            self._launch("act")
-            return
+        failed = self.settings.fail_rule and not self.text_only and (self._failed() or self.own_failed)
+        if failed:
+            # The latest call failed: the work goes on, and System 1 says only how (in the everyday-task runs it
+            # carried on at 1,030 of 1,128 such moves; 91 of the 96 runs it ended there passed, so the rule costs at
+            # most a step).
+            allowed = list(mine)
+        elif quiet and not (self.wrote and self.last_ok and not self.unchecked) and "done" in allowed:
+            # Nobody to speak to, System 2 still working, and nothing written yet or the change not checked: the
+            # work is not over (on 245 replayed SWE-bench runs System 1 said done at 1 of 979 moments before the
+            # first write).
+            allowed.remove("done")
+        allowed = [a for a in allowed if a not in without]
         now = (
             f"The agent's work channel is free: {why}. Steps since the user's latest message: {self.steps}, over "
             f"{ago(time.monotonic() - self.request_at)}. {self._heard()}{self._background()}{self._latest_output()}"
@@ -1077,17 +1159,15 @@ class Runtime:
             now += "\nThe agent has not yet seen what the user wrote while it worked: it goes in with the next step."
         if any(n.startswith(AGAIN) for n in self.inbox):
             now += "\nSystem 1's new search of the documents found passages the agent has not seen: they go in next."
-
-        spec = None
-        over = self.wrote and self.last_ok and not self.unchecked  # the work may be over: a change, checked since
-        hold = self.settings.hold_speculation and "done" in allowed and over
-        if self.settings.speculate and fallback != "done" and not hold:
-            # carrying on needs no cue: only the notes, if any
-            messages = with_note(self.thread, "\n\n".join(self.inbox)) if self.inbox else list(self.thread)
-            spec_id = new_id()
-            task = self._spawn(self._generate(spec_id, "act", messages, "auto", _GenDone))
-            spec = (spec_id, messages, task)
-        # git status can take 0.3 s on a large tree: once per move, and after System 2's speculative step is away
+        if check is not None and check.result is not None:
+            how = "it passed" if check.result.status == "ok" else "it failed"
+            now += (
+                f"\nBefore its latest change the agent ran `{_command(check)[:300]}` ({how}, in "
+                f"{ago(check.elapsed)}). No command has run since the change: System 1 can run that one again (check)."
+            )
+        elif self.unchecked:
+            now += "\nNo command has run since the agent's latest change."
+        # git status can take 0.3 s on a large tree: once per move
         changed = await self._changed() if "done" in allowed or "speak" in allowed else {}
         marks = self._marks(changed)
         if ("done" in allowed or "speak" in allowed) and marks != self.changed_seen:
@@ -1103,40 +1183,74 @@ class Runtime:
                 extra["promise"] = NoulQuestion(instructions=PROMISE)
             if self.text_only is None and not changed:
                 extra["unmade"] = NoulQuestion(instructions=UNMADE)
+            if self.text_only in WORK and not self.bare and self.short < SHORT_ANSWERS:
+                extra["unfinished"] = NoulQuestion(instructions=UNFINISHED)
         status = await self._status(changed) if "speak" in allowed else ""
         if status:
             extra["status"] = NoulQuestion(instructions=SPEAK_STATUS.format(status=status))
-        moment = f"step {self.steps}: {why}"
-        decision = await self._decide("move", allowed, fallback, now, moment=moment, extra=extra)
-        kind = decision.action
-        p_done = decision.probabilities.get("done", 1.0)
-        if kind == "done" and not self.text_only and not decision.fallback and p_done < self.settings.done_sure:
-            kind = "act"  # not sure enough to end System 2's work for it: its next step, already being written, stands
+        # System 1's likeliest option stands (threshold 0): the fallback is only for when it does not answer
+        decision = await self._decide("move", allowed, fallback, now, moment=moment, extra=extra, threshold=0.0)
+        kind, probs = decision.action, decision.probabilities
+        p = probs.get(kind, 1.0)
+
+        def carry_on() -> str:
+            """The step that carries the work on when System 1's first choice does not stand: its likeliest."""
+            ranked = sorted((k for k in mine if k in probs and k in allowed), key=lambda k: -probs[k])
+            return ranked[0] if ranked else self._default(check)
+
+        sure = p >= self.settings.threshold or decision.fallback
+        if self.text_only and not sure:
+            kind = "done"  # System 2 has answered, and System 1 is not sure that more is needed: the answer stands
+        elif kind not in mine and not sure:
+            # Stopping the work (to ask, to speak, to wait, to end it) takes a System 1 that is sure; carrying it on
+            # does not. One more step costs seconds; work cut short costs the task.
             self.emit(
-                Decision("sure", moment, "act", probabilities={"done": p_done, "bar": self.settings.done_sure}).event()
+                Decision("sure", moment, carry_on(), probabilities={kind: p, "bar": self.settings.threshold}).event()
             )
+            kind = carry_on()
+        elif kind == "done" and not self.text_only and not decision.fallback and p < self.settings.done_sure:
+            self.emit(
+                Decision("sure", moment, carry_on(), probabilities={"done": p, "bar": self.settings.done_sure}).event()
+            )
+            kind = carry_on()
         enough = decision.extra.get("status")
         if kind == "speak" and isinstance(enough, float) and enough >= self.settings.threshold:
-            self._show_status(status, "speak")  # where the work stands, from the facts; System 2 works on meanwhile
-            kind = "act"
+            self._show_status(status, "speak")  # where the work stands, from the facts; System 2 is not asked for it
+            kind = carry_on()
         promise = decision.extra.get("promise")
         if kind == "done" and isinstance(promise, float) and promise >= self.settings.threshold:
             # System 2 said what it does next: finishing now would cut it off before its own check
-            kind = "act"
+            kind = carry_on()
             self.timeline.add("note", "The work looked done, but the agent's latest step says more is coming")
-            self.emit(Decision("promise", moment, "act", probabilities={"more": promise, "none": 1 - promise}).event())
+            self.emit(Decision("promise", moment, kind, probabilities={"more": promise, "none": 1 - promise}).event())
         unmade = decision.extra.get("unmade")
         if kind == "done" and isinstance(unmade, float) and unmade >= self.settings.threshold:
-            # a change was asked for and none is there: the work ends on System 2's own answer, not on System 1's
+            # a change was asked for and none is there: the work does not end on System 1's word
             # (DeepSeek, 14 Nov 2026: an edit whose script failed, and a hunt for a source, ended with nothing changed)
-            kind = "act"
+            kind = carry_on()
             self.timeline.add("note", "The work looked done, but the change asked for has not been made")
-            self.emit(Decision("unmade", moment, "act", probabilities={"unmade": unmade, "made": 1 - unmade}).event())
+            self.emit(Decision("unmade", moment, kind, probabilities={"unmade": unmade, "made": 1 - unmade}).event())
+        unfinished = decision.extra.get("unfinished")
+        if kind == "done" and isinstance(unfinished, float) and unfinished >= self.settings.threshold:
+            # System 2's answer says it has not found or done what was asked: with no looking of its own it can
+            # only say so, so the answer does not end the work. It is asked again and told to say what it needs to
+            # see. (Haiku, 17 Nov 2026: asked where a function is, it answered "I can't name it from what I've been
+            # shown; the next step is to read..." and the run ended there.)
+            self.short += 1
+            kind = self.text_only  # the same thing again (an answer, most often), now with the note on what to do
+            self.text_only, self.text_only_streak = None, 0
+            self.inbox.append(prompts.SHORT)
+            self.timeline.add("note", "The agent's answer says it has not found or done what was asked: it goes on")
+            self.emit(
+                Decision(
+                    "unfinished", moment, kind, probabilities={"unfinished": unfinished, "done": 1 - unfinished}
+                ).event()
+            )
         reads = kind == "done" and self.settings.review in ("back", "gate") and self.wrote and not self.sent_back
         if reads and self._doubted(
             await self._review(moment)
         ):  # it would end the work, and doubts the change: once more
-            kind = "act"
+            kind = "edit"
         if kind == "done" and self.settings.end == "s2":
             # in System 2's shadow: here System 1 would have ended the work
             self.emit(
@@ -1148,39 +1262,22 @@ class Runtime:
                     "fingerprint": await asyncio.to_thread(self._fingerprint),
                 }
             )
-            self.shadowed, kind = True, "act"
-        long = self.settings.end == "next" or time.monotonic() - self.request_at >= self.settings.next_step_after_s
-        if kind == "done" and spec is not None and not self.settings.user_present and long:
-            # Nobody is there to ask for more, so System 1 does not throw away System 2's next step, already being
-            # written: if it answers, its answer ends the work; if it calls tools, System 1 judges whether they find
-            # out something new (Terminal-Bench, 14 Nov 2026: Callosum stopped at half a plain loop's steps, and the
+            self.shadowed, kind = True, "last"
+        if kind == "done" and self.settings.end == "next" and not self.settings.user_present and not self.text_only:
+            # Nobody is there to ask for more, so before the work ends System 2 is asked once whether anything is
+            # left: if it answers, its answer ends the work; if it calls tools, System 1 judges whether they find out
+            # something new (Terminal-Bench, 14 Nov 2026: Callosum stopped at half a plain loop's steps, and the
             # plain loop's later steps, such as a fuzz test after its own tests passed, won the hidden tests).
-            spec_id, messages, task = spec
-            self.thread = messages
-            self.inbox.clear()
-            self.unseen = 0
-            self.gen = (spec_id, "act", task)
-            self.ending = (spec_id, decision)
-            self.emit({"type": "s2_start", "id": spec_id, "kind": "act"})
+            self._launch("last")
+            assert self.gen is not None
+            self.ending = (self.gen[0], decision)
             return
-        if spec is not None:
-            # The speculative generation serves act and an unsure System 1 (auto): with no cue, System 2 carries on
-            # or answers, as in its own loop. Any other move (done included) cancels it. The inbox cannot have
-            # changed: no other event runs while this one waits.
-            if kind in ("act", "auto"):
-                spec_id, messages, task = spec
-                self.counts[kind] = self.counts.get(kind, 0) + 1
-                self.thread = messages
-                self.inbox.clear()
-                self.unseen = 0
-                self.gen = (spec_id, "act", task)
-                self.emit({"type": "s2_start", "id": spec_id, "kind": "act"})
-                return
-            spec[2].cancel()
-            self.counts["speculation_cancelled"] = self.counts.get("speculation_cancelled", 0) + 1
         if kind == "wait":
             self.phase = "waiting"
             self.emit({"type": "phase", "phase": "waiting"})
+            return
+        if kind == "check" and check is not None:
+            await self._recheck(check)
             return
         if kind == "done" and self.text_only and not self.bare:
             self._finish()  # its latest step already answered the user
@@ -1189,6 +1286,109 @@ class Runtime:
             await self._end(decision)
             return
         self._launch(kind)
+
+    def _default(self, check: Job | None) -> str:
+        """The step when System 1 does not answer, from the facts: a known check after a change, else a command where
+        the change has none, else what System 2 was last asked for. Never "carry on": System 2 is not handed the loop."""
+        if check is not None:
+            return "check"
+        return "run" if self.unchecked else self.trigger or "edit"
+
+    def _only_looked(self) -> bool:
+        """System 2's latest step asked only to see more (look calls, or commands held as looks): nothing changed."""
+        for m in reversed(self.thread):
+            if isinstance(m, AssistantMessage):
+                return bool(m.tool_calls) and all(c.name == "look" or c.id in self.look_held for c in m.tool_calls)
+            if not isinstance(m, ToolResultMessage):
+                return False
+        return False
+
+    # ------------------------------------------------------------------ System 1's own steps
+    async def _look(self, what: str) -> tuple[bool, str]:
+        """What System 2 asked to see, found and opened by System 1 (the `look` tool's whole body)."""
+        found = await look(self.cwd, what, self.s1, self.seen, self.settings.look_budget)
+        self._emit_look("s2", what, found)
+        return bool(found.parts), found.text() or f'Nothing found for "{what[:200]}".'
+
+    def _emit_look(self, by: str, what: str, found: Looked) -> None:
+        self.emit(
+            {
+                "type": "look",
+                "by": by,
+                "what": what[:300],
+                "shown": found.shown(),
+                "judged": found.judged,
+                "seconds": round(found.seconds, 2),
+                "chars": sum(len(p.text) for p in found.parts),
+                "s1_failed": found.s1_failed,
+            }
+        )
+
+    async def _follow(self) -> None:
+        """System 1's own step: before System 2 is asked for a fix, it opens the code the failure points at (a
+        traceback's frames, a failing test's line, a compiler's), where the thread does not show it yet."""
+        if not self.settings.follow:
+            return
+        failed = [
+            j
+            for j in self.jobs.values()
+            if j.call.id not in self.followed
+            and j.call.name in ("bash", "py")
+            and j.started >= self.request_at
+            and j.attached
+            and j.status == "done"
+            and j.result is not None
+            # by its exit status, or by what it printed: `pytest | tail` exits as tail does
+            and (j.result.status == "error" or FAILURE.search(j.result.content))
+        ]
+        if not failed:
+            return
+        self.followed.update(j.call.id for j in failed)
+        text = "\n".join(j.result.content for j in failed if j.result is not None)[-12_000:]
+        state = self.timeline.render("A command of the agent's work has just failed.", recent=BRIEF)
+        try:
+            found = await asyncio.wait_for(
+                follow(self.cwd, text, self.s1, self.seen, state, self.settings.look_budget),
+                self.settings.scout_timeout_s,
+            )
+        except Exception as e:  # the look only saves a round: without it, System 2 asks for what it needs
+            self.emit({"type": "look", "by": "s1", "error": f"{type(e).__name__}: {e}"[:200], "shown": []})
+            return
+        if not found.parts:
+            return
+        self.counts["look"] = self.counts.get("look", 0) + 1
+        self.inbox.append(prompts.OPENED_NOTE.format(code=found.text()))
+        places = "; ".join(f"{p.path}:{p.start}-{p.end} {p.name}" for p in found.parts)
+        self.timeline.add("note", f"System 1 opened the code the failure points at, for the agent: {places}")
+        self._emit_look("s1", "what the failure points at", found)
+
+    def _check(self) -> Job | None:
+        """The check System 1 could run again itself: the latest command of this request, when a change has been made
+        since and no command has run after it. Not one that took long: System 2 may know a narrower one."""
+        if not (self.settings.recheck and self.unchecked and self.last_ok and not self.rechecked):
+            return None
+        ran = [
+            j
+            for j in self.jobs.values()
+            if j.call.name == "bash"
+            and j.started >= self.request_at
+            and j.attached
+            and j.status == "done"
+            and j.result is not None
+            and not self._writes(j.call)
+        ]
+        latest = max(ran, key=lambda j: j.number, default=None)
+        return latest if latest is not None and latest.elapsed <= self.settings.recheck_max_s else None
+
+    async def _recheck(self, job: Job) -> None:
+        """System 1's own step: the check that ran before the change runs again, unchanged. It runs as System 2's
+        calls do (guarded, watched, stopped when it hangs), but it is not in System 2's thread: its result reaches
+        System 2 as a note, if System 2 is asked for anything again."""
+        call = ToolCall(id=new_id(), name="bash", arguments=dict(job.call.arguments))
+        self.own.add(call.id)
+        self.rechecked = True
+        self.counts["check"] = self.counts.get("check", 0) + 1
+        await self._start_batch(AssistantMessage(tool_calls=[call]))
 
     async def _end(self, decision: Decision) -> None:
         """System 1 ends the work: with its receipt when it chose one and there is one, else System 2's answer."""
@@ -1214,7 +1414,7 @@ class Runtime:
         asked = await self.s1.ask(self.timeline.render(now), {"more": NoulQuestion(instructions=MORE_WORK)})
         answer = asked.answers.get("more")
         p = answer.noul if isinstance(answer, NoulAnswer) else 1.0  # System 1 down: System 2's own step stands
-        action = "act" if p >= self.settings.threshold else "done"
+        action = "more" if p >= self.settings.threshold else "done"
         self.emit(
             Decision(
                 "next",
@@ -1226,29 +1426,29 @@ class Runtime:
                 fallback=answer is None,
             ).event()
         )
-        return action == "act"
+        return action == "more"
 
     def _launch(self, kind: str) -> None:
+        """Ask System 2 for one thing. The request ends on its cue, after what happened since the last one."""
         self.counts[kind] = self.counts.get(kind, 0) + 1
-        # Carrying on (act, auto) adds no message of its own: the thread then grows exactly as a plain agent's,
-        # so a provider that drops earlier reasoning after each user turn (Anthropic, DeepSeek) keeps its cache.
-        cue = "" if kind in ("act", "auto") else prompts.CUES[kind]
-        if not cue and not self.inbox and isinstance(self.thread[-1], AssistantMessage):
-            # after the agent wrote to the user: a request ending on its own words is a prefill to finish, and DeepSeek
-            # kept writing to the user as the speak cue had said (14 Nov 2026: 3 of 5 steps after one; a run ended so)
-            cue = prompts.CARRY_ON
+        if kind in WORK:
+            self.trigger = kind
+        self.looked, self.own_failed = 0, False
+        cue = prompts.UNCHECKED if kind == "run" and self.unchecked else prompts.CUES[kind]
         choice = prompts.TOOL_CHOICE[kind]
-        if content := "\n\n".join(x for x in [*self.inbox, cue] if x):  # a plain agent loop may end on tool results
-            # Notes for carrying on ride in the latest tool result; a cue for an answer (speak, ask, done) is a user
-            # turn of its own: inside a tool result, Claude sometimes ended the turn without a word (14 Nov 2026).
-            self.thread = (
-                with_note(self.thread, content)
-                if kind in ("act", "auto")
-                else [
-                    *self.thread,
-                    UserMessage(content=content),
-                ]
-            )
+        content = "\n\n".join([*self.inbox, cue])
+        # A cue for a step of the work rides in the latest tool result, with the notes: the thread then grows as a
+        # plain agent's, so a provider that drops earlier reasoning after each user turn (Anthropic, DeepSeek) keeps
+        # its cache. A cue for words alone (speak, ask, done) is a user turn of its own: inside a tool result, Claude
+        # sometimes ended the turn without a word (14 Nov 2026).
+        self.thread = (
+            with_note(self.thread, content)
+            if kind in STEPS
+            else [
+                *self.thread,
+                UserMessage(content=content),
+            ]
+        )
         self.inbox.clear()
         self.unseen = 0
         gen_id = new_id()
@@ -1274,7 +1474,7 @@ class Runtime:
     async def _on_gen_done(self, event: _GenDone) -> None:
         if self.gen is None or self.gen[0] != event.id:
             return  # a generation stopped by a steer or a stop
-        kind = self.gen[1]  # what System 1 made of it: a speculative act may serve as done
+        kind = self.gen[1]  # what System 2 was asked for
         self.gen = None
         msg = event.message
         self.emit(
@@ -1308,13 +1508,22 @@ class Runtime:
             self._finish(stopped=True)
             return
         if kind in ("speak", "ask", "done") and not msg.tool_calls and not msg.text.strip():
-            # An answer was asked for and none came, even when asked again (DeepSeek on Fireworks, 14 Nov 2026: calls
-            # despite tool_choice none, dropped): System 2 carries on as in its own loop, tools allowed.
-            self.timeline.add("note", f"System 2 wrote nothing when asked to {kind}; it carries on as it sees fit")
-            self._launch("auto")
+            # Words were asked for and none came, even when asked again (DeepSeek on Fireworks, 14 Nov 2026: calls
+            # despite tool_choice none, dropped): System 2 is asked for its answer with its tools on.
+            self.timeline.add("note", f"System 2 wrote nothing when asked to {kind}; it is asked for its answer")
+            self._launch("answer")
             return
         self.thread.append(msg)
         self.steps += 1
+        if kind in WORK and msg.tool_calls:
+            # What System 2 wrote against what System 1 asked for. Its calls run all the same; the count shows how
+            # often System 1 composed it wrong. A step that holds what was asked for is on cue whatever comes with it
+            # (a change and its check in one step: 13 of the 18 steps counted before this, 17 Nov 2026).
+            wanted = {"edit": {"edit", "write"}, "run": {"bash", "py", "sql"}, "answer": set()}[kind]
+            wrote = {c.name for c in msg.tool_calls} - {"look", "read"}
+            if other := sorted(wrote) if wrote and not wrote & wanted else []:
+                self.counts["off_cue"] = self.counts.get("off_cue", 0) + 1
+                self.emit(Decision("cue", f"step {self.steps}: {kind}", "off", extra={"wrote": other}).event())
         if self.shadowed and msg.tool_calls:  # System 1's word on the step it would have cut, for the record
             self._spawn(self._more_work(msg))
         self.shadowed = False
@@ -1334,7 +1543,7 @@ class Runtime:
             self.text_only, self.text_only_streak, self.nothing_new, self.reopened = None, 0, False, False
             await self._start_batch(msg)
             return
-        if kind in ("act", "auto") and msg.text.strip().lower().strip(".!`* ") == "done":
+        if kind in STEPS and msg.text.strip().lower().strip(".!`* ") == "done":
             # System 2 says only that nothing is left to do: the ending is System 1's (its receipt, or its cue for an
             # answer), and no summary is written to be thrown away or said twice.
             self.timeline.add("note", "The agent says nothing is left to do")
@@ -1352,8 +1561,9 @@ class Runtime:
         if kind == "ask" and not await self._asks():
             # asked for a question, System 2 wrote none ("the request was clear, so I'll just run it now"): waiting
             # for an answer no one needs to give would stall the work (DeepSeek, 3 of 45 runs of one task)
-            self.timeline.add("note", "The agent asked the user nothing: it carries on")
-            self._launch("act")
+            self.timeline.add("note", "The agent asked the user nothing: the work goes on")
+            self.text_only = None
+            await self._step("the agent was to ask the user a question and asked nothing", without=("ask", "speak"))
             return
         if kind == "ask":
             self.phase = "asking"
@@ -1369,11 +1579,11 @@ class Runtime:
                 self.reopened, self.text_only, self.text_only_streak = True, None, 0
                 self.inbox.append(prompts.REOPEN)
                 self.timeline.add("note", "The agent's answer says the work is not done: it goes on")
-                self._launch("act")
+                await self._step("the agent's answer says the work is not done yet", without=("done", "speak", "ask"))
                 return
             self._finish()
             return
-        if kind in ("act", "auto"):
+        if kind in STEPS:
             self.text_only, self.text_only_streak = kind, self.text_only_streak + 1
         else:
             self.text_only = None
@@ -1390,7 +1600,7 @@ class Runtime:
             Decision(
                 "asks",
                 f"step {self.steps}: the agent's question",
-                "ask" if p >= self.settings.threshold else "act",
+                "ask" if p >= self.settings.threshold else "go on",
                 probabilities={"asks": p, "none": 1 - p},
                 latency_ms=asked.latency_ms,
                 error=asked.error,
@@ -1405,7 +1615,7 @@ class Runtime:
         asked = await self.s1.ask(self.timeline.render(now), {"unfinished": NoulQuestion(instructions=UNFINISHED)})
         answer = asked.answers.get("unfinished")
         p = answer.noul if isinstance(answer, NoulAnswer) else 0.0
-        action = "act" if p >= self.settings.threshold else "done"
+        action = "reopen" if p >= self.settings.threshold else "done"
         self.emit(
             Decision(
                 "unfinished",
@@ -1417,7 +1627,7 @@ class Runtime:
                 fallback=answer is None,
             ).event()
         )
-        return action == "act"
+        return action == "reopen"
 
     # ------------------------------------------------------------------ tools
     def _tools(self, documents: bool) -> list:
@@ -1438,10 +1648,22 @@ class Runtime:
         return False
 
     async def _start_batch(self, msg: AssistantMessage) -> None:
+        """Run a step's calls: System 2's, or one System 1 makes itself (`self.own`), which runs the same way."""
         if any(self._writes(c) for c in msg.tool_calls):
             self.wrote = True
-        risky = [c for c in msg.tool_calls if self._needs_guard(c)]
+            self.rechecked = False  # a new change: the check that ran before it may run again
         held: dict[str, str] = {}  # call id -> the result it gets instead of running
+        for c in msg.tool_calls:
+            if c.name in ("edit", "write") and (path := resolve(self.cwd, str(c.arguments.get("path", "")))):
+                self.seen.forget(path)  # what the thread shows of it is no longer what it holds
+            if c.name == "bash" and c.id not in self.own and only_looks(str(c.arguments.get("command", ""))):
+                # Looking is System 1's: a command of System 2's that only searches or reads files does not run, and
+                # its result says how to ask (look). Held, the old loop cannot come back through bash.
+                held[c.id] = prompts.LOOK_HELD
+                self.look_held.add(c.id)
+                self.counts["look_held"] = self.counts.get("look_held", 0) + 1
+                self.emit(Decision("look", f"bash: {summary(c)[:60]}", "hold", subject=c.id).event())
+        risky = [c for c in msg.tool_calls if c.id not in held and self._needs_guard(c)]
         if risky:
             questions = {
                 f"call_{i}": question("guard", call=f"{c.name}: {summary(c)[:1500]}") for i, c in enumerate(risky)
@@ -1490,8 +1712,9 @@ class Runtime:
                     self._watch_in(job, self.settings.first_watch_s)
             self.jobs[call.id] = job
             self.batch.append(job)
+            who = " (System 1's own check)" if call.id in self.own else ""
             self.timeline.add(
-                "call", summary(call), f"#{job.number} {call.name}" if job.number else f"held {call.name}"
+                "call", summary(call), f"#{job.number} {call.name}{who}" if job.number else f"held {call.name}"
             )
             self.emit(
                 {
@@ -1501,6 +1724,7 @@ class Runtime:
                     "name": call.name,
                     "summary": summary(call),
                     "held": call.id in held,
+                    **({"own": True} if call.id in self.own else {}),
                 }
             )
             if call.id in held:
@@ -1578,6 +1802,9 @@ class Runtime:
         for job in self.batch:
             if job.attached:
                 self._tool_done_event(job)  # its own event may still be queued; System 1 must see the result now
+            if job.call.id in self.own:  # System 1's own call is not in System 2's thread: a note, when it is asked
+                self.inbox.append(self._own_note(job))
+                continue
             if job.attached and job.result is not None:
                 result = job.result
             else:
@@ -1589,6 +1816,7 @@ class Runtime:
                 )
             self.thread.append(ToolResultMessage(result=result))
         self.last_ok = all(j.result is not None and j.result.status == "ok" for j in self.batch if j.attached)
+        self.own_failed = any(j.call.id in self.own and j.attached and not self.last_ok for j in self.batch)
         self.failed_calls = {}
         for job in self.batch:
             r = job.result
@@ -1606,10 +1834,21 @@ class Runtime:
             await self._forget()
             await self._step("its tool calls have returned")
 
+    def _own_note(self, job: Job) -> str:
+        """What System 2 is told of a check System 1 ran itself."""
+        r, command = job.result, _command(job)[:300]
+        if not job.attached or r is None:
+            return f"[callosum] The harness is running `{command}` again, in the background as job #{job.number}."
+        how = {"ok": "it passed", "error": "it failed", "refused": "it was held"}[r.status]
+        if job.status == "killed":
+            how = "it was stopped"
+        return prompts.CHECKED_NOTE.format(command=command, how=how, elapsed=ago(job.elapsed), content=r.content)
+
     def _note_unchecked(self) -> None:
-        """A change no command has run after is not checked: System 2 is told so with the change's result, and System 1
-        is not asked whether the work is over until one has. (Sonnet, 15 Nov 2026: after a change alone, System 2 wrote
-        its answer in 0.5 steps a run, System 1 sent it back to check, and the answer was written for nothing.)"""
+        """A change no command has run after is not checked: headless, System 1 is not offered the end of the work
+        until one has, and it runs the check itself or has System 2 write it (the run cue then says so). (Sonnet, 15
+        Nov 2026: after a change alone, System 2 wrote its answer in 0.5 steps a run, System 1 sent it back to check,
+        and the answer was written for nothing.)"""
         if self.settings.checks == "off":
             return
         writes = [i for i, j in enumerate(self.batch) if self._writes(j.call)]
@@ -1622,8 +1861,6 @@ class Runtime:
             and j.result.status == "ok"
         ]
         if writes and not any(i > writes[-1] for i in ran):
-            if not self.unchecked and self.last_ok:
-                self.inbox.append(prompts.UNCHECKED)
             self.unchecked = True
         elif ran:
             self.unchecked = False
@@ -1737,6 +1974,8 @@ class Runtime:
     def _fork(self) -> list[Message]:
         messages = list(self.thread)
         for job in self.batch:
+            if job.call.id in self.own:
+                continue  # not a call of System 2's: no result of it belongs in its thread
             if job.result and job.attached:
                 content = job.result.content
             else:

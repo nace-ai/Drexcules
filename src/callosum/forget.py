@@ -57,7 +57,8 @@ class Card:
 
 
 def _target(call: ToolCall) -> str:
-    return str(call.arguments.get("path") or call.arguments.get("command") or call.arguments.get("query") or "")
+    a = call.arguments
+    return str(a.get("path") or a.get("command") or a.get("query") or a.get("what") or "")
 
 
 def candidates(thread: list[Message]) -> list[Card]:

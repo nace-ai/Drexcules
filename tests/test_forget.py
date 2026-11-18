@@ -77,13 +77,13 @@ def test_old_reasoning_goes_the_latest_steps_keep_theirs():
 
 async def test_a_long_run_forgets_between_steps(make_runtime):
     """Each request reports a prompt 5k tokens larger; forgetting starts at 50k. System 1 calls the `seq` outputs
-    spent and the `cat spec` one needed."""
+    spent and the `sort spec` one needed."""
 
     def worker(messages, choice):
         n = sum(1 for m in messages if isinstance(m, AssistantMessage))
         if choice == "none" or n >= 20:
             return AssistantMessage(text="All done.")
-        command = "cat spec" if n == 0 else f"seq 1 {700 + n}"
+        command = "sort spec" if n == 0 else f"seq 1 {700 + n}"
         return AssistantMessage(
             text=f"step {n}",
             reasoning=f"reasoning of step {n}",
@@ -93,8 +93,8 @@ async def test_a_long_run_forgets_between_steps(make_runtime):
 
     def rule(name, state):
         if name == "noul":  # a card: "step N of M, bash: <command> ..."
-            return {"yes": 0.9 if "cat spec" in state.split("\n")[0] else 0.05}
-        return {"act": 1.0, "routine": 1.0}
+            return {"yes": 0.9 if "sort spec" in state.split("\n")[0] else 0.05}
+        return {"run": 1.0, "routine": 1.0}
 
     runtime, provider, _, events = make_runtime(rule, worker, forget_above=50_000, scout=False, workspace=False)
     (runtime.cwd / "spec").write_text("\n".join(f"requirement {i}" for i in range(300)))

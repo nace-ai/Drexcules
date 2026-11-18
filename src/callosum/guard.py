@@ -187,6 +187,52 @@ def plainly_safe(command: str, cwd: Path) -> bool:
     return segments is not None and all(_segment_safe(words, cwd.resolve()) for words in segments)
 
 
+# Programs that only search or print files: looking, which is System 1's (look.py). A command made of nothing else is
+# not run for System 2.
+LOOKERS = {"cat", "head", "tail", "less", "more", "nl", "grep", "egrep", "fgrep", "rg", "ag", "ack", "ls", "tree", "fd"}
+TRIMMERS = {"head", "tail", "sort", "uniq", "cut", "tr", "column", "nl", "cat", "less", "more"}  # of what is shown
+
+
+def only_looks(command: str) -> bool:
+    """Whether a command does nothing but search or print files (`grep -rn x src | head`, `sed -n 10,40p a.py`,
+    `cd src && ls`). Anything this parser cannot read, anything that writes a file, and anything that runs a program
+    or measures (`pytest | tail`, `wc -l a.py`, `git log`) is not: it runs as a command."""
+    text = _strip_heredocs(command)
+    if text is None or text != command or _substitution(text):
+        return False
+    segments = _segments(text)
+    if not segments:
+        return False
+    looks = False
+    for words in segments:
+        if any(w in REDIRECTS for w in words) and "/dev/null" not in words:
+            return False  # its output is kept in a file: a step of the work, not a look
+        words = [w for w in words if w not in REDIRECTS | {">&", "<&", "/dev/null"} and not w.isdigit()]
+        while words and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
+            words = words[1:]
+        if not words:
+            continue
+        prog, args = os.path.basename(words[0]), words[1:]
+        if prog == "xargs":  # `find ... | xargs grep`: what xargs runs
+            rest = [a for a in args if not a.startswith("-")]
+            prog, args = (rest[0], rest[1:]) if rest else ("", [])
+        if prog == "git":
+            prog = "grep" if args[:1] in (["grep"], ["ls-files"]) else "git"
+        if prog == "sed":
+            if any(a.startswith("-i") or a == "--in-place" for a in args):
+                return False
+            looks = True
+        elif prog == "find":
+            if {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf"} & set(args):
+                return False
+            looks = True
+        elif prog in LOOKERS:
+            looks = True
+        elif prog not in TRIMMERS and prog != "cd":
+            return False
+    return looks
+
+
 def _segments(text: str) -> list[list[str]] | None:
     """Simple commands, split at operators outside quotes. None when the text cannot be read."""
     lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|<>()\n")

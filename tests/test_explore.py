@@ -7,7 +7,7 @@ from pathlib import Path
 
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall, ToolResultMessage
-from conftest import bash, check_thread, say
+from conftest import bash, check_thread, cue, say
 
 
 def py(code: str) -> AssistantMessage:
@@ -57,17 +57,17 @@ async def test_done_sure_system1_ends_unfinished_work_only_when_sure(make_runtim
     """System 1 says done at 0.7 after each step: with done_sure 0.9 System 2 works on until it answers itself; its
     answer then ends the work at the usual bar."""
     replies = iter([bash("echo one > one.txt"), bash("echo two"), say("Both ran.")])
-    rule = lambda name, state: {"done": 0.7, "act": 0.3, "routine": 1.0, "yes": 0.0}  # noqa: E731
+    rule = lambda name, state: {"done": 0.7, "run": 0.3, "routine": 1.0, "yes": 0.0}  # noqa: E731
     runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), done_sure=0.9, user_present=False)
     runtime.say("run both")
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert [c for _, c in provider.requests] == ["auto", "auto", "auto"]
     assert [e["text"] for e in events if e["type"] == "agent"] == ["Both ran."]
-    assert [e["action"] for e in events if e["type"] == "decision" and e["name"] == "sure"] == ["act"]
+    assert [e["action"] for e in events if e["type"] == "decision" and e["name"] == "sure"] == ["run"]
     assert events[-1]["type"] == "finished" and events[-1]["steps"] == 3
 
     work = iter([bash("echo one > one.txt"), bash("echo two")])
-    sure = lambda name, state: {"done": 0.95, "act": 0.05, "compose": 1.0, "routine": 1.0, "yes": 0.0}  # noqa: E731
+    sure = lambda name, state: {"done": 0.95, "run": 0.05, "compose": 1.0, "routine": 1.0, "yes": 0.0}  # noqa: E731
     runtime, provider, _, events = make_runtime(
         sure, lambda m, c: say("One ran.") if c == "none" else next(work), done_sure=0.9, user_present=False
     )
@@ -76,28 +76,21 @@ async def test_done_sure_system1_ends_unfinished_work_only_when_sure(make_runtim
     assert [c for _, c in provider.requests] == ["auto", "auto", "none"]  # sure once the change is checked
 
 
-async def test_headless_system1_is_not_asked_for_a_move_before_anything_is_written(make_runtime):
-    """Nobody there and nothing written yet: the work is not over, so no ask (and no tokens) goes to System 1; once a
-    command has written, it is asked again. And where the work may be over, System 2's next step is not started
-    ahead of System 1's answer, so nothing is sent to be thrown away."""
-    replies = iter([bash("cat notes.txt"), bash("ls"), bash("echo fixed > notes.txt"), bash("cat notes.txt")])
-    asked: list[str] = []
-
-    def rule(name, state):
-        asked.append(name)
-        return {"done": 0.95, "compose": 1.0, "routine": 1.0, "yes": 0.0}
-
-    runtime, provider, _, events = make_runtime(
-        rule, lambda m, c: say("Fixed.") if c == "none" else next(replies), user_present=False, speculate=True
+async def test_headless_the_work_cannot_end_before_a_change_is_made_and_checked(make_runtime):
+    """Nobody there: System 1 decides every step, but ending the work is not among its options while nothing is
+    written or the change has had no command run after it. The cue for that command says the change is unchecked."""
+    replies = iter([bash("wc -c notes.txt"), bash("echo fixed > notes.txt"), bash("wc -c notes.txt")])
+    rule = lambda name, state: {"done": 0.95, "run": 0.05, "compose": 1.0, "routine": 1.0, "yes": 0.0}  # noqa: E731
+    runtime, provider, s1, events = make_runtime(
+        rule, lambda m, c: say("Fixed.") if c == "none" else next(replies), user_present=False, recheck=False
     )
     (runtime.cwd / "notes.txt").write_text("broken")
     runtime.say("fix the notes")
     await asyncio.wait_for(runtime.wait_idle(), 10)
-    assert asked.count("move") == 1  # once the change is made and a command has run after it, not before
-    assert [c for _, c in provider.requests] == ["auto", "auto", "auto", "auto", "none"]  # no step started and dropped
-    written = [m.result.content for m in provider.requests[3][0] if isinstance(m, ToolResultMessage)][-1]
-    assert "has not been checked yet" in written  # the change's result says so, and System 2 checks next
-    assert events[-1]["moves"].get("speculation_cancelled", 0) == 0
+    offered = ["done" in options for kind, options in s1.options if kind == "move"]
+    assert offered == [False, False, False, True]  # only once the change is made and a command has run after it
+    assert [c for _, c in provider.requests] == ["auto", "auto", "auto", "none"]
+    assert "has not been checked yet" in cue(provider.requests[2][0])
     assert events[-1]["s1_cost_usd"] >= 0 and [e["text"] for e in events if e["type"] == "agent"] == ["Fixed."]
 
 
@@ -169,7 +162,7 @@ async def test_a_check_run_in_the_step_of_the_change_is_in_the_receipt(make_runt
         text="",
         tool_calls=[
             ToolCall(id="c1", name="write", arguments={"path": "notes.txt", "content": "fixed\n"}),
-            ToolCall(id="c2", name="bash", arguments={"command": "cat notes.txt"}),
+            ToolCall(id="c2", name="bash", arguments={"command": "wc -c notes.txt"}),
         ],
     )
     replies = iter([step, say("unused")])
@@ -179,7 +172,7 @@ async def test_a_check_run_in_the_step_of_the_change_is_in_the_receipt(make_runt
     runtime.say("fix the notes")
     await asyncio.wait_for(runtime.wait_idle(), 10)
     receipt = next(e for e in events if e["type"] == "agent")["text"]
-    assert len(provider.requests) == 1 and "`cat notes.txt` → fixed" in receipt
+    assert len(provider.requests) == 1 and "`wc -c notes.txt` → 6 notes.txt" in receipt
     assert "No command has run" not in receipt
 
 

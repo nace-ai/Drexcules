@@ -60,14 +60,16 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--scout-budget",
         type=int,
-        default=0,
+        default=3000,
         metavar="CHARS",
-        help="System 1 reads the code first and puts up to CHARS of it in System 2's first message (0: off; 7000)",
+        help="System 1 searches the code a request names first and puts up to CHARS of it in System 2's first "
+        "message (default 3000; 0: System 2 asks for what it needs with look)",
     )
     p.add_argument("--scout-min-p", type=float, default=0.5, help=argparse.SUPPRESS)  # below 0: the old cut-off
     p.add_argument("--scout-full", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--scout-pad", type=int, default=0, help=argparse.SUPPRESS)
-    p.add_argument("--no-hold", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--no-follow", action="store_true", help=argparse.SUPPRESS)  # ablations of System 1's own steps
+    p.add_argument("--no-recheck", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--review", choices=["off", "back", "sure", "gate"], default="off", help=argparse.SUPPRESS)
     p.add_argument("--checks", choices=["s2", "s1", "off"], default="s2", help=argparse.SUPPRESS)
     p.add_argument("--scout-lean", action="store_true", help=argparse.SUPPRESS)  # 16 parts of 20 lines, one ask
@@ -107,7 +109,8 @@ def build(args: argparse.Namespace, emit) -> Runtime:
         scout_min_p=None if args.scout_min_p < 0 else args.scout_min_p,
         scout_full=args.scout_full,
         scout_pad=args.scout_pad,
-        hold_speculation=not args.no_hold,
+        follow=not args.no_follow,
+        recheck=not args.no_recheck,
         review=args.review,
         checks=args.checks,
         big_steps=args.big_steps,
@@ -146,6 +149,12 @@ class Printer:
             probs = " ".join(f"{k} {v:.2f}" for k, v in sorted(e["probabilities"].items(), key=lambda kv: -kv[1]))
             tag = " (fallback)" if e["fallback"] else ""
             out = self.c(MAGENTA, f"  S1 {e['name']:<5} → {e['action']}{tag}  [{probs}] {e['latency_ms']:.0f}ms")
+        elif t == "look":
+            shown = ", ".join(f"{c['path']}:{c['start']}-{c['end']}" for c in e["shown"]) or e.get("error") or "none"
+            who = "for S2" if e["by"] == "s2" else "opened"
+            out = self.c(
+                MAGENTA, f"  S1 look  → {who}: {shown}  [{e.get('what', '')[:60]}, {e.get('seconds', 0):.1f}s]"
+            )
         elif t == "scout":
             shown = (
                 ", ".join(f"{c['path']}:{c['start']} ({c['p']:.2f})" for c in e["shown"]) or e.get("error") or "none"
@@ -172,11 +181,14 @@ class Printer:
             )
         elif t in ("index_start", "index_done"):
             out = self.c(DIM, f"  index: {e.get('folder') or e.get('killed') or e.get('line')}")
-        elif t == "s2_done" and e["kind"] in ("act", "auto") and e["calls"] and e["text"].strip():
+        elif t == "s2_done" and e["kind"] in ("edit", "run", "answer", "last") and e["calls"] and e["text"].strip():
             out = self.c(CYAN, f"  S2 {e['kind']}: {e['text'].strip()[:300]}")
         elif t == "tool_start":
             out = self.c(
-                DIM, f"     #{e['number']} {e['name']} {e['summary'][:140]}" + (" [held]" if e["held"] else "")
+                DIM,
+                f"     #{e['number']} {e['name']} {e['summary'][:140]}"
+                + (" [held]" if e["held"] else "")
+                + (" [System 1's own]" if e.get("own") else ""),
             )
         elif t == "tool_done":
             mark = {"done": "✓" if e["ok"] else "✗", "killed": "■ killed", "refused": "⊘ held"}[e["status"]]

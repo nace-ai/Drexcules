@@ -26,6 +26,7 @@ class FakeS1:
     def __init__(self, rule: Callable[[str, str], dict[str, float] | None]) -> None:
         self.rule = rule
         self.asked: list[tuple[str, str]] = []
+        self.options: list[tuple[str, list[str]]] = []  # what each choice offered
 
     async def decide(self, state, questions):
         answers = {}
@@ -47,6 +48,7 @@ class FakeS1:
                 continue
             kind = "guard" if key.startswith("call_") else key
             self.asked.append((kind, state))
+            self.options.append((kind, list(q.criteria)))
             probs = self.rule(kind, state)
             if probs is None:
                 raise RuntimeError("System 1 is down")
@@ -110,7 +112,7 @@ async def make_runtime(tmp_path: Path):
             System1(s1, timeout_s=2, attempts=1),
             System2(provider=provider, ref="fake/s2", model="s2"),
             tmp_path,
-            Settings(**{"speculate": False, **settings}),  # scripts with iterators assume one request per move
+            Settings(**{"scout_budget": 0, **settings}),  # an empty folder: nothing to search before the first step
             emit=events.append,
         )
         runtime.start()

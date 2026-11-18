@@ -160,7 +160,7 @@ class Scouted:
                 "Also possibly involved: "
                 + "; ".join(f"{c.path}:{c.start}-{c.end} {c.name} ({c.score:.2f})" for c in places)
             )
-        parts.append("Work from these; read further only for what they do not show.")
+        parts.append("Work from these; call look only for what they do not show.")
         return "\n\n".join(parts)
 
 
@@ -424,6 +424,8 @@ async def scout(
     min_p: float | None = MIN_P,
     full: int = 0,
     pad: int = 0,
+    question: str = QUESTION,  # what System 1 is asked of each part, and what the text it judges them against is
+    lead: str = "Task",
 ) -> Scouted:
     started = time.monotonic()
     result = Scouted()
@@ -486,9 +488,9 @@ async def scout(
         async def judge(batch: list[tuple[int, Chunk]]) -> None:
             cards = "\n\n".join(f"[{i}] {_card(c)}" for i, c in batch)
             questions: dict[str, Question] = {
-                str(i): NoulQuestion(instructions=QUESTION.format(id=i)) for i, _ in batch
+                str(i): NoulQuestion(instructions=question.format(id=i)) for i, _ in batch
             }
-            asked = await s1.ask(f"Task:\n{head}\n\nCode from the repository:\n{cards}", questions)
+            asked = await s1.ask(f"{lead}:\n{head}\n\nCode from the repository:\n{cards}", questions)
             for i, c in batch:
                 a = asked.answers.get(str(i))
                 if isinstance(a, NoulAnswer):

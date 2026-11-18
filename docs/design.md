@@ -4,6 +4,10 @@ Callosum is a coding agent whose loop belongs to a small, fast decision model (S
 model that writes the code (System 2). It is built for **full duplex**: work and conversation run on separate
 channels, the user can write at any moment, and System 1 decides, event by event, what happens next.
 
+The north star: **System 1 owns the agent loop, the steps that need no writing included** (finding and opening code,
+running a check again, saying where the work stands and what was done), and **System 2 is called only to write**: a
+change, a command, words to the user. Both work from one session, which grows with every step either of them takes.
+
 ## The inversion
 
 In every mainstream coding agent the frontier model owns the loop. It decides when to call a tool, when to answer,
@@ -14,15 +18,20 @@ Callosum splits those two jobs:
 
 | | owns | latency | sees |
 |---|---|---|---|
-| **System 1** (Nace console `drex`) | *when* and *what kind*: act, speak, ask, wait, finish; keep, background or stop a running command; how to take a message the user wrote mid-work; whether a call is safe | ~0.3 s per decision | a readable rendering of the whole session (`state.py`) |
-| **System 2** (Claude, GPT, ...) | *what*: the tool calls and their arguments, the edits, the words | seconds | its own append-only tool-calling thread |
+| **System 1** (Nace console `drex`) | *the loop*: which step comes next (a change, a command, an answer; speak, ask, wait, finish), and every step that needs no writing: finding and opening code, running a check again, the receipt, the status. Also: keep, background or stop a running command; how to take a message the user wrote mid-work; whether a call is safe | ~0.3 s per decision | a readable rendering of the whole session (`state.py`) |
+| **System 2** (Claude, GPT, ...) | *what only it can write*: an edit, a command, words to the user | seconds | its own append-only tool-calling thread |
 
-System 1 does not write; System 2 does not schedule. And whatever System 1 can do from facts alone, it does itself
-instead of asking System 2 for a round ([below](#what-system-1-does-itself)): it reads the code a request points at
-before System 2 starts, ends a change with a receipt, and tells the user where the work stands. This is what we called **L2** while designing (System 1 owns
-the move). L1 (System 1 owns only the clock: timers, background jobs) is the plumbing L2 needs, and it is already in
-other agents. L3 (System 2 as a pure text function with no tool-calling thread) would throw away the format System 2
-was trained on and the prompt cache, so we did not do it.
+System 1 does not write. System 2 does not schedule, and it does not look: it has no tool that searches or reads
+files ([below](#the-loop-is-system-1s)).
+
+While designing we called the levels L1 to L3. L1 (System 1 owns only the clock: timers, background jobs) is the
+plumbing, and other agents have it. L2 (System 1 owns the move) is what Callosum was until 17 Nov 2026, and it had a
+hole: its `act` move was a request with `tool_choice: auto` and no cue, so System 2 chose every call, each grep and
+each file read included, and a System 1 that said act, act, act was the old loop with a spectator. In 132 recorded
+SWE-bench runs, 38% of System 2's rounds and 36% of its time went to rounds that only searched or read. L3 (System 2
+as a pure text function with no tool-calling thread) would throw away the format System 2 was trained on and the
+prompt cache. Today's loop is L2 with the hole closed: System 2 keeps its thread, but there is no `act`, every
+request asks for one thing, and the looking is System 1's.
 
 ## Events, not turns
 
@@ -31,122 +40,201 @@ so nothing needs a lock. Generations, tool calls and timers run as tasks of thei
 
 | event | System 1 is asked | options |
 |---|---|---|
-| the user wrote a new request while idle | the **scout**'s questions | is this part of the code where the work is? (one yes/no per candidate) |
-| the work channel is free (a generation or a batch of calls just ended, the user wrote while idle, a background job ended while waiting) | **move**, and with it **finish** and **promise** | `act` · `speak` · `ask` · `wait` (only while a big folder's first pages are seconds away) · `done`; finish with a `receipt` or a `compose`d answer?; does System 2's latest step promise more work? |
+| the user wrote a new request while idle, System 2 asked to see something (`look`), or a command failed | the **look**'s questions | is this part of the code where the work is, or what was asked for? (one yes/no per candidate) |
+| the work channel is free (a generation or a batch of calls just ended, the user wrote while idle, a background job ended while waiting) | **move**, and with it **finish**, **promise**, **unmade** and **unfinished** | `edit` · `run` · `answer` (System 2 writes one thing) · `check` (System 1 runs the latest check again itself) · `speak` · `ask` · `wait` (only while a big folder's first pages are seconds away) · `done`; finish with a `receipt` or a `compose`d answer?; does System 2's latest step promise more work?; does its answer say it has not found or done what was asked? |
 | the user wrote while the agent was busy | **floor**, and with it **status** | `steer` (stop the step, take the message in now) · `fold` (take it in at the next step) · `reply` (answer on the side, work goes on) · `stop`; does the status of the work answer the message? |
 | a command has run 5 s, 15 s, 35 s, ... (backoff to 60 s), or printed and then went quiet for 1.5 s (a server that is up) | **watch** | `wait` · `background` (detach it; the work goes on) · `kill` · `update` (tell the user what is taking long) |
 | System 2 asked for a call that is not plainly harmless (`guard.py` parses the command, quotes, heredocs and substitutions included: reading, testing, building, writing where the write tool may (the project, the temp dir), curl to localhost and programs in `$CALLOSUM_ALLOW` skip it; arbitrary code such as `python -c`, deleting outside the temp dir, writing elsewhere, pushing or reaching the network is asked) | **guard** | `routine` · `risky` (held if P ≥ 0.7) |
 
 Each question is a typed choice on the console (`decisions.py`). The answer is a probability per option, and a
 **threshold policy** (Jev's `ThresholdPolicy`) turns it into an action: the top option if it reaches the threshold,
-otherwise the fallback, which is what a plain agent loop would do (`auto` for move, `fold` for floor, `wait` for
-watch). The threshold is a dial: at 0.5 System 1 decides most moments, and the higher it is the fewer it decides. Asks
+otherwise the fallback (`fold` for floor, `wait` for watch). The move has no fallback that hands the loop back:
+[below](#the-loop-is-system-1s). The threshold is a dial: the higher it is, the surer System 1 must be to stop a
+command, hold a call or end the work. Asks
 are hedged: if an answer has not come back in 1.2 s, an identical request goes out and the first
 answer wins (the console usually answers in 0.3-0.5 s, but one slow request should not hold the loop). If the console
-fails or times out (6 s), the decision falls back the same way, so System 1 can never wedge a session.
+fails or times out (6 s), the decision falls back the same way, and the move to a fixed step, so System 1 can never
+wedge a session.
 
 ## Puppeting System 2 without breaking its thread
 
 System 2 sees an ordinary tool-calling conversation. It must stay valid for every provider, append-only (so the
 prompt cache keeps working), and in the shape System 2 was trained on. System 1's move does not edit the thread; it
-becomes a *constraint on the next request*:
+becomes the *cue that closes the next request*. Every request ends on one: System 2 is never asked to carry on.
 
 | move | System 2 request |
 |---|---|
-| `act` | `tool_choice: auto`, no message of its own: the thread grows as in the model's own loop |
+| `edit` | tools on, `[callosum · edit] Make the change now.` |
+| `run` | tools on, `[callosum · run] Run the command the work needs next.` (after a change no command has run since: `... run its check now.`) |
+| `answer` | tools on, `[callosum · answer] Answer the user now, in words. ...` |
+| `check` | no request: System 1 runs the command itself |
 | `speak` / `ask` | `tool_choice: none` + `[callosum · speak]` (etc.) |
-| `done` | `tool_choice: none` + `[callosum · done]`: the final answer |
-| `auto` (fallback) | as `act`: System 2 carries on or answers, as in its own loop |
+| `done` | no request when a receipt will do; else `tool_choice: none` + `[callosum · done]`: the final answer |
 | `wait` | no request |
 
-(`tool_choice: any` would force a call, but Anthropic rejects it while thinking is on, and a forced call when
-System 2 knows the work is finished produces a pointless one. `act` asks for calls and lets System 2 say "nothing
-left" in one sentence; System 1 sees that and moves to `done`.)
+The tools stay on for a step of the work so that System 2 can say what it needs to see first (`look`), and because
+`tool_choice: any` is not an option: Anthropic rejects it while thinking is on, and a forced call when nothing is
+left to do produces a pointless one. So the cue asks and does not force. A step without the thing asked for (a
+command alone on an `edit` cue) runs like any step and is counted (`off_cue` in a run's moves: 5 of 40 `edit` cues
+in the local runs of 17 Nov 2026; a change with its check in one step is on cue); a reply of the single word `done`
+says nothing is left, and the ending is System 1's.
 
-Invariants the runtime keeps (tested in `tests/test_runtime.py`):
+Invariants the runtime keeps (tested in `tests/test_runtime.py` and `tests/test_loop.py`):
 
 1. **Every tool call gets a result before the next assistant message.** A detached command gets a placeholder result
    now (`[callosum] This command is still running, in the background as job #3 ...`) and its real output later, as a
    note. A killed command's result is what it printed plus why it was stopped. A held call gets a refusal.
-2. **What happened since the last request reaches System 2 without breaking its tool loop.** For `act` and `auto`,
-   the user's messages and harness notes ride at the end of the latest tool result, so the thread is the one System 2's
-   own loop would have: a new user turn makes Anthropic and DeepSeek drop the turn's reasoning, and with it the prompt
-   cache from there on. A cue for an answer (`speak`, `ask`, `done`) says what it asks for and is a user message of
-   its own (inside a tool result, Claude sometimes ended its turn without a word). After a text-only step (a `speak`, or an answer System 1
-   did not take as the end), the next `act` adds `[callosum] Carry on with the work.` as a user turn: a request
-   ending on System 2's own words is a prefill to finish, and DeepSeek kept writing to the user as the last cue had
-   said. An answer that comes back empty, even when asked again, is no answer: System 2 carries on with its tools.
+2. **What happened since the last request reaches System 2 without breaking its tool loop.** For a step of the work
+   (`edit`, `run`, `answer`, and the `last` cue before a headless run ends), the user's messages, the harness's notes
+   and the cue ride at the end of the latest tool result, so the thread is the one a plain loop would have: a new
+   user turn makes Anthropic and DeepSeek drop the turn's reasoning, and with it the prompt cache from there on.
+   Where the thread does not end on a tool result (the first request, after a text-only step) they are a user turn. A
+   cue for words alone (`speak`, `ask`, `done`) is always a user message of its own (inside a tool result, Claude
+   sometimes ended its turn without a word). An answer that comes back empty, even when asked again, is no answer:
+   the work goes on.
 3. **Side generations never touch the thread.** A `reply` (the user asked something while a command runs, and
    System 1's status would not answer it) forks a snapshot: the thread so far, a provisional result for each running
    call carrying its output so far, and the question. The answer goes to the user at once; the main thread learns of
    it through a note in its next request ("for your record, nothing to act on: ... you answered ...").
-4. **A step cut off at the output limit is not an answer**, in either loop. Long thinking or a file written whole
+4. **A step cut off at the output limit is not an answer.** Long thinking or a file written whole
    in one call can run past the limit: the step comes back with no call and no text. System 2 is told that nothing in
    it ran, to act on what it has worked out and to write long files in parts, and the work may not end before it has
    seen that. (On Terminal-Bench at a 16k limit, 11 of 32 runs had such a step: DeepSeek after 52-73k characters of
    reasoning, Claude inside a call. A plain loop takes the empty step for its answer and stops. One Claude run
    died on an HTTP 400: the replayed reply was its thinking alone and carried the cache mark, which the API refuses on
    a thinking block. The mark now goes on the last block that is not thinking, and the limit is 32k, Claude Code's.)
+5. **A call of System 1's own is not in System 2's thread.** No call of System 2's asked for it, so no result of it
+   may stand there. What it found reaches System 2 as a note in the next request (`[callosum] After your change the
+   harness ran ... again`, `[callosum] Opened for you: ...`), and System 1 sees it in its own state as any other
+   step.
 
 A headless run with nobody there (`-p` without `--say`) does not offer System 1 the `ask`, `speak` or `update`
 moves.
 
-## Speculation
+## The loop is System 1's
 
-A move decision takes ~0.3-0.5 s. While System 1 decides, Callosum already starts System 2's `act` generation; if
-System 1 says `act` (most moments mid-task), the generation is kept and the decision costs no wall time; otherwise
-it is cancelled. Nothing else can change the inbox while the decision is pending (one event at a time), so the
-speculative request is exactly the one `act` would have sent.
+Three things keep the loop from sliding back to System 2.
 
-When nobody is there to ask for more (`-p` without a scripted user) and the work has run 30 s or more, a `done` does
-not cancel it either: System 1 waits for that step. An answer ends the work, as in a plain agent loop. Tool calls go to
-System 1 with one question: is this a new check or new work (other inputs or edge cases, a fuzz run, the whole test
-suite, a part of the request), or a repeat of a check that already ran, a look at what is already shown, or tidying
-up? A new check goes on; a repeat is dropped and the work ends as System 1 decided. A step that writes or edits a file
-is new work without asking (System 1 would see only a path). On Terminal-Bench, Callosum had
-stopped at half to two-thirds of a plain loop's steps (the same build with System 1 off), and that loop's later
-steps were often such checks
-(a fuzz test after its own tests passed won DeepSeek a task). Under 30 s, the wait cost more than it found: it added
-17-34% to the local suites' time, where 92% of requests reach `done` within 30 s, against 3% of Terminal-Bench runs.
+**No move hands it over.** The moves that carry the work on are typed: `edit`, `run`, `answer`, and `check`, which
+is System 1's own. There is no `act` and no `auto`. System 1 is asked the move at threshold 0, so its likeliest
+option stands even when it is unsure: an unsure System 1 still decides. *Stopping* the work takes a sure one: `ask`,
+`speak`, `wait` and `done` need the threshold (0.5), `done` needs `done_sure` besides, and below that the likeliest
+step of work is taken (one more step costs seconds; work cut short costs the task). When System 1 does not answer at
+all, the step is a fixed one: its own `check` if one is due, `run` after a change no command has run since, else
+what System 2 was last asked for, else `edit`.
+
+**System 2 cannot look.** In a plain loop most of the early rounds are greps and file reads the model writes one
+command at a time. Here System 2 has four tools for code: `bash`, `look`, `write`, `edit` (`read` exists only for
+documents: pages and tabs).
+
+- `look` takes what System 2 needs to see, one request a line: a path, a place (`path:120`, `path:80-140`), names
+  (`Cart.total`, `apply_coupon in shop/`), or a few words ("where the retry delay is computed"). System 1 does the
+  finding (`look.py`): a place is opened at the definition it lies in; a name is searched in one ripgrep pass and
+  shown by its definition, with its other places listed; words go through the scout's search and System 1's judgment
+  of the candidates; a long file comes back as its outline; a folder as its listing. It keeps a ledger of what the
+  thread already shows.
+- A `bash` command that only searches or prints files (`grep`, `rg`, `cat`, `sed -n`, `head`, `find`, `ls`, `git
+  grep`, in any pipe of them: `guard.only_looks`) is not run: its result says to call `look`. `pytest | tail` is
+  not such a command, nor is `wc` or anything that writes.
+- A step that only looked changes nothing about what comes next, so System 2 gets the same cue again with what it
+  asked for now in view, and System 1 is not asked (a fact, [a rule](#rules-in-code)). After three such steps in a
+  row it is.
+
+**System 1 takes the steps that need no writing itself** ([next section](#what-system-1-does-itself)): it finds the
+code before System 2 starts, opens what a failure points at, runs the check again after a change, and ends the work.
+A bug fix whose test the request names can be two System 2 rounds, the command and the change:
+
+```
+you › check.py fails, fix it                       (tests/test_loop.py, with a scripted System 2)
+  S1 move  → run
+     #1 bash python3 check.py                      ✗ AssertionError
+  S1 look  → shop/cart.py:17-20 apply_coupon       (what the failure points at, and what that line calls)
+  S1 move  → edit
+     #2 edit shop/cart.py
+  S1 move  → check
+     #3 bash python3 check.py  [System 1's own]    ✓
+  S1 move  → done
+agent (done, System 1) › Done. Changed: `shop/cart.py` (M +1 -1). Checks after the last change: ✓ `python3 check.py`
+```
+
+**The end is System 1's too.** Its `done` ends the work, with its receipt or with System 2's final answer. Headless,
+until System 2 has answered in words, `done` is not offered before a change is written, a command has passed since,
+and the change is checked. Two other
+endings are kept as experiments (`--end`). With `next`, a headless `done` first gives System 2 one `last` cue (the
+work looks done; if something the request needs is not done or not checked, do it now; else write only `done`): an
+answer ends the work, and tool calls go to System 1 with one question, whether this is a new check or new work
+(other inputs or edge cases, a fuzz run, the whole test suite, a part of the request) or a repeat of a check that
+already ran, a look at what is already shown, or tidying up. A new check goes on; a repeat is dropped and the work
+ends as System 1 decided. (On Terminal-Bench, Callosum had stopped at half to two-thirds of a plain loop's steps, and
+that loop's later steps were often such checks: a fuzz test after its own tests passed won DeepSeek a task.) With
+`s2`, System 1 never ends the work: its `done` is recorded and System 2's answer to the `last` cue ends it.
+
+**What it gave up: speculation.** Until 17 Nov 2026 the `act` generation started while System 1 was still deciding
+and was kept when System 1 said `act`, so a move cost no wall time. A request now depends on the move (its cue), so
+System 2 starts after System 1 answers: ~0.4 s a move on the critical path, against the rounds System 2 no longer
+spends looking. Neither side of that is measured yet on a benchmark ([below](#what-a-run-costs)).
 
 ## What System 1 does itself
 
-A System 2 round costs seconds and dollars; a System 1 ask costs ~0.4 s and runs alongside. So where the facts
-suffice, System 1 does the work itself and System 2 is not asked:
+A System 2 round costs seconds and dollars; a System 1 ask costs ~0.4 s. So where a step needs no writing, System 1
+takes it and System 2 is not asked:
 
+- **It finds what System 2 asks to see** (`look.py`, [above](#the-loop-is-system-1s)).
+- **It opens what a failure points at.** When a command of the work fails (by its exit status, or by what it
+  printed: `pytest | tail` exits as `tail` does), System 1 reads the output for places in the project (a traceback's
+  frames, `path:line` of a failing test or a compiler; not the standard library's or an installed package's), and
+  one step further, what the last of those lines calls: a failing assertion sits in the test, the fault in what it
+  called. One or two places that fit the budget are opened as they are; among more, System 1 judges which the fix
+  needs. They go to System 2 with the cue for the fix, so its next round can be the change (`--no-follow` turns it
+  off).
+- **It runs the check again.** After a change, the command that ran before it (the failing test) is the check that
+  counts. System 1 is offered `check`: the same command, run by the harness, with no System 2 round to write it
+  again. A pass can end the work with the receipt; a failure reaches System 2 as a note with the cue for the next
+  change. Once per change, and only for a command that took at most 120 s and writes no file; it is guarded and
+  watched as any call (`--no-recheck`).
+- **It shows the folder** where a request names nothing the search finds ("run the tests and fix what is wrong"):
+  the listing, and the files themselves where they are few and short. A plain loop's first step is `ls` in nearly
+  every recorded run, and System 2 has no `ls`. What System 1 opens is in its own state too, as what System 2 read
+  used to be: with the loop in view it stopped the local `hang` task's stuck test at its second look, 16 s in (kill
+  0.67, then 0.87); without, it waited over four minutes (kill 0.02-0.06; Haiku, one run each, 17 Nov 2026).
 - **It reads the code first** (`scout.py`). A coding agent spends its first rounds finding where the work is:
   50-70% of a SWE-bench run's wall time went to exploring before the first edit. On a new request, Callosum pulls
   the request's terms (identifiers, paths, quoted strings, and its rarer plain words), finds them in one ripgrep pass
   (else `git grep`, else plain `grep`: a task container may have neither ripgrep nor git),
   cuts the best files into definitions with `ast`, ranks them lexically, and has System 1 judge the top 24 (30 lines
-  of each) in one wave of parallel yes/no asks (~1 s). The parts it gives 0.5 or more, at most 7,000 characters
-  (`--scout-budget`; 0 turns the scout off), go into System 2's first message as `read` would show them. On 40
+  of each) in one wave of parallel yes/no asks (~1 s). The parts it gives 0.5 or more, at most 3,000 characters
+  (`--scout-budget`; 0 turns the scout off), go into System 2's first message as `look` would show them. On 40
   SWE-bench Verified tasks (not those of the evaluation) a gold hunk is among them 75% of the time, for 8.8k System 1
   tokens a task; judging 48 parts of 60 lines, as before 15 Nov 2026, showed one 78% of the time for 24.5k tokens.
-  What the scout is worth is measured [below](#what-a-run-costs): fewer steps, no fewer dollars.
+  What the scout was worth while System 2 could also look for itself is measured [below](#what-a-run-costs): fewer
+  steps, no fewer dollars, so it was off by default. Now that it replaces rounds System 2 cannot take, it is on.
 - **It ends a change with a receipt.** The move ask also asks how the work should end. When System 1 says `done`
   and judges that the changed files and the checks run since the last change say it all, it writes the receipt
   from facts (git's view of what this request changed, or outside git the folder's files before and after by size and
   mtime, so a move or a `sed -i` shows too; each check's command and last line; System 2's last note)
   and the work ends with no System 2 round. A question, a review, a failed or missing check gets System 2's own
   answer. And when System 2's latest step says it is about to do more ("now let me run the tests"), a `done` is
-  taken as `act`: finishing would cut it off before its own check. A move that may end the work shows System 1 the
+  not taken and the work goes on with System 1's likeliest step: finishing would cut it off before its own check. A move that may end the work shows System 1 the
   files this request has changed so far, or "none". When there are none, System 1 is also asked whether the user
-  asked for a change the work has not made yet. If so, a `done` is taken as `act`, and the work ends on System 2's
+  asked for a change the work has not made yet. If so, a `done` is not taken either, and the work ends on System 2's
   own answer instead (an edit script that failed, or one not yet written, had ended the work with nothing changed).
   A change made by a command (a script, `sed -i`) restarts the receipt's checks just as an edit does. And an answer
   written to end the work, with tools off, that says the work is not done ("let me fix it before finalizing") does
-  not end it: System 1 is asked, and System 2 gets its tools back, once per step of work. Nor is `done` offered before System 2's first
-  step: an answer from what the scout found costs one round either way, and the speculative `act` round is already
-  running with tools allowed, so System 2 can still look further when the findings fall short. (Offered, System 1
-  took it on ~70% of document questions and every miss in the first document evaluation was one of those.)
+  not end it: System 1 is asked, and System 2 gets its tools back, once per step of work. The same holds for an
+  answer written on the `answer` cue: with no looking of its own, System 2 can only say what it has not been shown
+  ("I can't name that function from what I've been shown; the next step is to read..."), and System 1, asked with
+  the move whether the answer says so, sends it back with a note to call `look` (twice a request at most; Haiku ended
+  a question that way before, 17 Nov 2026). Nor is `done` offered before System 2's first step: an answer from what
+  the scout found costs one round either way, and the `answer` cue leaves the tools on, so System 2 can ask to see
+  more when the findings fall short. (Offered, System 1 took it on ~70% of document questions and every miss in the
+  first document evaluation was one of those.)
 - **It tells the user where the work stands.** "How is it going?" while a command runs: the floor ask also asks
   whether the status of the work answers the message (what runs and its latest output, what changed so far,
   System 2's latest note). If so, System 1 shows that status itself, in ~0.5 s, and System 2 is neither forked nor
   stopped; a real question ("why did you change api.py?") still gets System 2's reply on the side. A watch `update`
   (the user has waited long with no word) is the same status, and so is a `speak` move when System 1 judges the
-  status says what the user should hear: System 2 works on (the speculative step is kept) instead of stopping to
-  write a progress message. And when an `ask` gets a reply that asks nothing ("the request was clear, so I'll just
+  status says what the user should hear: the work goes on with its next step instead of stopping for a progress
+  message. And when an `ask` gets a reply that asks nothing ("the request was clear, so I'll just
   run it now"), System 1 says so and System 2 carries on, instead of the work waiting for an answer no one needs to
   give.
 
@@ -154,7 +242,10 @@ suffice, System 1 does the work itself and System 2 is not asked:
 
 Where the answer is a plain fact, code decides and System 1 is not asked: an ask costs ~0.4 s, a rule nothing, and
 a rule is not wrong at random. System 1 is left the judgment calls. Two rules were already of this kind (a command
-that only reads runs with no guard ask; headless, nothing written yet means the work goes on). Three more come from
+that only reads runs with no guard ask; headless, while System 2 has not answered in words, the work does not end
+before a change is written, a command has passed since, and the change is checked). A step of System 2's that only
+looked gets the same cue again
+([above](#the-loop-is-system-1s)). Three more come from
 two papers on harnesses for small models, Mingbird (arXiv 2610.02001) and "Feedback That Backfires" (arXiv
 2608.23651). Each has a hidden flag that turns it off for ablations (`--no-gate`, `--no-fail-rule`,
 `--no-repeat-block`).
@@ -172,8 +263,9 @@ two papers on harnesses for small models, Mingbird (arXiv 2610.02001) and "Feedb
   every test that passed before, as a module that no longer parses would. It is for a cheaper System 2, and it
   costs a step only when it finds something.
 - **After a failed call, the work goes on.** System 2's latest call ran and failed (a test, a command that exited
-  non-zero): `act`, with no ask. In the everyday-task runs System 1 said `act` at 1,030 of 1,128 such moves, so the
-  rule costs at most a step where System 1 would have ended. A call System 1's guard held does not count: what
+  non-zero), or System 1's own check did: only the steps that carry the work on are offered (`edit`, `run`,
+  `answer`), and System 1 says which. In the everyday-task runs of the earlier loop System 1 carried on at 1,030 of
+  1,128 such moves, so the rule costs at most a step where System 1 would have ended. A call System 1's guard held does not count: what
   comes after a hold (ask the user, or go on another way) is a judgment.
 - **A call that just failed is not made again unchanged.** System 2 makes again a call that failed in its previous
   step (same tool, same arguments), with no change made since, no word from the user ("I started the database")
@@ -223,6 +315,11 @@ cache is rebuilt rarely. What does not shrink: the arguments of System 2's calls
 (a script rewritten ten times is in the thread ten times), so a very long run's prompt still grows, more slowly.
 
 ## What a run costs
+
+> Everything in this section was measured before 17 Nov 2026, on the loop with the `act` move: System 2 chose its
+> own calls and did its own searching and reading, the next step was speculated, and the scout was an extra. The
+> loop described above is not measured on a benchmark yet. The flags `--no-hold` and `--next-step-after` are gone
+> with speculation, and `--scout-budget` now defaults to 3,000.
 
 On twelve SWE-bench Verified tasks (two runs each, 15 Nov 2026), System 2's bill with `main`'s build was $0.0292 a
 run with Sonnet 5.5 and $0.0041 with Haiku 5.5, against $0.0223 and $0.0043 for pi 1.5.2, a plain loop with a short
@@ -417,8 +514,8 @@ Terminal-Bench runs until the 30-minute hard limit).
 
 ## Tools
 
-`bash`, `read`, `write`, `edit` (`tools.py`), and `sql` over a folder's tables (see above) when the session's first
-request is about documents or tables: the list is fixed at that request, so the prompt cache holds. Each call is a `Job`: bash runs in its own process group with stdin
+`bash`, `look`, `write`, `edit` (`tools.py`), and `read` (a document's pages or tabs) and `sql` over a folder's
+tables (see above) when the session's first request is about documents or tables: the list is fixed at that request, so the prompt cache holds. Each call is a `Job`: bash runs in its own process group with stdin
 closed and streams its output (into a pipe Callosum owns, so a call ends when its shell exits even if it left a
 server running in the background holding the pipe); it has no timeout of its own (System 1's watch replaces one; a 30-minute hard limit
 remains). Within a batch, mutating calls run in order and read-only ones in parallel. Results are bounded to the
@@ -438,9 +535,10 @@ coding-agent prompt and a fixed 120 s command timeout. It is gone: pi is the loo
 
 ```
 src/callosum/
-  runtime.py        the event loop: moves, floor, watch, guard, side replies, speculation, receipts and status, the
-                    thread invariants
-  scout.py          System 1 reads the code a request points at
+  runtime.py        the event loop: moves, floor, watch, guard, side replies, System 1's own steps (follow, check,
+                    receipt, status), the thread invariants
+  look.py           System 1 finds and opens what System 2 asks to see, and what a failure points at
+  scout.py          System 1 reads the code a request points at; the search look.py uses for words
   gate.py           the finish gate: the files a request changed must still parse
   workspace/        folders of documents and data: extraction, the index and its job, the document scout, sql
   decisions.py      the four questions and the threshold policy
@@ -448,7 +546,7 @@ src/callosum/
   prompts.py        System 2's system prompt, cues and notes
   system2.py        one streaming generation with a given tool_choice
   system1/          the console client (protocol models copied from intern) with timeout, retry, usage
-  tools.py          bash/read/write/edit as killable, detachable jobs
+  tools.py          bash/look/write/edit as killable, detachable jobs
   forget.py         past a prompt size: old reasoning is not replayed, System 1 judges which old outputs are spent
   llm/              provider layer copied from intern (Anthropic, OpenAI-compatible, OpenAI Responses), prices
   cli.py            headless (`-p`, `--json`, `--say`) and the TUI
