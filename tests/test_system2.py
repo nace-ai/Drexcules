@@ -121,3 +121,26 @@ def test_sessions_share_the_cache_as_far_as_they_are_the_same(tmp_path):
     mark_cache(system, wire)
     marks = sum("cache_control" in b for b in system) + sum("cache_control" in b for m in wire for b in m["content"])
     assert marks == 4 and "cache_control" in system[0] and "cache_control" not in system[-1]
+
+
+def test_the_catalog_keeps_models_that_work_through_tools_and_drops_retired_decision_models():
+    from callosum.llm import catalog
+    from callosum.llm.registry import resolve_endpoint
+
+    router = resolve_endpoint("openrouter/-", {"OPENROUTER_API_KEY": "k"})
+    body = {
+        "data": [
+            {"id": "qwen/qwen3.8-27b", "name": "Qwen3.8 27B", "supported_parameters": ["tools", "tool_choice"]},
+            {"id": "some/chat-only", "name": "some/chat-only", "supported_parameters": ["max_tokens"]},
+            {"id": "openai/text-embedding-3-small", "name": "Embedding"},
+        ]
+    }
+    assert catalog._provider(router, body) == [("openrouter/qwen/qwen3.8-27b", "Qwen3.8 27B")]
+    console = {
+        "models": [
+            {"name": "drex-latest", "description": "Points to drex-max-v1.1", "alias_for": "drex-max-v1.1"},
+            {"name": "drex-v1.0", "description": "Retired on 2026-10-21.", "alias_for": "drex-max-v1.1"},
+        ]
+    }
+    assert catalog._console(console) == [("drex-latest", "= drex-max-v1.1")]
+    assert catalog._decisions({"data": [{"id": "liquid/d1.2", "name": "d1.2"}]}) == [("decisions:liquid/d1.2", "")]

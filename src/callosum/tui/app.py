@@ -13,8 +13,12 @@ Everything on screen is drawn from the runtime's events; the runtime runs in the
 from __future__ import annotations
 
 import argparse
+import asyncio
+import contextlib
+import os
 import re
 import time
+from collections.abc import Awaitable, Callable, Mapping
 
 from textual import on
 from textual.app import App, ComposeResult
@@ -28,8 +32,10 @@ from textual.widgets import Input, Markdown, OptionList, Static
 from textual.widgets.option_list import Option
 
 from callosum.abilities.search.locate.trace import SearchTrace
+from callosum.llm import catalog
+from callosum.llm.catalog import Listed
 from callosum.llm.prices import prices
-from callosum.llm.registry import ConfigError
+from callosum.llm.registry import PROVIDERS, ConfigError, resolve_endpoint
 from callosum.runtime import Runtime
 from callosum.state import clock
 from callosum.system1.client import DEFAULT_MODEL as SYSTEM1_DEFAULT
@@ -412,18 +418,22 @@ def forget_view(e: dict) -> Static:
 # -- the picker ---------------------------------------------------------------------------------------------------
 
 
+Row = tuple[str, str, str, str]  # (group, model, how it reads in its group, note)
+
+
 class Picker(ModalScreen[str | None]):
-    """A model to pick: type to filter, Enter on a row picks it, Enter on a typed name not listed takes it as is."""
+    """A model to pick, grouped by where it is served: type to filter, Enter on a row picks it, Enter on a typed
+    name not listed takes it as is."""
 
     BINDINGS = [Binding("escape", "dismiss(None)", "close")]
 
-    def __init__(self, title: str, choices: list[str], current: str) -> None:
+    def __init__(self, title: str, rows: list[Row], current: str) -> None:
         super().__init__()
-        self.title_text, self.choices, self.current = title, choices, current
+        self.title_text, self.rows, self.current = title, rows, current
 
     def compose(self) -> ComposeResult:
         with Vertical(id="picker") as box:
-            box.border_title = tab(self.title_text, "Enter picks · Esc closes")
+            box.border_title = tab(self.title_text, f"{len(self.rows)} models · ● in use · Enter picks · Esc closes")
             yield Input(placeholder="filter, or type a model", id="picker-filter")
             yield OptionList(id="picker-list")
 
@@ -435,11 +445,21 @@ class Picker(ModalScreen[str | None]):
         listed = self.query_one("#picker-list", OptionList)
         listed.clear_options()
         words = text.lower().split()
-        for choice in self.choices:
-            if all(w in choice.lower() for w in words):
-                note = Content.styled("  in use", S_BRAND_BOLD) if choice == self.current else Content("")
-                listed.add_option(Option(Content.assemble((choice, INK), note), id=choice))
-        listed.highlighted = 0 if listed.option_count else None
+        widths: dict[str, int] = {}
+        for g, _, label, _ in self.rows:  # the notes line up within a group
+            widths[g] = max(widths.get(g, 0), len(label))
+        group, first, current = None, None, None
+        for g, model, label, note in self.rows:
+            if not all(w in f"{g} {model} {note}".lower() for w in words):
+                continue
+            if g != group:
+                group, width = g, min(widths[g], 48)
+                listed.add_option(Option(Content.styled(g, S_HEAD), disabled=True))
+            mark = ("● ", S_BRAND_BOLD) if model == self.current else ("  ", INK)  # the one in use
+            listed.add_option(Option(Content.assemble(mark, (label.ljust(width), INK), ("  " + note, MUTED)), id=model))
+            first = listed.option_count - 1 if first is None else first
+            current = listed.option_count - 1 if model == self.current else current
+        listed.highlighted = first if words or current is None else current
 
     @on(Input.Changed, "#picker-filter")
     def filtered(self, event: Input.Changed) -> None:
@@ -464,6 +484,40 @@ class Picker(ModalScreen[str | None]):
         self.dismiss(event.option.id)
 
 
+def system2_rows(listed: Listed, current: str, env: Mapping[str, str]) -> list[Row]:
+    """System 2's choices by provider, the current model's first and the rest in the registry's order; in each, the
+    models with a known price first (their price the note), then the rest by name."""
+    reachable = set()
+    for name in PROVIDERS:
+        with contextlib.suppress(ConfigError):
+            resolve_endpoint(f"{name}/-", env)
+            reachable.add(name)
+    priced = prices()
+    notes = {ref: "" for ref in priced if ref.partition("/")[0] in reachable} | dict(listed)
+    notes.setdefault(current, "")
+    order = list(dict.fromkeys([current.partition("/")[0], *PROVIDERS]))
+    rows = []
+    for ref, note in notes.items():
+        provider, _, model = ref.partition("/")
+        if p := priced.get(ref):
+            note = (f"{note} · " if note else "") + f"${p.input:g} / ${p.output:g} per M tokens"
+        rank = order.index(provider) if provider in order else len(order)
+        rows.append(((rank, provider, ref not in priced, model.lower()), (provider, ref, model or ref, note)))
+    return [row for _, row in sorted(rows)]
+
+
+def system1_rows(listed: Listed, current: str) -> list[Row]:
+    """System 1's choices: the console's decision models (callosum's own first, and alone when it lists none), then
+    OpenRouter's decisions API."""
+    console = [(m, n) for m, n in listed if not m.startswith(catalog.DECISIONS)] or [(m, "") for m in SYSTEM1_MODELS]
+    decisions = [(m, n) for m, n in listed if m.startswith(catalog.DECISIONS)]
+    if current not in dict(listed):
+        (decisions if current.startswith(catalog.DECISIONS) else console).insert(0, (current, ""))
+    rows = [("Nace console", m, m, n) for m, n in dict(console).items()]
+    rows += [("OpenRouter decisions API", m, m.removeprefix(catalog.DECISIONS), n) for m, n in dict(decisions).items()]
+    return rows
+
+
 # -- the app ------------------------------------------------------------------------------------------------------
 
 
@@ -477,10 +531,17 @@ class CallosumApp(App):
         Binding("ctrl+c", "quit", "quit", priority=True, show=False),
     ]
 
-    def __init__(self, args: argparse.Namespace, runtime: Runtime | None = None) -> None:
+    def __init__(
+        self,
+        args: argparse.Namespace,
+        runtime: Runtime | None = None,
+        lister: Callable[[], Awaitable[tuple[Listed, Listed]]] = catalog.listings,
+    ) -> None:
         super().__init__()
         self.args = args
         self.runtime = runtime
+        self.lister = lister
+        self.listing: asyncio.Task | None = None  # what the providers list, asked for when the app opens
         self.steps: dict[str, StepView] = {}
         self.messages: dict[str, AgentMessage] = {}
         self.tools: dict[str, ToolView] = {}
@@ -516,6 +577,7 @@ class CallosumApp(App):
         else:
             self.runtime._emit = self.runtime_event
         self.runtime.start()
+        self.listing = asyncio.get_running_loop().create_task(self.lister())
         self.set_interval(TICK_S, self.tick)
         self.query_one("#prompt", Input).focus()
         self.notice(WELCOME, MUTED)
@@ -549,14 +611,12 @@ class CallosumApp(App):
                 if arg:
                     self.set_system2(arg)
                 else:
-                    choices = sorted({*prices(), self.rt.s2.ref})
-                    self.push_screen(Picker("System 2", choices, self.rt.s2.ref), self.picked2)
+                    self.run_worker(self.pick("system2"), group="pick", exclusive=True)
             case "/system1":
                 if arg:
                     self.set_system1(arg)
                 else:
-                    choices = list(dict.fromkeys([*SYSTEM1_MODELS, self.rt.s1.name]))
-                    self.push_screen(Picker("System 1", choices, self.rt.s1.name), self.picked1)
+                    self.run_worker(self.pick("system1"), group="pick", exclusive=True)
             case "/thinking":
                 self.set_thinking(arg or None)
             case "/threshold":
@@ -571,6 +631,22 @@ class CallosumApp(App):
                 self.mount_in("#conversation", Static(Content.assemble(*parts).rstrip(), classes="notice"))
             case "/quit":
                 self.exit()
+
+    async def pick(self, role: str) -> None:
+        """The picker on what the providers list (asked for when the app opened; seconds at most, then whatever came
+        in), with the models callosum knows where a listing is missing."""
+        assert self.listing is not None
+        if not self.listing.done():
+            self.notice("Asking the providers for their models…", MUTED)
+        try:
+            system2, system1 = await asyncio.wait_for(asyncio.shield(self.listing), catalog.TIMEOUT_S + 1)
+        except Exception:  # offline, or a listing that broke: the known models still are
+            system2, system1 = [], []
+        if role == "system2":
+            rows = system2_rows(system2, self.rt.s2.ref, os.environ)
+            self.push_screen(Picker("System 2", rows, self.rt.s2.ref), self.picked2)
+        else:
+            self.push_screen(Picker("System 1", system1_rows(system1, self.rt.s1.name), self.rt.s1.name), self.picked1)
 
     def picked2(self, ref: str | None) -> None:
         if ref:
@@ -822,6 +898,8 @@ class CallosumApp(App):
             self.mount_in("#decisions", places(e, "search", f"did not run: {clip(e['error'], 120)}", []))
 
     async def on_unmount(self) -> None:
+        if self.listing is not None:
+            self.listing.cancel()
         if self.runtime:
             self.runtime._emit = None  # what closing reports has no screen left to go to
             await self.runtime.close()
