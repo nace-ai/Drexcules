@@ -39,12 +39,14 @@ class Documents(Ability):
         self.request: str | None = None  # the request the document scout searched for, while it is in progress
         self.shown: set[tuple[str, int]] = set()  # (path, page) System 2 has been shown for it
 
-    def search(self, text: str) -> asyncio.Future | None:
+    def search(self, text: str, named: Path | None = None) -> asyncio.Future | None:
         """Start System 1's search of the indexed documents for a new request; None where there is no index for the
-        folder. It runs beside the code scout: `found` takes what it brings."""
+        folder, or the request names another folder. It runs beside the code scout: `found` takes what it brings."""
         job = self.index_job
         if not self.settings.workspace or job is None or job.root != self.rt.toolbox.folder:
             return None
+        if named is not None and not named.is_relative_to(job.root):
+            return None  # a question about nace/intern/ is not one for the documents of ~/test, indexed for the last
         return asyncio.ensure_future(
             asyncio.wait_for(
                 scout_documents(

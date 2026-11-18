@@ -450,6 +450,21 @@ async def test_an_unsure_system1_still_decides_the_step(make_runtime):
     assert [e["text"] for e in events if e["type"] == "agent"] == ["Done: printed both."]
 
 
+async def test_system1_is_not_offered_ask_before_the_first_step_nor_right_after_an_answer(make_runtime):
+    """Nothing looked at yet, a question is premature; and right after System 2 wrote to the user, a second message to
+    ask again only repeats it (18 Nov 2026: "which folder do you mean?" for a folder that exists)."""
+
+    def rule(name, state):
+        return {"ask": 0.9, "answer": 0.1} if name == "move" else {"compose": 0.9}
+
+    runtime, _, s1, events = make_runtime(rule, lambda m, c: say("It is a shop."))
+    runtime.say("what is this folder about?")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    moves = [options for kind, options in s1.options if kind == "move"]
+    assert len(moves) == 2 and not any("ask" in options for options in moves)
+    assert [e["text"] for e in events if e["type"] == "agent"] == ["It is a shop."]
+
+
 async def test_with_nobody_there_system1_is_not_offered_ask_or_speak(make_runtime):
     """A headless run nobody watches: an update or a question would cost a generation and reach no one."""
     replies = iter([bash("echo one > one.txt"), bash("echo two"), say("Done.")])

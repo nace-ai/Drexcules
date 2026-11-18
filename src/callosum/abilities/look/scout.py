@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import contextlib
 import math
 import re
 import shutil
@@ -241,7 +242,12 @@ async def _run(*argv: str, cwd: Path) -> str:
         # a task container with neither ripgrep nor git: no output, as from an empty search, so plain grep takes over
         # (Terminal-Bench, 14 Nov 2026: the scout died on the missing git in every run in the task container)
         return ""
-    out, _ = await proc.communicate()
+    try:
+        out, _ = await proc.communicate()
+    except asyncio.CancelledError:  # the scout's time ran out: the search must not go on alone (it ran for minutes)
+        with contextlib.suppress(ProcessLookupError):
+            proc.kill()
+        raise
     return out.decode(errors="replace")
 
 

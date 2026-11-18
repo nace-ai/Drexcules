@@ -155,7 +155,7 @@ def elsewhere(root: Path, raw: str) -> Path | None:
     or an absolute one written without its first slash (`Users/work/reports`). System 2 has no `ls` and no `cat`, so
     what `look` cannot open, nothing can; a plain loop's `cat` read any path too."""
     raw = raw.strip().strip("'\"`(),;")
-    if not raw or raw in (".", ".."):
+    if not raw or raw in (".", "..", "/"):  # "/": a word of a line ("append / storage"), not the whole disk to search
         return None
     p = Path(raw).expanduser()
     try:
@@ -433,10 +433,10 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
         # in the folder the line names, when that lies outside the project: the search is of one tree
         where = next((f for f in folders if f.startswith("/")), None)
         # The project is walked as a tree (`abilities/search`): words that name nothing the code names still find
-        # their place. A folder or file of the project named in the line is the walk's scope.
-        # shortcut: a folder outside the project is searched by keywords, so no index is written into it
-        scope = next((x for x in [*folders, *files] if x != "."), None)
-        if find is not None and where is None and (walked := await find(line, scope, budget)) is not None:
+        # their place. A folder or file of the project named in the line is the walk's scope; one outside it is walked
+        # in the git repository that holds it, and searched by keywords where none does (no index is written there).
+        scope = where or next((x for x in [*folders, *files] if x != "."), None)
+        if find is not None and (walked := await find(line, scope, budget)) is not None:
             out.parts += walked.parts
             out.also += walked.also
             out.notes += walked.notes

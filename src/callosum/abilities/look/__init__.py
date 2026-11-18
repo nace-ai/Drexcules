@@ -28,6 +28,7 @@ from callosum.decisions import Decision
 from callosum.llm.messages import AssistantMessage, ToolResultMessage
 from callosum.state import BRIEF
 from callosum.tools import summary
+from callosum.workspace.job import too_broad
 
 if TYPE_CHECKING:
     from callosum.runtime import Runtime
@@ -87,24 +88,24 @@ class Look(Ability):
         first (scout.py), and so it does in a folder the request names outside the project (`named`), which is
         not indexed and which System 2 cannot list or search itself."""
         self.emit({"type": "scout_start"})
-        documents = self.rt.documents.search(text)  # beside the first read
+        documents = self.rt.documents.search(text, named)  # beside the first read
         s = self.settings
-        found, where = None, self.cwd
-        if s.scout_budget > 0 and not self.rt.search.available:
-            found = await self._scout(self.cwd, text)
-        if s.scout_budget > 0 and named is not None and (found is None or not found.chunks):
-            where = named
+        where = named or self.cwd
+        found = None
+        # Where a walk can run, finding the code is System 1's move. A home folder is never read whole: ripgrep took
+        # minutes there, and was left running after the scout's time ran out (18 Nov 2026).
+        if s.scout_budget > 0 and not self.rt.search.walks(where) and not too_broad(where):
             asked = text
-            for form in (f"{named}/", str(named), f"{named}/".lstrip("/"), str(named).lstrip("/")):
+            for form in (f"{named}/", str(named), f"{named}/".lstrip("/"), str(named).lstrip("/")) if named else ():
                 asked = asked.replace(form, " ")  # the folder's own name is no word to search it for
-            if (there := await self._scout(named, asked)) is not None:
-                found = there
+            found = await self._scout(where, asked)
+            if found is not None and named is not None:
                 for c in [*found.chunks, *found.also]:
                     c.path = f"{named}/{c.path}"
         await self.rt.documents.found(text, documents)
         if s.scout_budget <= 0:
             return
-        if found is None and where == self.cwd:
+        if found is None:
             await self._named(text)
         digest = found.digest() if found is not None else ""
         if digest and found is not None:

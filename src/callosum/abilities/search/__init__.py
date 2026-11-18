@@ -51,7 +51,7 @@ from callosum.abilities.search.locate.trace import SearchTrace
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall
 from callosum.tools import Job
-from callosum.workspace.job import too_broad
+from callosum.workspace.job import named_folders, too_broad
 
 if TYPE_CHECKING:
     from callosum.abilities.search.locate.index import Index
@@ -103,6 +103,21 @@ def in_git_work_tree(path: Path) -> bool:
     return done.returncode == 0 and done.stdout.strip() == b"true"
 
 
+def git_top(path: Path) -> Path | None:
+    """The top of the git work tree that holds ``path`` (a folder or a file), or None."""
+    try:
+        done = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=path if path.is_dir() else path.parent,
+            capture_output=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    top = done.stdout.decode(errors="replace").strip()
+    return Path(top).resolve() if done.returncode == 0 and top else None
+
+
 def repositories(path: Path) -> list[str]:
     """The folders right under ``path`` that are git repositories, by name."""
     try:
@@ -111,11 +126,14 @@ def repositories(path: Path) -> list[str]:
         return []
 
 
-def opened(root: Path, index: Index, result: SearchResult, budget: int, asks: int = 0) -> engine.Looked:
+def opened(
+    root: Path, index: Index, result: SearchResult, budget: int, asks: int = 0, prefix: str = ""
+) -> engine.Looked:
     """A walk's result as what System 2 is shown. The places the result's survivor rule keeps (intern's tool shows
     the same ones), in rank order: each opened as its lines are now while the budget lasts, the rest named. A place
     inside one already opened, or holding it (a method and its class), is not opened twice. Where the first place
-    alone is past the budget (a long class), its first lines are shown."""
+    alone is past the budget (a long class), its first lines are shown. `prefix`: where the walk's tree lies from
+    the working directory ("" when it is the working directory), put before each path."""
     kept = survivors([(str(n), p.score) for n, p in enumerate(result.places) if p.score > 0], GAP, PLACES_SHOWN)
     out, used = engine.Looked(), 0
     for place in [result.places[int(n)] for n, _ in kept]:
@@ -125,6 +143,7 @@ def opened(root: Path, index: Index, result: SearchResult, budget: int, asks: in
             part = engine.place(root, place.path, place.start, place.end)
         if part is None:
             continue
+        part.path = prefix + part.path
         if place.key is not None:
             part.name = place.title
         part.p = place.score
@@ -156,6 +175,10 @@ class Search(Ability):
         self.store = Store(default_processors, "code-search", "", names.PROJECT_DIR)
         self.store.emit = rt.emit
         self.why = "the session has not opened yet"  # why no walk can run here; "" when one can
+        self.home = self.why  # why none can in the working directory itself
+        # Where walks run: the working directory, or the git repository a request names where none can run in it
+        # (a home folder, a folder of repositories); `scope` is the folder the request names in that repository.
+        self.root, self.scope = rt.cwd.resolve(), None
         self.building: asyncio.Task | None = None  # the index's first build, in a git work tree
         self.searched = False  # System 1 has searched for the request in progress
         self.own: set[str] = set()  # the ids of System 1's own search calls
@@ -171,15 +194,69 @@ class Search(Ability):
         """When the session opens: whether this is a folder a walk can search, and in a git work tree the index is
         built now, in the background (seconds for a project; a model is never called)."""
         if not self.settings.search:
-            self.why = "code search is turned off"
+            self.why = self.home = "code search is turned off"
             return
-        self.why, git = await asyncio.to_thread(self._fit)
+        self.why, git = await asyncio.to_thread(self._fit, self.root)
+        self.home = self.why
         if not self.why and git:
-            self.building = self.rt.spawn(self._build())
+            self.building = self.rt.spawn(self._build(self.root))
 
-    def _fit(self) -> tuple[str, bool]:
-        """Why the working directory is not one to index ("" when it is), and whether it is in a git work tree."""
+    async def aim(self, text: str) -> None:
+        """Before a request, or the user's answer to a question: where its walks run, where none can run in the working
+        directory (a home folder, a folder of repositories). A folder it names in a git repository: that repository
+        (its index built now, in the background), the folder the scope. A folder it names elsewhere: none. Naming
+        none, the repository an earlier request named stays, since a follow-up seldom names it again. (18 Nov 2026:
+        asked from the home folder how code in nace/intern/ works, System 1 had no search to choose, and the keyword
+        search read the whole home folder.) Where walks run in the working directory they stay there: a look that
+        names another repository walks that one."""
+        if not self.settings.search or not self.home:
+            return
         cwd = self.cwd.resolve()
+        folders = [f for f in await asyncio.to_thread(named_folders, text, cwd) if f != cwd]
+        for folder in folders:
+            if (target := await asyncio.to_thread(self._target, folder)) is not None:
+                self.root, self.scope = target
+                self.why = ""
+                self.building = self.rt.spawn(self._build(self.root))
+                return
+        if folders:
+            self.root, self.scope, self.why = cwd, None, self.home
+
+    def _target(self, path: Path) -> tuple[Path, str | None] | None:
+        """The git repository a walk for `path` (a folder or a file) runs in, and the scope there; None where there
+        is none a walk can search."""
+        if (top := git_top(path)) is None or self._fit(top)[0]:
+            return None
+        rel = path.relative_to(top).as_posix() if path.is_relative_to(top) else "."
+        return top, (None if rel == "." else rel)
+
+    async def _where(self, scope: str | None) -> tuple[Path, str | None] | None:
+        """The tree a walk runs in and its scope there. `scope`, from the working directory or absolute: the folder or
+        file a look names, in the tree walks run in now, or in the git repository that holds it."""
+        if scope:
+            full = (self.cwd / scope).resolve()
+            if not self.why and full.is_relative_to(self.root):
+                rel = full.relative_to(self.root).as_posix()
+                return self.root, (None if rel == "." else rel)
+            if self.settings.search and full.exists():
+                return await asyncio.to_thread(self._target, full)
+            return None
+        return None if self.why else (self.root, self.scope)
+
+    def walks(self, folder: Path) -> bool:
+        """A walk can be tried now in the tree that holds `folder`."""
+        return self.available and folder.resolve().is_relative_to(self.root)
+
+    def prefix(self, root: Path) -> str:
+        """What goes before a path of the tree at `root` for it to name the file from the working directory."""
+        cwd = self.cwd.resolve()
+        if root == cwd:
+            return ""
+        return f"{root.relative_to(cwd).as_posix()}/" if root.is_relative_to(cwd) else f"{root}/"
+
+    def _fit(self, path: Path) -> tuple[str, bool]:
+        """Why `path` is not a folder to index ("" when it is), and whether it is in a git work tree."""
+        cwd = path.resolve()
         if too_broad(cwd):
             return "the working directory is a home folder, or holds one: not indexed as a whole", False
         if mostly_documents(cwd):
@@ -195,12 +272,16 @@ class Search(Ability):
             return f"the working directory is not a git repository; it holds {shown}", False
         return "", False
 
-    async def _build(self) -> None:
+    async def _build(self, root: Path) -> None:
         try:
-            await self.store.ready(self.cwd)
+            await self.store.ready(self.cwd, root)
         except Exception as e:  # too many files, a folder that cannot be read: no walk here, and the session goes on
-            self.why = f"the code index could not be built ({type(e).__name__}: {e})"[:300]
-            self.emit({"type": "indexing", "name": self.store.name, "root": str(self.cwd), "error": self.why})
+            why = f"the code index could not be built ({type(e).__name__}: {e})"[:300]
+            if root == self.root:
+                self.why = why
+            if root == self.cwd.resolve():
+                self.home = why
+            self.emit({"type": "indexing", "name": self.store.name, "root": str(root), "error": why})
 
     @property
     def ready(self) -> bool:
@@ -228,17 +309,22 @@ class Search(Ability):
     async def find(self, question: str, scope: str | None = None, budget: int | None = None) -> engine.Looked | None:
         """What a walk finds for `question`, opened (`opened`). None when no walk can run here, or this one did not
         finish: the caller searches by keywords instead."""
-        if not self.available or not question.strip():
+        if time.monotonic() < self.resting or not question.strip():
             return None
+        if (where := await self._where(scope)) is None:
+            return None
+        root, scope = where
         usage, started = self.s1.usage, time.monotonic()
         asks, cost = usage.asks, usage.cost_usd
         event = {"type": "search", "question": question[:300], "scope": scope}
+        if root != self.cwd.resolve():
+            event["root"] = str(root)
 
         async def walk() -> tuple[Index, SearchResult]:
-            index = await self.store.ready(self.cwd)  # refreshed first, when files changed
+            index = await self.store.ready(self.cwd, root)  # refreshed first, when files changed
             self.client = self.client or DecisionClient(self.s1.backend, usage=usage)
             return index, await search(
-                index, self.cwd, question, self.client, CODE, scope=scope, trace=self.traced, lexical=True
+                index, root, question, self.client, CODE, scope=scope, trace=self.traced, lexical=True
             )
 
         try:
@@ -249,7 +335,7 @@ class Search(Ability):
             self.emit({**event, "seconds": seconds, "error": f"{type(e).__name__}: {e}"[:300]})
             return None
         out = await asyncio.to_thread(
-            opened, self.cwd, index, result, budget or self.settings.look_budget, usage.asks - asks
+            opened, root, index, result, budget or self.settings.look_budget, usage.asks - asks, self.prefix(root)
         )
         out.judged, out.seconds = usage.asks - asks, time.monotonic() - started
         self.emit(

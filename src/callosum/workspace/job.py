@@ -13,7 +13,10 @@ from collections import deque
 from pathlib import Path
 
 _QUOTED = re.compile(r"""["'`]([^"'`\n]{1,300})["'`]""")
-_PATHLIKE = re.compile(r"(?<![\w@])(?:~|\.{1,2})?/?[\w.\-~]+(?:/[\w.\-]+)+/?|~/?[\w.\-]*")
+# a path with a slash in it, `~/...`, or one name with its slash after it (`intern/`)
+_PATHLIKE = re.compile(
+    r"(?<![\w@])(?:~|\.{1,2})?/?[\w.\-~]+(?:/[\w.\-]+)+/?|~/?[\w.\-]*|(?<![\w@/.\-])[\w.\-]+/(?![\w.\-/])"
+)
 
 
 def too_broad(folder: Path) -> bool:
@@ -27,6 +30,15 @@ def folder_for(text: str, cwd: Path) -> Path | None:
     """The folder a request is about: one it names that exists (outside the working directory, or when that is too
     broad), else the working directory; None when that is too broad too."""
     cwd = cwd.resolve()
+    for p in named_folders(text, cwd):
+        if not p.is_relative_to(cwd) or too_broad(cwd):
+            return p
+    return None if too_broad(cwd) else cwd
+
+
+def named_folders(text: str, cwd: Path) -> list[Path]:
+    """The folders a request names that exist and are not too broad, in order, resolved."""
+    cwd = cwd.resolve()
     named: list[Path] = []
     for raw in [m[1] for m in _QUOTED.finditer(text)] + [m[0] for m in _PATHLIKE.finditer(text)]:
         p = Path(raw.strip().rstrip(".,;:!?)")).expanduser()
@@ -36,10 +48,7 @@ def folder_for(text: str, cwd: Path) -> Path | None:
         with contextlib.suppress(OSError):
             if p.is_dir() and not too_broad(p):
                 named.append(p.resolve())
-    for p in named:
-        if not p.is_relative_to(cwd) or too_broad(cwd):
-            return p
-    return None if too_broad(cwd) else cwd
+    return named
 
 
 class IndexJob:
