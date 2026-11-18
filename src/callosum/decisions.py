@@ -1,8 +1,12 @@
 """The decisions System 1 makes, Jev-style: each is a typed choice asked at one kind of moment, and a policy turns
-its probabilities into an action. When System 1 is not sure enough (or does not answer), the decision falls back to
-what a plain agent loop would do: System 2 carries on, a command runs, and System 2's answer ends the work.
+its probabilities into an action.
 
-    move    the work channel is free        act / speak / ask / wait / done
+The move is the loop. Each of its options is a step System 1 takes itself (check, wait, done with its receipt) or one
+thing it has System 2 write (a change, a command, words): there is no option that hands the loop to System 2, and
+an unsure System 1's likeliest option stands. When System 1 does not answer, the decision falls back to a fixed
+step of the same kinds.
+
+    move    the work channel is free        edit / run / answer / check / speak / ask / wait / done
     floor   the user writes while it works  steer / fold / reply / stop
     watch   a command runs long             wait / background / kill / update
     guard   before a call that can do harm  routine / risky
@@ -17,20 +21,30 @@ from dataclasses import dataclass, field
 from callosum.system1.protocol import ChoiceAnswer, ChoiceQuestion
 
 MOVES = {
-    "act": "work on with tools: the request is not met yet, or the latest change has not been checked (run, "
-    "tested or read back), and there is a next step to take",
+    "edit": "have the agent write a change now (edit or create files): the request needs a change that is not "
+    "made yet, or the latest check failed and the fix is next, and the code it concerns has been shown",
+    "run": "have the agent write a command now: something must be run to go on (reproduce the problem, run or "
+    "build the code, start a server, a check of the latest change that has not run before), or running something "
+    "is what the user asked for",
+    "answer": "have the agent write its answer now: the user asked a question or wants findings, an explanation, "
+    "a review or a plan in words, not a change, and no step so far has given it",
+    "check": "System 1 runs again, unchanged, the command named in NOW that the agent ran before its latest "
+    "change: it is a test, a build or a run of the changed code, so its result now shows whether the change works",
     "speak": "tell the user where things stand, then keep working: they have heard nothing for many steps or "
     "minutes, or the work reached a milestone or a finding they should hear before it goes on",
     "ask": "stop and ask the user: going on needs a decision, a permission or facts only the user has, or the "
     "request is ambiguous in a way that changes the work",
     "wait": "do nothing until a background job ends: the next step needs its result",
-    "done": "give the final answer: the request is met and checked, or it cannot be met and the agent knows why; "
+    "done": "end the work: the request is met and checked, or it cannot be met and the agent knows why; "
     "more steps would only re-check what is already shown",
 }
 MOVE_INSTRUCTIONS = (
     "The state is an agent's session (its work: code, documents or data): the user's requests, the work so far (oldest first), and NOW, the "
-    "moment of this decision. The agent's work channel is free. What should its next step be?"
+    "moment of this decision. The agent's work channel is free. The agent never searches or reads files itself: "
+    "the code it needs is found and opened for it, and it can ask to see more within any step. What should happen "
+    "next?"
 )
+WORK = ("edit", "run", "answer")  # what System 2 is asked to write as a step of the work
 
 FLOOR = {
     "steer": "the message changes what the agent is doing (a correction, a new direction or priority, 'no, not "

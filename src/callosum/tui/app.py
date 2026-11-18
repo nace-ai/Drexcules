@@ -34,12 +34,13 @@ OPTION_COLORS = {
     "compose": "#60a5fa",
     "as_expected": "#34d399",
     "answer": "#a78bfa",
-    "act": "#60a5fa",
+    "edit": "#60a5fa",
+    "check": "#22d3ee",
+    "last": "#9ca3af",
     "speak": "#34d399",
     "ask": "#fbbf24",
     "wait": "#64748b",
     "done": "#a78bfa",
-    "auto": "#9ca3af",
     "steer": "#fb923c",
     "fold": "#64748b",
     "reply": "#34d399",
@@ -56,8 +57,9 @@ KIND_LABEL = {
     "receipt": "done (System 1's receipt)",
     "status": "status (System 1)",
     "answer": "answer",
-    "act": "act",
-    "auto": "your call",
+    "edit": "edit",
+    "run": "run",
+    "last": "anything left?",
     "speak": "speak",
     "ask": "ask",
     "done": "done",
@@ -65,6 +67,7 @@ KIND_LABEL = {
     "update": "update",
     "error": "error",
 }
+WORK_KINDS = ("edit", "run", "answer", "last")  # what System 2 writes with its tools on: shown as a step of the work
 BAR = 28
 THRESHOLDS = [0.5, 0.7, 0.9]
 
@@ -242,6 +245,24 @@ class ScoutView(Static):
         self.update(t)
 
 
+class LookView(Static):
+    """System 1 looked: for System 2 (its look call), or on its own at what a failure points at."""
+
+    def __init__(self, e: dict, at: float) -> None:
+        super().__init__(classes="decision")
+        t = Text()
+        t.append(f"{clock(at)} ", style=MUTED)
+        t.append("look  ", style=f"bold {S1_COLOR}")
+        who = "for System 2: " if e["by"] == "s2" else "its own: "
+        t.append(who + (e.get("error") or e.get("what", ""))[:80], style="#9ca3af")
+        for c in e["shown"]:
+            t.append(f"\n      {c['path']}:{c['start']}-{c['end']} ", style="#9ca3af")
+            t.append(c["name"][:60], style=MUTED)
+        if not e["shown"] and not e.get("error"):
+            t.append("\n      nothing found", style=MUTED)
+        self.update(t)
+
+
 class ForgetView(Static):
     """Past a prompt size, System 2's old reasoning and the outputs System 1 judged spent left its context."""
 
@@ -296,7 +317,6 @@ class CallosumApp(App):
         self.steps: dict[str, StepView] = {}
         self.bubbles: dict[str, Bubble] = {}
         self.tools: dict[str, ToolView] = {}
-        self.early: dict[str, str] = {}  # text of a speculative generation, before System 1 kept it
         self.phase = "idle"
         self.started = time.monotonic()
         self.stats: dict = {}
@@ -422,6 +442,8 @@ class CallosumApp(App):
             self.mount_in("#decisions", DecisionView(e, self.at()))
         elif t == "scout":
             self.mount_in("#decisions", ScoutView(e, self.at()))
+        elif t == "look":
+            self.mount_in("#decisions", LookView(e, self.at()))
         elif t == "doc_scout":
             self.mount_in("#decisions", DocScoutView(e, self.at()))
         elif t == "forget":
@@ -430,9 +452,8 @@ class CallosumApp(App):
             what = f"indexing the documents in {e['folder']}" if t == "index_start" else e["line"] or "index stopped"
             self.notify(what if not e.get("killed") else f"index stopped: {e['killed']}", timeout=4)
         elif t == "s2_start":
-            if e["kind"] in ("act", "auto"):
+            if e["kind"] in WORK_KINDS:
                 view = StepView(e["kind"], self.at())
-                view.body = self.early.pop(e["id"], "")
                 self.steps[e["id"]] = view
                 self.mount_in("#work", view)
             else:
@@ -446,8 +467,6 @@ class CallosumApp(App):
             elif (bubble := self.bubbles.get(e["id"])) is not None:
                 bubble.add(e["text"])
                 self.scroll("#conversation")
-            else:
-                self.early[e["id"]] = self.early.get(e["id"], "") + e["text"]
         elif t == "s2_reasoning":
             if (view := self.steps.get(e["id"])) is not None and not view.thinking:
                 view.thinking = True
@@ -474,7 +493,7 @@ class CallosumApp(App):
                 self.mount_in("#conversation", Bubble("agent", "receipt", e["text"]))
             elif e.get("status"):  # System 1 told the user where the work stands: no System 2 stream either
                 self.mount_in("#conversation", Bubble("agent", "status", e["text"]))
-            elif e["kind"] in ("act", "auto", "error"):  # a work step that only wrote: its answer to the user
+            elif e["kind"] in (*WORK_KINDS, "error"):  # a work step that only wrote: its answer to the user
                 kind = "error" if e["kind"] == "error" else "answer"
                 self.mount_in("#conversation", Bubble("agent", kind, e["text"]))
         elif t == "tool_start":

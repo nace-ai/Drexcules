@@ -1,5 +1,5 @@
-"""System 2's cost counts what the provider bills, including generations Callosum cancels (dropped speculations,
-steps stopped by the user): their input is billed even though no reply comes back."""
+"""System 2's cost counts what the provider bills, including generations Callosum cancels (steps stopped by the
+user): their input is billed even though no reply comes back."""
 
 import asyncio
 

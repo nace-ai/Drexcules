@@ -1,4 +1,5 @@
-"""What System 2 is told: the system prompt, and the cue System 1's move puts at the end of a request."""
+"""What System 2 is told: the system prompt, and the cue System 1's move puts at the end of a request. Every request
+ends on a cue: System 2 is never asked to "carry on", only for the one thing System 1 decided comes next."""
 
 from __future__ import annotations
 
@@ -9,8 +10,9 @@ from pathlib import Path
 # The rules are the same in every session and stand first, before anything of the session (the folder, the date): a
 # provider that caches prompt prefixes then reads them from its cache in every session after the first, instead of
 # billing them as new each time (Anthropic: 0.1 against 2.5 dollars a million tokens on Sonnet).
-# They start from Intern's (nace/intern, BASE_PROMPT): act through tools, read before editing, keep output small, keep
-# stated formats. The rest are Callosum's. Ending on the word done leaves the ending to the harness's receipt, with no
+# They start from Intern's (nace/intern, BASE_PROMPT): act through tools, keep output small, keep stated formats. The
+# rest are Callosum's. The first two are the loop's: System 2 does not look (System 1 does, look.py) and each step
+# asks it for one thing. Ending on the word done leaves the ending to the harness's receipt, with no
 # summary written to be replaced. Without the line on mid-work messages, Haiku ignored a change of course and an extra
 # requirement in 5 of 6 runs (14 Nov 2026). The foreground keeps commands where the watch sees them: a `timeout` of
 # System 2's own can kill a long test the watch would let run, and `&` with a sleep-and-poll loop costs steps. None
@@ -18,10 +20,14 @@ from pathlib import Path
 SYSTEM = """\
 You are an agent running inside Callosum, an agent harness. Help users inspect files, run commands, and make changes.
 
-When the request needs tools:
-- Act through tools; do not describe what you would do.
-- Read a file before you edit it. Change files with edit; use write only for new files or full rewrites.
-- Keep tool output small: locate what you need before you read it, and read long files in pages.
+- You do not search or read files yourself: the code and text you need are found and opened for you, and reach you \
+in look results and in notes starting with [callosum], as the files are now. To see more, call look and say what you \
+need (a path, a place such as path:line, names, or a few words); ask for everything you need in one call.
+- Each step asks you for one thing, in a line starting with [callosum · ...]: a change (edit; write only for new \
+files or full rewrites), a command (bash), or words to the user. Give that, through the tool, not a description of \
+it. If you cannot yet, call look for what is missing, or say in a line what blocks you.
+- Edit only code you have been shown, and copy the text you replace exactly.
+- Keep command output small: cut a long output down to what matters (tail, grep).
 - Formats stated in the task or docs (names, keys, nesting, order) are a contract: match them exactly.
 - Run commands in the foreground, servers and long builds too, with no `&`, `nohup`, `sleep` or timeouts: the \
 harness moves a server to the background once it is up and stops a command that hangs.
@@ -29,13 +35,21 @@ harness moves a server to the background once it is up and stops a command that 
 end of a tool result.
 - When nothing is left to do, write only the word done: the harness tells the user what changed and which checks \
 passed. When the user asked a question, not for a change, answer it instead. If you cannot finish, say what blocks you.
-- Work like a careful senior engineer: look before you change, make the smallest change that solves the task, and \
-check it (run it, test it) before you call it done.
+- Work like a careful senior engineer: make the smallest change that solves the task, and check it (run it, test \
+it) before you call it done.
 """
 ENV = "Working directory: {cwd}. OS: {os}. Today: {date}.\n{instructions}"
 
-# System 1's cue for words to the user closes the request (with tool_choice none). It says what it asks for itself.
+# System 1's cue closes every request and says what it asks for. A cue for a step of the work (a change, a command,
+# an answer) leaves the tools on, so System 2 can ask to see more first; a cue for words alone turns them off.
 CUES = {
+    "edit": "[callosum · edit] Make the change now.",
+    "run": "[callosum · run] Run the command the work needs next.",
+    "answer": "[callosum · answer] Answer the user now, in words. If what you have been shown does not hold the "
+    "answer, call look for it first.",
+    "last": "[callosum · last] The work looks done. If something the request needs is still not done or not checked "
+    "(a case it names, the whole test suite, the program run end to end), do it now. If nothing is left, write only "
+    "the word done.",
     "speak": "[callosum · speak] Tell the user where the work stands in two or three sentences, with no tool calls; "
     "the work goes on after.",
     "ask": "[callosum · ask] Ask the user the one question you need answered to go on, with the options if there are "
@@ -44,8 +58,10 @@ CUES = {
     "anything left open. Brief.",
 }
 TOOL_CHOICE = {
-    "act": "auto",
-    "auto": "auto",
+    "edit": "auto",
+    "run": "auto",
+    "answer": "auto",
+    "last": "auto",
     "speak": "none",
     "ask": "none",
     "done": "none",
@@ -68,12 +84,30 @@ STATUS_NOTE = (
 FOLD_NOTE = '[callosum] The user wrote while you were working: "{text}"'
 STEER_NOTE = '[callosum] The user interrupted your step to say: "{text}"'
 STOP_NOTE = '[callosum] The user stopped you: "{text}"'
-CARRY_ON = "[callosum] Carry on with the work."
 DOUBTED = (
     "[callosum] System 1 read your change against the request and doubts that it resolves it fully (P={p:.2f}). Look "
     "again at what the request describes and shows: cover what the change misses, or go on if it is right."
 )
-UNCHECKED = "[callosum] This change has not been checked yet: run its check next, with anything else still to do."
+# The run cue after a change no command has run since
+UNCHECKED = "[callosum · run] Your change has not been checked yet: run its check now."
+LOOK_HELD = (
+    "[callosum] Not run: this command only searches or reads files, and looking is not a step of yours. Call look "
+    "with what you need to see (a path, a place such as path:line, names, or a few words): it is found and opened "
+    "for you."
+)
+CHECKED_NOTE = "[callosum] After your change the harness ran `{command}` again ({how} after {elapsed}):\n{content}"
+FOLDER_NOTE = (
+    "[callosum] Opened for you: the working directory, as it is now.\n\n{folder}\n\n"
+    "Call look for what you need to see of it."
+)
+OPENED_NOTE = (
+    "[callosum] Opened for you: the code the failure above points at, as the files are now.\n\n{code}\n\n"
+    "Call look only for what this does not show."
+)
+SHORT = (
+    "[callosum] Your answer says you have not seen or done what the request needs, so it did not end the work. Call "
+    "look for what is missing (the names or words to search for, not only paths you know), or take the step it needs."
+)
 REOPEN = (
     "[callosum] Your answer says the work is not done yet, so it goes on: your tools are back. Finish it, then answer."
 )

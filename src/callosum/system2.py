@@ -96,7 +96,7 @@ class System2:
                     billed = item.usage
                 elif isinstance(item, Completed):
                     message = item.message
-        except asyncio.CancelledError:  # a dropped speculation or a stopped step: its input is billed all the same
+        except asyncio.CancelledError:  # a stopped step: its input is billed all the same
             self.usage = self.usage + billed
             self.cancelled = self.cancelled + billed
             raise

@@ -4,7 +4,7 @@ Each request marks up to four cache breakpoints: the system prompt (which, in An
 the tool definitions), the end of the previous request, the end of this one, and, when this request's last turn
 ends with a short note after its tool results (Callosum's cue), the end of those results. A turn then reads
 everything the previous turn sent from the cache and pays full price only for what is new; and requests that
-differ only in that last note (a speculative generation and the one that replaces it) share the cache.
+differ only in that last note share the cache.
 
 Signed thinking replays to the model that wrote it. A thinking block is bound to the conversation before
 it; when the harness changes that history (compaction, shortened tool output), the request asks the API

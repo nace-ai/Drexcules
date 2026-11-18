@@ -1,5 +1,8 @@
 """System 2's tools, run as jobs: every call starts at once, streams its output, and can be killed or detached
-(left running in the background) by System 1 while it runs. No call has a fixed timeout: System 1 watches it."""
+(left running in the background) by System 1 while it runs. No call has a fixed timeout: System 1 watches it.
+
+System 2 has no tool that searches or reads the project's files: it says what it needs to see (`look`) and System 1
+finds and opens it (look.py). What is left to System 2 is what needs writing: a change, a command, words."""
 
 from __future__ import annotations
 
@@ -12,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -23,15 +26,15 @@ from callosum.workspace.tools import SQL_ROWS, SqlSession, is_document, read_doc
 
 HEAD_CHARS = 8_000
 TAIL_CHARS = 12_000
-READ_LINES = 2_000
 HARD_LIMIT_S = 30 * 60  # shortcut: a job nobody kills still ends here; make it a setting if anyone needs longer
 
 SPECS = [
     ToolSpec(
         name="bash",
         description="Run a shell command in the working directory (bash -c); returns stdout and stderr together. "
-        "stdin is closed, so never run anything that waits for input. For looking, running and testing: a file is "
-        "changed with edit (write for a new one), not with sed or a script.",
+        "stdin is closed, so never run anything that waits for input. For running, building and testing. Not for "
+        "searching or reading files: a command that only does that (grep, cat, sed -n, ls, find) is not run; call "
+        "look. A file is changed with edit (write for a new one), not with sed or a script.",
         parameters={
             "type": "object",
             "properties": {"command": {"type": "string", "description": "The command line."}},
@@ -40,15 +43,13 @@ SPECS = [
     ),
     ToolSpec(
         name="read",
-        description="Read a text file, with line numbers; use offset and limit for long files. A PDF, Word "
-        "document, workbook or Parquet file is shown as text, page by page (a workbook's tabs, a Word document in "
-        "parts): use pages, or tab for a workbook.",
+        description="Read a document: a PDF, Word document, workbook or Parquet file is shown as text, page by "
+        "page (a workbook's tabs, a Word document in parts): use pages, or tab for a workbook. Not for code or "
+        "text files: call look for those.",
         parameters={
             "type": "object",
             "properties": {
                 "path": {"type": "string"},
-                "offset": {"type": "integer", "description": "First line, 1-based."},
-                "limit": {"type": "integer", "description": f"Lines to read (default {READ_LINES})."},
                 "pages": {"type": "string", "description": "A document's pages, e.g. 3 or 3-5 or 1,4."},
                 "tab": {"type": "string", "description": "A workbook's tab, by name."},
             },
@@ -95,25 +96,23 @@ SQL = ToolSpec(
     },
 )
 SPECS.append(SQL)
-# For a folder with no documents or tables: no `sql`, and a `read` that says nothing of pages and tabs. Fewer tokens in
-# every session's first request.
-CODE_SPECS = [
-    SPECS[0],
-    ToolSpec(
-        name="read",
-        description="Read a text file, with line numbers; use offset and limit for long files.",
-        parameters={
-            "type": "object",
-            "properties": {
-                "path": {"type": "string"},
-                "offset": {"type": "integer", "description": "First line, 1-based."},
-                "limit": {"type": "integer", "description": f"Lines to read (default {READ_LINES})."},
-            },
-            "required": ["path"],
-        },
-    ),
-    *SPECS[2:4],
-]
+# How System 2 looks: it says what, System 1 finds and opens it (look.py). The only tool that shows code or text files.
+LOOK = ToolSpec(
+    name="look",
+    description="Say what you need to see, and it is found and opened for you, as the files are now. `what` takes, "
+    "one per line: a path (a short file is shown whole, a long one as an outline, a folder as a listing), a place "
+    "(src/app.py:120 or src/app.py:100-180), names (apply_coupon, or Cart.total in shop/cart.py), or a few words "
+    "on what you are looking for (where the retry delay is computed). This is the only way to search or read "
+    "files: ask for everything you need in one call.",
+    parameters={
+        "type": "object",
+        "properties": {"what": {"type": "string", "description": "What to find or open, one request per line."}},
+        "required": ["what"],
+    },
+)
+SPECS.append(LOOK)
+# For a folder with no documents or tables: no `sql` and no `read`. Fewer tokens in every session's first request.
+CODE_SPECS = [SPECS[0], LOOK, *SPECS[2:4]]
 # Code mode: one program for a whole piece of work, so a System 2 round is not spent on each command.
 PY = ToolSpec(
     name="py",
@@ -129,7 +128,7 @@ PY = ToolSpec(
         "required": ["code"],
     },
 )
-READ_ONLY = frozenset({"read", "sql"})
+READ_ONLY = frozenset({"read", "sql", "look"})
 
 JobStatus = Literal["running", "done", "killed", "refused"]
 
@@ -173,9 +172,10 @@ def summary(call: ToolCall) -> str:
     if call.name == "bash":
         return str(a.get("command", ""))
     if call.name == "read":
-        extra = f" from line {a['offset']}" if a.get("offset") else ""
-        extra += f" pages {a['pages']}" if a.get("pages") else f" tab {a['tab']}" if a.get("tab") else ""
+        extra = f" pages {a['pages']}" if a.get("pages") else f" tab {a['tab']}" if a.get("tab") else ""
         return f"{a.get('path', '')}{extra}"
+    if call.name == "look":
+        return " | ".join(x.strip() for x in str(a.get("what", "")).splitlines() if x.strip())
     if call.name == "sql":
         return str(a.get("query", ""))
     if call.name == "py":
@@ -253,6 +253,8 @@ class Toolbox:
         self.on_output = on_output
         self._count = 0
         self.folder = cwd  # the folder the task is about: where `sql` finds its tables
+        # System 1's look, set by the runtime: what System 2 asked to see -> (found anything, what it is shown)
+        self.look: Callable[[str], Awaitable[tuple[bool, str]]] | None = None
         self._sql: dict[Path, SqlSession] = {}
 
     def start(self, call: ToolCall, after: Job | None, done: Callable[[Job], None]) -> Job:
@@ -284,12 +286,18 @@ class Toolbox:
         call, a = job.call, job.call.arguments
         if call.name == "bash":
             return await self._bash(job, str(a.get("command", "")))
+        if call.name == "look":
+            if self.look is None:
+                return _result(call, "error", "look is not available in this session", job.started)
+            _, text = await self.look(str(a.get("what", "")))
+            return _result(call, "ok", bounded(text), job.started)  # finding nothing is an answer, not a failure
         if call.name == "read":
             path = self.path(a.get("path", ""))
             if is_document(path) and path.is_file():
                 ok, text = await asyncio.to_thread(read_document, path, self.cwd, a.get("pages"), a.get("tab"))
                 return _result(call, "ok" if ok else "error", bounded(text), job.started)
-            return self._read(job, path, a.get("offset"), a.get("limit"))
+            why = f"no file at {path}" if not path.is_file() else "read is for documents; call look for code and text"
+            return _result(call, "error", why, job.started)
         if call.name == "sql":
             folder = table_folder(self.folder, a.get("folder"))
             session = self._sql.setdefault(folder, SqlSession(folder))
@@ -316,9 +324,7 @@ class Toolbox:
             finally:
                 with contextlib.suppress(OSError):
                     os.unlink(f.name)
-        return _result(
-            call, "error", f"unknown tool {call.name!r}; the tools are bash, read, write, edit, sql", job.started
-        )
+        return _result(call, "error", f"unknown tool {call.name!r}; the tools are bash, look, write, edit", job.started)
 
     async def _bash(self, job: Job, command: str) -> ToolResult:
         # Output goes to a pipe of our own, not one asyncio owns: asyncio's wait() would also wait for every process
@@ -384,19 +390,6 @@ class Toolbox:
         status: Literal["ok", "error"] = "ok" if code == 0 else "error"
         return _result(job.call, status, f"{body}\n[exit {code}]" if code else body, job.started)
 
-    def _read(self, job: Job, path: Path, offset: object, limit: object) -> ToolResult:
-        if not path.is_file():
-            return _result(job.call, "error", f"no file at {path}", job.started)
-        lines = path.read_text(errors="replace").splitlines()
-        start = max(int(offset or 1), 1)
-        count = max(int(limit or READ_LINES), 1)
-        chunk = lines[start - 1 : start - 1 + count]
-        body = "\n".join(f"{n:>6}\t{line[:2000]}" for n, line in enumerate(chunk, start))
-        more = len(lines) - (start - 1 + len(chunk))
-        if more > 0:
-            body += f"\n[{more} more lines; read on with offset={start + len(chunk)}]"
-        return _result(job.call, "ok", bounded(body) or "(empty file)", job.started)
-
     def _edit(self, job: Job, path: Path, a: dict) -> ToolResult:
         if not path.is_file():
             return _result(job.call, "error", f"no file at {path}", job.started)
@@ -405,7 +398,7 @@ class Toolbox:
         count = text.count(old) if old else 0
         if count == 0:
             return _result(
-                job.call, "error", "old_text was not found; read the file and copy the text exactly", job.started
+                job.call, "error", "old_text was not found; look at the place and copy the text exactly", job.started
             )
         if count > 1 and not a.get("replace_all"):
             return _result(
