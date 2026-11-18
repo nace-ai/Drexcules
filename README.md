@@ -99,13 +99,19 @@ callosum --cwd ~/code/project "the tests fail, find out why and fix it"
 callosum -m anthropic/claude-haiku-5-5    # System 2 (default: claude-sonnet-5-5)
 callosum -p "fix the bug" --json          # headless, one JSON event per line
 callosum -p "run the tests" --say "6:how is it going?"   # headless, with a scripted user message
+callosum -c                               # continue the latest session in this folder
+callosum -r                               # pick a session to resume (Tab: every folder's)
+callosum --session 7e4d93 -p "and now?"   # one by its id (whole or partly) or its journal's path, headless
 ```
 
 In the TUI, write at any time; `esc` stops the work, `shift+tab` cycles System 2's thinking level, `ctrl+t` cycles
 System 1's threshold (0.5, 0.7, 0.9), or type `/threshold 0.6`. `/system2` and `/system1` pick the models from what
 each provider you have a key for lists, grouped by provider (or set one: `/system2 anthropic/claude-opus-5-5`), `/dark` and `/light` switch the look, `/help` lists the rest. The conversation is
 on the left; on the right, System 2's thread as it grows, and under it System 1's view of the same session, with its
-decisions and its walks of the code where they happened. Sessions are logged to `~/.callosum/sessions/*.jsonl`.
+decisions and its walks of the code where they happened. Sessions are logged to `~/.callosum/sessions/*.jsonl`, and
+whenever one waits for you its state (System 2's thread, System 1's view) is saved beside its log, so that a resumed
+session goes on in its own folder with both as they were. The flags are pi's (`-c`, `-r`, `--session`,
+`--no-session`); on quit the TUI prints the command that resumes the session, as intern does.
 
 Things to try while it works: ask "how is it going?" during a long test run (System 1 picks **reply** and
 answers with the status at once, the tests keep running); say "actually, do X instead" (**steer**: the running step stops

@@ -1,0 +1,134 @@
+"""Resuming a session (`callosum --resume`, `--continue`): what is saved when it waits for the user, and a new runtime
+going on from it with System 2's thread and System 1's timeline as they were."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+
+from callosum import sessions
+from callosum.llm.messages import ToolResultMessage, UserMessage
+from callosum.runtime import Runtime, Settings
+from callosum.system1.client import System1
+from callosum.system2 import System2
+from conftest import FakeProvider, FakeS1, bash, say
+
+
+def rule(name: str, state: str) -> dict[str, float]:
+    if name == "move":
+        return {"done": 0.9} if "has just written to the user" in state else {"answer": 0.9}
+    return {"compose": 0.9, "routine": 1.0}
+
+
+def runtime(cwd: Path, journal: Path, provider: FakeProvider) -> Runtime:
+    return Runtime(
+        System1(FakeS1(rule), timeout_s=2, attempts=1),
+        System2(provider=provider, ref="fake/s2", model="s2"),
+        cwd,
+        Settings(scout_budget=0),
+        journal=journal,
+    )
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch) -> Path:
+    monkeypatch.setenv("CALLOSUM_HOME", str(tmp_path / "home"))
+    (tmp_path / "home" / "sessions").mkdir(parents=True)
+    return tmp_path / "home" / "sessions"
+
+
+async def test_a_resumed_session_goes_on_with_its_thread_and_timeline(tmp_path: Path, home: Path):
+    project = tmp_path / "project"
+    project.mkdir()
+    journal = home / "20261118-120000-abc123.jsonl"
+    first = runtime(project, journal, FakeProvider(lambda m, c: say("The answer is 42.")))
+    first.start()
+    first.say("what is the answer?")
+    await asyncio.wait_for(first.wait_idle(), 10)
+    await first.close()
+
+    [saved] = sessions.listed(project)
+    assert (saved.id, saved.first, saved.requests) == (journal.stem, "what is the answer?", 1)
+    assert sessions.find("abc123") == journal == sessions.find("20261118-12")
+    state = sessions.load(journal)
+    assert state.cwd == project and [e["type"] for e in state.events if e["type"] in ("user", "agent")] == [
+        "user",
+        "agent",
+    ]
+    spent = first.s2.usage.cost_usd, first.s1.usage.asks, first.s2.calls
+
+    provider = FakeProvider(lambda m, c: say("Yes, 42."))
+    second = runtime(project, home / "new.jsonl", provider)
+    second.look.seen.add("calc.py", 1, 2)
+    state.seen, state.target = {"shop/cart.py": [[1, 40]]}, str(project)
+    second.resume(state, journal)
+    assert not (home / "new.jsonl").exists()  # the journal opened for a new session went: this one goes on
+    assert (second.s2.usage.cost_usd, second.s1.usage.asks, second.s2.calls) == spent  # the spend goes on
+    assert second.look.seen.covers("shop/cart.py", 1, 40) and not second.look.seen.covers("calc.py", 1, 2)
+    assert second.search.target == project and second.counts == first.counts
+    second.start()
+    second.say("are you sure?")
+    await asyncio.wait_for(second.wait_idle(), 10)
+    await second.close()
+    asked = [m.content for m in provider.requests[0][0] if isinstance(m, UserMessage)]
+    assert any("what is the answer?" in a for a in asked) and any("are you sure?" in a for a in asked)
+    users = [e.text for e in second.timeline.entries if e.kind == "user"]
+    assert users == ["what is the answer?", "are you sure?"]
+    events = [json.loads(line) for line in journal.read_text().splitlines()]
+    assert [e["text"] for e in events if e.get("type") == "user"] == ["what is the answer?", "are you sure?"]
+    assert sessions.listed(project)[0].requests == 2
+
+
+async def test_a_session_journaled_before_state_files_resumes_from_the_thread_it_closed_with(
+    tmp_path: Path, home: Path
+):
+    project = tmp_path / "project"
+    project.mkdir()
+    journal = home / "20261117-090000-old111.jsonl"
+
+    def script(messages, choice):  # a command, then the answer
+        return say("It printed hi.") if any(isinstance(m, ToolResultMessage) for m in messages) else bash("echo hi")
+
+    first = runtime(project, journal, FakeProvider(script))
+    first.start()
+    first.say("hi")
+    await asyncio.wait_for(first.wait_idle(), 10)
+    await first.close()
+    sessions.state_path(journal).unlink()  # as before this change: the journal alone, ending on the thread
+    state = sessions.load(journal)
+    assert state.cwd == project and len(state.thread) == len(first.thread)
+    rebuilt = [(e["kind"], e["label"]) for e in state.timeline]
+    assert rebuilt == [(e.kind, e.label) for e in first.timeline.entries if e.kind != "note"][: len(rebuilt)]
+    assert [k for k, _ in rebuilt] == ["user", "call", "result", "say"]
+    assert state.usage["s1"]["asks"] == first.s1.usage.asks and state.counts == first.counts
+    assert state.seen == {p: [list(span) for span in spans] for p, spans in first.look.seen.spans.items()}
+    (home / "20261117-100000-nope22.jsonl").write_text('{"t": 0.0, "type": "user", "text": "never closed"}\n')
+    with pytest.raises(ValueError, match="cannot be resumed"):
+        sessions.load(home / "20261117-100000-nope22.jsonl")
+    assert [s.id for s in sessions.listed()] == [journal.stem]
+
+
+def test_the_session_flags_are_pis(tmp_path: Path, home: Path):
+    """-c continues this folder's latest session, -r picks one, --session takes a path or an id; they do not mix, and
+    a session whose folder is gone is refused with why."""
+    from callosum.cli import parser, resumed
+    from callosum.llm.registry import ConfigError
+
+    gone = tmp_path / "gone"
+    journal = home / "20261118-120000-abc123.jsonl"
+    journal.write_text('{"t": 0.0, "type": "user", "text": "hi"}\n')
+    state = {"version": 1, "cwd": str(gone), "s2": "fake/s2", "s1": "s1", "phase": "idle", "request": ""}
+    sessions.state_path(journal).write_text(
+        json.dumps({**state, "documents": None, "elapsed": 1.0, "thread": [], "timeline": []})
+    )
+    args = parser().parse_args(["-r"])
+    assert args.resume and resumed(args) is None  # the terminal UI lists them
+    with pytest.raises(ConfigError, match="cannot be combined"):
+        resumed(parser().parse_args(["-c", "--session", "abc123"]))
+    with pytest.raises(ConfigError, match="no longer exists"):
+        resumed(parser().parse_args(["--session", "abc123"]))
+    with pytest.raises(ConfigError, match="no session to continue"):
+        resumed(parser().parse_args(["-c", "--cwd", str(tmp_path)]))

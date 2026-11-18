@@ -109,3 +109,70 @@ async def test_the_pickers_list_what_the_providers_serve_grouped_by_provider(tmp
         lines = [listed.get_option_at_index(n) for n in range(listed.option_count)]
         assert [o.prompt.plain for o in lines if o.disabled] == ["Nace console", "OpenRouter decisions API"]
         assert [o.id for o in lines if not o.disabled][-1] == "decisions:liquid/d1.2"
+
+
+async def test_resume_alone_lists_the_sessions_and_goes_on_with_the_one_picked(tmp_path: Path, monkeypatch):
+    from callosum import cli
+    from callosum.llm.messages import UserMessage as Said
+
+    monkeypatch.setenv("CALLOSUM_HOME", str(tmp_path / "home"))
+    (tmp_path / "home" / "sessions").mkdir(parents=True)
+    journal = tmp_path / "home" / "sessions" / "20261118-120000-abc123.jsonl"
+    project = tmp_path / "project"
+    project.mkdir()
+
+    def made(cwd: Path, journal: Path | None, provider: FakeProvider) -> Runtime:
+        return Runtime(
+            System1(FakeS1(rule), timeout_s=2, attempts=1),
+            System2(provider=provider, ref="fake/s2", model="s2"),
+            cwd,
+            Settings(scout_budget=0),
+            journal=journal,
+        )
+
+    earlier = made(project, journal, FakeProvider(lambda m, c: say("The answer is 42.")))
+    earlier.start()
+    earlier.say("what is the answer?")
+    await asyncio.wait_for(earlier.wait_idle(), 10)
+    await earlier.close()
+
+    later = FakeProvider(lambda m, c: say("Yes."))
+    monkeypatch.setattr(cli, "build", lambda args, emit, journal=None: made(args.cwd, journal, later))
+    args = argparse.Namespace(prompt=None, resume=True, cwd=tmp_path, model=None, system1=None)
+    app = CallosumApp(args, made(tmp_path, None, later), lister=listed)
+    async with app.run_test(size=(180, 50)) as pilot:
+        await pilot.pause(0.3)
+        assert app.screen.__class__.__name__ == "Picker"
+        await pilot.press("enter")
+        await pilot.pause(0.3)
+        assert app.rt.cwd == project and app.rt.journal_path == journal
+        conversation = app.query_one("#conversation")
+        assert len(conversation.query(UserMessage)) == 1 and "Resumed" in str(
+            conversation.query(".notice")[-1].render()
+        )
+        decisions, work = app.query_one("#decisions"), app.query_one("#work")
+        assert decisions.query(EntryView) and decisions.query(".decision")  # System 1's view and its decisions
+        assert work.query(CueView) and work.query(".finished")  # System 2's thread as it was
+        assert app.rt.s1.usage.asks == earlier.s1.usage.asks and app.rt.s2.calls == earlier.s2.calls
+        await pilot.click("#prompt")
+        await pilot.press(*"sure?", "enter")
+        await run(app, pilot)
+        asked = [m.content for m in later.requests[0][0] if isinstance(m, Said)]
+        assert any("what is the answer?" in a for a in asked) and any("sure?" in a for a in asked)
+
+
+async def test_the_session_picker_lists_this_folders_sessions_and_tab_every_folders(tmp_path: Path):
+    from callosum.tui.app import Picker
+
+    here = [("this folder", "a.jsonl", "fix the parser", "Nov 18 12:00 · 1 request")]
+    every = [*here, ("~/elsewhere", "b.jsonl", "add a flag", "Nov 18 11:00 · 2 requests")]
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(180, 50)) as pilot:
+        app.push_screen(Picker("Resume", here, "", noun="session", more=every))
+        await pilot.pause(0.1)
+        listed = app.screen.query_one("#picker-list", OptionList)
+        assert [o.id for o in listed._options if not o.disabled] == ["a.jsonl"]
+        await pilot.press("tab")
+        assert [o.id for o in listed._options if not o.disabled] == ["a.jsonl", "b.jsonl"]
+        await pilot.press("tab")
+        assert [o.id for o in listed._options if not o.disabled] == ["a.jsonl"]
