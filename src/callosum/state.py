@@ -19,6 +19,7 @@ MAX_CHARS = 60_000  # about 15k tokens; drex reads 131k+, but less is faster and
 USER_CHARS = 4_000
 USER_SHORT = 300  # in the session's entries, where they stand a second time
 USER_BRIEF = 2_000  # in a brief state (the watch, the guard)
+BRIEF = 8  # entries in the state of an ask about the moment (the watch, the guard, a failure just seen)
 
 
 def clock(seconds: float) -> str:

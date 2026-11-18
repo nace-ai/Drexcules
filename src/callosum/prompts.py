@@ -11,7 +11,7 @@ from pathlib import Path
 # provider that caches prompt prefixes then reads them from its cache in every session after the first, instead of
 # billing them as new each time (Anthropic: 0.1 against 2.5 dollars a million tokens on Sonnet).
 # They start from Intern's (nace/intern, BASE_PROMPT): act through tools, keep output small, keep stated formats. The
-# rest are Callosum's. The first two are the loop's: System 2 does not look (System 1 does, look.py) and each step
+# rest are Callosum's. The first two are the loop's: System 2 does not look (System 1 does, abilities/look) and each step
 # asks it for one thing. Ending on the word done leaves the ending to the harness's receipt, with no
 # summary written to be replaced. Without the line on mid-work messages, Haiku ignored a change of course and an extra
 # requirement in 5 of 6 runs (14 Nov 2026). The foreground keeps commands where the watch sees them: a `timeout` of

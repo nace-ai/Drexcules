@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from callosum.guard import only_looks
+from callosum.abilities.guard.shell import only_looks
+from callosum.abilities.look.engine import Seen, follow, look, orient, pointers
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall, ToolResultMessage
-from callosum.look import Seen, follow, look, orient, pointers
 from callosum.tools import CODE_SPECS
 from conftest import bash, check_thread, cue, say
 

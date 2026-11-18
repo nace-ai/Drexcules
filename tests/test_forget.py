@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 
-from callosum import forget
+from callosum.abilities import forget
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall, ToolResult, ToolResultMessage, Usage, UserMessage
 from conftest import check_thread
