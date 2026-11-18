@@ -35,8 +35,10 @@ MOVES = {
     "change: it is a test, a build or a run of the changed code, so its result now shows whether the change works",
     "speak": "tell the user where things stand, then keep working: they have heard nothing for many steps or "
     "minutes, or the work reached a milestone or a finding they should hear before it goes on",
-    "ask": "stop and ask the user: going on needs a decision, a permission or facts only the user has, or the "
-    "request is ambiguous in a way that changes the work",
+    "ask": "stop and ask the user: going on needs a decision, a permission or facts only the user has (a secret, a "
+    "choice between real alternatives), which no look at the files could settle. Not to confirm what the agent can "
+    "find out itself: which file or folder a path means, whether it exists, what it holds, or which reading of the "
+    "request is meant when one is the likeliest (the agent goes on with that one and says so)",
     "wait": "do nothing until a background job ends: the next step needs its result",
     "done": "end the work: the request is met and checked, or it cannot be met and the agent knows why; "
     "more steps would only re-check what is already shown",

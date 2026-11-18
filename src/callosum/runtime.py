@@ -338,6 +338,7 @@ class Runtime:
                 self.specs = self._tools(documents)
             if self._opening is not None:
                 await self._opening  # whether the code can be searched here: milliseconds, known before the first move
+            await self.search.aim(text)  # a repository the request names is where its walks run
             if new:
                 for ability in self.abilities:
                     ability.new_request()
@@ -351,8 +352,9 @@ class Runtime:
             if new and documents and folder is not None and self.settings.workspace:
                 await self.documents.start_index(text, folder)
             if new and self.settings.scout:
-                outside = folder is not None and not folder.is_relative_to(self.cwd.resolve())
-                await self.look.first(text, folder if outside else None)
+                # a folder named outside the working directory, or inside one too broad to read whole (a home folder)
+                elsewhere = folder is not None and folder != self.cwd.resolve()
+                await self.look.first(text, folder if elsewhere else None)
             if before is not None:  # read alongside the scout; System 2 has changed nothing yet
                 self.finish.before = await before  # what System 1's receipt will not count as this request's
             await self.step("the user has just written")
@@ -420,6 +422,13 @@ class Runtime:
             # Before System 2's first step there is nothing to end: an answer from what System 1 found is one round
             # either way, and with its tools on System 2 can ask to see more when that falls short.
             allowed.remove("done")
+        if "ask" in allowed and (not self.steps or self.text_only):
+            # Before System 2's first step nothing has been looked at, so a question is premature: with its tools on
+            # System 2 looks first, and a real ambiguity left after that still reaches the user in its answer. Right
+            # after System 2 has written to the user, its words are in front of them: a second message to ask only
+            # repeats them. (18 Nov 2026, from the home folder: "which folder do you mean?" for nace/intern/, which
+            # exists, and "Which of these do you want?" right after an answer that had offered the same.)
+            allowed.remove("ask")
         fallback = "done" if self.text_only else self._default(check)
         reads = self.settings.review in ("gate", "sure") and "done" in allowed and self.wrote and self.check.last_ok
         if reads and not self.text_only:

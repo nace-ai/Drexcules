@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import subprocess
 from pathlib import Path
 
 from callosum.abilities.search import CODE, Search, opened
@@ -14,6 +15,10 @@ from callosum.abilities.search.locate.search import Place, SearchResult, search
 from callosum.llm.messages import AssistantMessage
 from conftest import FakeS1, check_thread, cue, say
 from test_loop import call, shop
+
+
+def git_init(folder: Path) -> None:
+    subprocess.run(["git", "init", "-q", str(folder)], check=True)
 
 
 def walk(needle: str):
@@ -316,3 +321,39 @@ async def test_a_walk_is_reported_as_it_goes_for_the_terminal_ui_and_not_journal
     runtime.journal.flush()
     journaled = (tmp_path / "journal.jsonl").read_text()
     assert '"search"' in journaled and "search_trace" not in journaled and "s1_entry" not in journaled
+
+
+async def test_from_a_folder_of_repositories_the_walk_runs_in_the_one_a_request_names(make_runtime, tmp_path: Path):
+    """A folder of repositories (or a home folder) is not walked whole: a request that names one of them, by path or
+    by name, has its walk run there, from that repository's own index, and what it finds named from the working
+    directory (18 Nov 2026: asked from the home folder how code in nace/intern/ works, System 1 had no search to
+    choose)."""
+    for name in ("shoprepo", "other"):
+        git_init(tmp_path / name)
+    shop(tmp_path / "shoprepo")
+    repo = tmp_path / "shoprepo"
+    runtime, provider, s1, events = make_runtime(loop("apply_coupon"), lambda m, c: say("In apply_coupon."))
+    runtime.say("where do we take the discount off in shoprepo?")
+    await asyncio.wait_for(runtime.wait_idle(), 30)
+    assert "holds other, shoprepo" in runtime.search.home and runtime.search.target == repo
+    assert next(options for kind, options in s1.options if kind == "move")[:4] == ["edit", "run", "answer", "search"]
+    walked = next(e for e in events if e["type"] == "search")
+    assert walked["root"] == str(repo)
+    assert (tmp_path / "shoprepo" / ".callosum" / "index.json").is_file() and not (tmp_path / ".callosum").exists()
+    assert "shoprepo/shop/cart.py lines" in cue(provider.requests[0][0])
+    runtime.say("and where is the total worked out?")  # a follow-up names nothing: the same repository
+    await asyncio.wait_for(runtime.wait_idle(), 30)
+    assert runtime.search.target == repo and not runtime.search.why
+
+
+async def test_a_folder_outside_git_is_walked_on_its_own(make_runtime, tmp_path: Path):
+    """As intern's: a folder the request names that no git work tree holds is its own root."""
+    git_init(tmp_path / "a")
+    git_init(tmp_path / "b")
+    (tmp_path / "scratch").mkdir()
+    shop(tmp_path / "scratch")  # not a repository
+    runtime, provider, _, events = make_runtime(loop("apply_coupon"), lambda m, c: say("In apply_coupon."))
+    runtime.say("where do we take the discount off in scratch/ ?")
+    await asyncio.wait_for(runtime.wait_idle(), 30)
+    assert next(e for e in events if e["type"] == "search")["root"] == str((tmp_path / "scratch").resolve())
+    assert "scratch/shop/cart.py lines" in cue(provider.requests[0][0])

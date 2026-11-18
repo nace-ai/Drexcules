@@ -155,7 +155,7 @@ def elsewhere(root: Path, raw: str) -> Path | None:
     or an absolute one written without its first slash (`Users/work/reports`). System 2 has no `ls` and no `cat`, so
     what `look` cannot open, nothing can; a plain loop's `cat` read any path too."""
     raw = raw.strip().strip("'\"`(),;")
-    if not raw or raw in (".", ".."):
+    if not raw or raw in (".", "..", "/"):  # "/": a word of a line ("append / storage"), not the whole disk to search
         return None
     p = Path(raw).expanduser()
     try:
@@ -423,7 +423,8 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
             (folders if other.is_dir() else files).append(other.as_posix())
         elif bare and bare.lower() not in NOISE:
             words.append(bare.removesuffix("()"))
-    if words and len(words) <= 4 and all(WORD.fullmatch(w) for w in words):
+    phrase = len(words) >= 3 and not any(_codelike(w) for w in words)  # words of the language: a question, no names
+    if words and len(words) <= 4 and not phrase and all(WORD.fullmatch(w) for w in words):
         # a few words that could each be a name: an ordinary word (total, retry) counts as one when a path comes
         # with it, or when the code defines it
         strict = not (files or folders) and not any(_codelike(w) for w in words)
@@ -433,10 +434,10 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
         # in the folder the line names, when that lies outside the project: the search is of one tree
         where = next((f for f in folders if f.startswith("/")), None)
         # The project is walked as a tree (`abilities/search`): words that name nothing the code names still find
-        # their place. A folder or file of the project named in the line is the walk's scope.
-        # shortcut: a folder outside the project is searched by keywords, so no index is written into it
-        scope = next((x for x in [*folders, *files] if x != "."), None)
-        if find is not None and where is None and (walked := await find(line, scope, budget)) is not None:
+        # their place. A folder or file named in the line is the walk's scope, wherever it is (intern's
+        # `Store.place`); where no walk can run there (documents), it is searched by keywords.
+        scope = where or next((x for x in [*folders, *files] if x != "."), None)
+        if find is not None and (walked := await find(line, scope, budget)) is not None:
             out.parts += walked.parts
             out.also += walked.also
             out.notes += walked.notes
