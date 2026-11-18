@@ -107,7 +107,7 @@ class Floor(Ability):
         self.counts[kind] = self.counts.get(kind, 0) + 1
         context = self.rt.status.context()
         self.sides[side_id] = self.rt.spawn(self.rt.generate(side_id, kind, messages, "none", SideDone, text, context))
-        self.emit({"type": "s2_start", "id": side_id, "kind": kind})
+        self.emit({"type": "s2_start", "id": side_id, "kind": kind, "cue": messages[-1].content})
 
     def cancel(self) -> None:
         """The work is stopped: so are the replies being written beside it."""

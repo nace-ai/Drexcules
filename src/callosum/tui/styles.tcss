@@ -1,71 +1,190 @@
+/* Paper, ink and the accent: see theme.py for the colours (intern's brand refresh). */
+
 Screen {
-    background: #0b0c10;
-    color: #e5e7eb;
+    layout: vertical;
+    background: $background;
+    color: $foreground;
 }
-#header {
-    height: 1;
-    background: #14161c;
+
+#status {
+    dock: top;
+    height: auto;
     padding: 0 1;
+    background: $surface;
+    border-bottom: solid $rule;
 }
+
 #body {
     height: 1fr;
 }
+
+/* Left: the conversation with you. Right: the two systems, System 2's thread over System 1's view of it. */
 #left {
-    width: 42%;
-    border-right: tall #a78bfa 40%;
+    width: 38%;
+    min-width: 44;
+    height: 1fr;
 }
-#right {
+
+#side {
     width: 1fr;
+    height: 1fr;
 }
-.title {
-    height: 1;
+
+/* Each panel a window: a round border with its name on it as a tab. */
+#conversation, #system2, #system1 {
     padding: 0 1;
-    background: #11131a;
+    border: round $brand 45%;
 }
+
 #conversation {
     height: 1fr;
-    padding: 0 1;
+    scrollbar-size-vertical: 1;
 }
-#work {
-    height: 3fr;
-    padding: 0 1;
-    border-bottom: solid #262a33;
-}
-#decisions {
+
+#system2 {
     height: 2fr;
+}
+
+/* System 1's stream holds the walks of the code, a tree and a leaderboard each: the taller. */
+#system1 {
+    height: 3fr;
+}
+
+#work, #decisions {
+    height: 1fr;
+    scrollbar-size-vertical: 1;
+}
+
+#s1-usage {
+    height: auto;
+    margin-bottom: 1;
+}
+
+#prompt {
+    height: 3;
+    background: $surface;
+    border: round $rule;
+}
+
+#prompt:focus {
+    border: round $brand;
+}
+
+/* The conversation. Your messages: a bar in the accent on a deeper shade. */
+.user {
+    height: auto;
+    margin: 1 0 1 0;
     padding: 0 1;
+    background: $select;
+    border-left: outer $brand;
 }
-#input {
-    border: tall #f5a524 50%;
-    background: #11131a;
-    margin: 0 0;
+
+.agent {
+    height: auto;
+    margin: 0 0 1 0;
 }
-#input:focus {
-    border: tall #f5a524;
+
+.agent .head {
+    height: 1;
 }
-.bubble {
+
+.agent Markdown {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+}
+
+.agent MarkdownBlock > .code_inline {
+    background: $wash !important;
+    color: $foreground !important;
+    text-style: none !important;
+}
+
+.notice {
+    height: auto;
+    color: $muted;
+    margin: 0 0 1 0;
+}
+
+/* System 2's thread: what entered it (System 1's cue, your words, notes), then what System 2 wrote. */
+.cue {
+    height: auto;
     margin: 1 0 0 0;
     padding: 0 1;
+    border-left: outer $brand 45%;
+    color: $muted;
 }
-.bubble.user {
-    border-left: thick #e5e7eb 60%;
-}
-.bubble.agent {
-    border-left: thick #f5a524;
-    background: #12141a;
-}
-.bubble.system1 {
-    border-left: thick #a78bfa;
-}
+
 .step {
+    height: auto;
     margin: 1 0 0 0;
 }
+
 .tool {
-    margin: 0;
-}
-.decision {
-    margin: 0;
-}
-.finished {
+    height: auto;
     margin: 1 0 0 0;
+    padding: 0 1;
+    background: $wash;
+    color: $primary;
+}
+
+.finished {
+    height: auto;
+    margin: 1 0 1 0;
+}
+
+/* System 1's view: the timeline it reads, its decisions and its walks, in the order they came. */
+.entry {
+    height: auto;
+}
+
+.decision {
+    height: auto;
+    background: $surface;
+    border-left: wide $brand;
+    padding: 0 1;
+    margin: 1 0 1 0;
+}
+
+.decision.fallback {
+    border-left: wide $muted;
+}
+
+.decision.refused {
+    border-left: wide $error;
+}
+
+.decision-panel {
+    margin: 1 0 1 0;
+}
+
+/* /system2 and /system1 with no model: a list to pick from. */
+Picker {
+    align: center middle;
+    background: $background 60%;
+}
+
+#picker {
+    width: 96;
+    max-width: 96%;
+    height: 70%;
+    border: round $brand;
+    background: $surface;
+    padding: 0 1;
+}
+
+#picker-filter {
+    margin: 0 0 1 0;
+    background: $surface;
+    border: solid $rule;
+}
+
+#picker-filter:focus {
+    border: solid $brand;
+}
+
+#picker-list {
+    height: 1fr;
+    background: $surface;
+    border: none;
 }

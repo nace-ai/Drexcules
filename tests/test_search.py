@@ -302,3 +302,17 @@ async def test_what_a_request_names_by_its_path_is_opened_before_the_first_move(
     first = cue(provider.requests[0][0])
     assert "Opened for you: what your request names" in first and "def total(self):" in first
     assert "Opened for you: the working directory" not in first and "search" not in events[-1]["moves"]
+
+
+async def test_a_walk_is_reported_as_it_goes_for_the_terminal_ui_and_not_journaled(make_runtime, tmp_path: Path):
+    shop(tmp_path)
+    runtime, _, _, events = make_runtime(loop("apply_coupon"), lambda m, c: say("In apply_coupon."))
+    runtime.journal = (tmp_path / "journal.jsonl").open("a")
+    runtime.say("where do we take the discount off?")
+    await asyncio.wait_for(runtime.wait_idle(), 20)
+    traces = [e["trace"] for e in events if e["type"] == "search_trace"]
+    assert traces and traces[-1]["finished"] and traces[-1]["ranking"][0]["path"] == "shop/cart.py"
+    assert next(e["kind"] for e in events if e["type"] == "s1_entry") == "user"  # System 1's timeline, as it grows
+    runtime.journal.flush()
+    journaled = (tmp_path / "journal.jsonl").read_text()
+    assert '"search"' in journaled and "search_trace" not in journaled and "s1_entry" not in journaled
