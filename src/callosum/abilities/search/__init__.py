@@ -162,6 +162,7 @@ class Search(Ability):
         self.own: set[str] = set()  # the ids of System 1's own search calls
         self.shown = False  # its latest one found code the thread did not show
         self.resting = 0.0  # until when no walk is tried, after one System 1 did not answer
+        self.client: DecisionClient | None = None  # one a session: its cache answers an ask it has answered before
 
     def new_request(self) -> None:
         self.searched = False
@@ -234,8 +235,8 @@ class Search(Ability):
 
         async def walk() -> tuple[Index, SearchResult]:
             index = await self.store.ready(self.cwd)  # refreshed first, when files changed
-            client = DecisionClient(self.s1.backend, usage=usage)
-            return index, await search(index, self.cwd, question, client, CODE, scope=scope, lexical=True)
+            self.client = self.client or DecisionClient(self.s1.backend, usage=usage)
+            return index, await search(index, self.cwd, question, self.client, CODE, scope=scope, lexical=True)
 
         try:
             index, result = await asyncio.wait_for(walk(), self.settings.search_timeout_s)

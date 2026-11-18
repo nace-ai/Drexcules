@@ -9,12 +9,20 @@ may never wedge a session.
 
 Asks are not hedged, unlike the loop's own (`system1/client.py`): a walk sends about a hundred in waves, and a second
 copy of each slow one is what the console refuses. They share the session's usage, so a search's cost is counted.
+
+An ask already answered is answered from a cache, as in intern's client: a walk judges some cards twice (a group its
+words steered it to, reached again by the tree), and the second judgment must be the first. Without the cache the
+same 60 searches, with a scripted System 1, gave the same places as intern's engine in 7,483 requests against
+intern's 7,215 (18 Nov 2026); with it, the same count.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import time
+from collections import OrderedDict
 from collections.abc import Callable
 
 from pydantic import TypeAdapter
@@ -28,6 +36,8 @@ MAX_CONCURRENCY = 64
 TIMEOUT_S = 10.0
 ATTEMPTS = 3
 RETRY_FIRST_S = 1.0
+#: Answers kept, by the whole ask (intern's CACHE_SIZE).
+CACHE_SIZE = 500
 _answer = TypeAdapter(Answer)
 
 
@@ -66,8 +76,15 @@ class DecisionClient:
         self._attempts = attempts
         self._retry_first_s = retry_first_s
         self._slots = asyncio.Semaphore(MAX_CONCURRENCY)
+        self._cache: OrderedDict[str, dict[str, Answer]] = OrderedDict()
 
     async def ask(self, purpose: str, state: str, questions: dict[str, Question]) -> dict[str, Answer]:
+        key = hashlib.sha256(
+            json.dumps([self.backend.name, state, {k: q.model_dump() for k, q in questions.items()}]).encode()
+        ).hexdigest()
+        if key in self._cache:
+            self._cache.move_to_end(key)
+            return self._cache[key]
         started, delay, error = time.monotonic(), self._retry_first_s, "no answer"
         for attempt in range(self._attempts):
             if attempt:
@@ -93,6 +110,9 @@ class DecisionClient:
                 continue
             self.usage.asks += 1
             self.usage.total_ms += (time.monotonic() - started) * 1000
+            self._cache[key] = answers
+            if len(self._cache) > CACHE_SIZE:
+                self._cache.popitem(last=False)
             return answers
         self.usage.failed += 1
         waited = time.monotonic() - started

@@ -231,3 +231,18 @@ async def test_system1s_search_runs_at_its_bar_though_another_step_is_likelier(m
     below.say("where do we take the discount off?")
     await asyncio.wait_for(below.wait_idle(), 20)
     assert "search" not in quiet[-1]["moves"]
+
+
+async def test_an_ask_the_walk_repeats_is_answered_once(tmp_path: Path):
+    """Intern's client answers a repeated ask from its cache, so a card judged twice gets one judgment; the copy of
+    its walk here must be asked as it is there."""
+    from callosum.system1.protocol import NoulQuestion
+
+    backend = FakeS1(walk("apply_coupon"))
+    client = DecisionClient(backend)
+    question = {"q": NoulQuestion(instructions="Is this the place?")}
+    first = await client.ask("workspace.files", "Question:\nwhere\n\nCandidate file:\ndef apply_coupon", question)
+    again = await client.ask("workspace.files", "Question:\nwhere\n\nCandidate file:\ndef apply_coupon", question)
+    other = await client.ask("workspace.files", "Question:\nwhere\n\nCandidate file:\ndef total", question)
+    assert first is again and first["q"].noul == 0.9 and other["q"].noul == 0.02
+    assert len(backend.asked) == 2 and client.usage.asks == 2
