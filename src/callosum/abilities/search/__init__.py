@@ -32,9 +32,11 @@ index, built at its first search; an index already built between the scope and t
 gives the scope; here System 2 gives it in a look, and for System 1's own search it is found by rule (`aim`).
 
 The walk replaced the search by the request's words as the way code is found (18 Nov 2026): no keyword search reads
-the project before System 1's first move any more. That search (`abilities/look/scout.py`) is what runs where no
-walk can: a folder of documents, a working directory not walked whole when the request names nothing in it, a walk
-System 1 did not answer in time, or code search turned off. A walk that cannot run is never an error of the session.
+the project before System 1's first move any more. That search (`abilities/look/scout.py`) is the first tier of
+System 1's own search (`_near`): a walk costs 60 to 150 asks whatever the question, and where System 1 is sure of a
+part the request's words found, that part is shown and no walk runs. It is also what runs where no walk can: a
+folder of documents, a working directory not walked whole when the request names nothing in it, a walk System 1
+did not answer in time, or code search turned off. A walk that cannot run is never an error of the session.
 """
 
 from __future__ import annotations
@@ -49,6 +51,7 @@ from typing import TYPE_CHECKING
 from callosum import names, prompts
 from callosum.abilities import Ability
 from callosum.abilities.look import engine
+from callosum.abilities.look.scout import scout
 from callosum.abilities.search.client import DecisionClient
 from callosum.abilities.search.locate.index import DOCUMENT_SUFFIXES, TooManyFiles, default_processors, sample
 from callosum.abilities.search.locate.search import GAP, MIN_PROB, Questions, SearchResult, search, survivors
@@ -312,9 +315,12 @@ class Search(Ability):
             self.store.mark_dirty()
 
     # ------------------------------------------------------------------ a walk
-    async def find(self, question: str, scope: str | None = None, budget: int | None = None) -> engine.Looked | None:
+    async def find(
+        self, question: str, scope: str | None = None, budget: int | None = None, near: bool = False
+    ) -> engine.Looked | None:
         """What a walk finds for `question`, opened (`opened`). None when no walk can run here, or this one did not
-        finish: the caller searches by keywords instead."""
+        finish: the caller searches by keywords instead. `near`: the cheap search goes first (`_near`), and the walk
+        runs only where System 1 is not sure of what that found."""
         if time.monotonic() < self.resting or not question.strip():
             return None
         if (where := await asyncio.to_thread(self._where, scope)) is None:
@@ -325,6 +331,21 @@ class Search(Ability):
         event = {"type": "search", "question": question[:300], "scope": scope}
         if root != self.cwd.resolve():
             event["root"] = str(root)
+        budget = budget or self.settings.look_budget
+        if near and (out := await self._near(root, scope, question, budget)) is not None:
+            out.judged, out.seconds = usage.asks - asks, time.monotonic() - started
+            self.emit(
+                {
+                    **event,
+                    "tier": "keywords",
+                    "seconds": round(out.seconds, 2),
+                    "asks": out.judged,
+                    "cost_usd": round(usage.cost_usd - cost, 6),
+                    "shown": out.shown(),
+                    "also": len(out.also),
+                }
+            )
+            return out
 
         async def walk() -> tuple[Index, SearchResult]:
             index = await self.store.ready(self.cwd, root)  # built at its first search, refreshed when files changed
@@ -343,9 +364,7 @@ class Search(Ability):
             seconds = round(time.monotonic() - started, 2)
             self.emit({**event, "seconds": seconds, "error": f"{type(e).__name__}: {e}"[:300]})
             return None
-        out = await asyncio.to_thread(
-            opened, root, index, result, budget or self.settings.look_budget, usage.asks - asks, self.prefix(root)
-        )
+        out = await asyncio.to_thread(opened, root, index, result, budget, usage.asks - asks, self.prefix(root))
         out.judged, out.seconds = usage.asks - asks, time.monotonic() - started
         self.emit(
             {
@@ -360,8 +379,29 @@ class Search(Ability):
         )
         return out
 
+    async def _near(self, root: Path, scope: str | None, question: str, budget: int) -> engine.Looked | None:
+        """The cheap search, before a walk: the question's words by keywords and BM25 (`look/scout.py`), System 1
+        judging the 24 best parts in two asks, well under a second. What it shows stands in for the walk when
+        System 1 is sure of its best part (`settings.search_sure`); None otherwise, and the walk runs. A walk is
+        about 150 asks and 10-20 s whatever the question, and most questions do not need it (see the setting). A
+        scope that is one file is the walk's: it reads the file's parts."""
+        where = root / scope if scope else root
+        if self.settings.search_sure > 1 or not where.is_dir():
+            return None
+        try:
+            found = await asyncio.wait_for(scout(where, question, self.s1, budget), self.settings.scout_timeout_s)
+        except Exception:  # System 1 down or slow: the walk has its own time limit and its own way out
+            return None
+        if found.s1_failed or not found.chunks or found.chunks[0].score < self.settings.search_sure:
+            return None
+        prefix = self.prefix(root) + (f"{scope}/" if scope else "")
+        out = engine.Looked()
+        out.parts = [engine.Part(prefix + c.path, c.start, c.end, c.name, c.text, c.p) for c in found.chunks]
+        out.also = [f"{prefix}{c.path}:{c.start}-{c.end} {c.name}" for c in found.also]
+        return out
+
     async def run(self) -> None:
-        """System 1's own step, the `search` move: a walk for the request. It runs as System 2's calls do (a job the
+        """System 1's own step, the `search` move: a search for the request (`asked`). It runs as System 2's calls do (a job the
         user can stop, shown as it runs), but it is not in System 2's thread: what it finds reaches System 2 as a
         note with the next cue."""
         call = ToolCall(id=new_id(), name="search", arguments={"question": self.rt.request})
@@ -375,11 +415,12 @@ class Search(Ability):
         self.emit({"type": "search_trace", "trace": trace.model_dump(mode="json")})
 
     async def asked(self, question: str) -> str:
-        """The body of System 1's own search call: the walk, without what the thread already shows. Finding nothing
-        is a result, not a failure: System 1 reads it and decides what comes next."""
+        """The body of System 1's own search call: the cheap search, then the walk where that was not sure, without
+        what the thread already shows. Finding nothing is a result, not a failure: System 1 reads it and decides
+        what comes next."""
         self.shown = False
         seen = self.rt.look.seen
-        found = await self.find(question)
+        found = await self.find(question, near=True)
         if found is None:
             # the walk did not finish: what the request names and its words find, as a look by keywords would
             found = await engine.look(self.cwd, question, self.s1, seen, self.settings.look_budget)

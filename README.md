@@ -31,8 +31,9 @@ and a System 1 that is unsure still picks the step ([how](#how-it-works)). The s
 System 1's own, so System 2 spends no round on them:
 
 - **It does the looking.** System 2 has no `grep`, `cat` or `read` for code. For a new request about code, System
-  1's first move is a search: it walks the project as a tree (folders, groups of files, files, their parts),
-  judging one card at a time, and what it finds goes into System 2's first message. A file the request names by its
+  1's first move is a search: by the request's words first, and where it is not sure of what they found, a walk of
+  the project as a tree (folders, groups of files, files, their parts), judging one card at a time. What it finds
+  goes into System 2's first message. A file the request names by its
   path is opened outright. After that System 2 calls `look` with what it needs (a path, `path:line`, names, or a few
   words) and System 1 finds it: definitions for names, a walk for words. A shell command that only searches or
   prints files is not run.
@@ -154,12 +155,16 @@ agent (done, System 1) › Done. Changed: `shop/cart.py` (M +1 -1). Checks after
   System 2's thread: its result arrives as a note.
 - **System 2 asks, System 1 looks.** The `look` tool takes what System 2 needs to see; a step that only looked gets
   the same cue again, with no ask of System 1.
-- **System 1 searches the code as a tree.** A request in your own words often shares no word with the code, and
-  grep finds nothing for it. `search` is one of System 1's moves, and for a request about code its first: it walks
-  the project (folders, groups of files, files, their parts), judging one card at a time, and opens what it finds
-  for System 2. It is intern's `decision_code`, copied unchanged, and it replaced the search by the request's words
-  (18 Nov 2026), which now runs only where no walk can. On 26 questions in plain words the keyword search showed
-  the right definition for 65%, the walk for all 26, at about 11 s and $0.007 a search
+- **System 1 searches the code in two tiers.** `search` is one of System 1's moves, and for a request about code
+  its first. The cheap search goes first: the request's words by keywords and BM25, System 1 judging the 24 best
+  parts in two asks, well under a second. Where it is sure of a part (0.9 or more), that is what System 2 gets.
+  Where it is not (a request in your own words often shares no word with the code), it walks the project as a tree
+  (folders, groups of files, files, their parts), judging one card at a time, and opens what it finds: intern's
+  `decision_code`, copied unchanged, 60 to 150 asks and 5 to 20 s by the size of the project. On 32 questions in
+  plain words over three projects no evaluation here asks about, the cheap search was sure for 25 and right for
+  24 of them; the two tiers showed the right definition for 31, at 1.9 s and 14 asks a question, against 5.8 s
+  and 60 asks for the walk alone, which showed all 32. With a SWE-bench issue as the request (40 outside the
+  evaluation), the two tiers showed a gold hunk for 35 and the walk alone for 33, at 69 asks against 178
   ([design](docs/design.md#what-system-1-does-itself)).
 - **Side replies fork.** Your mid-work question is answered from a snapshot of the thread plus each running
   command's output so far; the main thread learns what was said through a note.
@@ -448,7 +453,7 @@ its arXiv ID.
   has run the local everyday tasks with Haiku and Sonnet and nothing larger: no benchmark number on this page is
   its. What it costs is known in kind, not in size: a move is ~0.4 s on the critical path (the next step is no
   longer started ahead), and a `look` is a round where System 2 names what it needs instead of grepping for it.
-- A code search is about 140 System 1 asks in a few waves. An endpoint that limits an account's requests refuses
+- A walk of the code is about 140 System 1 asks in a few waves. An endpoint that limits an account's requests refuses
   some of them (the Nace console did while another job used the same account, 18 Nov 2026): the search then gives
   up within seconds, the keyword search runs instead, and no walk is tried for a minute. The index is a file in
   the project, `.callosum/index.json` (99 MB for Django's 6,500 files), kept out of git by its own ignore file. The
