@@ -97,3 +97,43 @@ async def test_the_code_scout_is_off_unless_asked_for(make_runtime, tmp_path):
     runtime.say(TASK)
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert not [e for e in events if e["type"] == "scout"] and not [k for k, _ in s1.asked if k == "noul"]
+
+
+def test_bm25_counts_the_words_names_are_made_of():
+    from callosum.scout import bm25, tokens
+
+    assert tokens("extract_text_tool_calls(ToolCall, HTTPServer)") == [
+        "extract",
+        "text",
+        "tool",
+        "call",
+        "tool",
+        "call",
+        "http",
+        "server",
+    ]
+    assert tokens("Where would 2 replies being parsed happen?") == ["repli", "pars"]  # stemmed; no numbers
+    about, mentions, other = bm25(
+        tokens("recover a tool call"),
+        [
+            tokens("def recover_tool_call(reply): return tool_call(reply)"),
+            tokens("x = 1\n" * 40 + "# a call"),
+            tokens("y = 2"),
+        ],
+    )
+    assert about > mentions > other == 0  # a short part about it, over a long one that mentions a word of it once
+
+
+async def test_a_part_reaches_system1_by_the_words_in_its_names(tmp_path):
+    """The request spells a name the part does not hold (`ToolCall`), so no keyword finds the part. The words the
+    name is made of are in the part's own name, and BM25 ranks by those: it is among the parts System 1 gets."""
+    from callosum.scout import scout
+
+    (tmp_path / "repair.py").write_text(
+        "def build(raw):\n    return ToolCall(raw)\n\n\n"
+        "def parse_tool_call(block):\n    return json.loads(block)\n\n\n"
+        "def checksum(data):\n    return sum(data) % 255\n"
+    )
+    found = await asyncio.wait_for(scout(tmp_path, "`ToolCall` is built twice.", None), 10)
+    assert [c.name for c in found.pool] == ["def build", "def parse_tool_call"]  # keywords first, then BM25's; no more
+    assert found.chunks[0].name == "def build"  # with System 1 away, the fused order stands
