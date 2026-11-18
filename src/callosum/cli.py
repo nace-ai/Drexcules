@@ -181,6 +181,13 @@ class Printer:
             )
         elif t in ("index_start", "index_done"):
             out = self.c(DIM, f"  index: {e.get('folder') or e.get('killed') or e.get('line')}")
+        elif t == "indexing" and (e.get("finished") or e.get("error")):
+            done = f"{e.get('total')} files, {e.get('read')} read, {(e.get('duration_ms') or 0) / 1000:.1f}s"
+            out = self.c(DIM, f"  code index: {e.get('error') or done}")
+        elif t == "search":  # the places themselves are on the look line that follows
+            found = f"{len(e.get('shown', []))} places opened, {e.get('also', 0)} named"
+            cost = f"{e.get('asks', 0)} asks, ${e.get('cost_usd', 0):.4f}, {e.get('seconds', 0):.1f}s"
+            out = self.c(MAGENTA, f"  S1 walk  → {e.get('error') or found}  [{cost}]")
         elif t == "s2_done" and e["kind"] in ("edit", "run", "answer", "last") and e["calls"] and e["text"].strip():
             out = self.c(CYAN, f"  S2 {e['kind']}: {e['text'].strip()[:300]}")
         elif t == "tool_start":

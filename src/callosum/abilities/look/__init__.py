@@ -6,7 +6,8 @@ command a round. Here System 2 has no tool that searches or reads. System 1 does
 - for a new request it reads the code first (`scout.py`: the request's words, ripgrep, the best files cut into
   definitions, ranked by keywords and BM25, the first 24 judged by System 1), or shows the folder where the request
   names nothing it can find;
-- when System 2 says what it needs to see (the `look` tool), it finds and opens it (`engine.py`);
+- when System 2 says what it needs to see (the `look` tool), it finds and opens it (`engine.py`): a path, a place
+  or a name directly, words by a walk of the project's tree (`abilities/search`), or by keywords where none can run;
 - when a command fails, it opens the code the failure points at before System 2 is asked for the fix;
 - a command of System 2's that only searches or prints files is not run: its result says to call `look`.
 """
@@ -125,7 +126,7 @@ class Look(Ability):
             what = f"the folder your request names, {there}" if there else "the working directory"
             self.inbox.append(prompts.FOLDER_NOTE.format(what=what, folder=here.text()))
             self.timeline.add("result", here.text(), f"System 1 opened {what.replace('your', 'the')} for the agent")
-            self._report("s1", "the folder", here)
+            self.report("s1", "the folder", here)
         self.emit(
             {
                 "type": "scout",
@@ -154,11 +155,11 @@ class Look(Ability):
 
     async def asked(self, what: str) -> tuple[bool, str]:
         """What System 2 asked to see, found and opened by System 1 (the `look` tool's whole body)."""
-        found = await engine.look(self.cwd, what, self.s1, self.seen, self.settings.look_budget)
-        self._report("s2", what, found)
+        found = await engine.look(self.cwd, what, self.s1, self.seen, self.settings.look_budget, self.rt.search.find)
+        self.report("s2", what, found)
         return bool(found.parts), found.text() or f'Nothing found for "{what[:200]}".'
 
-    def _report(self, by: str, what: str, found: engine.Looked) -> None:
+    def report(self, by: str, what: str, found: engine.Looked) -> None:
         self.emit(
             {
                 "type": "look",
@@ -208,4 +209,4 @@ class Look(Ability):
         self.inbox.append(prompts.OPENED_NOTE.format(code=found.text()))
         places = "; ".join(f"{p.path}:{p.start}-{p.end} {p.name}" for p in found.parts)
         self.timeline.add("note", f"System 1 opened the code the failure points at, for the agent: {places}")
-        self._report("s1", "what the failure points at", found)
+        self.report("s1", "what the failure points at", found)

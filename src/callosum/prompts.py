@@ -99,6 +99,10 @@ CHECKED_NOTE = "[callosum] After your change the harness ran `{command}` again (
 FOLDER_NOTE = (
     "[callosum] Opened for you: {what}, as it is now.\n\n{folder}\n\nCall look for what you need to see of it."
 )
+SEARCHED_NOTE = (
+    "[callosum] Searched for you: where in the project's code your request's subject lives, as the files are now, "
+    "the likeliest place first.\n\n{code}\n\nCall look only for what this does not show."
+)
 OPENED_NOTE = (
     "[callosum] Opened for you: the code the failure above points at, as the files are now.\n\n{code}\n\n"
     "Call look only for what this does not show."

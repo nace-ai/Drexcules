@@ -35,6 +35,15 @@ class Settings:
     scout_min_p: float | None = MIN_P
     scout_full: int = 0
     scout_pad: int = 0  # lines shown before and after the best part, and between parts that lie this close
+    # Code search, the walk of the project's tree (abilities/search): one of System 1's moves, and what a `look` in
+    # words runs. Off: code is found by the request's words alone (the scout), as before 18 Nov 2026.
+    search: bool = True
+    # System 1's own search runs once its probability reaches this, though another step of the work be likelier: a
+    # search costs seconds, a System 2 round that starts without the code costs the round. (Nine first moves, 18 Nov
+    # 2026: where the first read had missed the place, search stood at 0.39, 0.49 and 0.79; where it had not, or no
+    # code was needed, at 0.06-0.21.)
+    search_bar: float = 0.35
+    search_timeout_s: float = 60.0  # a walk is about a hundred asks: 5-10 s, more when the endpoint spaces them
     look_budget: int = 6_000  # characters of code one look shows: System 2's call, or what a failure points at
     # System 1's own steps, each off for ablations: it opens the code a failed command's output points at before
     # System 2 is asked for the fix, and after a change it may run again a check that ran before it (not one that

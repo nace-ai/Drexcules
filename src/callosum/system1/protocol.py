@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from typing import Annotated, Literal, Protocol
 
 import httpx
@@ -75,6 +76,14 @@ MAX_RETRIES = 2
 # Asks in flight at once by default. A code search sends about 140 asks in a few waves, 70 at once at its peak
 # (median of a 24-question SWE-bench sample), which queued behind 16 slots; 64 drew no 429s there.
 MAX_CONCURRENCY = 64
+# The console refuses requests that arrive together, however few it had that minute: of 10 sent at once it answered
+# 8, of 60, 21; sent 70 ms apart, all 210, and 50 ms apart, 194 of 200 (intern, 2026-11-17). A code search sends its
+# asks in waves, and the loop's own asks then drew 429s too (callosum, 18 Nov 2026: 9 failed asks in 11 runs). Once
+# an endpoint has refused a request, requests leave PACE_S apart until it has refused none for PACED_S; an endpoint
+# that refuses nothing is sent whole waves, as before.
+PACE_S = 1 / 15
+PACED_S = 300.0
+RETRY_LONGEST_S = 30.0
 # The console refuses (422) a state holding a base64 data URL of any type but text/*, with parameters
 # (`;charset=utf-8`) or not, payload or not, as media sent in the text; a page, stylesheet or notebook the agent
 # writes often has one. The payload means nothing to System 1, so the type and size stand in for it.
@@ -85,6 +94,14 @@ MEDIA_DATA_URL = re.compile(
 
 def _without_media(text: str) -> str:
     return MEDIA_DATA_URL.sub(lambda m: f"[base64 data URL of type {m[1]}, {len(m[2])} characters]", text)
+
+
+def _retry_after(response: httpx.Response, otherwise: float) -> float:
+    """Seconds the endpoint asks a refused request to wait; `otherwise` when it names none."""
+    try:
+        return min(max(float(response.headers["retry-after"]), 0.0), RETRY_LONGEST_S)
+    except (KeyError, ValueError):
+        return otherwise
 
 
 class DecisionBackend(Protocol):
@@ -114,6 +131,18 @@ class DecisionsApiBackend:
         self._transport = transport
         self._http: httpx.AsyncClient | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._paced_until = 0.0
+        self._next_request = 0.0
+
+    async def pace(self) -> None:
+        """Returns when the next request may leave: at once, unless the endpoint refused one lately; then PACE_S
+        after the one before it, in the order they came."""
+        now = time.monotonic()
+        if now >= self._paced_until:
+            return
+        at = max(self._next_request, now)
+        self._next_request = at + PACE_S
+        await asyncio.sleep(at - now)
 
     def _client(self) -> httpx.AsyncClient:
         """One pooled client per event loop: an ask reuses a kept-alive connection instead of paying for a new
@@ -157,11 +186,14 @@ class DecisionsApiBackend:
             try:
                 request = {"model": model, "state": state, "questions": payload}
                 headers = {"Authorization": f"Bearer {self._key.get_secret_value()}"}
+                await self.pace()
                 response = await client.post(self._url, headers=headers, json=request, timeout=timeout)
                 for attempt in range(MAX_RETRIES):
                     if response.status_code not in RETRY_STATUSES:
                         break
-                    await asyncio.sleep(RATE_LIMIT_RETRY_S * 2**attempt)
+                    self._paced_until = time.monotonic() + PACED_S
+                    await asyncio.sleep(_retry_after(response, RATE_LIMIT_RETRY_S * 2**attempt))
+                    await self.pace()
                     response = await client.post(self._url, headers=headers, json=request, timeout=timeout)
                 response.raise_for_status()
                 body = response.json()

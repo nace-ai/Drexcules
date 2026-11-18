@@ -17,6 +17,7 @@ import keyword
 import os
 import re
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -56,6 +57,9 @@ ASKED = (
     "Is the code or text shown as [{id}] what the agent asks to see (the place its words describe: where that is "
     "defined, stated or done), rather than code or text that merely uses, mentions or tests it?"
 )
+
+
+Find = Callable[[str, "str | None", int], Awaitable["Looked | None"]]
 
 
 @dataclass
@@ -378,7 +382,7 @@ def _show(root: Path, path: str, budget: int, out: Looked) -> None:
         out.notes.append(note)
 
 
-async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Looked) -> None:
+async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Looked, find: Find | None = None) -> None:
     """One line of a look call."""
     if of := OF_DOCUMENT.search(line):  # report.pdf pages 3-5, book.xlsx tab Q1
         path = _whole(root, line[: of.start()]) or resolve(root, line[: of.start()])
@@ -414,6 +418,16 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
     if words:  # words, or names no file holds: System 1 judges what the search finds
         # in the folder the line names, when that lies outside the project: the search is of one tree
         where = next((f for f in folders if f.startswith("/")), None)
+        # The project is walked as a tree (`abilities/search`): words that name nothing the code names still find
+        # their place. A folder or file of the project named in the line is the walk's scope.
+        # shortcut: a folder outside the project is searched by keywords, so no index is written into it
+        scope = next((x for x in [*folders, *files] if x != "."), None)
+        if find is not None and where is None and (walked := await find(line, scope, budget)) is not None:
+            out.parts += walked.parts
+            out.also += walked.also
+            out.notes += walked.notes
+            out.judged += walked.judged
+            return
         found = await scout(
             Path(where) if where else root,
             " ".join(words) if where else line,
@@ -445,12 +459,15 @@ def _codelike(word: str) -> bool:
     return bool(re.search(r"[_.\d]|[a-z][A-Z]", word)) or (word[:1].isupper() and not word.isupper())
 
 
-async def look(root: Path, what: str, s1: System1 | None, seen: Seen, budget: int = BUDGET) -> Looked:
-    """What System 2 asked to see, found and opened."""
+async def look(
+    root: Path, what: str, s1: System1 | None, seen: Seen, budget: int = BUDGET, find: Find | None = None
+) -> Looked:
+    """What System 2 asked to see, found and opened. `find`: the walk of the project's tree, for a line of words
+    (question, scope, budget); it answers None when no walk can run, and the search by keywords runs instead."""
     started = time.monotonic()
     out = Looked()
     for line in [x.strip() for x in what.splitlines() if x.strip()][:REQUESTS]:
-        await _one(root, line, s1, budget, out)
+        await _one(root, line, s1, budget, out, find)
     kept: list[Part] = []
     for part in out.parts:  # one place asked for twice, or found by two lines
         if not any(k.path == part.path and k.start <= part.start and part.end <= k.end for k in kept):
