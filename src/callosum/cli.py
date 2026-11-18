@@ -66,6 +66,7 @@ def parser() -> argparse.ArgumentParser:
         "message (default 3000; 0: System 2 asks for what it needs with look)",
     )
     p.add_argument("--scout-min-p", type=float, default=0.5, help=argparse.SUPPRESS)  # below 0: the old cut-off
+    p.add_argument("--search-sure", type=float, default=0.9, help=argparse.SUPPRESS)  # above 1: always the walk
     p.add_argument("--scout-full", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--scout-pad", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--no-follow", action="store_true", help=argparse.SUPPRESS)  # ablations of System 1's own steps
@@ -166,6 +167,7 @@ def build(args: argparse.Namespace, emit, journal: Path | None = None) -> Runtim
         scout_min_p=None if args.scout_min_p < 0 else args.scout_min_p,
         scout_full=args.scout_full,
         scout_pad=args.scout_pad,
+        search_sure=args.search_sure,
         follow=not args.no_follow,
         recheck=not args.no_recheck,
         review=args.review,
@@ -244,7 +246,8 @@ class Printer:
         elif t == "search":  # the places themselves are on the look line that follows
             found = f"{len(e.get('shown', []))} places opened, {e.get('also', 0)} named"
             cost = f"{e.get('asks', 0)} asks, ${e.get('cost_usd', 0):.4f}, {e.get('seconds', 0):.1f}s"
-            out = self.c(MAGENTA, f"  S1 walk  → {e.get('error') or found}  [{cost}]")
+            how = "find" if e.get("tier") == "keywords" else "walk"  # the cheap search stood in for the walk
+            out = self.c(MAGENTA, f"  S1 {how}  → {e.get('error') or found}  [{cost}]")
         elif t == "s2_done" and e["kind"] in ("edit", "run", "answer", "last") and e["calls"] and e["text"].strip():
             out = self.c(CYAN, f"  S2 {e['kind']}: {e['text'].strip()[:300]}")
         elif t == "tool_start":

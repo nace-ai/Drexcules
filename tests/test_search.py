@@ -8,6 +8,8 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from callosum.abilities.search import CODE, Search, opened
 from callosum.abilities.search.client import DecisionClient
 from callosum.abilities.search.locate import index as wi
@@ -108,6 +110,49 @@ async def test_system1_searches_the_code_and_system2_starts_with_what_it_found(m
     assert (tmp_path / ".callosum_code" / ".gitignore").read_text().splitlines()[0] == ".gitignore"
 
 
+def tiers(sure: float):
+    """A System 1 whose walk finds apply_coupon, and which gives the part the cheap search found `sure`."""
+
+    def rule(name: str, state: str) -> dict[str, float] | None:
+        if name == "noul":
+            return {"yes": sure if "apply_coupon" in state else 0.0}
+        return loop("apply_coupon")(name, state)
+
+    return rule
+
+
+async def test_the_cheap_search_stands_in_for_the_walk_where_system1_is_sure(make_runtime, tmp_path: Path):
+    """The request's words are in the code. The keyword search finds the place, System 1 is sure of it, and no walk
+    runs: two asks instead of a walk's, and System 2 starts with the same code in view."""
+    shop(tmp_path)
+    runtime, provider, s1, events = make_runtime(tiers(0.95), lambda m, c: say("In apply_coupon."))
+    runtime.say("where is the coupon applied?")
+    await asyncio.wait_for(runtime.wait_idle(), 20)
+    first = cue(provider.requests[0][0])
+    assert "[callosum] Searched for you" in first and "def apply_coupon(cart, code):" in first
+    searches = [e for e in events if e["type"] == "search"]
+    assert len(searches) == 1 and searches[0]["tier"] == "keywords" and "walk" not in searches[0]
+    assert searches[0]["shown"][0]["path"] == "shop/cart.py" and searches[0]["asks"] <= 2
+    assert not [kind for kind, _ in s1.asked if kind == "q" or re.fullmatch(r"c\d+", kind)]  # no ask of a walk's
+    assert events[-1]["moves"]["search"] == 1 and len(provider.requests) == 1
+
+
+@pytest.mark.parametrize(("sure", "settings"), [(0.6, {}), (0.95, {"search_sure": 2.0})])
+async def test_the_walk_runs_where_system1_is_not_sure_of_what_the_cheap_search_found(
+    make_runtime, tmp_path: Path, sure: float, settings: dict
+):
+    """The same request, but System 1 gives the part the keywords found 0.6: the walk runs, as before. So it does
+    with the first tier turned off (`search_sure` above 1), whatever System 1 gives."""
+    shop(tmp_path)
+    runtime, provider, s1, events = make_runtime(tiers(sure), lambda m, c: say("In apply_coupon."), **settings)
+    runtime.say("where is the coupon applied?")
+    await asyncio.wait_for(runtime.wait_idle(), 20)
+    searches = [e for e in events if e["type"] == "search"]
+    assert len(searches) == 1 and "tier" not in searches[0] and searches[0]["walk"] is not None
+    assert [kind for kind, _ in s1.asked if kind == "q" or re.fullmatch(r"c\d+", kind)]  # the walk's asks
+    assert "def apply_coupon(cart, code):" in cue(provider.requests[0][0])
+
+
 async def test_a_look_in_words_walks_the_tree_and_one_by_name_does_not(make_runtime, tmp_path: Path):
     shop(tmp_path)
     replies = iter([call("look", what="where the discount is taken off"), call("look", what="Cart.total"), say("ok")])
@@ -175,7 +220,8 @@ async def test_system1s_own_search_is_by_keywords_when_its_walk_gets_no_answer(m
             return None  # System 1 is down for the walk's asks
         if name == "move":
             return {"done": 0.9} if "has just written to the user" in state else {"search": 0.9, "answer": 0.5}
-        return {"routine": 1.0, "yes": 0.9 if name == "noul" and "apply_coupon" in state else 0.0}
+        # 0.8: likely, and not sure enough for the cheap search to stand in for the walk
+        return {"routine": 1.0, "yes": 0.8 if name == "noul" and "apply_coupon" in state else 0.0}
 
     runtime, provider, _, events = make_runtime(rule, lambda m, c: say("In apply_coupon."))
     runtime.say("where is the coupon applied?")

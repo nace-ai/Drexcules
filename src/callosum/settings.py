@@ -44,6 +44,14 @@ class Settings:
     # at 0.03-0.16 for the rest, so the bar decides little there; it decided when some code was already in view and
     # was not the place: 0.39 and 0.49.)
     search_bar: float = 0.35
+    # System 1's own search is two tiers: the keyword and BM25 search first (two asks, about a second), and the walk
+    # only where System 1 gives the best part that showed less than this. Above 1: the walk always runs. (18 Nov
+    # 2026, dev/scout_bench/tiers.py, on questions that are no evaluation's. 32 in plain words over httpx, rich and
+    # harness_eval: at 0.9 the first tier stood for 25 and was right for 24; both tiers showed the right definition
+    # for 31, at 14 asks and 1.9 s a question, the walk alone for 32 at 60 asks and 5.8 s. 40 SWE-bench issues: it
+    # stood for 27 and was right for 25; both tiers showed a gold hunk for 35, at 69 asks and 7.8 s, the walk alone
+    # for 33 at 178 asks and 16.7 s. At 0.8 it stood for four and six more and was right for one and three of them.)
+    search_sure: float = 0.9
     search_timeout_s: float = 60.0  # a walk is about a hundred asks: 5-10 s, more when the endpoint spaces them
     look_budget: int = 6_000  # characters of code one look shows: System 2's call, or what a failure points at
     # System 1's own steps, each off for ablations: it opens the code a failed command's output points at before
