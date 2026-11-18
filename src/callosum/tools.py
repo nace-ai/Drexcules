@@ -2,13 +2,15 @@
 (left running in the background) by System 1 while it runs. No call has a fixed timeout: System 1 watches it.
 
 System 2 has no tool that searches or reads the project's files: it says what it needs to see (`look`) and System 1
-finds and opens it (look.py). What is left to System 2 is what needs writing: a change, a command, words."""
+finds and opens it (abilities/look). What is left to System 2 is what needs writing: a change, a command, words."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -96,7 +98,7 @@ SQL = ToolSpec(
     },
 )
 SPECS.append(SQL)
-# How System 2 looks: it says what, System 1 finds and opens it (look.py). The only tool that shows code or text files.
+# How System 2 looks: it says what, System 1 finds and opens it (abilities/look). The only tool that shows code or text files.
 LOOK = ToolSpec(
     name="look",
     description="Say what you need to see, and it is found and opened for you, as the files are now. `what` takes, "
@@ -185,6 +187,25 @@ def summary(call: ToolCall) -> str:
     if call.name == "edit":
         return f"{a.get('path', '')}"
     return ", ".join(f"{k}={str(v)[:60]}" for k, v in a.items())
+
+
+# A command that may change files (a cheap test: the receipt still asks git)
+WRITES = re.compile(
+    r"(?<![0-9&])>(?!&)(?!\s*/dev/null)|sed -i|\btee\b|\b(mv|cp|rm|touch|mkdir|patch)\b"
+    r"|git (apply|checkout|stash|restore|reset|commit|mv|rm)|\.write\(|<<"
+)
+
+
+def writes(call: ToolCall) -> bool:
+    return call.name in ("write", "edit") or (call.name in ("bash", "py") and bool(WRITES.search(summary(call))))
+
+
+def signature(call: ToolCall) -> str:
+    return f"{call.name} {json.dumps(call.arguments, sort_keys=True)}"
+
+
+def command_of(job: Job) -> str:
+    return re.sub(r"^cd \S+ && ", "", summary(job.call))  # the agent's habit of cd-ing to the project first
 
 
 @dataclass

@@ -187,7 +187,7 @@ def plainly_safe(command: str, cwd: Path) -> bool:
     return segments is not None and all(_segment_safe(words, cwd.resolve()) for words in segments)
 
 
-# Programs that only search or print files: looking, which is System 1's (look.py). A command made of nothing else is
+# Programs that only search or print files: looking, which is System 1's (abilities/look). A command made of nothing else is
 # not run for System 2.
 LOOKERS = {"cat", "head", "tail", "less", "more", "nl", "grep", "egrep", "fgrep", "rg", "ag", "ack", "ls", "tree", "fd"}
 TRIMMERS = {"head", "tail", "sort", "uniq", "cut", "tr", "column", "nl", "cat", "less", "more"}  # of what is shown

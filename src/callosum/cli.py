@@ -96,7 +96,7 @@ def journal_path() -> Path:
 
 def build(args: argparse.Namespace, emit) -> Runtime:
     if getattr(args, "scout_lean", False):  # experiment: half the scout's System 1 tokens (dev/scout_bench: 68% vs 75%)
-        from callosum import scout
+        from callosum.abilities.look import scout
 
         scout.JUDGED, scout.PER_STATE, scout.CARD_LINES, scout.CARD_CHARS = 16, 16, 20, 800
     settings = Settings(

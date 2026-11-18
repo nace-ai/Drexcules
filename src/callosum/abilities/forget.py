@@ -14,12 +14,18 @@ from the first change. System 2 can make a call again to get an output back.
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
+from callosum.abilities import Ability
 from callosum.llm.messages import AssistantMessage, Message, ToolCall, ToolResultMessage
 from callosum.system1.client import System1
 from callosum.system1.protocol import NoulAnswer, NoulQuestion, Question
 from callosum.tools import summary
+
+if TYPE_CHECKING:
+    from callosum.runtime import Runtime
 
 KEEP_STEPS = 6  # the outputs of System 2's latest steps are never judged: it is working from them
 MIN_CHARS = 1500  # a shorter output is not worth an ask
@@ -144,3 +150,47 @@ def without_old_reasoning(thread: list[Message]) -> tuple[list[Message], int]:
             out[i] = m.model_copy(update={"reasoning": None, "reasoning_blocks": []})
             dropped += 1
     return out, dropped
+
+
+class Forget(Ability):
+    """The runtime's forgetting: when it is due, and what it did."""
+
+    def __init__(self, rt: Runtime) -> None:
+        super().__init__(rt)
+        self.at = self.settings.forget_above  # the prompt size at which the next forgetting is due
+        self.forgot = False  # the latest request was written before a forgetting: its size is not what is left
+
+    async def run(self) -> None:
+        """Past a prompt size, System 2's old reasoning and the outputs System 1 is sure are spent leave the thread.
+        Between steps, before the next one is written: the prompt cache is rebuilt once from there."""
+        above = self.settings.forget_above
+        last = next((m for m in reversed(self.rt.thread) if isinstance(m, AssistantMessage)), None)
+        if not above or last is None:
+            return
+        size = last.usage.input_tokens + last.usage.output_tokens
+        if self.forgot:  # the first request since: what the forgetting left, and half the size again is due
+            self.forgot, self.at = False, max(above, size + above // 2)
+        if size < self.at:
+            return
+        started = time.monotonic()
+        cards = candidates(self.rt.thread)
+        request = "\n\n".join(e.text for e in self.timeline.entries if e.kind == "user")
+        await judge(self.s1, request, self.rt.thread, cards)
+        self.rt.thread, saved = put_away(self.rt.thread, cards)
+        self.rt.thread, reasoning = without_old_reasoning(self.rt.thread)
+        if not saved and not reasoning:  # a few huge steps and nothing old yet: look again once it has grown
+            self.at = size + above // 2
+            return
+        self.forgot = True
+        self.emit(
+            {
+                "type": "forget",
+                "prompt_tokens": size,
+                "judged": len(cards),
+                "put_away": sum(1 for c in cards if c.p is not None and 1 - c.p >= SURE),
+                "unanswered": sum(1 for c in cards if c.p is None),
+                "chars": saved,
+                "reasoning_steps": reasoning,
+                "seconds": round(time.monotonic() - started, 2),
+            }
+        )

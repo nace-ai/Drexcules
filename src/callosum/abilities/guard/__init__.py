@@ -1,0 +1,108 @@
+"""Whether a call may run.
+
+In a classic loop that is a permission prompt, or nothing. Here a call that is plainly harmless runs at once
+(`shell.py` reads the command: reading, testing, building, writing inside the project), and any other is put to
+System 1 with the session in view: routine, or risky for what the user asked? A risky call is held, and System 2 is
+told why. Two rules in code sit beside it: a call that just failed is not made again unchanged, and (`shell.only_looks`)
+a command that only searches or prints files is not System 2's to run.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from callosum import prompts
+from callosum.abilities import Ability
+from callosum.abilities.guard.shell import plainly_safe
+from callosum.decisions import Decision, question
+from callosum.llm.messages import AssistantMessage
+from callosum.state import BRIEF
+from callosum.tools import READ_ONLY, Job, signature, summary
+
+if TYPE_CHECKING:
+    from callosum.runtime import Runtime
+
+
+class Guard(Ability):
+    def __init__(self, rt: Runtime) -> None:
+        super().__init__(rt)
+        self.failed_calls: dict[str, str] = {}  # the previous step's failed calls, nothing changed since: why each
+
+    def user_wrote(self) -> None:
+        self.failed_calls = {}  # "I started the database, try again": the same call is worth making
+
+    async def screen(self, msg: AssistantMessage, held: dict[str, str]) -> None:
+        """Before a step's calls run: those System 1 finds risky, and those that would only fail again, are added to
+        `held` (call id -> the result it gets instead of running)."""
+        risky = [c for c in msg.tool_calls if c.id not in held and self.needs(c)]
+        if risky:
+            questions = {
+                f"call_{i}": question("guard", call=f"{c.name}: {summary(c)[:1500]}") for i, c in enumerate(risky)
+            }
+            now = "The agent is about to run:\n" + "\n".join(f"- {c.name}: {summary(c)[:1500]}" for c in risky)
+            asked = await self.s1.ask(self.timeline.render(now, recent=BRIEF), questions)
+            for i, c in enumerate(risky):
+                answer = asked.answers.get(f"call_{i}")
+                probs = dict(getattr(answer, "probabilities", {}) or {})
+                p = probs.get("risky", 0.0)
+                hold = p >= self.settings.guard_threshold
+                if hold:
+                    held[c.id] = prompts.REFUSED_RESULT.format(p=p)
+                d = Decision(
+                    "guard",
+                    f"{c.name}: {summary(c)[:60]}",
+                    "hold" if hold else "run",
+                    choice=getattr(answer, "choice", None),
+                    probabilities={k: round(v, 4) for k, v in probs.items()},
+                    fallback=answer is None,
+                    latency_ms=round(asked.latency_ms),
+                    error=asked.error,
+                    subject=c.id,
+                )
+                self.rt.decisions.append(d)
+                self.emit(d.event())
+        self.hold_repeats(msg, held)
+
+    def settled(self, batch: list[Job]) -> None:
+        """A step's calls have ended: which of them failed in a way that the same call would fail again."""
+        self.failed_calls = {}
+        for job in batch:
+            r = job.result
+            # only calls the guard runs unasked (a check, a read, an edit): a failed one changed nothing, so the same
+            # call fails the same way. An install or a script may have changed things before failing, or met a network.
+            plain = not self.needs(job.call)
+            if plain and job.attached and job.status == "done" and r is not None and r.status == "error":
+                lines = [x.strip() for x in r.content.splitlines() if x.strip()]
+                self.failed_calls[signature(job.call)] = " / ".join(lines[-2:])[-240:] or "no output"
+            elif job.call.name not in READ_ONLY and r is not None and r.status != "refused":
+                self.failed_calls = {}  # it ran after those failures and may have changed what they depend on
+
+    def needs(self, job_call) -> bool:
+        """Whether System 1 is asked about a call before it runs: not one that plainly only reads, tests, builds or
+        writes inside the project (`shell.plainly_safe`)."""
+        if job_call.name == "bash":
+            return not plainly_safe(str(job_call.arguments.get("command", "")), self.cwd)
+        if job_call.name == "py":
+            return True  # a program can do anything: System 1 reads it
+        if job_call.name in ("write", "edit"):
+            path = self.rt.toolbox.path(job_call.arguments.get("path", "")).resolve()
+            return not path.is_relative_to(self.cwd.resolve())
+        return False
+
+    def hold_repeats(self, msg: AssistantMessage, held: dict[str, str]) -> None:
+        """A call that failed in the step before, made again with nothing changed since, would fail again: it is not
+        run, and its result says why without quoting it. Small models repeat the call they just watched fail, drawn
+        by its text in the context; a note that tells them not to does not help ("Feedback That Backfires", arXiv
+        2608.23651). Not while a background job runs (a server coming up can make the same call pass), not after
+        another call in the same step that may change things (`pip install`, a fix script: `tools.writes` does not see
+        those), and once: a held call has not failed, so the same call made again after it runs."""
+        if not self.failed_calls or not self.settings.repeat_block:
+            return
+        if any(j.status == "running" for j in self.rt.jobs.values()):
+            return
+        for c in msg.tool_calls:
+            if c.id not in held and (why := self.failed_calls.get(signature(c))) is not None:
+                held[c.id] = prompts.REPEAT_RESULT.format(why=why)
+                self.emit(Decision("repeat", f"{c.name}: {summary(c)[:60]}", "hold", subject=c.id).event())
+            elif c.id not in held and c.name not in READ_ONLY:
+                return  # it runs first and may change what the repeat depends on: the repeat is then a check

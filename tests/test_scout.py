@@ -59,7 +59,7 @@ async def test_a_headless_run_searches_the_project_not_its_stdin(tmp_path):
     """Run with stdin on a pipe, as harness or CI runs are: the search must still read the project's files."""
     import os
 
-    from callosum.scout import scout
+    from callosum.abilities.look.scout import scout
 
     repo(tmp_path)
     read, write = os.pipe()
@@ -79,7 +79,7 @@ async def test_without_ripgrep_or_git_the_scout_still_reads_the_project(tmp_path
     import os
     import shutil
 
-    import callosum.scout as scout_module
+    import callosum.abilities.look.scout as scout_module
 
     repo(tmp_path)
     tools = tmp_path.parent / f"{tmp_path.name}-bin"
@@ -100,7 +100,7 @@ async def test_the_code_scout_is_off_unless_asked_for(make_runtime, tmp_path):
 
 
 def test_bm25_counts_the_words_names_are_made_of():
-    from callosum.scout import bm25, tokens
+    from callosum.abilities.look.scout import bm25, tokens
 
     assert tokens("extract_text_tool_calls(ToolCall, HTTPServer)") == [
         "extract",
@@ -127,7 +127,7 @@ def test_bm25_counts_the_words_names_are_made_of():
 async def test_a_part_reaches_system1_by_the_words_in_its_names(tmp_path):
     """The request spells a name the part does not hold (`ToolCall`), so no keyword finds the part. The words the
     name is made of are in the part's own name, and BM25 ranks by those: it is among the parts System 1 gets."""
-    from callosum.scout import scout
+    from callosum.abilities.look.scout import scout
 
     (tmp_path / "repair.py").write_text(
         "def build(raw):\n    return ToolCall(raw)\n\n\n"

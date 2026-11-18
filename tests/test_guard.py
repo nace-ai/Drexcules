@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from callosum.guard import plainly_safe
+from callosum.abilities.guard.shell import plainly_safe
 
 CWD = Path("/tmp/project")
 

@@ -184,10 +184,10 @@ async def test_system1_watches_the_index_and_stops_one_that_hangs(make_runtime, 
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert provider.requests  # System 2 did not wait for the index
     for _ in range(100):
-        if not runtime.index_job.running:
+        if not runtime.documents.index_job.running:
             break
         await asyncio.sleep(0.05)
-    assert runtime.index_job.killed.startswith("System 1 stopped it")
+    assert runtime.documents.index_job.killed.startswith("System 1 stopped it")
     kinds = [e["type"] for e in events]
     assert kinds.index("s2_start") < kinds.index("index_done")
 

@@ -44,7 +44,7 @@ so nothing needs a lock. Generations, tool calls and timers run as tasks of thei
 | the work channel is free (a generation or a batch of calls just ended, the user wrote while idle, a background job ended while waiting) | **move**, and with it **finish**, **promise**, **unmade** and **unfinished** | `edit` · `run` · `answer` (System 2 writes one thing) · `check` (System 1 runs the latest check again itself) · `speak` · `ask` · `wait` (only while a big folder's first pages are seconds away) · `done`; finish with a `receipt` or a `compose`d answer?; does System 2's latest step promise more work?; does its answer say it has not found or done what was asked? |
 | the user wrote while the agent was busy | **floor**, and with it **status** | `steer` (stop the step, take the message in now) · `fold` (take it in at the next step) · `reply` (answer on the side, work goes on) · `stop`; does the status of the work answer the message? |
 | a command has run 5 s, 15 s, 35 s, ... (backoff to 60 s), or printed and then went quiet for 1.5 s (a server that is up) | **watch** | `wait` · `background` (detach it; the work goes on) · `kill` · `update` (tell the user what is taking long) |
-| System 2 asked for a call that is not plainly harmless (`guard.py` parses the command, quotes, heredocs and substitutions included: reading, testing, building, writing where the write tool may (the project, the temp dir), curl to localhost and programs in `$CALLOSUM_ALLOW` skip it; arbitrary code such as `python -c`, deleting outside the temp dir, writing elsewhere, pushing or reaching the network is asked) | **guard** | `routine` · `risky` (held if P ≥ 0.7) |
+| System 2 asked for a call that is not plainly harmless (`abilities/guard/shell.py` parses the command, quotes, heredocs and substitutions included: reading, testing, building, writing where the write tool may (the project, the temp dir), curl to localhost and programs in `$CALLOSUM_ALLOW` skip it; arbitrary code such as `python -c`, deleting outside the temp dir, writing elsewhere, pushing or reaching the network is asked) | **guard** | `routine` · `risky` (held if P ≥ 0.7) |
 
 Each question is a typed choice on the console (`decisions.py`). The answer is a probability per option, and a
 **threshold policy** (Jev's `ThresholdPolicy`) turns it into an action: the top option if it reaches the threshold,
@@ -129,7 +129,7 @@ documents: pages and tabs).
 
 - `look` takes what System 2 needs to see, one request a line: a path, a place (`path:120`, `path:80-140`), names
   (`Cart.total`, `apply_coupon in shop/`), or a few words ("where the retry delay is computed"). System 1 does the
-  finding (`look.py`): a place is opened at the definition it lies in; a name is searched in one ripgrep pass and
+  finding (`abilities/look/engine.py`): a place is opened at the definition it lies in; a name is searched in one ripgrep pass and
   shown by its definition, with its other places listed; words go through the scout's search and System 1's judgment
   of the candidates; a long file comes back as its outline; a folder as its listing. It keeps a ledger of what the
   thread already shows.
@@ -179,7 +179,7 @@ spends looking. Neither side of that is measured yet on a benchmark ([below](#wh
 A System 2 round costs seconds and dollars; a System 1 ask costs ~0.4 s. So where a step needs no writing, System 1
 takes it and System 2 is not asked:
 
-- **It finds what System 2 asks to see** (`look.py`, [above](#the-loop-is-system-1s)).
+- **It finds what System 2 asks to see** (`abilities/look/`, [above](#the-loop-is-system-1s)).
 - **It opens what a failure points at.** When a command of the work fails (by its exit status, or by what it
   printed: `pytest | tail` exits as `tail` does), System 1 reads the output for places in the project (a traceback's
   frames, `path:line` of a failing test or a compiler; not the standard library's or an installed package's), and
@@ -197,7 +197,7 @@ takes it and System 2 is not asked:
   every recorded run, and System 2 has no `ls`. What System 1 opens is in its own state too, as what System 2 read
   used to be: with the loop in view it stopped the local `hang` task's stuck test at its second look, 16 s in (kill
   0.67, then 0.87); without, it waited over four minutes (kill 0.02-0.06; Haiku, one run each, 17 Nov 2026).
-- **It reads the code first** (`scout.py`). A coding agent spends its first rounds finding where the work is:
+- **It reads the code first** (`abilities/look/scout.py`). A coding agent spends its first rounds finding where the work is:
   50-70% of a SWE-bench run's wall time went to exploring before the first edit. On a new request, Callosum pulls
   the request's terms (identifiers, paths, quoted strings, and its rarer plain words), finds them in one ripgrep pass
   (else `git grep`, else plain `grep`: a task container may have neither ripgrep nor git),
@@ -250,7 +250,7 @@ two papers on harnesses for small models, Mingbird (arXiv 2610.02001) and "Feedb
 2608.23651). Each has a hidden flag that turns it off for ablations (`--no-gate`, `--no-fail-rule`,
 `--no-repeat-block`).
 
-- **The finish gate** (`gate.py`). Before the work ends, by System 1's `done`, a receipt or System 2's own answer,
+- **The finish gate** (`abilities/finish/gate.py`). Before the work ends, by System 1's `done`, a receipt or System 2's own answer,
   each `.py`, `.json` and `.toml` file this request changed must still parse. A file that did not parse before the
   change either (at git's HEAD) is left alone. Code Callosum's Python cannot parse is tried with the project's (its
   virtualenv's, else `python3` on the PATH), so a newer Python's syntax is not taken for a break; a `.json` file with
@@ -291,7 +291,7 @@ A long prompt costs twice. Haiku's price is five times higher above 100k tokens.
 of its time waiting for first tokens.
 
 A plain agent loop keeps everything until the context is full, then has the model summarise its own history: a long
-generation, after which the thread starts over from a paraphrase. Callosum generates nothing (`forget.py`). Once a
+generation, after which the thread starts over from a paraphrase. Callosum generates nothing (`abilities/forget.py`). Once a
 request's prompt passes 80k tokens (`--forget-above`; 0: never), between two steps:
 
 - **System 2's reasoning from before its latest six steps is no longer replayed.** What it concluded is in its words,
@@ -475,7 +475,7 @@ RapidOCR for scanned pages), `workspace/`:
   reads the files the request's words name, then the rest smallest first, committing each file as it goes; a rebuild
   re-reads only files whose size or mtime changed (a folder of 100 documents: 0.6-1.4 s cold, 0.0 s warm). System 2
   starts at once; the index is a background job like any other, and System 1's watch may stop it.
-- **Searches the documents before System 2's first step** (`workspace/scout.py`), alongside the code scout: it waits
+- **Searches the documents before System 2's first step** (`abilities/documents/scout.py`), alongside the code scout: it waits
   at most 1 s from the index's start, ranks passages from what is indexed so far by BM25 on the request's words (a
   file's name stands in for one not read yet), and has System 1 judge the best 24 within a 1.5 s budget. Up to six
   passages (10k characters) go into System 2's first message, with where each comes from and how far the index got.
@@ -533,21 +533,39 @@ coding-agent prompt and a fixed 120 s command timeout. It is gone: pi is the loo
 
 ## Code map
 
+The loop is one module. Each thing System 1 took over from the classic agent loop is a module or a folder of its own
+under `abilities/`: it keeps its own state, and reads what the loop shares (the thread, the jobs, the timeline, the
+inbox) through the runtime it serves. A new ability is a new module there, and one line in the runtime's constructor.
+
 ```
 src/callosum/
-  runtime.py        the event loop: moves, floor, watch, guard, side replies, System 1's own steps (follow, check,
-                    receipt, status), the thread invariants
-  look.py           System 1 finds and opens what System 2 asks to see, and what a failure points at
-  scout.py          System 1 reads the code a request points at; the search look.py uses for words
-  gate.py           the finish gate: the files a request changed must still parse
-  workspace/        folders of documents and data: extraction, the index and its job, the document scout, sql
-  decisions.py      the four questions and the threshold policy
+  runtime.py        the event loop alone: events, what comes next (`step`), asking System 2 for one thing, running
+                    a step's calls, the thread invariants
+  events.py         what the loop takes off its queue
+  settings.py       every knob of a session
+  abilities/        what System 1 took over, one module each (`Ability`: a runtime, its own state, `new_request`)
+    look/           finding and opening code: the first read of a request, System 2's `look`, what a failure points
+                    at, commands that only look held back
+      scout.py        the search: keywords and BM25 over the best files' definitions, System 1 judging the first 24
+      engine.py       what a `look` request opens: a place, a name's definition, words, a file's outline, a folder
+    documents/      a folder of documents: when to index it, System 1 watching the build, its searches
+      scout.py        the search of the index, System 1 judging the passages
+    check.py        running the check again after a change; System 1's own calls, kept out of System 2's thread
+    finish/         ending the work: what the request changed, the receipt, what holds an ending back
+      gate.py         the finish gate: the files a request changed must still parse
+    status.py       where the work stands, from the facts; the sentences System 1 reads of the moment
+    floor.py        what the user writes mid-work: steer, fold, reply on the side, stop
+    watch.py        a command that runs long: wait, background, kill, update
+    guard/          whether a call may run: System 1's word on a risky one, a failed call not repeated
+      shell.py        reading a command: plainly safe, or only looking
+    forget.py       past a prompt size: old reasoning is not replayed, System 1 judges which old outputs are spent
+  workspace/        documents and data underneath: extraction, the index and its job, `read` by page, `sql`
+  decisions.py      the questions System 1 is asked and the threshold policy
   state.py          System 1's view of the session
   prompts.py        System 2's system prompt, cues and notes
   system2.py        one streaming generation with a given tool_choice
   system1/          the console client (protocol models copied from intern) with timeout, retry, usage
   tools.py          bash/look/write/edit as killable, detachable jobs
-  forget.py         past a prompt size: old reasoning is not replayed, System 1 judges which old outputs are spent
   llm/              provider layer copied from intern (Anthropic, OpenAI-compatible, OpenAI Responses), prices
   cli.py            headless (`-p`, `--json`, `--say`) and the TUI
   tui/              Textual app: conversation, System 2's work, System 1's decisions

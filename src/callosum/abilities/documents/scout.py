@@ -18,7 +18,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from callosum.scout import TASK_CHARS, terms
+from callosum.abilities.look.scout import TASK_CHARS, terms
 from callosum.system1.client import System1
 from callosum.system1.protocol import NoulAnswer, NoulQuestion, Question
 from callosum.workspace.index import Hit, Index, _name_words
