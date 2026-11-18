@@ -66,6 +66,8 @@ KIND_LABEL = {
     "status": "status · System 1",
     "last": "anything left?",
 }
+# Events a resumed session's screen is not drawn again from: the toasts of index builds long done
+UNREPLAYED = frozenset({"indexing", "index_start", "index_done"})
 WORK_KINDS = ("edit", "run", "answer", "last")  # what System 2 writes with its tools on: a step of the work
 THRESHOLDS = [0.5, 0.7, 0.9]
 DEFAULT_LEVELS = ("low", "medium", "high")
@@ -644,15 +646,19 @@ class CallosumApp(App):
         self.begin()
 
     def replay(self, state: sessions.State) -> None:
-        """A resumed session's conversation, as it was on the screen; its work is in its journal."""
-        for e in state.conversation:
-            if e["type"] == "user":
-                self.mount_in("#conversation", UserMessage(e["text"]))
-            elif e.get("receipt") or e.get("status"):
-                self.mount_in("#conversation", AgentMessage("receipt" if e.get("receipt") else "status", e["text"]))
-            else:
-                kind = "answer" if e["kind"] in WORK_KINDS else e["kind"]
-                self.mount_in("#conversation", AgentMessage(kind, e["text"]))
+        """A resumed session drawn as it was: its journal's events through the same handler that drew them live, and
+        System 1's timeline (never journaled) in its place among them; what was cut off mid-way is shown as stopped."""
+        entries = [{"type": "s1_entry", **e} for e in state.timeline]
+        for e in sorted([*state.events, *entries], key=lambda e: e.get("t", 0.0)):
+            if e["type"] not in UNREPLAYED:
+                self.runtime_event(e)
+        for step in self.steps.values():
+            if not (step.done or step.cancelled):
+                step.cancelled = step.dirty = True
+        for view in self.tools.values():
+            if view.status == "running":
+                view.status = "killed"
+                view.redraw()
         waits = " The agent's question waits for your answer." if self.rt.phase == "asking" else ""
         name = self.rt.journal_path.stem if self.rt.journal_path else "the session"
         self.notice(
@@ -799,7 +805,8 @@ class CallosumApp(App):
         self.mount_in("#conversation", Static(Content.styled(text, style), classes="notice"))
 
     def draw_status(self) -> None:
-        if self.runtime is None:
+        masthead = next(iter(self.query(Masthead)), None)  # none while the app closes, as a tick may still come
+        if self.runtime is None or masthead is None:
             return
         rt = self.runtime
         s2, s1 = rt.s2, rt.s1
@@ -833,7 +840,7 @@ class CallosumApp(App):
             [("Shift+Tab thinking · Ctrl+T sure at · Esc stops · /help", MUTED)],
         ]
         seconds = time.monotonic() - self.started
-        self.query_one(Masthead).show(rows, seconds=seconds, working=rt.phase != "idle")
+        masthead.show(rows, seconds=seconds, working=rt.phase != "idle")
         moves = "  ".join(f"{k} {n}" for k, n in sorted(self.decided.items(), key=lambda kv: -kv[1]))
         usage = Content.assemble(
             (f"{s1.usage.asks}", S_HEAD),

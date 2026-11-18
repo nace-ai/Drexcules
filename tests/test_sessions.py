@@ -10,11 +10,11 @@ from pathlib import Path
 import pytest
 
 from callosum import sessions
-from callosum.llm.messages import UserMessage
+from callosum.llm.messages import ToolResultMessage, UserMessage
 from callosum.runtime import Runtime, Settings
 from callosum.system1.client import System1
 from callosum.system2 import System2
-from conftest import FakeProvider, FakeS1, say
+from conftest import FakeProvider, FakeS1, bash, say
 
 
 def rule(name: str, state: str) -> dict[str, float]:
@@ -54,12 +54,21 @@ async def test_a_resumed_session_goes_on_with_its_thread_and_timeline(tmp_path: 
     assert (saved.id, saved.first, saved.requests) == (journal.stem, "what is the answer?", 1)
     assert sessions.find("abc123") == journal == sessions.find("20261118-12")
     state = sessions.load(journal)
-    assert state.cwd == project and [e["type"] for e in state.conversation] == ["user", "agent"]
+    assert state.cwd == project and [e["type"] for e in state.events if e["type"] in ("user", "agent")] == [
+        "user",
+        "agent",
+    ]
+    spent = first.s2.usage.cost_usd, first.s1.usage.asks, first.s2.calls
 
     provider = FakeProvider(lambda m, c: say("Yes, 42."))
     second = runtime(project, home / "new.jsonl", provider)
+    second.look.seen.add("calc.py", 1, 2)
+    state.seen, state.target = {"shop/cart.py": [[1, 40]]}, str(project)
     second.resume(state, journal)
     assert not (home / "new.jsonl").exists()  # the journal opened for a new session went: this one goes on
+    assert (second.s2.usage.cost_usd, second.s1.usage.asks, second.s2.calls) == spent  # the spend goes on
+    assert second.look.seen.covers("shop/cart.py", 1, 40) and not second.look.seen.covers("calc.py", 1, 2)
+    assert second.search.target == project and second.counts == first.counts
     second.start()
     second.say("are you sure?")
     await asyncio.wait_for(second.wait_idle(), 10)
@@ -79,7 +88,11 @@ async def test_a_session_journaled_before_state_files_resumes_from_the_thread_it
     project = tmp_path / "project"
     project.mkdir()
     journal = home / "20261117-090000-old111.jsonl"
-    first = runtime(project, journal, FakeProvider(lambda m, c: say("Hello.")))
+
+    def script(messages, choice):  # a command, then the answer
+        return say("It printed hi.") if any(isinstance(m, ToolResultMessage) for m in messages) else bash("echo hi")
+
+    first = runtime(project, journal, FakeProvider(script))
     first.start()
     first.say("hi")
     await asyncio.wait_for(first.wait_idle(), 10)
@@ -87,7 +100,11 @@ async def test_a_session_journaled_before_state_files_resumes_from_the_thread_it
     sessions.state_path(journal).unlink()  # as before this change: the journal alone, ending on the thread
     state = sessions.load(journal)
     assert state.cwd == project and len(state.thread) == len(first.thread)
-    assert [e["kind"] for e in state.timeline] == ["user", "say"]
+    rebuilt = [(e["kind"], e["label"]) for e in state.timeline]
+    assert rebuilt == [(e.kind, e.label) for e in first.timeline.entries if e.kind != "note"][: len(rebuilt)]
+    assert [k for k, _ in rebuilt] == ["user", "call", "result", "say"]
+    assert state.usage["s1"]["asks"] == first.s1.usage.asks and state.counts == first.counts
+    assert state.seen == {p: [list(span) for span in spans] for p, spans in first.look.seen.spans.items()}
     (home / "20261117-100000-nope22.jsonl").write_text('{"t": 0.0, "type": "user", "text": "never closed"}\n')
     with pytest.raises(ValueError, match="cannot be resumed"):
         sessions.load(home / "20261117-100000-nope22.jsonl")

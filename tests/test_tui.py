@@ -150,6 +150,10 @@ async def test_resume_alone_lists_the_sessions_and_goes_on_with_the_one_picked(t
         assert len(conversation.query(UserMessage)) == 1 and "Resumed" in str(
             conversation.query(".notice")[-1].render()
         )
+        decisions, work = app.query_one("#decisions"), app.query_one("#work")
+        assert decisions.query(EntryView) and decisions.query(".decision")  # System 1's view and its decisions
+        assert work.query(CueView) and work.query(".finished")  # System 2's thread as it was
+        assert app.rt.s1.usage.asks == earlier.s1.usage.asks and app.rt.s2.calls == earlier.s2.calls
         await pilot.click("#prompt")
         await pilot.press(*"sure?", "enter")
         await run(app, pilot)

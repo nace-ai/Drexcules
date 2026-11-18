@@ -45,10 +45,18 @@ from callosum.abilities.watch import Watch
 from callosum.decisions import PROMISE, SPEAK_STATUS, UNFINISHED, UNMADE, WORK, Decision, question, threshold_choice
 from callosum.events import GenDone, IndexMore, IndexWatch, SideDone, Stop, ToolDone, UserSaid, WatchDue
 from callosum.ids import new_id
-from callosum.llm.messages import AssistantMessage, Message, SystemMessage, ToolResult, ToolResultMessage, UserMessage
+from callosum.llm.messages import (
+    AssistantMessage,
+    Message,
+    SystemMessage,
+    ToolResult,
+    ToolResultMessage,
+    Usage,
+    UserMessage,
+)
 from callosum.settings import Settings
 from callosum.state import BRIEF, Entry, Timeline, ago
-from callosum.system1.client import System1
+from callosum.system1.client import System1, System1Usage
 from callosum.system1.protocol import ChoiceAnswer, NoulAnswer, NoulQuestion, Question
 from callosum.system2 import System2
 from callosum.tools import CODE_SPECS, PY, READ_ONLY, SPECS, Job, Toolbox, summary, writes
@@ -191,6 +199,16 @@ class Runtime:
         if state.phase == "asking":
             self.phase, self.request = "asking", state.request
         self.look.oriented = len(self.thread) > 2  # the folder was shown in the session's first request
+        self.look.seen.spans = {path: [(a, b) for a, b in spans] for path, spans in state.seen.items()}
+        self.search.target = Path(state.target) if state.target else None
+        self.counts = dict(state.counts)
+        spent = state.usage
+        if "s2" in spent:  # the session's spend goes on, as when /system2 switches the model
+            self.s2.usage = Usage.model_validate(spent["s2"])
+            self.s2.cancelled = Usage.model_validate(spent.get("s2_cancelled", {}))
+            self.s2.calls = spent.get("s2_calls", 0)
+        if "s1" in spent:
+            self.s1.usage = System1Usage(**spent["s1"])
         self.emit({"type": "resumed", "cwd": str(self.cwd), "messages": len(self.thread)})
 
     def drop(self) -> None:

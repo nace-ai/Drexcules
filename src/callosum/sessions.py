@@ -6,12 +6,14 @@ something) and when it closes: System 2's thread, System 1's timeline, and what 
 resumed session appends to the same journal and keeps its state file up to date.
 
 A session journaled before state files existed is resumed from the thread its journal ends with (written when it
-closed); System 1's timeline is rebuilt from the conversation. One that never closed cleanly cannot be resumed.
+closed); System 1's timeline is rebuilt from the journal's events, as the runtime wrote it. One that never closed
+cleanly cannot be resumed.
 """
 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import os
 import re
@@ -24,6 +26,7 @@ from pydantic import TypeAdapter
 
 from callosum import names
 from callosum.llm.messages import Message
+from callosum.state import ago
 
 if TYPE_CHECKING:
     from callosum.runtime import Runtime
@@ -65,12 +68,16 @@ class State:
     thread: list[Message]
     timeline: list[dict] = field(default_factory=list)  # entries, their `t` in seconds since the session began
     elapsed: float = 0.0  # how long the session had run
-    conversation: list[dict] = field(default_factory=list)  # the user's and the agent's messages, for the screen
+    events: list[dict] = field(default_factory=list)  # the journal's, to draw the session as it was on the screen
     phase: str = "idle"  # "asking": the agent's question waits for the user's answer
     request: str = ""
     documents: bool | None = None  # the session's tools had `sql` and `read`; None: not chosen yet
     s2: str | None = None
     s1: str | None = None
+    seen: dict[str, list[list[int]]] = field(default_factory=dict)  # the lines of each file the thread shows
+    target: str | None = None  # what System 1's own search walks where the folder is not walked whole
+    usage: dict[str, Any] = field(default_factory=dict)  # what both systems have spent, and System 2's calls
+    counts: dict[str, int] = field(default_factory=dict)  # the moves made
 
 
 def save(rt: Runtime, path: Path) -> None:
@@ -89,19 +96,59 @@ def save(rt: Runtime, path: Path) -> None:
         "timeline": [
             {"t": round(e.t - start, 3), "kind": e.kind, "text": e.text, "label": e.label} for e in rt.timeline.entries
         ],
+        "seen": rt.look.seen.spans,
+        "target": str(rt.search.target) if rt.search.target is not None else None,
+        "usage": {
+            "s2": rt.s2.usage.model_dump(),
+            "s2_cancelled": rt.s2.cancelled.model_dump(),
+            "s2_calls": rt.s2.calls,
+            "s1": dataclasses.asdict(rt.s1.usage),
+        },
+        "counts": rt.counts,
     }
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(state, default=str))
     tmp.replace(path)
 
 
-def _events(journal: Path) -> list[dict]:
+def _events(journal: Path, only: str | None = None) -> list[dict]:
+    """The journal's events (`only`: of that type), without the thread a closing session wrote."""
     out = []
     with journal.open(errors="replace") as f:
         for line in f:
-            if line.startswith('{"t"') and ('"type": "user"' in line or '"type": "agent"' in line):
+            if line.startswith('{"t"') and (only is None or f'"type": "{only}"' in line):
                 with contextlib.suppress(json.JSONDecodeError):
                     out.append(json.loads(line))
+    return out
+
+
+def _timeline(events: list[dict]) -> list[dict]:
+    """System 1's timeline as the runtime wrote it, from a journal's events: the user's messages, System 2's steps
+    and calls, their results and what was said to the user. (System 1's own notes are in no event.)"""
+    out: list[dict] = []
+    numbers: dict[str, str] = {}
+
+    def add(e: dict, kind: str, text: str, label: str = "") -> None:
+        out.append({"t": e.get("t", 0.0), "kind": kind, "text": text, "label": label})
+
+    for e in events:
+        match e.get("type"):
+            case "user":
+                add(e, "user", e["text"])
+            case "s2_done" if e.get("calls") and (e.get("text") or "").strip():
+                add(e, "step", e["text"], e.get("kind", ""))
+            case "agent":
+                label = "System 1's receipt" if e.get("receipt") else "System 1's status" if e.get("status") else ""
+                add(e, "say", e["text"], label or e.get("kind", ""))
+            case "tool_start":
+                numbers[e["id"]] = number = f"#{e['number']}" if e.get("number") else "held"
+                add(e, "call", e.get("summary", ""), f"{number} {e.get('name', '')}")
+            case "tool_done":
+                verb = {"done": "ended", "killed": "was stopped", "refused": "was held"}.get(e.get("status"), "ended")
+                ok = "ok" if e.get("ok") else "error"
+                content = e.get("content", "")
+                label = f"{numbers.get(e['id'], '#?')} {verb} ({ok}) after {ago(e.get('elapsed', 0))}, {len(content):,} chars"
+                add(e, "result", content, label)
     return out
 
 
@@ -126,7 +173,7 @@ def _cwd_of(thread: list[dict[str, Any]]) -> re.Match[str] | None:
 
 def load(journal: Path) -> State:
     """The state to resume `journal` from. Raises ValueError for a session that cannot be resumed."""
-    conversation = _events(journal)
+    events = _events(journal)
     path = state_path(journal)
     if path.is_file():
         raw = json.loads(path.read_text())
@@ -135,27 +182,67 @@ def load(journal: Path) -> State:
             thread=_messages.validate_python(raw["thread"]),
             timeline=raw["timeline"],
             elapsed=raw["elapsed"],
-            conversation=conversation,
+            events=events,
             phase=raw["phase"],
             request=raw["request"],
             documents=raw["documents"],
             s2=raw["s2"],
             s1=raw["s1"],
+            seen=raw.get("seen", {}),
+            target=raw.get("target"),
+            usage=raw.get("usage", {}),
+            counts=raw.get("counts", {}),
         )
     thread = _closing_thread(journal)
     if not thread or not (cwd := _cwd_of(thread)):
         raise ValueError(f"session {journal.stem} cannot be resumed: it has no saved state (it did not close)")
-    timeline = [
-        {"t": e["t"], "kind": "user" if e["type"] == "user" else "say", "text": e["text"], "label": e.get("kind", "")}
-        for e in conversation
-    ]
     return State(
         cwd=Path(cwd[1]),
         thread=_messages.validate_python(thread),
-        timeline=timeline,
-        elapsed=max((e["t"] for e in conversation), default=0.0),
-        conversation=conversation,
+        timeline=_timeline(events),
+        elapsed=max((e["t"] for e in events), default=0.0),
+        events=events,
+        usage=_spent(events),
+        counts=next((e["moves"] for e in reversed(events) if e["type"] == "finished"), {}),
+        seen=_seen(events),
+        target=next((e["root"] for e in reversed(events) if e["type"] == "search" and e.get("root")), None),
     )
+
+
+def _seen(events: list[dict]) -> dict[str, list[list[int]]]:
+    """What the thread of an older session shows of each file: every part a look or the first read showed."""
+    seen: dict[str, list[list[int]]] = {}
+    for e in events:
+        if e["type"] in ("look", "scout"):
+            for part in e.get("shown") or []:
+                if {"path", "start", "end"} <= part.keys():
+                    seen.setdefault(part["path"], []).append([part["start"], part["end"]])
+    return seen
+
+
+def _spent(events: list[dict]) -> dict[str, Any]:
+    """What an older session had spent, from the totals its last `finished` event gives (each is the session's so
+    far): System 2's tokens and dollars and its calls, System 1's asks, tokens, time and dollars."""
+    last = next((e for e in reversed(events) if e["type"] == "finished"), None)
+    if last is None:
+        return {}
+    return {
+        "s2": {
+            "input_tokens": last["s2_input_tokens"],
+            "output_tokens": last["s2_output_tokens"],
+            "cache_read_tokens": last.get("s2_cache_read_tokens", 0),
+            "cost_usd": last["s2_cost_usd"],
+        },
+        "s2_cancelled": {"cost_usd": last.get("s2_cancelled_cost_usd", 0.0)},
+        "s2_calls": last["s2_calls"],
+        "s1": {
+            "asks": last["s1_asks"],
+            "failed": last.get("s1_failed", 0),
+            "input_tokens": last.get("s1_input_tokens", 0),
+            "total_ms": last.get("s1_ms", 0),
+            "cost_usd": last.get("s1_cost_usd", 0.0),
+        },
+    }
 
 
 def _saved(journal: Path) -> Saved | None:
@@ -169,7 +256,7 @@ def _saved(journal: Path) -> Saved | None:
         cwd = (m := _cwd_of(thread)) and m[1]
     if not cwd or not Path(cwd).is_dir():
         return None
-    users = [e["text"] for e in _events(journal) if e["type"] == "user"]
+    users = [e["text"] for e in _events(journal, "user")]
     if not users:
         return None
     return Saved(journal, Path(cwd), users[0], len(users), journal.stat().st_mtime)
