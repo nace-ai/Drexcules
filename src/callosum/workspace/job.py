@@ -30,7 +30,9 @@ def folder_for(text: str, cwd: Path) -> Path | None:
     named: list[Path] = []
     for raw in [m[1] for m in _QUOTED.finditer(text)] + [m[0] for m in _PATHLIKE.finditer(text)]:
         p = Path(raw.strip().rstrip(".,;:!?)")).expanduser()
-        p = p if p.is_absolute() else cwd / p
+        if not p.is_absolute():
+            # `Users/work/reports`: an absolute path with its first slash left off, when nothing here has that name
+            p = Path("/") / p if len(p.parts) > 1 and not (cwd / p).exists() else cwd / p
         with contextlib.suppress(OSError):
             if p.is_dir() and not too_broad(p):
                 named.append(p.resolve())
@@ -92,10 +94,11 @@ class IndexJob:
         if not self.running or self.proc is None:
             return
         self.killed = why
-        with contextlib.suppress(ProcessLookupError):
+        # macOS answers EPERM, not ESRCH, for a group whose process has exited and is not yet reaped
+        with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(self.proc.pid, signal.SIGTERM)
         try:
             await asyncio.wait_for(self.proc.wait(), 2.0)
         except TimeoutError:
-            with contextlib.suppress(ProcessLookupError):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(self.proc.pid, signal.SIGKILL)

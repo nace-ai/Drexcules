@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from callosum import prompts
@@ -65,24 +66,36 @@ class Look(Ability):
         for the same thing again, with no ask of System 1. Not for ever: after IN_A_ROW such steps, System 1 is asked."""
         return self.only_looked() and self.in_a_row < IN_A_ROW
 
-    async def first(self, text: str) -> None:
+    async def _scout(self, root: Path, text: str) -> scout.Scouted | None:
+        s = self.settings
+        try:
+            return await asyncio.wait_for(
+                scout.scout(root, text, self.s1, s.scout_budget, s.scout_min_p, s.scout_full, s.scout_pad),
+                s.scout_timeout_s,
+            )
+        except Exception as e:  # the scout only saves time: without it, System 2 asks for what it needs
+            self.emit({"type": "scout", "error": f"{type(e).__name__}: {e}"[:200], "shown": []})
+            return None
+
+    async def first(self, text: str, named: Path | None = None) -> None:
         """System 1 reads what a new request points at, so System 2 starts where the work is: the code it greps
-        (scout.py) and, in a folder of documents, the pages it finds in the index (the documents ability), together."""
+        (scout.py) and, in a folder of documents, the pages it finds in the index (the documents ability), together.
+        `named`: a folder the request names outside the project. When the project holds nothing for the request,
+        that folder is where System 1 looks: System 2 cannot list or search it itself."""
         self.emit({"type": "scout_start"})
         documents = self.rt.documents.search(text)  # beside the code scout
         s = self.settings
-        try:
-            found = (
-                await asyncio.wait_for(
-                    scout.scout(self.cwd, text, self.s1, s.scout_budget, s.scout_min_p, s.scout_full, s.scout_pad),
-                    s.scout_timeout_s,
-                )
-                if s.scout_budget > 0
-                else None
-            )
-        except Exception as e:  # the scout only saves time: without it, System 2 explores as usual
-            self.emit({"type": "scout", "error": f"{type(e).__name__}: {e}"[:200], "shown": []})
-            found = None
+        found = await self._scout(self.cwd, text) if s.scout_budget > 0 else None
+        where = self.cwd
+        if found is not None and not found.chunks and named is not None:
+            where = named
+            asked = text
+            for form in (f"{named}/", str(named), f"{named}/".lstrip("/"), str(named).lstrip("/")):
+                asked = asked.replace(form, " ")  # the folder's own name is no word to search it for
+            if (there := await self._scout(named, asked)) is not None:
+                found = there
+                for c in [*found.chunks, *found.also]:
+                    c.path = f"{named}/{c.path}"
         await self.rt.documents.found(text, documents)
         if found is None:
             return
@@ -100,16 +113,18 @@ class Look(Ability):
                 + "; ".join(f"{c.path}:{c.start}-{c.end} {c.name}" for c in found.chunks),
             )
             self.oriented = True
-        elif documents is None and not self.oriented:
+        elif documents is None and (not self.oriented or where != self.cwd):
             # The request names nothing the search finds ("run the tests and fix what is wrong"): the folder, and
             # its files where they are few and short. A plain loop's first step is `ls`, in every recorded run.
-            here = await asyncio.to_thread(engine.orient, self.cwd, s.scout_budget)
+            there = where if where != self.cwd else None
+            here = await asyncio.to_thread(engine.orient, self.cwd, s.scout_budget, there)
             for part in here.parts:
                 self.seen.add(part.path, part.start, part.end)
             self.oriented = True
             self.counts["look"] = self.counts.get("look", 0) + 1
-            self.inbox.append(prompts.FOLDER_NOTE.format(folder=here.text()))
-            self.timeline.add("result", here.text(), "System 1 opened the folder for the agent")
+            what = f"the folder your request names, {there}" if there else "the working directory"
+            self.inbox.append(prompts.FOLDER_NOTE.format(what=what, folder=here.text()))
+            self.timeline.add("result", here.text(), f"System 1 opened {what.replace('your', 'the')} for the agent")
             self._report("s1", "the folder", here)
         self.emit(
             {

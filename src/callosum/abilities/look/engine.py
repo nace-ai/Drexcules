@@ -33,6 +33,8 @@ FOLLOWED = 8  # places of one output System 1 considers
 SURE = 2  # this many places that fit the budget are opened with no ask
 MIN_P = 0.5
 REQUESTS = 8  # lines of one look call
+# A document asked for by its pages or its tab: "report.pdf pages 3-5", "book.xlsx tab Q1"
+OF_DOCUMENT = re.compile(r"\s+(?:pages?\s+(?P<pages>\d[\d\s,-]*)|tab\s+(?P<tab>.+))$", re.I)
 FEW_FILES = 12  # a folder of at most this many files, all short, is shown whole where a request names nothing in it
 # Not the project's own code: a traceback's frames in the interpreter or an installed package
 SKIP = re.compile(r"(^|/)(\.git|\.venv|venv|node_modules|site-packages|dist-packages|__pycache__|\.tox)(/|$)|^<")
@@ -144,6 +146,25 @@ def resolve(root: Path, raw: str, folder: bool = False) -> str | None:
     return None
 
 
+def elsewhere(root: Path, raw: str) -> Path | None:
+    """What a path names outside the project, if it exists: an absolute path, one from the home folder (`~/notes`),
+    or an absolute one written without its first slash (`Users/work/reports`). System 2 has no `ls` and no `cat`, so
+    what `look` cannot open, nothing can; a plain loop's `cat` read any path too."""
+    raw = raw.strip().strip("'\"`(),;")
+    if not raw or raw in (".", ".."):
+        return None
+    p = Path(raw).expanduser()
+    try:
+        if not p.is_absolute():
+            if len(p.parts) < 2 or (root / p).exists():
+                return None
+            p = Path("/") / p
+        p = p.resolve()
+        return p if p.exists() and not p.is_relative_to(root.resolve()) else None
+    except OSError:
+        return None
+
+
 def pointers(text: str, root: Path) -> list[tuple[str, int, int | None]]:
     """The places a text points at, in order: (file, line, end line or None). Tracebacks, `path:line` (grep, pytest,
     compilers), `path:a-b` and `path lines a-b`."""
@@ -187,12 +208,22 @@ def place(root: Path, path: str, start: int, end: int | None) -> Part | None:
     return Part(path, s, e, f"around line {start}", "\n".join(lines[s - 1 : e]))
 
 
+def _document(root: Path, path: str, pages: str | None = None, tab: str | None = None) -> str:
+    """A PDF, Word file or workbook as its text, through the workspace's reader: its first pages, or the pages or
+    the tab asked for. Without the packages that read them, the reply says which to install."""
+    from callosum.workspace.tools import read_document
+
+    try:
+        _, text = read_document(root / path, root, pages=pages, tab=tab)
+    except Exception as e:  # a damaged or protected file: say so, as a reader would
+        text = f"could not be read ({type(e).__name__}: {e})"
+    return f"{path}\n{text}"
+
+
 def _file(root: Path, path: str, budget: int) -> tuple[Part | None, str]:
-    """A file asked for by its path alone: whole when short, else its outline."""
+    """A file asked for by its path alone: whole when short, else its outline; a document as its text."""
     if Path(path).suffix.lower() in DOCUMENTS:
-        # shortcut: a document's pages are still System 2's to ask for, by page or tab; under look once the
-        # document scout answers such requests
-        return None, f"{path} is a document: read it with read (pages, or tab for a workbook) or query it with sql."
+        return None, _document(root, path)
     lines = _lines(root, path)
     if lines is None or "\x00" in "".join(lines[:20]):
         return None, f"{path}: not a text file that can be shown"
@@ -219,17 +250,20 @@ def _listing(root: Path, folder: str) -> str:
     return f"{folder.rstrip('/')}/ holds: " + ", ".join(names[:200]) + more
 
 
-def orient(root: Path, budget: int = BUDGET) -> Looked:
+def orient(root: Path, budget: int = BUDGET, at: Path | None = None) -> Looked:
     """Where a request names nothing the search finds ("run the tests and fix what is wrong"): the folder, and its
-    files where they are few and short. What `ls` and `cat` at the start of a plain loop's run gave System 2."""
-    out = Looked(notes=[_listing(root, ".")])
+    files where they are few and short. What `ls` and `cat` at the start of a plain loop's run gave System 2.
+    `at`: a folder outside the project that the request names, shown by its full path instead."""
+    top, prefix = (at, f"{at}/") if at is not None else (root, "")
+    out = Looked(notes=[_listing(root, str(at) if at is not None else ".")])
     paths: list[str] = []
-    for base, dirs, names in os.walk(root):
+    for base, dirs, names in os.walk(top):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not SKIP.search(d))
-        paths += [os.path.relpath(os.path.join(base, n), root) for n in sorted(names) if not n.startswith(".")]
+        paths += [prefix + os.path.relpath(os.path.join(base, n), top) for n in sorted(names) if not n.startswith(".")]
         if len(paths) > FEW_FILES:
             return out
-    parts = [part for path in paths if (part := _file(root, path, budget)[0]) and part.name == "the whole file"]
+    texts = [p for p in paths if Path(p).suffix.lower() not in DOCUMENTS]  # a document is opened when asked for
+    parts = [part for path in texts if (part := _file(root, path, budget)[0]) and part.name == "the whole file"]
     if sum(len(part.text) for part in parts) <= budget:
         out.parts = parts
     return out
@@ -321,8 +355,39 @@ async def _named(root: Path, names: list[str], scope: list[str], budget: int, ou
     return True
 
 
+def _whole(root: Path, line: str) -> str | None:
+    """The line as one path, when it is one: a path outside the project, or a name with spaces in it (which the
+    reading of a line word by word would cut apart). Relative to the project, or absolute outside it."""
+    raw = line.strip().strip("'\"`")
+    if (p := elsewhere(root, raw)) is not None:
+        return p.as_posix()
+    try:
+        return raw if " " in raw and (root / raw).exists() else None
+    except OSError:
+        return None
+
+
+def _show(root: Path, path: str, budget: int, out: Looked) -> None:
+    if (root / path).is_dir():
+        out.notes.append(_listing(root, path))
+        return
+    part, note = _file(root, path, budget)
+    if part:
+        out.parts.append(part)
+    if note:
+        out.notes.append(note)
+
+
 async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Looked) -> None:
     """One line of a look call."""
+    if of := OF_DOCUMENT.search(line):  # report.pdf pages 3-5, book.xlsx tab Q1
+        path = _whole(root, line[: of.start()]) or resolve(root, line[: of.start()])
+        if path and Path(path).suffix.lower() in DOCUMENTS:
+            out.notes.append(_document(root, path, of["pages"], of["tab"]))
+            return
+    if path := _whole(root, line):
+        _show(root, path, budget, out)
+        return
     for path, start, end in pointers(line, root):
         if part := place(root, path, start, end):
             out.parts.append(part)
@@ -336,6 +401,8 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
             files.append(path)
         elif (("/" in bare) or bare in (".", "..") or (root / bare).is_dir()) and (folder := resolve(root, bare, True)):
             folders.append(folder)
+        elif (other := elsewhere(root, bare)) is not None:
+            (folders if other.is_dir() else files).append(other.as_posix())
         elif bare and bare.lower() not in NOISE:
             words.append(bare.removesuffix("()"))
     if words and len(words) <= 4 and all(WORD.fullmatch(w) for w in words):
@@ -345,22 +412,30 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
         if await _named(root, words, files + folders, budget, out, strict):
             return
     if words:  # words, or names no file holds: System 1 judges what the search finds
-        found = await scout(root, line, s1, budget, None, question=ASKED, lead="The agent asks to see")
+        # in the folder the line names, when that lies outside the project: the search is of one tree
+        where = next((f for f in folders if f.startswith("/")), None)
+        found = await scout(
+            Path(where) if where else root,
+            " ".join(words) if where else line,
+            s1,
+            budget,
+            None,
+            question=ASKED,
+            lead="The agent asks to see",
+        )
+        prefix = f"{where}/" if where else ""
         out.judged += found.judged
         out.s1_failed = out.s1_failed or found.s1_failed
         for c in found.chunks:
-            out.parts.append(Part(c.path, c.start, c.end, c.name, c.text, c.p))
-        out.also += [f"{c.path}:{c.start}-{c.end} {c.name}" for c in found.also]
+            out.parts.append(Part(prefix + c.path, c.start, c.end, c.name, c.text, c.p))
+        out.also += [f"{prefix}{c.path}:{c.start}-{c.end} {c.name}" for c in found.also]
         if not found.chunks:
             out.notes.append(f'Nothing found for "{line[:200]}": say it with other names, or name a path.')
+            if where:  # what the folder holds, so the next request can name a file: documents are not searched here
+                out.notes.append(_listing(root, where))
         return
-    for path in files:
-        part, note = _file(root, path, budget)
-        if part:
-            out.parts.append(part)
-        if note:
-            out.notes.append(note)
-    out.notes += [_listing(root, f) for f in folders]
+    for path in [*files, *folders]:
+        _show(root, path, budget, out)
     if not (files or folders or pointers(line, root)):
         out.notes.append(f'Nothing found for "{line[:200]}": no such file here.')
 

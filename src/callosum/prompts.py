@@ -97,8 +97,7 @@ LOOK_HELD = (
 )
 CHECKED_NOTE = "[callosum] After your change the harness ran `{command}` again ({how} after {elapsed}):\n{content}"
 FOLDER_NOTE = (
-    "[callosum] Opened for you: the working directory, as it is now.\n\n{folder}\n\n"
-    "Call look for what you need to see of it."
+    "[callosum] Opened for you: {what}, as it is now.\n\n{folder}\n\nCall look for what you need to see of it."
 )
 OPENED_NOTE = (
     "[callosum] Opened for you: the code the failure above points at, as the files are now.\n\n{code}\n\n"

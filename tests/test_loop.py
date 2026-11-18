@@ -327,3 +327,100 @@ async def test_a_request_that_names_nothing_gets_the_folder(make_runtime, tmp_pa
     assert "def apply_coupon" in next(state for kind, state in s1.asked if kind == "move")
     assert next(e for e in events if e["type"] == "look")["by"] == "s1"
     assert len(provider.requests) == 1
+
+
+NOTES = """# Revenue workpaper
+
+Total operating income for the year was 28,080,809.48.
+
+## Contract revenue
+
+Contract revenue was 28,073,128.66, against 23,282,966.66 the year before.
+"""
+
+
+def reports(tmp_path_factory) -> Path:
+    """A folder of the user's that is not the project: the kind a question names by its path."""
+    folder = tmp_path_factory.mktemp("reports").resolve()
+    (folder / "Revenue Workpaper FY2022.md").write_text(NOTES)
+    (folder / "archive").mkdir()
+    (folder / "archive" / "old.txt").write_text("nothing of note\n")
+    return folder
+
+
+async def test_look_opens_what_lies_outside_the_project(tmp_path, tmp_path_factory):
+    """System 2 has no `ls` and no `cat`: what `look` cannot open, nothing can. A path outside the project is
+    opened as one inside is, by its full path, however it is written."""
+    from callosum.abilities.look.engine import elsewhere
+
+    shop(tmp_path)
+    folder = reports(tmp_path_factory)
+    seen = Seen()
+
+    async def shown(what: str) -> str:
+        return (await look(tmp_path, what, None, seen)).text()
+
+    assert f"{folder}/ holds: archive/, Revenue Workpaper FY2022.md" in await shown(f"{folder}/")
+    assert f"{folder}/ holds:" in await shown(str(folder).lstrip("/"))  # the first slash left off
+    whole = await shown(f"{folder}/Revenue Workpaper FY2022.md")  # a name with spaces is one path
+    assert whole.startswith(f"{folder}/Revenue Workpaper FY2022.md lines 1-") and "28,080,809.48" in whole
+    found = await look(tmp_path, f"contract revenue in {folder}", None, seen)  # words: searched there, not here
+    assert found.parts and all(p.path.startswith(f"{folder}/") for p in found.parts)
+    assert "28,073,128.66" in found.text() and "apply_coupon" not in found.text()
+    assert elsewhere(tmp_path, "tmp") is None and elsewhere(tmp_path, "shop/cart.py") is None  # a word; the project's
+
+
+async def test_look_shows_a_document_as_its_text(tmp_path, tmp_path_factory):
+    openpyxl = pytest.importorskip("openpyxl")
+    pytest.importorskip("duckdb")
+    folder = reports(tmp_path_factory)
+    book = openpyxl.Workbook()
+    book.active.title = "Income"
+    for row in (["Account", "Amount"], ["Contract revenue", 28073128.66], ["Purchase discount", 7680.82]):
+        book.active.append(row)
+    book.save(folder / "Income Statement.xlsx")
+    text = (await look(tmp_path, f"{folder}/Income Statement.xlsx", None, Seen())).text()
+    assert text.startswith(f"{folder}/Income Statement.xlsx") and "Contract revenue" in text
+    tab = (await look(tmp_path, f"{folder}/Income Statement.xlsx tab Income", None, Seen())).text()
+    assert "Contract revenue" in tab
+    assert "no tab" in (await look(tmp_path, f"{folder}/Income Statement.xlsx tab Nope", None, Seen())).text()
+
+
+async def test_the_first_read_goes_to_the_folder_the_request_names(make_runtime, tmp_path, tmp_path_factory):
+    """The request is about a folder that is not the project, named without its first slash. The project holds
+    nothing for it, so System 1 reads that folder, and System 2 starts with what it holds in view."""
+    shop(tmp_path)
+    folder = reports(tmp_path_factory)
+    rule = lambda name, state: {  # noqa: E731
+        "move": {"done": 0.9} if "has just written to the user" in state else {"answer": 0.9},
+        "noul": {"yes": 0.9 if "Contract revenue" in state else 0.0},
+    }.get(name, {"routine": 1.0, "yes": 0.0})
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: say("About 28.07M."), scout_budget=3000)
+    runtime.say(f"what is the contract revenue in {str(folder).lstrip('/')}/ ?")
+    await asyncio.wait_for(runtime.wait_idle(), 15)
+    first = cue(provider.requests[0][0])
+    assert f"{folder}/Revenue Workpaper FY2022.md lines" in first and "28,073,128.66" in first
+    assert len(provider.requests) == 1 and [e["text"] for e in events if e["type"] == "agent"] == ["About 28.07M."]
+
+
+async def test_a_named_folder_with_nothing_to_search_for_is_shown(make_runtime, tmp_path, tmp_path_factory):
+    folder = reports(tmp_path_factory)
+    rule = lambda name, state: {  # noqa: E731
+        "move": {"done": 0.9} if "has just written to the user" in state else {"answer": 0.9}
+    }.get(name, {"routine": 1.0, "yes": 0.0})
+    runtime, provider, _, _ = make_runtime(rule, lambda m, c: say("Two things."), scout_budget=3000)
+    runtime.say(f"what is in {folder}/ ?")
+    await asyncio.wait_for(runtime.wait_idle(), 15)
+    first = cue(provider.requests[0][0])
+    assert f"Opened for you: the folder your request names, {folder}" in first
+    assert f"{folder}/ holds: archive/, Revenue Workpaper FY2022.md" in first
+
+
+async def test_a_silent_system1_asks_a_question_for_its_answer(make_runtime):
+    """System 1 does not answer, and System 2 has been asked for nothing yet: a question gets the cue for an answer,
+    not "make the change now"."""
+    runtime, provider, _, events = make_runtime(lambda name, state: None, lambda m, c: say("It is 42."))
+    runtime.say("what is the answer?")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert "[callosum · answer]" in cue(provider.requests[0][0])
+    assert next(e for e in events if e["type"] == "decision" and e["name"] == "move")["fallback"]

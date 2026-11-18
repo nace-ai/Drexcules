@@ -119,6 +119,7 @@ class Runtime:
         self.steps = 0
         self.wrote = False  # this request has run something that may have changed files
         self.trigger: str | None = None  # the latest step of the work System 2 was asked for (edit, run, answer)
+        self.request = ""  # the user's words that began the request in progress
         self.text_only: str | None = None  # the kind of the latest work step when it wrote text only, nothing since
         self.text_only_streak = 0
         self.bare = False  # System 2's latest step was only the word done: nothing left to do, no answer written
@@ -324,7 +325,7 @@ class Runtime:
             if new:
                 for ability in self.abilities:
                     ability.new_request()
-                self.wrote, self.trigger = False, None
+                self.wrote, self.trigger, self.request = False, None, text
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
                 self.reopened, self.short = False, 0
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
@@ -334,7 +335,8 @@ class Runtime:
             if new and documents and folder is not None and self.settings.workspace:
                 await self.documents.start_index(text, folder)
             if new and self.settings.scout:
-                await self.look.first(text)
+                outside = folder is not None and not folder.is_relative_to(self.cwd.resolve())
+                await self.look.first(text, folder if outside else None)
             if before is not None:  # read alongside the scout; System 2 has changed nothing yet
                 self.finish.before = await before  # what System 1's receipt will not count as this request's
             await self.step("the user has just written")
@@ -557,10 +559,14 @@ class Runtime:
 
     def _default(self, check: Job | None) -> str:
         """The step when System 1 does not answer, from the facts: a known check after a change, else a command where
-        the change has none, else what System 2 was last asked for. Never "carry on": System 2 is not handed the loop."""
+        the change has none, else what System 2 was last asked for. Before it was asked for anything: an answer to a
+        question, a change otherwise. Never "carry on": System 2 is not handed the loop. (18 Nov 2026: the console
+        refused an ask with 429, and "what is the revenue number in ...?" got the cue to make the change now.)"""
         if check is not None:
             return "check"
-        return "run" if self.check.unchecked else self.trigger or "edit"
+        if self.check.unchecked:
+            return "run"
+        return self.trigger or ("answer" if self.request.rstrip().endswith("?") else "edit")
 
     # ------------------------------------------------------------------ System 2 writes one thing
     def launch(self, kind: str) -> None:
