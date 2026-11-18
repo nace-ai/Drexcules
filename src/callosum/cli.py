@@ -84,16 +84,22 @@ def parser() -> argparse.ArgumentParser:
         metavar="SECONDS:TEXT",
         help="headless: the user writes TEXT this many seconds after the start (repeatable)",
     )
+    # Sessions, as pi names them: -c, -r, --session, --no-session
     p.add_argument(
+        "-c", "--continue", dest="continue_", action="store_true", help="continue the latest session in this folder"
+    )
+    p.add_argument(
+        "-r",
         "--resume",
-        nargs="?",
-        const="",
-        metavar="SESSION",
-        help="go on with an earlier session: its id, or the start or end of it; with none, pick one from a list",
+        action="store_true",
+        help="pick a session to resume (this folder's; Tab lists every folder's); it runs in its own folder",
     )
     p.add_argument(
-        "-c", "--continue", dest="continue_", action="store_true", help="go on with the latest session in this folder"
+        "--session",
+        metavar="PATH|ID",
+        help="resume a session by its journal's path or its id (whole or partly); it runs in its own folder",
     )
+    p.add_argument("--no-session", action="store_true", help="keep no journal: the session cannot be resumed")
     p.add_argument("--version", action="version", version=f"callosum {__version__}")
     return p
 
@@ -108,16 +114,25 @@ Resumed = tuple[Path, sessions.State]
 
 
 def resumed(args: argparse.Namespace) -> Resumed | None:
-    """The session `--resume SESSION` or `--continue` names, loaded; `args` take its folder, and its models where
-    none is given. None for a new session (or `--resume` alone, whose list the terminal UI shows)."""
+    """The session `--session` or `--continue` names, loaded; `args` take its folder, and its models where none is
+    given. None for a new session, or for `--resume`, whose list the terminal UI shows."""
+    chosen = [
+        flag
+        for flag, on in (("--continue", args.continue_), ("--resume", args.resume), ("--session", args.session))
+        if on
+    ]
+    if len(chosen) > 1 or (chosen and args.no_session):
+        raise ConfigError(
+            f"{' and '.join([*chosen, *(['--no-session'] if args.no_session else [])])} cannot be combined"
+        )
     if args.continue_:
         found = sessions.listed(args.cwd)
         if not found:
             raise ConfigError(f"no session to continue in {args.cwd.resolve()}")
         journal = found[0].journal
-    elif args.resume:
+    elif args.session:
         try:
-            journal = sessions.find(args.resume)
+            journal = sessions.find(args.session)
         except ValueError as e:
             raise ConfigError(str(e)) from None
     else:
@@ -130,6 +145,8 @@ def take(args: argparse.Namespace, journal: Path) -> sessions.State:
         state = sessions.load(journal)
     except ValueError as e:
         raise ConfigError(str(e)) from None
+    if not state.cwd.is_dir():
+        raise ConfigError(f"session {journal.stem} ran in {state.cwd}, which no longer exists")
     args.cwd, args.model, args.system1 = state.cwd, args.model or state.s2, args.system1 or state.s1
     return state
 
@@ -166,7 +183,7 @@ def build(args: argparse.Namespace, emit, journal: Path | None = None) -> Runtim
         args.cwd.resolve(),
         settings,
         emit=emit,
-        journal=journal or journal_path(),
+        journal=None if getattr(args, "no_session", False) else journal or journal_path(),
     )
 
 
@@ -308,9 +325,9 @@ def main() -> None:
     try:  # a missing key or unknown model is one line on the terminal, not a crash inside the TUI
         picked = resumed(args)
         if args.headless:
-            if args.resume == "":
+            if args.resume:
                 raise ConfigError(
-                    "-p takes --resume SESSION or --continue; --resume alone lists them in the terminal UI"
+                    "-p takes --session PATH|ID or --continue; --resume lists sessions in the terminal UI"
                 )
             sys.exit(asyncio.run(headless(args, picked)))
         runtime = build(args, None, picked[0] if picked else None)
@@ -320,4 +337,8 @@ def main() -> None:
         sys.exit(f"callosum: {e}")
     from callosum.tui.app import CallosumApp
 
-    CallosumApp(args, runtime, resumed=picked[1] if picked else None).run()
+    app = CallosumApp(args, runtime, resumed=picked[1] if picked else None)
+    app.run()
+    # as intern does on quit: how to come back to this session
+    if (journal := app.rt.journal_path) is not None and sessions.state_path(journal).is_file():
+        print(f"Resume this session with: callosum --session {journal.stem}")

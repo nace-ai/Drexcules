@@ -68,6 +68,7 @@ KIND_LABEL = {
 }
 # Events a resumed session's screen is not drawn again from: the toasts of index builds long done
 UNREPLAYED = frozenset({"indexing", "index_start", "index_done"})
+REPLAYED = 30  # requests of a resumed session drawn again; the earlier ones are in its journal
 WORK_KINDS = ("edit", "run", "answer", "last")  # what System 2 writes with its tools on: a step of the work
 THRESHOLDS = [0.5, 0.7, 0.9]
 DEFAULT_LEVELS = ("low", "medium", "high")
@@ -432,20 +433,27 @@ class Picker(ModalScreen[str | None]):
 
     BINDINGS = [Binding("escape", "dismiss(None)", "close")]
 
-    def __init__(self, title: str, rows: list[Row], current: str, noun: str = "model") -> None:
+    def __init__(
+        self, title: str, rows: list[Row], current: str, noun: str = "model", more: list[Row] | None = None
+    ) -> None:
         super().__init__()
         self.title_text, self.rows, self.current, self.noun = title, rows, current, noun
+        self.more = more  # what Tab shows instead, and back (pi's session selector: every folder's sessions)
 
     def compose(self) -> ComposeResult:
         with Vertical(id="picker") as box:
-            used = " · ● in use" if self.current else ""
-            box.border_title = tab(self.title_text, f"{len(self.rows)} {self.noun}s{used} · Enter picks · Esc closes")
+            box.border_title = self.heading()
             yield Input(placeholder=f"filter, or type a {self.noun}", id="picker-filter")
             yield OptionList(id="picker-list")
 
     def on_mount(self) -> None:
         self.fill("")
         self.query_one("#picker-filter", Input).focus()
+
+    def heading(self) -> Content:
+        used = " · ● in use" if self.current else ""
+        more = " · Tab: all folders" if self.more is not None else ""
+        return tab(self.title_text, f"{len(self.rows)} {self.noun}s{used}{more} · Enter picks · Esc closes")
 
     def fill(self, text: str) -> None:
         listed = self.query_one("#picker-list", OptionList)
@@ -480,6 +488,12 @@ class Picker(ModalScreen[str | None]):
             self.dismiss(event.value.strip() or None)
 
     def on_key(self, event) -> None:
+        if event.key == "tab" and self.more is not None:
+            self.rows, self.more = self.more, self.rows
+            self.query_one("#picker", Vertical).border_title = self.heading()
+            self.fill(self.query_one("#picker-filter", Input).value)
+            event.stop()
+            event.prevent_default()
         if event.key in ("up", "down"):  # the filter has the focus; the arrows move in the list
             listed = self.query_one("#picker-list", OptionList)
             listed.action_cursor_up() if event.key == "up" else listed.action_cursor_down()
@@ -594,7 +608,7 @@ class CallosumApp(App):
         self.listing = asyncio.get_running_loop().create_task(self.lister())
         self.set_interval(TICK_S, self.tick)
         self.query_one("#prompt", Input).focus()
-        if getattr(self.args, "resume", None) == "":  # `--resume` alone: the sessions to pick from, first
+        if getattr(self.args, "resume", False):  # `--resume`: the sessions to pick from, first
             self.run_worker(self.pick_session(), group="pick", exclusive=True)
         else:
             self.begin()
@@ -617,13 +631,16 @@ class CallosumApp(App):
             self.runtime.say(self.args.prompt)
 
     async def pick_session(self) -> None:
+        """pi's session selector: this folder's sessions, newest first; Tab lists every folder's."""
         cwd = self.args.cwd.resolve()
-        rows = session_rows(await asyncio.to_thread(sessions.listed), cwd)
-        if not rows:
+        every = session_rows(await asyncio.to_thread(sessions.listed), cwd)
+        here = [r for r in every if r[0] == "this folder"]
+        if not every:
             self.notice("No earlier session to resume: a new one starts.", AMBER)
             self.begin()
             return
-        self.push_screen(Picker("Resume", rows, "", noun="session"), self.picked_session)
+        rows, more = (here, every) if here else (every, None)
+        self.push_screen(Picker("Resume", rows, "", noun="session", more=more), self.picked_session)
 
     def picked_session(self, ref: str | None) -> None:
         """A session to go on with, by its journal (or an id typed): the runtime is built again on its folder, its
@@ -649,7 +666,13 @@ class CallosumApp(App):
         """A resumed session drawn as it was: its journal's events through the same handler that drew them live, and
         System 1's timeline (never journaled) in its place among them; what was cut off mid-way is shown as stopped."""
         entries = [{"type": "s1_entry", **e} for e in state.timeline]
-        for e in sorted([*state.events, *entries], key=lambda e: e.get("t", 0.0)):
+        events = sorted([*state.events, *entries], key=lambda e: e.get("t", 0.0))
+        asked = [e["t"] for e in state.events if e["type"] == "user"]
+        if len(asked) > REPLAYED:  # as intern shows its last 30 turns: drawn whole, a long session takes minutes
+            since = asked[-REPLAYED]
+            events = [e for e in events if e.get("t", 0.0) >= since]
+            self.notice(f"{len(asked) - REPLAYED} earlier requests are in the session's journal, not shown.", MUTED)
+        for e in events:
             if e["type"] not in UNREPLAYED:
                 self.runtime_event(e)
         for step in self.steps.values():

@@ -1,4 +1,4 @@
-"""Sessions to resume (`callosum --resume`, `--continue`).
+"""Sessions to resume, with pi's flags: `callosum -c` (this folder's latest), `-r` (pick one), `--session PATH|ID`.
 
 A session's journal is `~/.callosum/sessions/<id>.jsonl`, its events. What a runtime needs to go on is kept beside
 it in `<id>.state.json`, written whenever the session waits for the user (a request ended, or the agent asked
@@ -273,10 +273,11 @@ def listed(where: Path | None = None) -> list[Saved]:
 
 
 def find(ref: str) -> Path:
-    """The journal a session id, the start or end of one, or a path names. Raises ValueError when none or several."""
+    """The journal a path, a session id or a part of one names. Raises ValueError when none or several."""
     if (p := Path(ref).expanduser()).is_file():
         return p.resolve()
-    hits = [j for j in folder().glob("*.jsonl") if j.stem == ref or j.stem.startswith(ref) or j.stem.endswith(ref)]
+    exact = folder() / f"{ref}.jsonl"
+    hits = [exact] if exact.is_file() else [j for j in folder().glob("*.jsonl") if ref in j.stem]
     if len(hits) == 1:
         return hits[0]
     if not hits:

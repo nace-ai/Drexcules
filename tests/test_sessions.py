@@ -109,3 +109,26 @@ async def test_a_session_journaled_before_state_files_resumes_from_the_thread_it
     with pytest.raises(ValueError, match="cannot be resumed"):
         sessions.load(home / "20261117-100000-nope22.jsonl")
     assert [s.id for s in sessions.listed()] == [journal.stem]
+
+
+def test_the_session_flags_are_pis(tmp_path: Path, home: Path):
+    """-c continues this folder's latest session, -r picks one, --session takes a path or an id; they do not mix, and
+    a session whose folder is gone is refused with why."""
+    from callosum.cli import parser, resumed
+    from callosum.llm.registry import ConfigError
+
+    gone = tmp_path / "gone"
+    journal = home / "20261118-120000-abc123.jsonl"
+    journal.write_text('{"t": 0.0, "type": "user", "text": "hi"}\n')
+    state = {"version": 1, "cwd": str(gone), "s2": "fake/s2", "s1": "s1", "phase": "idle", "request": ""}
+    sessions.state_path(journal).write_text(
+        json.dumps({**state, "documents": None, "elapsed": 1.0, "thread": [], "timeline": []})
+    )
+    args = parser().parse_args(["-r"])
+    assert args.resume and resumed(args) is None  # the terminal UI lists them
+    with pytest.raises(ConfigError, match="cannot be combined"):
+        resumed(parser().parse_args(["-c", "--session", "abc123"]))
+    with pytest.raises(ConfigError, match="no longer exists"):
+        resumed(parser().parse_args(["--session", "abc123"]))
+    with pytest.raises(ConfigError, match="no session to continue"):
+        resumed(parser().parse_args(["-c", "--cwd", str(tmp_path)]))

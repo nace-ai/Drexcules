@@ -138,7 +138,7 @@ async def test_resume_alone_lists_the_sessions_and_goes_on_with_the_one_picked(t
 
     later = FakeProvider(lambda m, c: say("Yes."))
     monkeypatch.setattr(cli, "build", lambda args, emit, journal=None: made(args.cwd, journal, later))
-    args = argparse.Namespace(prompt=None, resume="", cwd=tmp_path, model=None, system1=None)
+    args = argparse.Namespace(prompt=None, resume=True, cwd=tmp_path, model=None, system1=None)
     app = CallosumApp(args, made(tmp_path, None, later), lister=listed)
     async with app.run_test(size=(180, 50)) as pilot:
         await pilot.pause(0.3)
@@ -159,3 +159,20 @@ async def test_resume_alone_lists_the_sessions_and_goes_on_with_the_one_picked(t
         await run(app, pilot)
         asked = [m.content for m in later.requests[0][0] if isinstance(m, Said)]
         assert any("what is the answer?" in a for a in asked) and any("sure?" in a for a in asked)
+
+
+async def test_the_session_picker_lists_this_folders_sessions_and_tab_every_folders(tmp_path: Path):
+    from callosum.tui.app import Picker
+
+    here = [("this folder", "a.jsonl", "fix the parser", "Nov 18 12:00 · 1 request")]
+    every = [*here, ("~/elsewhere", "b.jsonl", "add a flag", "Nov 18 11:00 · 2 requests")]
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(180, 50)) as pilot:
+        app.push_screen(Picker("Resume", here, "", noun="session", more=every))
+        await pilot.pause(0.1)
+        listed = app.screen.query_one("#picker-list", OptionList)
+        assert [o.id for o in listed._options if not o.disabled] == ["a.jsonl"]
+        await pilot.press("tab")
+        assert [o.id for o in listed._options if not o.disabled] == ["a.jsonl", "b.jsonl"]
+        await pilot.press("tab")
+        assert [o.id for o in listed._options if not o.disabled] == ["a.jsonl"]
