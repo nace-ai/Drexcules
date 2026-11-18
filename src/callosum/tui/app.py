@@ -22,7 +22,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 
-from textual import on
+from textual import events, on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
@@ -35,14 +35,18 @@ from textual.widgets.option_list import Option
 
 from callosum import sessions
 from callosum.abilities.search.locate.trace import SearchTrace
+from callosum.ids import new_id
 from callosum.llm import catalog
 from callosum.llm.catalog import Listed
+from callosum.llm.messages import Usage
 from callosum.llm.prices import prices
 from callosum.llm.registry import PROVIDERS, ConfigError, resolve_endpoint
 from callosum.runtime import Runtime
 from callosum.state import clock
 from callosum.system1.client import DEFAULT_MODEL as SYSTEM1_DEFAULT
+from callosum.system1.client import System1Usage
 from callosum.tui.masthead import Masthead, box, pips, row, version_row
+from callosum.tui.prompt import Prompt
 from callosum.tui.search_view import SearchPanel, SearchState
 from callosum.tui.theme import (
     AMBER,
@@ -92,8 +96,10 @@ COMMANDS = {
     "/threshold": "how sure System 1 must be to decide: /threshold 0.7 (also Ctrl+T)",
     "/dark": "the dark look",
     "/light": "the light look (the default)",
+    "/clear": "start over: the screen cleared, a new session on a fresh journal; the models and settings stay",
+    "/reload": "restart on the code as it is now and resume this session, with the models and settings kept",
     "/help": "this list",
-    "/quit": "close the session and exit (also Ctrl+C)",
+    "/quit": "close the session and exit (also Ctrl+Q)",
 }
 WELCOME = (
     "Two systems, one session. System 2 writes the work: its thread grows on the right, above. System 1 decides "
@@ -105,6 +111,9 @@ EMPTY_1 = "What System 1 reads of the session, each decision it makes and each w
 COMMAND = re.compile(r"/[a-z0-9]+")
 KEYS = {
     "Esc": "stop the work",
+    "Enter": "send; Shift+Enter or Ctrl+J a new line",
+    "Ctrl+C": "copy what is selected in the prompt, or clear it",
+    "Ctrl+Z / Ctrl+Y": "undo and redo in the prompt; F7 selects all, Ctrl+X cuts",
     "Shift+Tab": "cycle System 2's thinking level",
     "Ctrl+T": "cycle System 1's threshold",
 }
@@ -130,6 +139,11 @@ def lines(text: str, keep: int, *, tail: bool = False) -> tuple[list[str], int]:
 
 def tab(name: str, note: str) -> Content:
     return Content.assemble((f" {name} ", S_TAB), (f" {note} ", MUTED))
+
+
+def empty(text: str) -> Static:
+    """What a panel says before anything is in it."""
+    return Static(Content.styled(text, S_MUTED_ITALIC), classes="empty")
 
 
 class Following(VerticalScroll, can_focus=False):
@@ -561,7 +575,7 @@ class CallosumApp(App):
         Binding("escape", "stop", "stop the work", show=False),
         Binding("shift+tab", "cycle_thinking", "thinking", show=False, priority=True),
         Binding("ctrl+t", "threshold", "System 1's threshold", show=False),
-        Binding("ctrl+c", "quit", "quit", priority=True, show=False),
+        Binding("ctrl+q,super+q", "quit", "quit", priority=True, show=False),
     ]
 
     def __init__(
@@ -577,6 +591,9 @@ class CallosumApp(App):
         self.resumed = resumed  # the session the runtime goes on with: its conversation is shown first
         self.lister = lister
         self.listing: asyncio.Task | None = None  # what the providers list, asked for when the app opens
+        self.system1_pick: str | None = None  # the model /system1 last set, as written (`decisions:...`)
+        self.reloading: dict | None = None
+        """Set by /reload: the picks the restarted process opens on. `cli.main` restarts it once the app has exited."""
         self.steps: dict[str, StepView] = {}
         self.messages: dict[str, AgentMessage] = {}
         self.tools: dict[str, ToolView] = {}
@@ -592,14 +609,18 @@ class CallosumApp(App):
         with Horizontal(id="body"):
             with Vertical(id="left"):
                 yield Following(id="conversation")
-                yield Input(placeholder="Write to the agent, any time (/help for commands; Esc stops)", id="prompt")
+                yield Prompt(
+                    placeholder="Write to the agent, any time (/help for commands; Esc stops)",
+                    id="prompt",
+                    commands=COMMANDS,
+                )
             with Vertical(id="side"):
                 with Vertical(id="system2"), Following(id="work"):
-                    yield Static(Content.styled(EMPTY_2, S_MUTED_ITALIC), classes="empty")
+                    yield empty(EMPTY_2)
                 with Vertical(id="system1"):
                     yield Static(id="s1-usage")
                     with Following(id="decisions"):
-                        yield Static(Content.styled(EMPTY_1, S_MUTED_ITALIC), classes="empty")
+                        yield empty(EMPTY_1)
 
     def on_mount(self) -> None:
         self.query_one("#conversation").border_title = tab("Conversation", "you and the agent")
@@ -607,7 +628,7 @@ class CallosumApp(App):
         self.query_one("#system1").border_title = tab("System 1", "thinking fast · the session as it reads it")
         self.listing = asyncio.get_running_loop().create_task(self.lister())
         self.set_interval(TICK_S, self.tick)
-        self.query_one("#prompt", Input).focus()
+        self.query_one("#prompt", Prompt).focus()
         if getattr(self.args, "resume", False):  # `--resume`: the sessions to pick from, first
             self.run_worker(self.pick_session(), group="pick", exclusive=True)
         else:
@@ -694,10 +715,10 @@ class CallosumApp(App):
         return self.runtime
 
     # ------------------------------------------------------------------ input
-    @on(Input.Submitted, "#prompt")
-    def submitted(self, event: Input.Submitted) -> None:
+    @on(Prompt.Submitted, "#prompt")
+    def submitted(self, event: Prompt.Submitted) -> None:
         text = event.value.strip()
-        event.input.value = ""
+        event.prompt.clear()
         if not text:
             return
         name, _, arg = text.partition(" ")
@@ -729,11 +750,84 @@ class CallosumApp(App):
                     self.notice("usage: /threshold 0.7", AMBER)
             case "/dark" | "/light":
                 self.theme = (DARK_THEME if name == "/dark" else LIGHT_THEME).name
+            case "/clear":
+                self.run_worker(self.clear_session(), group="session", exclusive=True)
+            case "/reload":
+                self.reload()
             case "/help":
                 parts = [part for k, v in {**COMMANDS, **KEYS}.items() for part in ((k, S_HEAD), (f"  {v}\n", MUTED))]
                 self.mount_in("#conversation", Static(Content.assemble(*parts).rstrip(), classes="notice"))
             case "/quit":
                 self.exit()
+
+    def working(self, what: str) -> bool:
+        """Whether the work is under way, said in the conversation: /clear and /reload wait for it to end."""
+        if self.rt.phase in ("working", "waiting"):
+            self.notice(f"Wait for the work to finish (Esc stops it) before {what}.", AMBER)
+            return True
+        return False
+
+    async def clear_session(self) -> None:
+        """Start over: the screen as at the start, the session closed (its journal kept) and a new one opened with
+        the models and settings as they are; the spend starts again at nothing."""
+        if self.working("clearing"):
+            return
+        from callosum.cli import journal_path
+
+        old = self.rt
+        old._emit = None  # what closing reports has no screen left to go to
+        journaled = old.journal is not None
+        await old.close()
+        s1, s2 = old.s1, old.s2
+        s2.usage, s2.cancelled, s2.calls, s2.session_id = Usage(), Usage(), 0, new_id()
+        s1.usage = System1Usage()
+        for name, placeholder in (("#conversation", None), ("#work", EMPTY_2), ("#decisions", EMPTY_1)):
+            feed = self.query_one(name, Following)
+            await feed.remove_children()
+            if placeholder:
+                await feed.mount(empty(placeholder))
+        self.steps.clear()
+        self.messages.clear()
+        self.tools.clear()
+        self.searches.clear()
+        self.decided.clear()
+        self.started = time.monotonic()
+        journal = journal_path() if journaled else None
+        self.runtime = Runtime(s1, s2, old.cwd, old.settings, emit=self.runtime_event, journal=journal)
+        self.runtime.start()
+        self.notice(WELCOME, MUTED)
+        self.notice("Session cleared." + (f" A new journal: {journal}" if journal else ""), GREEN)
+        self.draw_status()
+
+    def reload(self) -> None:
+        """Quit, and have `cli.main` start the process again on the same command line with the picks made here and
+        this session resumed, so new code and config take effect."""
+        if self.working("reloading"):
+            return
+        s2, journal = self.rt.s2, self.rt.journal_path
+        self.reloading = {
+            "session": str(journal) if journal else None,  # none with --no-session: the conversation starts over
+            "system2": s2.ref,
+            "effort": s2.effort,
+            "system1": self.system1_pick,
+            "threshold": self.rt.settings.threshold,
+            "theme": self.theme,
+        }
+        self.exit()
+
+    def on_text_selected(self, event: events.TextSelected) -> None:
+        """A drag that selected text in a panel has ended: it is copied there and then, as a terminal's own
+        selection is (Ctrl+C belongs to the prompt)."""
+        if text := self.screen.get_selected_text():
+            self.copy_to_clipboard(text)
+            self.notify(f"copied {len(text):,} characters", timeout=2)
+
+    def on_paste(self, event: events.Paste) -> None:
+        """A paste nothing took (the focus was not on the prompt): it goes to the prompt, so it is never lost."""
+        if isinstance(self.screen, ModalScreen) or isinstance(self.focused, (Input, Prompt)):
+            return
+        event.stop()
+        self.query_one("#prompt", Prompt).take_paste(event.text)
 
     async def pick(self, role: str) -> None:
         """The picker on what the providers list (asked for when the app opened; seconds at most, then whatever came
@@ -786,6 +880,7 @@ class CallosumApp(App):
             return
         new.usage = old.usage
         self.rt.s1 = new
+        self.system1_pick = model
         self.rt.search.client = None  # the walk's client holds the old backend
         self.notice(f"System 1 is {new.name} from its next ask.", GREEN)
         self.draw_status()

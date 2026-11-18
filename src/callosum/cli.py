@@ -320,8 +320,23 @@ async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> i
     return 141  # what a shell reports for a process that a closed pipe ended
 
 
+RELOAD_ENV = "CALLOSUM_TUI_RELOAD"
+"""Set for the process /reload starts: the picks to open on, as JSON. Read once, and not passed on to tools."""
+
+
 def main() -> None:
     args = parser().parse_args()
+    picks = json.loads(os.environ.pop(RELOAD_ENV, None) or "{}")
+    if picks:  # restarted by /reload: its session and the picks made before it, and no first message sent again
+        args.prompt, args.continue_, args.resume, args.session = None, False, False, picks.get("session")
+        for flag, pick in (
+            ("model", "system2"),
+            ("effort", "effort"),
+            ("system1", "system1"),
+            ("threshold", "threshold"),
+        ):
+            if picks.get(pick) is not None:
+                setattr(args, flag, picks[pick])
     try:  # a missing key or unknown model is one line on the terminal, not a crash inside the TUI
         picked = resumed(args)
         if args.headless:
@@ -338,7 +353,12 @@ def main() -> None:
     from callosum.tui.app import CallosumApp
 
     app = CallosumApp(args, runtime, resumed=picked[1] if picked else None)
+    if picks.get("theme"):
+        app.theme = picks["theme"]
     app.run()
+    if app.reloading is not None:
+        # The same interpreter and command line, so an editable install or a reinstall runs its new code.
+        os.execve(sys.executable, sys.orig_argv, {**os.environ, RELOAD_ENV: json.dumps(app.reloading)})
     # as intern does on quit: how to come back to this session
     if (journal := app.rt.journal_path) is not None and sessions.state_path(journal).is_file():
         print(f"Resume this session with: callosum --session {journal.stem}")

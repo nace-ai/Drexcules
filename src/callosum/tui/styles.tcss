@@ -60,14 +60,25 @@ Screen {
     margin-bottom: 1;
 }
 
+/* The prompt grows with what is written in it, up to a few lines, and scrolls past them. */
 #prompt {
-    height: 3;
+    height: auto;
+    max-height: 10;
     background: $surface;
     border: round $rule;
 }
 
 #prompt:focus {
     border: round $brand;
+}
+
+#prompt .text-area--selection {
+    background: $brand 30%;
+}
+
+#prompt .text-area--cursor {
+    color: $background;
+    background: $brand;
 }
 
 /* The conversation. Your messages: a bar in the accent on a deeper shade. */
