@@ -115,8 +115,8 @@ moves.
 
 Three things keep the loop from sliding back to System 2.
 
-**No move hands it over.** The moves that carry the work on are typed: `edit`, `run`, `answer`, and `check`, which
-is System 1's own. There is no `act` and no `auto`. System 1 is asked the move at threshold 0, so its likeliest
+**No move hands it over.** The moves that carry the work on are typed: `edit`, `run`, `answer`, and `check` and
+`search`, which are System 1's own. There is no `act` and no `auto`. System 1 is asked the move at threshold 0, so its likeliest
 option stands even when it is unsure: an unsure System 1 still decides. *Stopping* the work takes a sure one: `ask`,
 `speak`, `wait` and `done` need the threshold (0.5), `done` needs `done_sure` besides, and below that the likeliest
 step of work is taken (one more step costs seconds; work cut short costs the task). When System 1 does not answer at
@@ -130,8 +130,9 @@ documents: pages and tabs).
 - `look` takes what System 2 needs to see, one request a line: a path, a place (`path:120`, `path:80-140`), names
   (`Cart.total`, `apply_coupon in shop/`), or a few words ("where the retry delay is computed"). System 1 does the
   finding (`abilities/look/engine.py`): a place is opened at the definition it lies in; a name is searched in one ripgrep pass and
-  shown by its definition, with its other places listed; words go through the scout's search and System 1's judgment
-  of the candidates; a long file comes back as its outline; a folder as its listing. It keeps a ledger of what the
+  shown by its definition, with its other places listed; words are a walk of the project's tree
+  ([below](#what-system-1-does-itself)), or where none can run the scout's search and System 1's judgment of the
+  candidates; a long file comes back as its outline; a folder as its listing. It keeps a ledger of what the
   thread already shows.
 - A `bash` command that only searches or prints files (`grep`, `rg`, `cat`, `sed -n`, `head`, `find`, `ls`, `git
   grep`, in any pipe of them: `guard.only_looks`) is not run: its result says to call `look`. `pytest | tail` is
@@ -197,17 +198,60 @@ takes it and System 2 is not asked:
   every recorded run, and System 2 has no `ls`. What System 1 opens is in its own state too, as what System 2 read
   used to be: with the loop in view it stopped the local `hang` task's stuck test at its second look, 16 s in (kill
   0.67, then 0.87); without, it waited over four minutes (kill 0.02-0.06; Haiku, one run each, 17 Nov 2026).
-- **It reads the code first** (`abilities/look/scout.py`). A coding agent spends its first rounds finding where the work is:
-  50-70% of a SWE-bench run's wall time went to exploring before the first edit. On a new request, Callosum pulls
-  the request's terms (identifiers, paths, quoted strings, and its rarer plain words), finds them in one ripgrep pass
-  (else `git grep`, else plain `grep`: a task container may have neither ripgrep nor git),
-  cuts the best files into definitions with `ast`, ranks them lexically, and has System 1 judge the top 24 (30 lines
-  of each) in one wave of parallel yes/no asks (~1 s). The parts it gives 0.5 or more, at most 3,000 characters
-  (`--scout-budget`; 0 turns the scout off), go into System 2's first message as `look` would show them. On 40
-  SWE-bench Verified tasks (not those of the evaluation) a gold hunk is among them 75% of the time, for 8.8k System 1
-  tokens a task; judging 48 parts of 60 lines, as before 15 Nov 2026, showed one 78% of the time for 24.5k tokens.
-  What the scout was worth while System 2 could also look for itself is measured [below](#what-a-run-costs): fewer
-  steps, no fewer dollars, so it was off by default. Now that it replaces rounds System 2 cannot take, it is on.
+- **It searches the code as a tree** (`abilities/search/`). A coding agent spends its first rounds finding where the
+  work is: 50-70% of a SWE-bench run's wall time went to exploring before the first edit. Here finding the code is
+  a move of System 1's, `search`, and for a request about code it is its first: a walk of the project, which is
+  intern's `decision_code`, copied unchanged (`abilities/search/locate/`, with the list of what differs: imports).
+  It replaced the search by the request's words (18 Nov 2026, [below](#the-search-by-keywords)): a request in the
+  user's own words ("what makes the agent give up on a program that never finishes?") often holds none of the
+  code's, and System 2 then started with the wrong code in view, or none.
+  - *The index.* Every file as a card and chunks (definitions by `ast` and tree-sitter, sections of Markdown, keys
+    of config files, windows of the rest), in a tree: folders first, then groups of files that import each other.
+    It is built in a thread when a session opens in a git work tree (0.3 s for this repository, 5 s for Django),
+    elsewhere at the first search, and checked after any step that may have changed files. No model is called. It
+    lives in `.callosum/index.json`, out of git by its own ignore file. A home folder, a folder of documents and a
+    folder of several repositories are not indexed. Its packages (numpy, scipy, networkx, the tree-sitter
+    grammars) are core dependencies.
+  - *The walk.* Best-first down the tree, System 1 judging one card a state: folders and groups, then files, then
+    every part of the kept files, then the text of the best parts, then the top files side by side. The question's
+    words steer it too (BM25 over the chunks), but only System 1's judgments rank. About 140 asks in waves.
+  - *Before the first move.* Nothing searches the project. System 2 is shown the folder (once a session), and a
+    file or place the request names by its path is opened outright, as a `look` would open it: "in
+    `shop/cart.py`, rename total" needs no search. The first move then comes about 0.6 s after the request.
+  - *What starts a walk.* System 1's move, for the request as the question, once a request. On eleven first moves
+    (console `drex-latest`, 18 Nov 2026) it searched for every request about code that named no file (0.84 to 1.0)
+    and for none of the rest: "run the tests" (`run` 0.85), a question about documents in another folder
+    (`answer` 0.94), "thanks" (`answer` 0.98), a rename in a file the request names (`edit` 0.95). It is also
+    taken when System 1 gives it 0.35 or more though another step be likelier: a search costs seconds, a System 2
+    round without the code costs the round. And a line of System 2's `look` that is words starts one, with a
+    folder or file it names as the scope. A path, a place or a name never does: those are opened directly.
+  - *What System 2 gets.* Code, not pointers, since it has no read of its own: the places in rank order, each as
+    its lines are now, as far as the look budget goes (6,000 characters), and the rest named so that `look
+    path:a-b` opens them with no further ask. System 1's own search runs as a call of its own, like its check: a
+    job the user can stop, absent from System 2's thread, its result a note with the next cue. System 2's is its
+    `look` call's result. Either way the thread only grows, so the prompt cache holds; what was opened is in the
+    ledger of what the thread shows, and in System 1's own timeline.
+  - *When it cannot run* (a folder that is not indexed, System 1 not answering in time), the search by keywords
+    runs instead and the session goes on; after a walk System 1 did not answer, none is tried for a minute.
+
+  On the 26 local questions in plain words (23 over intern's source, 2 over Django, 1 over this repository; intern
+  is where the walk was built, so the set shows the size of the gap, not how it holds on other code), with the same
+  System 1 (`drex-max`) and 6,000 characters: the keyword search shows the definition asked about for 65% (it is
+  among its first 24 candidates for 69%), the walk opens it for all 26, and first for 21. A walk took 11.3 s at the
+  median (21 s at most), 137 asks and $0.0066; the keyword search 0.5 s and two asks. Against intern itself, with
+  one scripted System 1: the same folder indexed and 60 searches run by intern's engine and by this copy give the
+  same index, places and number of requests, byte for byte. Not measured: SWE-bench issues through Callosum
+  (intern reports the right file first for 0.87 of 100), and what the walk does to a whole run's time and cost.
+- <a id="the-search-by-keywords"></a>**It searches by keywords where no walk can run** (`abilities/look/scout.py`).
+  Until 18 Nov 2026 this was how code was found for every request, and it read the project before System 1's first
+  move. It pulls the request's terms (identifiers, paths, quoted strings, and its rarer plain words), finds them in
+  one ripgrep pass (else `git grep`, else plain `grep`: a task container may have neither ripgrep nor git), cuts the
+  best files into definitions with `ast`, ranks them by keywords and BM25, and has System 1 judge the top 24 (30
+  lines of each) in one wave of parallel yes/no asks (~1 s). The parts it gives 0.5 or more, at most 3,000
+  characters (`--scout-budget`), are shown. On 40 SWE-bench Verified tasks (not those of the evaluation) a gold hunk
+  is among them 75% of the time, for 8.8k System 1 tokens a task. It now runs for a folder that is not indexed
+  (documents, a home folder, several repositories, a folder outside the project that a request names), for a walk
+  System 1 did not answer, and with code search off (`Settings.search`).
 - **It ends a change with a receipt.** The move ask also asks how the work should end. When System 1 says `done`
   and judges that the changed files and the checks run since the last change say it all, it writes the receipt
   from facts (git's view of what this request changed, or outside git the folder's files before and after by size and
@@ -544,10 +588,14 @@ src/callosum/
   events.py         what the loop takes off its queue
   settings.py       every knob of a session
   abilities/        what System 1 took over, one module each (`Ability`: a runtime, its own state, `new_request`)
-    look/           finding and opening code: the first read of a request, System 2's `look`, what a failure points
+    look/           opening code: the folder and what a request names, System 2's `look`, what a failure points
                     at, commands that only look held back
-      scout.py        the search: keywords and BM25 over the best files' definitions, System 1 judging the first 24
+      scout.py        the search by keywords, where no walk can run: BM25 over the best files' definitions,
+                      System 1 judging the first 24
       engine.py       what a `look` request opens: a place, a name's definition, words, a file's outline, a folder
+    search/         code search: the project's index, System 1's `search` move, what a walk's result shows System 2
+      locate/         the index and the walk of its tree: intern's `decision_code` engine, copied unchanged
+      client.py       System 1 as the walk asks it: every question answered, or the walk gives up
     documents/      a folder of documents: when to index it, System 1 watching the build, its searches
       scout.py        the search of the index, System 1 judging the passages
     check.py        running the check again after a change; System 1's own calls, kept out of System 2's thread

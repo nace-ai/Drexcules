@@ -3,10 +3,12 @@
 In a classic loop this is most of the early rounds: the model writes a grep, reads the hits, writes a `cat`, one
 command a round. Here System 2 has no tool that searches or reads. System 1 does the looking:
 
-- for a new request it reads the code first (`scout.py`: the request's words, ripgrep, the best files cut into
-  definitions, ranked by keywords and BM25, the first 24 judged by System 1), or shows the folder where the request
-  names nothing it can find;
-- when System 2 says what it needs to see (the `look` tool), it finds and opens it (`engine.py`);
+- for a new request it shows the folder, once a session. The code itself it searches for as a move of its own, a walk
+  of the project's tree (`abilities/search`); where no walk can run it reads the code first by the request's words
+  (`scout.py`: ripgrep, the best files cut into definitions, ranked by keywords and BM25, the first 24 judged by
+  System 1);
+- when System 2 says what it needs to see (the `look` tool), it finds and opens it (`engine.py`): a path, a place
+  or a name directly, words by a walk of the project's tree (`abilities/search`), or by keywords where none can run;
 - when a command fails, it opens the code the failure points at before System 2 is asked for the fix;
 - a command of System 2's that only searches or prints files is not run: its result says to call `look`.
 """
@@ -78,16 +80,19 @@ class Look(Ability):
             return None
 
     async def first(self, text: str, named: Path | None = None) -> None:
-        """System 1 reads what a new request points at, so System 2 starts where the work is: the code it greps
-        (scout.py) and, in a folder of documents, the pages it finds in the index (the documents ability), together.
-        `named`: a folder the request names outside the project. When the project holds nothing for the request,
-        that folder is where System 1 looks: System 2 cannot list or search it itself."""
+        """What System 2 starts a new request with, before System 1's first move: the folder, once a session, and in
+        a folder of documents the pages found in the index (the documents ability). The project's code is not
+        searched here: finding it is System 1's move (`abilities/search`), a walk of the project's tree, which
+        replaced the search by the request's words (18 Nov 2026). Where no walk can run that search still reads
+        first (scout.py), and so it does in a folder the request names outside the project (`named`), which is
+        not indexed and which System 2 cannot list or search itself."""
         self.emit({"type": "scout_start"})
-        documents = self.rt.documents.search(text)  # beside the code scout
+        documents = self.rt.documents.search(text)  # beside the first read
         s = self.settings
-        found = await self._scout(self.cwd, text) if s.scout_budget > 0 else None
-        where = self.cwd
-        if found is not None and not found.chunks and named is not None:
+        found, where = None, self.cwd
+        if s.scout_budget > 0 and not self.rt.search.available:
+            found = await self._scout(self.cwd, text)
+        if s.scout_budget > 0 and named is not None and (found is None or not found.chunks):
             where = named
             asked = text
             for form in (f"{named}/", str(named), f"{named}/".lstrip("/"), str(named).lstrip("/")):
@@ -97,9 +102,12 @@ class Look(Ability):
                 for c in [*found.chunks, *found.also]:
                     c.path = f"{named}/{c.path}"
         await self.rt.documents.found(text, documents)
-        if found is None:
+        if s.scout_budget <= 0:
             return
-        if digest := found.digest():
+        if found is None and where == self.cwd:
+            await self._named(text)
+        digest = found.digest() if found is not None else ""
+        if digest and found is not None:
             for c in found.chunks[: found.full] if found.full else found.chunks:
                 self.seen.add(c.path, c.start, c.end)
             self.counts["look"] = self.counts.get("look", 0) + 1
@@ -125,7 +133,9 @@ class Look(Ability):
             what = f"the folder your request names, {there}" if there else "the working directory"
             self.inbox.append(prompts.FOLDER_NOTE.format(what=what, folder=here.text()))
             self.timeline.add("result", here.text(), f"System 1 opened {what.replace('your', 'the')} for the agent")
-            self._report("s1", "the folder", here)
+            self.report("s1", "the folder", here)
+        if found is None:
+            return
         self.emit(
             {
                 "type": "scout",
@@ -143,6 +153,31 @@ class Look(Ability):
             }
         )
 
+    async def _named(self, text: str) -> None:
+        """The files and places a request names by their paths are opened as a look would open them, before System
+        1's first move: "in shop/cart.py, rename total" needs no search. (The keyword search did this by ranking
+        the parts of a named file first; the walk has no such shortcut, and took 10 s to find a file the request
+        had named.) As far as the look budget goes; the rest are named."""
+        asked = await asyncio.to_thread(engine.named, self.cwd, text)
+        if not asked:
+            return
+        here = await engine.look(self.cwd, "\n".join(asked), None, engine.Seen(), self.settings.scout_budget)
+        kept: list[engine.Part] = []
+        for part in here.parts:
+            if kept and sum(len(p.text) for p in kept) + len(part.text) > self.settings.look_budget:
+                here.also.append(f"{part.path}:{part.start}-{part.end} {part.name}")
+            else:
+                kept.append(part)
+                self.seen.add(part.path, part.start, part.end)
+        here.parts = kept
+        if not here.text():
+            return
+        self.oriented = True
+        self.counts["look"] = self.counts.get("look", 0) + 1
+        self.inbox.append(prompts.NAMED_NOTE.format(code=here.text()))
+        self.timeline.add("result", here.text(), "System 1 opened what the request names, for the agent")
+        self.report("s1", "what the request names", here)
+
     def only_looked(self) -> bool:
         """System 2's latest step asked only to see more (look calls, or commands held as looks): nothing changed."""
         for m in reversed(self.rt.thread):
@@ -154,11 +189,11 @@ class Look(Ability):
 
     async def asked(self, what: str) -> tuple[bool, str]:
         """What System 2 asked to see, found and opened by System 1 (the `look` tool's whole body)."""
-        found = await engine.look(self.cwd, what, self.s1, self.seen, self.settings.look_budget)
-        self._report("s2", what, found)
+        found = await engine.look(self.cwd, what, self.s1, self.seen, self.settings.look_budget, self.rt.search.find)
+        self.report("s2", what, found)
         return bool(found.parts), found.text() or f'Nothing found for "{what[:200]}".'
 
-    def _report(self, by: str, what: str, found: engine.Looked) -> None:
+    def report(self, by: str, what: str, found: engine.Looked) -> None:
         self.emit(
             {
                 "type": "look",
@@ -208,4 +243,4 @@ class Look(Ability):
         self.inbox.append(prompts.OPENED_NOTE.format(code=found.text()))
         places = "; ".join(f"{p.path}:{p.start}-{p.end} {p.name}" for p in found.parts)
         self.timeline.add("note", f"System 1 opened the code the failure points at, for the agent: {places}")
-        self._report("s1", "what the failure points at", found)
+        self.report("s1", "what the failure points at", found)

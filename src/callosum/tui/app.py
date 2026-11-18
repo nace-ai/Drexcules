@@ -448,6 +448,9 @@ class CallosumApp(App):
             self.mount_in("#decisions", DocScoutView(e, self.at()))
         elif t == "forget":
             self.mount_in("#decisions", ForgetView(e, self.at()))
+        elif t == "indexing" and (e.get("finished") or e.get("error")):
+            took = f"{e.get('total')} files in {(e.get('duration_ms') or 0) / 1000:.1f}s"
+            self.notify(f"code index: {e.get('error') or took}", timeout=4)
         elif t in ("index_start", "index_done"):
             what = f"indexing the documents in {e['folder']}" if t == "index_start" else e["line"] or "index stopped"
             self.notify(what if not e.get("killed") else f"index stopped: {e['killed']}", timeout=4)

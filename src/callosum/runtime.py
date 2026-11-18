@@ -39,6 +39,7 @@ from callosum.abilities.floor import Floor
 from callosum.abilities.forget import Forget
 from callosum.abilities.guard import Guard
 from callosum.abilities.look import Look
+from callosum.abilities.search import Search
 from callosum.abilities.status import Status
 from callosum.abilities.watch import Watch
 from callosum.decisions import PROMISE, SPEAK_STATUS, UNFINISHED, UNMADE, WORK, Decision, question, threshold_choice
@@ -133,9 +134,11 @@ class Runtime:
         self.counts: dict[str, int] = {}
         self._reported: set[str] = set()
         self._task: asyncio.Task | None = None
+        self._opening: asyncio.Task | None = None
         # What System 1 took over from the classic loop, one object each (callosum/abilities/): each keeps its own
         # state and reads the shared state above through this runtime.
         self.look = Look(self)
+        self.search = Search(self)
         self.documents = Documents(self)
         self.check = Check(self)
         self.finish = Finish(self)
@@ -146,6 +149,7 @@ class Runtime:
         self.forget = Forget(self)
         self.abilities = (
             self.look,
+            self.search,
             self.documents,
             self.check,
             self.finish,
@@ -157,10 +161,12 @@ class Runtime:
         )
         self.toolbox = Toolbox(cwd, on_output=self._on_output)
         self.toolbox.look = self.look.asked
+        self.toolbox.search = self.search.asked
 
     # ------------------------------------------------------------------ public
     def start(self) -> None:
         self._task = asyncio.get_running_loop().create_task(self._loop())
+        self._opening = self.spawn(self.search.open())  # the code index, built beside the first request
 
     def say(self, text: str) -> None:
         if text.strip():
@@ -183,6 +189,9 @@ class Runtime:
             await self.documents.index_job.kill("the session closed")  # a later build resumes where it stopped
         if self._task:
             self._task.cancel()
+        for task in (self._opening, self.search.building):  # a build under way ends in its thread; its index is kept
+            if task is not None:
+                task.cancel()
         if self.journal:
             self.journal.write(json.dumps({"type": "thread", "messages": [m.model_dump() for m in self.thread]}) + "\n")
             self.journal.close()
@@ -322,6 +331,8 @@ class Runtime:
             documents = folder is not None and await self.documents.wanted(text, folder)
             if self.specs is None:
                 self.specs = self._tools(documents)
+            if self._opening is not None:
+                await self._opening  # whether the code can be searched here: milliseconds, known before the first move
             if new:
                 for ability in self.abilities:
                     ability.new_request()
@@ -391,6 +402,8 @@ class Runtime:
             return
         check = None if self.text_only else self.check.due()
         mine = [*WORK, *(["check"] if check is not None else [])]  # the steps that carry the work on
+        if self.search.offered and not self.text_only:
+            mine.append("search")  # System 1's own: a walk of the project's tree for the request, once
         allowed = [*mine, "speak", "ask", "done"] if self.settings.user_present else [*mine, "done"]
         # the index is worth a wait while its next search is seconds away: before a big folder's first pages are in
         soon = (job := self.documents.indexing()) is not None and not job.glimpsed
@@ -462,6 +475,10 @@ class Runtime:
         decision = await self.decide("move", allowed, fallback, now, moment=moment, extra=extra, threshold=0.0)
         kind, probs = decision.action, decision.probabilities
         p = probs.get(kind, 1.0)
+        if kind in WORK and "search" in allowed and probs.get("search", 0.0) >= self.settings.search_bar:
+            # its own search first, where System 1 gives it this much: then the step it chose, with the code in view
+            self.emit(Decision("search", moment, "search", probabilities={"search": probs["search"], kind: p}).event())
+            kind = "search"
 
         def carry_on() -> str:
             """The step that carries the work on when System 1's first choice does not stand: its likeliest."""
@@ -548,6 +565,9 @@ class Runtime:
             return
         if kind == "check" and check is not None:
             await self.check.run(check)
+            return
+        if kind == "search":
+            await self.search.run()
             return
         if kind == "done" and self.text_only and not self.bare:
             self.finish_work()  # its latest step already answered the user
@@ -768,6 +788,7 @@ class Runtime:
             self.jobs[call.id] = job
             self.batch.append(job)
             who = " (System 1's own check)" if call.id in self.check.own else ""
+            who = " (System 1's own search)" if call.id in self.search.own else who
             self.timeline.add(
                 "call", summary(call), f"#{job.number} {call.name}{who}" if job.number else f"held {call.name}"
             )
@@ -779,7 +800,7 @@ class Runtime:
                     "name": call.name,
                     "summary": summary(call),
                     "held": call.id in held,
-                    **({"own": True} if call.id in self.check.own else {}),
+                    **({"own": True} if call.id in self.check.own or call.id in self.search.own else {}),
                 }
             )
             if call.id in held:
@@ -840,6 +861,10 @@ class Runtime:
             ):  # System 1's own call is not in System 2's thread: a note, when it is asked
                 self.inbox.append(self.check.note(job))
                 continue
+            if job.call.id in self.search.own:
+                if note := self.search.note(job):
+                    self.inbox.append(note)
+                continue
             if job.attached and job.result is not None:
                 result = job.result
             else:
@@ -850,8 +875,10 @@ class Runtime:
                     content=prompts.DETACHED_RESULT.format(number=job.number),
                 )
             self.thread.append(ToolResultMessage(result=result))
-        self.check.settled(self.batch)
-        self.guard.settled(self.batch)
+        if not all(j.call.id in self.search.own for j in self.batch):  # a search of System 1's own checks nothing
+            self.check.settled(self.batch)
+            self.guard.settled(self.batch)
+            self.search.settled(self.batch)
         self.batch = []
         if step:
             await self.forget.run()

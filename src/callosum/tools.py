@@ -131,7 +131,7 @@ PY = ToolSpec(
         "required": ["code"],
     },
 )
-READ_ONLY = frozenset({"read", "sql", "look"})
+READ_ONLY = frozenset({"read", "sql", "look", "search"})
 
 JobStatus = Literal["running", "done", "killed", "refused"]
 
@@ -179,6 +179,8 @@ def summary(call: ToolCall) -> str:
         return f"{a.get('path', '')}{extra}"
     if call.name == "look":
         return " | ".join(x.strip() for x in str(a.get("what", "")).splitlines() if x.strip())
+    if call.name == "search":
+        return " ".join(str(a.get("question", "")).split())[:300]
     if call.name == "sql":
         return str(a.get("query", ""))
     if call.name == "py":
@@ -277,6 +279,7 @@ class Toolbox:
         self.folder = cwd  # the folder the task is about: where `sql` finds its tables
         # System 1's look, set by the runtime: what System 2 asked to see -> (found anything, what it is shown)
         self.look: Callable[[str], Awaitable[tuple[bool, str]]] | None = None
+        self.search: Callable[[str], Awaitable[str]] | None = None  # System 1's own call; System 2 has no such tool
         self._sql: dict[Path, SqlSession] = {}
 
     def start(self, call: ToolCall, after: Job | None, done: Callable[[Job], None]) -> Job:
@@ -313,6 +316,8 @@ class Toolbox:
                 return _result(call, "error", "look is not available in this session", job.started)
             _, text = await self.look(str(a.get("what", "")))
             return _result(call, "ok", bounded(text), job.started)  # finding nothing is an answer, not a failure
+        if call.name == "search" and self.search is not None:
+            return _result(call, "ok", bounded(await self.search(str(a.get("question", "")))), job.started)
         if call.name == "read":
             path = self.path(a.get("path", ""))
             if is_document(path) and path.is_file():

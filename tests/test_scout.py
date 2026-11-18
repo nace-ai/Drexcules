@@ -44,8 +44,10 @@ def rule(name, state):
 
 
 async def test_system2_starts_with_the_code_system1_picked(make_runtime, tmp_path):
+    """Where no walk of the project's tree can run (here: code search is off), the search by the request's words
+    still reads the code before System 2's first step."""
     repo(tmp_path)
-    runtime, provider, _, events = make_runtime(rule, lambda m, c: say("Fixed."), scout_budget=7_000)
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: say("Fixed."), scout_budget=7_000, search=False)
     runtime.say(TASK)
     await asyncio.wait_for(runtime.wait_idle(), 15)
     first = str(provider.requests[0][0][-1].content)

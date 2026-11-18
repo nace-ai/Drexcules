@@ -1,0 +1,979 @@
+"""The search engine (`abilities/search/locate`, intern's): processors, the index and its tree under `.callosum/`, and
+the cascade. A scripted System 1 that knows the answers proves the plumbing, on this repository's own source
+(tests/data/code_questions.json). Intern's tests/test_locate.py, without the tests of its tool and its CLI."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import textwrap
+import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import ClassVar
+
+import pytest
+
+from callosum.abilities.search.client import DecisionClient, System1Unavailable
+from callosum.abilities.search.locate import index as wi
+from callosum.abilities.search.locate import tree
+from callosum.abilities.search.locate.lexical import Lexical
+from callosum.abilities.search.locate.processors import (
+    Derivative,
+    KeyedProcessor,
+    MarkdownProcessor,
+    PythonProcessor,
+    WindowProcessor,
+)
+from callosum.abilities.search.locate.search import CHUNKS_MAX, NONE, TRACE_RANKED, Left, Questions, search, survivors
+from callosum.abilities.search.locate.store import Store
+from callosum.abilities.search.locate.symbols import MAX_CHUNKS, CodeProcessor
+from callosum.abilities.search.locate.trace import PHASES, SearchNode, SearchTrace
+from callosum.system1.protocol import (
+    Answer,
+    Answers,
+    ChoiceAnswer,
+    ChoiceQuestion,
+    NoulAnswer,
+    NoulQuestion,
+    Question,
+)
+
+REPO = Path(__file__).resolve().parents[1]
+
+#: Any wording does here: the scripted System 1 answers by file membership.
+ASKS = Questions(
+    node="Is what the question asks about in this folder or group of files?",
+    file="Is what the question asks about in this file?",
+    chunk="Is what the question asks about in the part shown as [{id}]?",
+    leaf="Is this text what the question asks about?",
+    compare="Which one of these files is what the question asks about?",
+)
+QUESTIONS = json.loads((Path(__file__).parent / "data" / "code_questions.json").read_text())
+
+
+def build(root: Path) -> wi.Index:
+    return wi.build(root, report=lambda line: None)
+
+
+def test_python_files_chunk_by_symbol_with_methods_under_their_class(tmp_path: Path):
+    source = textwrap.dedent('''
+        """Widgets."""
+
+        @decorated
+        class Widget(Base):
+            """A widget."""
+
+            def spin(self, turns: int) -> None:
+                """Spin it."""
+                self.turns += turns
+
+        async def make() -> Widget:
+            return Widget()
+        ''').lstrip()
+    (tmp_path / "w.py").write_text(source)
+    d = PythonProcessor().process(tmp_path / "w.py", tmp_path / ".callosum")
+    assert d.summary == "Widgets."
+    assert [(c.key, c.kind, c.parent, c.start, c.end) for c in d.chunks] == [
+        ("Widget", "class", None, 3, 9),
+        ("Widget.spin", "method", "Widget", 7, 9),
+        ("make", "function", None, 11, 12),
+    ]
+    assert d.chunks[0].title == "class Widget(Base)" and d.chunks[0].summary == "A widget."
+    assert d.chunks[1].title == "def Widget.spin(self, turns: int) -> None"
+    assert d.chunks[2].title == "async def make() -> Widget"
+
+
+#: One file a grammar: a class, what is defined in it and what is defined beside it, as (key, kind, parent, lines).
+CODE = [
+    (
+        "a.js",
+        "class Pool {\n  take(n) { return n; }\n}\nconst make = (size) => new Pool(size);\n"
+        "exports.drain = function (pool) {};\n",
+        [
+            ("Pool", "class", None, 1, 3),
+            ("Pool.take", "method", "Pool", 2, 2),
+            ("make", "function", None, 4, 4),
+            ("exports.drain", "function", None, 5, 5),
+        ],
+    ),
+    (
+        "a.ts",
+        "export interface Options { size: number }\nexport abstract class Pool {\n"
+        "  take = (n: number): number => n;\n}\nexport function make(size: number): Pool | undefined {\n}\n",
+        [
+            ("Options", "class", None, 1, 1),
+            ("Pool", "class", None, 2, 4),
+            ("Pool.take", "method", "Pool", 3, 3),
+            ("make", "function", None, 5, 6),
+        ],
+    ),
+    ("a.tsx", "export const Hello = ({ name }: Props) => <b>{name}</b>;\n", [("Hello", "function", None, 1, 1)]),
+    (
+        "a.go",
+        "package pool\n\ntype Pool struct{ size int }\n\nfunc (p *Pool) Take(n int) int { return n }\n\n"
+        "func New() *Pool { return &Pool{} }\n",
+        [("Pool", "class", None, 3, 3), ("Pool.Take", "method", "Pool", 5, 5), ("New", "function", None, 7, 7)],
+    ),
+    (
+        "a.rs",
+        "pub struct Pool;\n\nimpl Pool {\n    pub fn take(&self) -> u8 { 1 }\n}\n\nfn main() {}\n",
+        [("Pool", "class", None, 1, 1), ("Pool.take", "method", "Pool", 4, 4), ("main", "function", None, 7, 7)],
+    ),
+    (
+        "A.java",
+        "class Pool {\n    int take(int n) { return n; }\n    interface Taker { int take(int n); }\n}\n",
+        [
+            ("Pool", "class", None, 1, 4),
+            ("Pool.take", "method", "Pool", 2, 2),
+            ("Pool.Taker", "class", "Pool", 3, 3),
+        ],
+    ),
+    (
+        "a.c",
+        "struct pool { int size; };\n\nstatic int *take(struct pool *p) { return 0; }\n",
+        [("pool", "class", None, 1, 1), ("take", "function", None, 3, 3)],
+    ),
+    (
+        "a.h",
+        "namespace net {\nclass Pool {\n public:\n  int size() const { return 0; }\n};\n"
+        "int Pool::take(int n) { return n; }\n}\n",
+        [("Pool", "class", None, 2, 5), ("Pool.size", "method", "Pool", 4, 4), ("Pool::take", "function", None, 6, 6)],
+    ),
+    (
+        "A.cs",
+        "namespace App {\n    class Pool {\n        int Take(int n) => n;\n    }\n}\n",
+        [("Pool", "class", None, 2, 4), ("Pool.Take", "method", "Pool", 3, 3)],
+    ),
+    (
+        "a.rb",
+        "class Pool\n  def take(n)\n    n\n  end\nend\n",
+        [("Pool", "class", None, 1, 5), ("Pool.take", "method", "Pool", 2, 4)],
+    ),
+    (
+        "a.php",
+        "<?php\nclass Pool {\n    function take($n) { return $n; }\n}\nfunction make() { return new Pool(); }\n",
+        [("Pool", "class", None, 2, 4), ("Pool.take", "method", "Pool", 3, 3), ("make", "function", None, 5, 5)],
+    ),
+    (
+        "a.swift",
+        "struct Pool {\n    func take(_ n: Int) -> Int { n }\n}\n",
+        [("Pool", "class", None, 1, 3), ("Pool.take", "method", "Pool", 2, 2)],
+    ),
+    ("a.sh", 'take() {\n  echo "$1"\n}\n', [("take", "function", None, 1, 3)]),
+    (
+        "a.sql",
+        "CREATE TABLE pool (id INT);\nCREATE FUNCTION take() RETURNS INT AS $$ SELECT 1 $$ LANGUAGE SQL;\n",
+        [("pool", "class", None, 1, 1), ("take", "function", None, 2, 2)],
+    ),
+]
+
+
+@pytest.mark.parametrize(("name", "source", "symbols"), CODE, ids=[name for name, _, _ in CODE])
+def test_code_with_a_grammar_chunks_by_class_and_function(tmp_path: Path, name: str, source: str, symbols: list):
+    (tmp_path / name).write_text(source)
+    processor = next(p for p in wi.default_processors(tmp_path, tmp_path) if Path(name).suffix in p.suffixes)
+    d = processor.process(tmp_path / name, tmp_path / ".callosum")
+    assert [(c.key, c.kind, c.parent, c.start, c.end) for c in d.chunks] == symbols
+
+
+def test_a_definition_is_titled_by_its_signature_and_code_outside_definitions_is_a_window(tmp_path: Path):
+    source = textwrap.dedent("""
+        package pool
+
+        import "errors"
+
+        var (
+        \tErrFull  = errors.New("full")
+        \tErrEmpty = errors.New("empty")
+        \tretries  = 3
+        \tbackoff  = 2
+        )
+
+        // Take takes n connections
+        // from the pool.
+        func (p *Pool) Take(ctx context.Context,
+        \tn int) error {
+        \treturn nil
+        }
+        """).lstrip()
+    (tmp_path / "pool.go").write_text(source)
+    window, take = CodeProcessor().process(tmp_path / "pool.go", tmp_path / ".callosum").chunks
+    assert (window.kind, window.start, window.end) == ("window", 1, 10)  # the comment above Take is not code
+    # The type is in another file: the method is named by it and stands alone.
+    assert (take.key, take.kind, take.parent, take.start, take.end) == ("Pool.Take", "method", None, 14, 17)
+    assert take.title == "func (p *Pool) Take(ctx context.Context, n int) error"
+    assert take.summary == "Take takes n connections"
+
+
+def test_code_keeps_its_windows_where_symbols_would_lose_lines(tmp_path: Path):
+    chunks = lambda name: CodeProcessor().process(tmp_path / name, tmp_path / ".callosum").chunks  # noqa: E731
+    (tmp_path / "script.sh").write_text("echo step\n" * 130)  # nothing defined
+    assert [c.key for c in chunks("script.sh")] == ["L1-120", "L121-130"]
+    # More definitions than a hand writes (generated code): each would be a card in the index.
+    (tmp_path / "many.js").write_text("".join(f"function f{n}() {{}}\n" for n in range(MAX_CHUNKS + 1)))
+    assert {c.kind for c in chunks("many.js")} == {"window"}
+    # A form feed is a line break to `read` and not to the parser: every line after it would be off by one.
+    (tmp_path / "paged.c").write_text("int a(void) { return 1; }\n\f\nint b(void) { return 2; }\n")
+    assert chunks("paged.c") == []
+
+
+def test_a_file_indexed_by_windows_is_chunked_by_symbols_once_its_grammar_is_installed(tmp_path: Path):
+    (tmp_path / "pool.go").write_text("package pool\n\nfunc New() int { return 1 }\n")
+    (tmp_path / "notes.md").write_text("# Notes\n\nText.\n")
+    before = wi.build(tmp_path, processors=lambda root, home: [MarkdownProcessor(), WindowProcessor()])
+    assert before.files["pool.go"].processor == "text" and wi.stale(tmp_path, before)
+    again = build(tmp_path)
+    assert [c.key for c in again.files["pool.go"].chunks] == ["New"]
+    assert again.files["notes.md"] == before.files["notes.md"] and not wi.stale(tmp_path, again)
+
+
+def test_markdown_sections_nest_by_level_and_ignore_fenced_headings(tmp_path: Path):
+    (tmp_path / "d.md").write_text("# Top\n\nIntro.\n\n```\n# not a heading\n```\n\n## A\n\ntext\n\n## B\n\nmore\n")
+    d = MarkdownProcessor().process(tmp_path / "d.md", tmp_path / ".callosum")
+    assert d.summary == "Intro."
+    assert [(c.key, c.parent, c.start, c.end) for c in d.chunks] == [
+        ("Top", None, 1, 15),
+        ("A", "Top", 9, 12),
+        ("B", "Top", 13, 15),
+    ]
+
+
+def test_rst_titles_are_sections_too(tmp_path: Path):
+    (tmp_path / "d.rst").write_text("Title\n=====\n\nBody.\n\nPart\n----\n\nmore\n")
+    d = MarkdownProcessor().process(tmp_path / "d.rst", tmp_path / ".callosum")
+    assert [(c.key, c.parent) for c in d.chunks] == [("Title", None), ("Part", "Title")]
+    assert d.summary == "Body."
+
+
+def test_config_files_chunk_by_top_level_key(tmp_path: Path):
+    (tmp_path / "c.toml").write_text("[project]\nname = 'x'\n\n[tool.ruff]\nline-length = 120\n")
+    (tmp_path / "c.yaml").write_text("name: ci\non:\n  push:\njobs:\n  test:\n    runs-on: ubuntu\n")
+    assert [c.key for c in KeyedProcessor().process(tmp_path / "c.toml", tmp_path).chunks] == ["project", "tool.ruff"]
+    assert [c.key for c in KeyedProcessor().process(tmp_path / "c.yaml", tmp_path).chunks] == ["name", "on", "jobs"]
+
+
+def test_build_writes_the_index_and_refreshes_only_what_changed(tmp_path: Path):
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "a.py").write_text('"""Alpha."""\n\ndef alpha():\n    return 1\n')
+    (tmp_path / "pkg" / "b.py").write_text('"""Beta."""\n\ndef beta():\n    return 2\n')
+    (tmp_path / "README.md").write_text("# Demo\n\nA demo.\n")
+    (tmp_path / ".ruff_cache").mkdir()
+    (tmp_path / ".ruff_cache" / "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55")
+    (tmp_path / ".ruff_cache" / "junk.py").write_text("x = 1\n")
+    (tmp_path / "blob.bin").write_bytes(b"\x00\x01\x02")
+
+    index = build(tmp_path)
+    assert set(index.files) == {"pkg/a.py", "pkg/b.py", "README.md"}
+    assert (tmp_path / ".callosum" / "index.json").exists()
+    loaded = wi.load(tmp_path / ".callosum")
+    assert loaded is not None and loaded == index and loaded.home == tmp_path / ".callosum"
+    root = index.nodes["."]
+    assert root.kind == "leaf" and sorted(root.files) == sorted(index.files)  # one group: every file on its card
+    assert "  pkg/a.py | Alpha. | [alpha]" in root.card
+    alpha = index.chunk("pkg/a.py", "alpha")
+    assert alpha and alpha.card == "def alpha()  in pkg/a.py lines 3-4\n  | def alpha():\n  |     return 1"
+    assert not wi.stale(tmp_path, index)
+
+    (tmp_path / "pkg" / "b.py").write_text('"""Beta, changed."""\n\ndef gamma():\n    return 3\n')
+    (tmp_path / "pkg" / "a.py").unlink()
+    (tmp_path / "pkg" / "c.py").write_text("def c(): ...\n")
+    assert wi.stale(tmp_path, index)
+    again = build(tmp_path)
+    assert set(again.files) == {"pkg/b.py", "pkg/c.py", "README.md"}
+    assert again.files["README.md"] == index.files["README.md"]
+    assert [c.key for c in again.files["pkg/b.py"].chunks] == ["gamma"]
+    assert again.files["pkg/b.py"].summary == "Beta, changed."
+    assert not wi.stale(tmp_path, again)
+
+
+def test_an_index_saved_before_a_change_to_the_cards_gets_them_again_without_a_file_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    # A changed card must reach a folder indexed earlier, and a folder of scanned documents must not be OCR'd again
+    # for it: the index's version is the same, so every entry is kept, and only the tree and its cards are written.
+    (tmp_path / "a.py").write_text('"""Alpha."""\n\ndef alpha():\n    return 1\n')
+    index = build(tmp_path)
+    saved = tmp_path / ".callosum" / "index.json"
+    old = json.loads(saved.read_text())
+    del old["cards"]  # as an index saved before cards had a revision
+    old["nodes"]["."]["card"] = "a card as it was written then"
+    saved.write_text(json.dumps(old))
+    before = wi.load(tmp_path / ".callosum")
+    assert before is not None and wi.stale(tmp_path, before)
+
+    read: list[str] = []
+    process = PythonProcessor.process
+    monkeypatch.setattr(
+        PythonProcessor, "process", lambda self, path, home: read.append(path.name) or process(self, path, home)
+    )
+    again = build(tmp_path)
+    assert read == [] and again.nodes["."].card == index.nodes["."].card
+    assert not wi.stale(tmp_path, again)
+
+
+def test_in_a_git_work_tree_what_git_ignores_is_not_indexed(tmp_path: Path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ".gitignore").write_text("workspaces/\n*.log\n")
+    (tmp_path / "app.py").write_text('"""App."""\n')
+    (tmp_path / "notes.md").write_text("# Notes\n")  # untracked, not ignored
+    (tmp_path / "run.log").write_text("noise\n")
+    (tmp_path / "workspaces" / "client").mkdir(parents=True)
+    (tmp_path / "workspaces" / "client" / "dump.py").write_text("x = 1\n")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "app.py"], check=True)
+
+    index = build(tmp_path)
+    assert set(index.files) == {"app.py", "notes.md"}
+    (tmp_path / "workspaces" / "client" / "more.py").write_text("y = 2\n")
+    assert not wi.stale(tmp_path, index)  # output a command leaves where git ignores it costs no rebuild
+
+
+def test_a_folder_with_more_files_than_an_index_holds_fails_the_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(wi, "MAX_FILES", 2)
+    for name in ("a.py", "b.py", "c.py"):
+        (tmp_path / name).write_text("x = 1\n")
+    with pytest.raises(wi.TooManyFiles):
+        build(tmp_path)
+
+
+class Pages:
+    """A slow processor run in a build's worker processes: one page naming the file; `crash` kills its worker the
+    way a native segfault would."""
+
+    name: ClassVar[str] = "pages"
+    suffixes: ClassVar[frozenset[str]] = frozenset({".pg"})
+    parallel: ClassVar[bool] = True
+
+    def process(self, path: Path, workspace: Path) -> Derivative:
+        text = path.read_text()
+        if "crash" in text:
+            os._exit(11)
+        return Derivative(unit="page", units=[f"{path.name}: {text}"], derived=True)
+
+
+class Stops:
+    """Processes every file once, recording which, and stops the build (a ^C) at the file named `stop`."""
+
+    name: ClassVar[str] = "stops"
+    suffixes: ClassVar[frozenset[str]] = frozenset({".txt"})
+    seen: ClassVar[list[str]] = []
+
+    def process(self, path: Path, workspace: Path) -> Derivative:
+        if path.name == "stop.txt" and path.read_text() == "stop":
+            raise KeyboardInterrupt
+        Stops.seen.append(path.name)
+        return Derivative(unit="line", units=[path.read_text()])
+
+
+async def test_a_build_goes_on_when_its_caller_is_cancelled_and_the_next_caller_waits_for_it(tmp_path: Path):
+    """Esc during an index build: the caller stops waiting, and nothing builds into the folder beside the build."""
+    store = Store(lambda root, home: [], "code-search", "", ".callosum")
+    inside, most, entered, release = 0, 0, threading.Event(), threading.Event()
+
+    def building(root: Path, build: bool) -> wi.Index:
+        nonlocal inside, most
+        inside += 1
+        most = max(most, inside)
+        entered.set()
+        release.wait(10)
+        inside -= 1
+        return wi.Index()
+
+    store._ensure = building  # pyright: ignore[reportPrivateUsage]
+    first = asyncio.create_task(store.build(tmp_path))
+    await asyncio.to_thread(entered.wait, 10)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    second = asyncio.create_task(store.ready(tmp_path))
+    await asyncio.sleep(0.2)
+    assert not second.done() and most == 1  # it waits for the build still running
+    release.set()
+    await asyncio.wait_for(second, 10)
+    assert most == 1
+
+
+def test_an_interrupted_build_resumes_from_what_it_saved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(wi, "CHECKPOINT_S", 0.0)
+    for name in ["a.txt", "b.txt", "stop.txt", "z.txt"]:
+        (tmp_path / name).write_text("stop" if name == "stop.txt" else name)
+    home = tmp_path / ".callosum"
+    Stops.seen = []
+    with pytest.raises(KeyboardInterrupt):
+        wi.build(tmp_path, home, processors=lambda root, home: [Stops()], report=lambda line: None)
+    assert Stops.seen == ["a.txt", "b.txt"] and wi.load(home) is None
+    (tmp_path / "stop.txt").write_text("go on")
+    Stops.seen = []
+    index = wi.build(tmp_path, home, processors=lambda root, home: [Stops()], report=lambda line: None)
+    assert Stops.seen == ["stop.txt", "z.txt"]  # a and b came from the saved part
+    assert list(index.files) == ["a.txt", "b.txt", "stop.txt", "z.txt"]
+    assert not (home / wi.PARTIAL_FILE).exists()
+
+
+def test_a_worker_crash_costs_only_the_file_that_crashed_it(tmp_path: Path):
+    for n in range(5):
+        (tmp_path / f"p{n}.pg").write_text("crash" if n == 2 else f"page {n}")
+    lines: list[str] = []
+    index = wi.build(tmp_path, processors=lambda root, home: [Pages()], report=lines.append)
+    assert list(index.files) == ["p0.pg", "p1.pg", "p3.pg", "p4.pg"]
+    assert index.files["p3.pg"].unit == "page"
+    assert (tmp_path / ".callosum" / "derived" / "p4.pg.md").read_text() == "--- Page 1 ---\np4.pg: page 4\n"
+    assert [line for line in lines if line.startswith("skip")] == [
+        "skip p2.pg: RuntimeError: its processing crashed the worker process twice"
+    ]
+
+
+def test_a_refresh_reads_the_imports_of_changed_files_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "a.py").write_text("from pkg import b\n")
+    (tmp_path / "pkg" / "b.py").write_text("x = 1\n")
+    index = build(tmp_path)
+    assert index.files["pkg/a.py"].imports == ["pkg.b"] and index.files["pkg/b.py"].imports == []
+
+    read: list[str] = []
+    import_names = tree.import_names
+    monkeypatch.setattr(tree, "import_names", lambda root, path: read.append(path) or import_names(root, path))
+    (tmp_path / "pkg" / "b.py").write_text("if True:\n    from . import a\n")
+    again = build(tmp_path)
+    assert read == ["pkg/b.py"]
+    names = {p: e.imports or [] for p, e in again.files.items()}
+    assert tree.import_targets(list(again.files), names) == {"pkg/a.py": {"pkg/b.py"}, "pkg/b.py": {"pkg/a.py"}}
+
+
+def test_empty_files_are_not_indexed(tmp_path: Path):
+    (tmp_path / "a.py").write_text("x = 1\n")
+    (tmp_path / "placeholder.docx").write_bytes(b"")
+    (tmp_path / "placeholder.xlsx").write_bytes(b"")
+    assert set(build(tmp_path).files) == {"a.py"}
+
+
+def test_the_output_keeps_itself_out_of_git_and_leaves_the_rest_of_dot_intern_alone(tmp_path: Path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "a.py").write_text("x = 1\n")
+    (tmp_path / ".callosum").mkdir()
+    (tmp_path / ".callosum" / "settings.toml").write_text("kept = true\n")  # the user's, stays visible to git
+    build(tmp_path)
+    build(tmp_path)
+    assert (tmp_path / ".callosum" / ".gitignore").read_text() == ".gitignore\nindex.json\n"
+    wi.build(tmp_path, tmp_path / ".callosum" / "workspace", report=lambda line: None)  # a second home shares .callosum
+    assert (tmp_path / ".callosum" / ".gitignore").read_text() == ".gitignore\nindex.json\nworkspace/\n"
+    status = subprocess.run(["git", "-C", str(tmp_path), "status", "--short", "-uall"], capture_output=True, text=True)
+    assert status.stdout == "?? .callosum/settings.toml\n?? a.py\n"  # the index and its ignore file are silent
+
+
+def test_the_index_skips_its_own_output(tmp_path: Path):
+    (tmp_path / "x.py").write_text("x = 1\n")
+    build(tmp_path)
+    (tmp_path / ".callosum" / "stray.md").write_text("# not indexed\n")
+    assert set(build(tmp_path).files) == {"x.py"}
+
+
+def test_a_build_reports_progress_on_a_terminal_only():
+    tty = io.StringIO()
+    tty.isatty = lambda: True  # type: ignore[method-assign]
+    bar = wi.Progress("Indexing", stream=tty)
+    bar(73, 541)
+    bar(541, 541)
+    bar.close()
+    frames = tty.getvalue().split("\r")[1:]
+    assert frames[0].startswith("Indexing:  13%|█████") and "| 73/541 [00:00<" in frames[0] and "file/s]" in frames[0]
+    assert frames[1].startswith("Indexing: 100%|" + "█" * 40 + "| 541/541 [") and frames[1].endswith("\n")
+    quiet = io.StringIO()
+    bar = wi.Progress(stream=quiet)
+    bar(1, 2)
+    bar.close()
+    assert quiet.getvalue() == ""
+
+
+def test_the_tree_follows_folders_and_merges_small_ones_into_a_sibling(tmp_path: Path):
+    for folder, n in [("src", 18), ("src/sub", 5), ("tests", 6), ("docs", 2)]:
+        (tmp_path / folder).mkdir(parents=True, exist_ok=True)
+        for i in range(n):
+            (tmp_path / folder / f"f{i}.py").write_text(f'"""Module {folder} {i}."""\n')
+    (tmp_path / "README.md").write_text("# Top\n")
+    index = build(tmp_path)
+    root = index.nodes["."]
+    assert root.kind == "inner" and set(root.children) == {". · [(files), docs, tests]", "src"}
+    assert index.nodes["src"].kind == "inner" and set(index.nodes["src"].children) == {"src/sub", "src · [(files)]"}
+    small = index.nodes[". · [(files), docs, tests]"]  # README, docs (2) and tests (6) are too small to stand alone
+    assert small.kind == "leaf" and len(small.files) == 9
+    assert all(len(n.files) <= tree.LEAF_FILES for n in index.leaves)
+
+
+def test_near_identical_files_are_cut_into_balanced_groups_not_singletons(tmp_path: Path):
+    (tmp_path / "data").mkdir()
+    for i in range(60):
+        (tmp_path / "data" / f"evaluation_{i}.txt").write_text(
+            f"Product Lifecycle Assessment\nProduct ID: PLM-{i:04d}\nStage: growth\n"
+        )
+    index = build(tmp_path)
+    sizes = sorted(len(n.files) for n in index.leaves)
+    assert sizes[0] >= tree.LEAF_MIN and sizes[-1] <= tree.LEAF_FILES and sum(sizes) == 60, sizes
+
+
+def test_a_folder_of_numbered_files_is_cut_in_number_order_with_spans_for_labels():
+    months = [f"bulletin_{y}_{m:02d}.pdf" for y in range(1939, 1951) for m in range(1, 13)]  # 144 files
+    nodes = tree.build([*reversed(months), "notes.md"], {})
+    root = nodes["."]
+    leaves = [n for n in nodes.values() if n.kind == "leaf" and "notes.md" not in n.files]
+    assert all(len(n.files) <= tree.LEAF_FILES for n in leaves)
+    runs = sorted(sorted(n.files) for n in leaves)
+    assert [f for run in runs for f in run] == months  # each leaf a contiguous run of months
+    series_child = next(nodes[k] for k in root.children if "bulletin" in nodes[k].label)
+    assert series_child.label == ". · [(bulletin_1939_01 … 1950_12)]"
+    first = nodes[series_child.children[0]]
+    assert first.label.startswith(". · [(bulletin_1939_01 … ") and len(series_child.children) <= tree.FAN_MAX
+
+
+def test_files_alike_only_in_kind_are_not_a_series():
+    names = [f"{n:04d}_{w}.py" for n, w in enumerate(["initial", "add_user", "rename", "drop_x"] * 8)]
+    members, rest = tree.series(names)
+    assert members == [] and rest == names
+
+
+def test_inner_nodes_get_cards_naming_their_subgroups_and_central_files(tmp_path: Path):
+    for folder, words in [
+        ("app/models", "model field query"),
+        ("app/views", "view request response"),
+        ("app/forms", "form widget input"),
+        ("docs", "guide"),
+    ]:
+        (tmp_path / folder).mkdir(parents=True)
+        for i in range(8):
+            (tmp_path / folder / f"f{i}.py").write_text(
+                f'"""{words} {i}."""\n\ndef {words.split()[0]}_{i}():\n    pass\n'
+            )
+    (tmp_path / "setup.py").write_text('"""Setup."""\n')
+    index = build(tmp_path)
+    assert set(index.nodes) == {".", "app", "app/models", "app/views", "app/forms", ". · [(files), docs]"}
+    app = index.nodes["app"]
+    assert app.kind == "inner" and len(app.files) == 24 and app.children == ["app/forms", "app/models", "app/views"]
+    lines = app.card.splitlines()
+    assert lines[0] == "folder app  (24 files in 3 subgroups)" and lines[1].startswith("keywords: ")
+    assert set(lines[1].removeprefix("keywords: ").split(", ")) >= {"model", "view", "form"}  # balanced over children
+    assert lines[2] == "subgroups:"
+    assert (
+        lines[3].startswith("  - app/forms (8 files): ")
+        and " | f0.py (form_0); f1.py (form_1); f2.py (form_2)" in lines[3]
+    )
+    assert set(lines[3].split(": ", 1)[1].split(" | ")[0].split(", ")) >= {"form", "widget", "input"}  # its own words
+    assert lines[6] == "most central files:" and lines[7].startswith("  ") and " | [" in lines[7]  # a member line
+    assert "  - app (24 files): " in index.nodes["."].card
+
+
+def test_the_root_card_says_what_the_folders_under_it_are_for(tmp_path: Path):
+    # audit-app: the map pinned for the agent listed `str, async, worker` and NDI tests; nothing said audit.
+    for name in ("audit", "billing", "web"):
+        (tmp_path / "services" / name).mkdir(parents=True)
+    for i in range(12):
+        (tmp_path / "services" / "audit" / f"m{i}.py").write_text(f"def handle_audit_{i}():\n    pass\n")
+        (tmp_path / "services" / "billing" / f"m{i}.py").write_text(f"def handle_billing_{i}():\n    pass\n")
+        page = f"import {{ api }} from './api';\nexport const p{i} = 1;\n"  # a first line, not a description
+        (tmp_path / "services" / "web" / f"page{i}.ts").write_text(page)
+    front = "---\ntitle: audit (NAVI)\nsummary: The financial audit app: task graph and working papers.\n---\n"
+    (tmp_path / "services" / "audit" / "README.md").write_text(front + "\n# Audit\n\nLong text.\n")
+    (tmp_path / "services" / "billing" / "pyproject.toml").write_text(
+        '[project]\nname = "billing"\ndescription = "Invoice billing from contracts"\n'
+    )
+    index = build(tmp_path)
+    root = index.nodes["."]  # services/, with no description of its own: the described folders under it
+    assert root.label == "services" and (purpose := root.card.splitlines()[1]).startswith("purpose: ")
+    assert "audit — The financial audit app: task graph and working papers." in purpose  # its README's front matter
+    assert "billing — Invoice billing from contracts" in purpose  # its package's description
+    assert "import" not in root.card.split("most central files:")[0]
+    judged = [n.card for k, n in index.nodes.items() if k != "."]  # the cards System 1 judges stay as they were
+    assert judged and not any("purpose:" in card for card in judged)
+
+
+def test_the_root_card_does_not_take_a_doc_page_s_first_paragraph_for_a_purpose(tmp_path: Path):
+    # docs/ref/models read "Model API reference" while django/db/models had no docstrings.
+    for i in range(12):
+        (tmp_path / "docs").mkdir(exist_ok=True)
+        (tmp_path / "docs" / f"page{i}.md").write_text(f"# Page {i}\n\nModel field reference, part {i}.\n")
+        (tmp_path / "models").mkdir(exist_ok=True)
+        (tmp_path / "models" / f"m{i}.py").write_text(f"def field_{i}():\n    pass\n")
+    card = build(tmp_path).nodes["."].card.split("most central files:")[0]
+    assert "Model field reference" not in card
+
+
+def test_a_flat_folder_too_large_for_one_card_is_cut_where_files_are_alike(tmp_path: Path):
+    topics = {
+        "invoice": "invoice total due vat customer payment",
+        "contract": "contract party clause term signature",
+        "report": "report quarter revenue growth margin",
+    }
+    for topic, words in topics.items():
+        for i in range(20):
+            (tmp_path / f"{topic}-{i}.txt").write_text(f"{words} {words} item {i}\n" * 3)
+    index = build(tmp_path)
+    assert all(len(n.files) <= tree.LEAF_FILES for n in index.leaves)
+    assert len(index.leaves) >= 3
+    for leaf in index.leaves:
+        kinds = {m.split("-")[0] for m in leaf.files}
+        assert len(kinds) == 1, (leaf.key, kinds)
+        assert leaf.key.startswith(". · (files") or leaf.key.startswith(". · [(files")
+
+
+class Gold:
+    """A System 1 that knows the answer. A node's card scores high when the node holds a gold file (looked up in
+    the index, as a judge would read it off the card), a file card when it is a gold file, a part when its label
+    names the gold symbol or a class holding it, leaf text when it names the symbol, and the side-by-side choice
+    picks a gold file. What this proves is the cascade: that a right answer at every level reaches the result,
+    through the tree the index built."""
+
+    name = "gold"
+
+    def __init__(self, index: wi.Index, files: list[str], symbols: list[str]) -> None:
+        self.index = index
+        self.files = files
+        self.symbols = symbols
+        self.calls = 0
+
+    @staticmethod
+    def _hit(marks: list[str], text: str) -> bool:
+        return any(re.search(rf"\b{re.escape(mark)}\b", text) for mark in marks)
+
+    def _option(self, label: str) -> bool:
+        """The option is the gold symbol or a class holding it."""
+        m = re.match(r"(?:async )?(?:def|class) ([\w.]+)", label)
+        if not m:
+            return self._hit([s.split(".")[-1] for s in self.symbols], label)
+        return any(s == m.group(1) or s.startswith(m.group(1) + ".") for s in self.symbols)
+
+    def node_of(self, card: str) -> tree.Node | None:
+        """The node a folder or group card is about, by the label on its first line."""
+        label = re.sub(r"  \(\d+ files.*$", "", card.splitlines()[0].split(" ", 1)[1])
+        return next((n for n in self.index.nodes.values() if n.label == label), None)
+
+    def _node_holds_gold(self, card: str) -> bool:
+        node = self.node_of(card)
+        return node is not None and any(f in node.files for f in self.files)
+
+    async def decide(self, state: str, questions: dict[str, Question]) -> Answers:
+        self.calls += 1
+        answers: dict = {}
+        what, body = state.split("\n\n", 1)[1].split(":\n", 1)
+        for name, q in questions.items():
+            if isinstance(q, NoulQuestion):
+                if what.startswith("Candidate folder"):
+                    hit = self._node_holds_gold(body)
+                elif what.startswith("Candidate file"):
+                    hit = self._hit(self.files, body.splitlines()[0])
+                elif what.startswith("Parts of"):
+                    card = body.split(f"[{name}] ", 1)[1].split("\n\n[", 1)[0]
+                    hit = self._option(card.splitlines()[0])
+                else:  # leaf text: the header names the chunk
+                    hit = self._option(what.split(", ", 1)[1]) if ", " in what else False
+                answers[name] = NoulAnswer(noul=0.9 if hit else 0.05)
+            elif isinstance(q, ChoiceQuestion):
+                hits = [i for i, label in q.criteria.items() if i != NONE and label in self.files]
+                probabilities = {i: (1.0 / len(hits) if i in hits else 0.0) for i in q.criteria}
+                if not hits:
+                    probabilities[NONE] = 1.0
+                best = max(probabilities, key=lambda i: probabilities[i])
+                answers[name] = ChoiceAnswer(choice=best, probabilities=probabilities)
+        return Answers(answers=answers, cost_usd=0.0001)
+
+
+@pytest.fixture(scope="module")
+def repo_index(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, wi.Index]:
+    root = tmp_path_factory.mktemp("repo")
+    shutil.copytree(REPO / "src" / "callosum", root / "src" / "callosum", ignore=shutil.ignore_patterns("__pycache__"))
+    return root, wi.build(root, report=lambda line: None)
+
+
+@pytest.mark.parametrize("case", QUESTIONS, ids=[q["id"] for q in QUESTIONS])
+async def test_the_cascade_carries_a_right_answer_at_every_level_to_the_result(repo_index, case: dict):
+    root, index = repo_index
+    gold = Gold(index, case["files"], case["symbols"])
+    result = await search(index, root, case["question"], DecisionClient(gold, lambda e: None), ASKS)
+    files = [p for p, s in result.files if s > 0][:3]
+    assert any(f in files for f in case["files"]), (files, case["files"])
+    keys = [p.key for p in result.places if p.score > 0][:5]
+    assert any(k in case["symbols"] for k in keys), (keys, case["symbols"])
+    assert gold.calls <= 90  # one card a state: the budgets bound it (System 1 measured 45 asks a question here)
+
+
+async def test_scope_limits_the_search_to_a_folder(repo_index):
+    root, index = repo_index
+    gold = Gold(index, ["src/callosum/abilities/watch.py", "src/callosum/tools.py"], [])
+    client = DecisionClient(gold, lambda e: None)
+    result = await search(index, root, "where is a stuck command stopped", client, ASKS, scope="src/callosum/abilities")
+    assert result.files and all(p.startswith("src/callosum/abilities/") for p, _ in result.files)
+    assert (await search(index, root, "anything", client, ASKS, scope="nowhere")).files == []
+
+
+async def test_an_ask_that_keeps_failing_stops_the_search_instead_of_reading_as_a_no(repo_index):
+    root, index = repo_index
+
+    class Down:
+        name = "down"
+
+        async def decide(self, state: str, questions: dict[str, Question]) -> Answers:
+            raise ConnectionError("refused")
+
+    client = DecisionClient(Down(), retry_first_s=0.0)
+    with pytest.raises(System1Unavailable, match="refused"):
+        await search(index, root, "where is a stuck command stopped", client, ASKS)
+    assert client.usage.failed >= 1 and client.usage.asks == 0
+
+
+async def test_a_large_workspace_is_entered_by_its_folders_and_the_wrong_ones_are_never_opened(tmp_path: Path):
+    for top in "abc":
+        for n in range(12):
+            (tmp_path / top / f"part{n}").mkdir(parents=True)
+            for i in range(5):
+                (tmp_path / top / f"part{n}" / f"m{i}.py").write_text(f'"""Topic {top} part {n} item {i}."""\n')
+    (tmp_path / "b" / "part7" / "m2.py").write_text('"""Topic b part 7."""\n\ndef needle():\n    return 1\n')
+    index = wi.build(tmp_path, report=lambda line: None)
+    assert index.nodes["."].kind == "inner" and set(index.nodes["."].children) == {"a", "b", "c"}
+    states: list[str] = []
+
+    class Knows(Gold):
+        async def decide(self, state: str, questions: dict[str, Question]) -> Answers:
+            states.append(state)
+            return await super().decide(state, questions)
+
+    gold = Knows(index, ["b/part7/m2.py"], ["needle"])
+    result = await search(index, tmp_path, "where is the needle", DecisionClient(gold, lambda e: None), ASKS)
+    assert result.files[0][0] == "b/part7/m2.py" and result.places[0].key == "needle"
+    opened = {s.split("\n\n", 1)[1].splitlines()[1].split("  (")[0] for s in states if "Candidate folder" in s}
+    assert {"folder a", "folder b", "folder c"} <= opened  # the root offered every top folder
+    assert not any(o.startswith("group c/") for o in opened)  # c, the least likely, was never entered
+    assert len(states) <= 80  # 3 top folders, a and b entered (KEEP_MIN), b's parts, files, chunks, leaf, compare
+
+
+def three_tops(root: Path) -> wi.Index:
+    """Three top folders of twelve parts of five files; the needle is in b/part7/m2.py."""
+    for top in "abc":
+        for n in range(12):
+            (root / top / f"part{n}").mkdir(parents=True)
+            for i in range(5):
+                (root / top / f"part{n}" / f"m{i}.py").write_text(f'"""Topic {top} part {n} item {i}."""\n')
+    (root / "b" / "part7" / "m2.py").write_text('"""Topic b part 7."""\n\ndef needle():\n    return 1\n')
+    return wi.build(root, report=lambda line: None)
+
+
+class Folders(Gold):
+    """Gold on files and parts; a folder or group card is scored by ``folder(node, gold_answer)`` instead, as a
+    judge does when a card does not name what the question is about. Records the folders it was asked about."""
+
+    def __init__(
+        self, index: wi.Index, folder: Callable[[tree.Node, float], float], other: float | None = None
+    ) -> None:
+        super().__init__(index, ["b/part7/m2.py"], ["needle"])
+        self.folder = folder
+        self.other = other
+        """Every other judgment (files, parts, text), when set."""
+        self.asked: list[tree.Node] = []
+
+    async def decide(self, state: str, questions: dict[str, Question]) -> Answers:
+        answers = await super().decide(state, questions)
+        what, body = state.split("\n\n", 1)[1].split(":\n", 1)
+        node = self.node_of(body) if what.startswith("Candidate folder") else None
+        if node is not None:
+            self.asked.append(node)
+            gold = answers.answers["q"]
+            assert isinstance(gold, NoulAnswer)
+            return Answers(answers={"q": NoulAnswer(noul=self.folder(node, gold.noul))}, cost_usd=answers.cost_usd)
+        if self.other is None:
+            return answers
+        other = {n: NoulAnswer(noul=self.other) if isinstance(a, NoulAnswer) else a for n, a in answers.answers.items()}
+        return Answers(answers=other, cost_usd=answers.cost_usd)
+
+
+async def test_a_scope_starts_the_walk_at_its_folder_whatever_the_folders_above_it_score(tmp_path: Path):
+    # audit-app: `. · [services, shared]` scored 0.03 for a revenue question scoped to services/main_service, and
+    # the search ended after that one ask, never judging anything in scope.
+    index = three_tops(tmp_path)
+    scope = {f for f in index.files if f.startswith("b/")}
+    judge = Folders(index, lambda node, gold: 0.01 if scope <= set(node.files) else gold)
+    client = DecisionClient(judge, lambda e: None)
+    result = await search(index, tmp_path, "where is the needle", client, ASKS, scope="b")
+    assert result.files[0][0] == "b/part7/m2.py" and result.places[0].key == "needle"
+    assert judge.asked and not [n.label for n in judge.asked if scope <= set(n.files)]  # nothing above b judged
+    assert result.walk is not None and result.walk.start == "b"
+
+
+async def test_when_no_folder_reaches_the_floor_the_best_are_entered_and_files_judged(tmp_path: Path):
+    index = three_tops(tmp_path)
+    judge = Folders(index, lambda node, gold: 0.03 if gold > 0.5 else 0.02)  # every card under MIN_PROB
+    result = await search(index, tmp_path, "where is the needle", DecisionClient(judge, lambda e: None), ASKS)
+    assert result.files[0][0] == "b/part7/m2.py" and result.places[0].key == "needle"
+    assert result.walk is not None and result.walk.forced
+
+
+async def test_an_empty_search_reports_how_far_its_walk_got(tmp_path: Path):
+    index = three_tops(tmp_path)
+    folders = {"c": 0.4, "c/part3": 0.4, "c/part5": 0.3, "c/part8": 0.09}  # c/part8 falls under the gap rule
+    judge = Folders(index, lambda node, gold: folders.get(node.label, 0.0), other=0.0)  # every file says no
+    client = DecisionClient(judge, lambda e: None)
+    result = await search(index, tmp_path, "where is the needle", client, ASKS)
+    assert not [p for p, s in result.files if s > 0]
+    walk = result.walk
+    assert walk is not None and walk.start == "." and walk.in_scope == len(index.files) and not walk.forced
+    assert walk.files == 10 and walk.depth == 2  # c entered, and in it c/part3 and c/part5 down to their files
+    assert walk.left == Left(label="c/part8", score=0.09)  # the best folder the walk did not enter
+    nowhere = await search(index, tmp_path, "where is the needle", client, ASKS, scope="d")
+    assert nowhere.walk is not None and nowhere.walk.in_scope == 0
+
+
+class Reads(Gold):
+    """Gold on files and parts; a folder or group card says yes when it names the file and a flat no when it does
+    not, as System 1 judges a card by what is on it."""
+
+    def _node_holds_gold(self, card: str) -> bool:
+        return self._hit([f.rsplit("/", 1)[-1] for f in self.files], card)
+
+    async def decide(self, state: str, questions: dict[str, Question]) -> Answers:
+        answers = await super().decide(state, questions)
+        if not state.split("\n\n", 1)[1].startswith("Candidate folder"):
+            return answers
+        said: dict[str, Answer] = {
+            n: NoulAnswer(noul=0.9 if isinstance(a, NoulAnswer) and a.noul > 0.5 else 0.0)
+            for n, a in answers.answers.items()
+        }
+        return Answers(answers=said, cost_usd=answers.cost_usd)
+
+
+async def test_a_file_that_is_not_among_its_group_s_most_central_is_still_found_through_the_card_above(tmp_path: Path):
+    # matplotlib: legend.py was eighth of ten in a group of lib/matplotlib's files; the card of the node above that
+    # group named three files of it, scored 0.03 for a question about legends, and the walk never judged the file.
+    for folder in ("app/draw", "app/files", "app/text", "docs"):
+        (tmp_path / folder).mkdir(parents=True)
+        name = folder.rsplit("/", 1)[-1]
+        for i in range(8):
+            uses = "" if i < 3 else f"from {folder.replace('/', '.')} import {name}0, {name}1, {name}2\n"
+            (tmp_path / folder / f"{name}{i}.py").write_text(f'"""{name} {i}."""\n{uses}')
+    (tmp_path / "app" / "text" / "legend.py").write_text('"""Legends."""\n\ndef legend():\n    return 1\n')
+    index = build(tmp_path)
+    assert "legend.py" not in index.nodes["app"].card.split("most central files:")[1]  # not one the card leads with
+    judge = Reads(index, ["app/text/legend.py"], ["legend"])
+    result = await search(index, tmp_path, "where is the legend drawn", DecisionClient(judge, lambda e: None), ASKS)
+    assert result.files and result.files[0][0] == "app/text/legend.py"
+
+
+async def test_the_question_s_words_steer_the_walk_to_a_file_no_card_on_the_way_points_to(tmp_path: Path):
+    # audit-app: the revenue templates hold the question's words, but every card above them scored under the others.
+    index = three_tops(tmp_path)
+    above = {n.key for n in index.nodes.values() if "b/part7/m2.py" in n.files}
+    judge = Folders(index, lambda node, gold: 0.01 if node.key in above else 0.03)  # the cards lead away from b
+    plain = await search(index, tmp_path, "where is the needle", DecisionClient(judge, lambda e: None), ASKS)
+    assert "b/part7/m2.py" not in [p for p, s in plain.files if s > 0]
+    steered = await search(
+        index, tmp_path, "where is the needle", DecisionClient(judge, lambda e: None), ASKS, lexical=True
+    )
+    assert steered.files[0][0] == "b/part7/m2.py" and steered.places[0].key == "needle"  # judged, then ranked
+    assert steered.walk is not None and steered.walk.seeded >= 1
+
+
+async def test_in_a_file_longer_than_a_search_judges_the_question_s_words_pick_the_chunks(tmp_path: Path):
+    # redis: server.c holds some 400 functions and a search judges 160 chunks of a file, which were its first 160.
+    steps = "".join(f"def step{n}():\n    return {n}\n\n" for n in range(CHUNKS_MAX + 40))
+    (tmp_path / "long.py").write_text(steps + "def needle():\n    return 'here'\n")
+    index = build(tmp_path)
+    ask = lambda **how: search(  # noqa: E731
+        index,
+        tmp_path,
+        "where is the needle",
+        DecisionClient(Gold(index, ["long.py"], ["needle"]), lambda e: None),
+        ASKS,
+        **how,
+    )
+    assert "needle" not in [place.key for place in (await ask()).places]  # past the first 160, never judged
+    assert (await ask(lexical=True)).places[0].key == "needle"
+
+
+def test_the_lexical_table_follows_the_files_and_keeps_out_of_git(tmp_path: Path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "a.py").write_text("def alpha():\n    return 1\n")
+    (tmp_path / "b.py").write_text("def beta():\n    return 2\n")
+    words = Lexical(build(tmp_path), tmp_path)
+    words.update()
+    assert [h.path for h in words.hits("where is alpha", None, 5)] == ["a.py"]
+    status = subprocess.run(["git", "-C", str(tmp_path), "status", "--short", "-uall"], capture_output=True, text=True)
+    assert status.stdout == "?? a.py\n?? b.py\n"  # neither the table nor the index shows
+    (tmp_path / "a.py").write_text("def gammaRay():\n    return 3\n")  # edited: its old word gone, a new one in
+    (tmp_path / "b.py").unlink()
+    words = Lexical(build(tmp_path), tmp_path)
+    words.update()
+    assert words.hits("where is alpha", None, 5) == [] and words.hits("where is beta", None, 5) == []
+    assert [h.path for h in words.hits("where is the gamma ray", None, 5)] == ["a.py"]  # split from gammaRay
+
+
+def test_a_scoped_lexical_search_holds_its_folder_not_a_pattern_of_it(tmp_path: Path):
+    """`_` in a folder's name is a character, not SQL LIKE's any-one-character: `lib_a` holds none of `libXa`."""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "lib_a").mkdir()
+    (tmp_path / "lib_a" / "ledger.py").write_text("def reconcile():\n    return 'ledger'\n")
+    (tmp_path / "libXa").mkdir()
+    for n in range(3):
+        (tmp_path / "libXa" / f"ledger{n}.py").write_text(f"def reconcile_ledger_{n}():\n    return 'ledger'\n")
+    words = Lexical(build(tmp_path), tmp_path)
+    words.update()
+    assert [h.path for h in words.hits("reconcile the ledger", "lib_a", 2)] == ["lib_a/ledger.py"]
+    assert len(words.hits("reconcile the ledger", None, 10)) == 4
+
+
+def test_survivors_follow_the_gap_rule():
+    assert survivors([("a", 0.8), ("b", 0.3), ("c", 0.1)], 0.25, 8) == [("a", 0.8), ("b", 0.3)]
+    assert survivors([("a", 0.8), ("b", 0.1)], 0.25, 8) == [("a", 0.8), ("b", 0.1)]  # KEEP_MIN
+    assert survivors([("a", 0.8), ("b", 0.7), ("c", 0.6)], 0.25, 2) == [("a", 0.8), ("b", 0.7)]  # the cap
+    assert survivors([], 0.25, 8) == []
+
+
+async def test_a_traced_search_reports_each_node_after_its_parent_and_ranks_exactly_as_without(repo_index):
+    root, index = repo_index
+    case = QUESTIONS[0]
+    plain = await search(
+        index, root, case["question"], DecisionClient(Gold(index, case["files"], case["symbols"]), lambda e: None), ASKS
+    )
+    traces: list[SearchTrace] = []
+    gold = Gold(index, case["files"], case["symbols"])
+    traced = await search(
+        index, root, case["question"], DecisionClient(gold, lambda e: None), ASKS, trace=traces.append
+    )
+    assert traced == plain  # the trace only watches
+    # One search, its phases in order, the last trace the only finished one, with the ranking the tool returns.
+    assert len({t.search for t in traces}) == 1 and traces[-1].finished and not any(t.finished for t in traces[:-1])
+    phases = [PHASES.index(t.phase) for t in traces]
+    assert phases == sorted(phases) and traces[-1].phase == "done"
+    assert [r.path for r in traces[-1].ranking] == [p for p, s in traced.files if s > 0][:TRACE_RANKED]
+    # Every node arrives after its parent, or with it; the latest state of each is a settled one.
+    seen: dict[str, SearchNode] = {}
+    for t in traces:
+        for node in t.nodes:
+            assert node.parent is None or node.parent in seen or node.parent in {n.id for n in t.nodes}
+            seen[node.id] = node
+    assert not [n for n in seen.values() if n.state in ("asking", "reading")]
+    assert [n.kind for n in seen.values() if n.parent is None] == ["root"]
+    files = {n.label: n for n in seen.values() if n.kind == "file"}
+    assert set(files) == {p for p, _ in traced.files}  # every file judged, nothing else
+    assert files[traced.files[0][0]].state == "chosen"
+    assert any(n.kind == "part" and n.read is not None for n in seen.values())
+    # The counts are this search's: each state System 1 was sent (a repeat answered from the cache included).
+    last = traces[-1]
+    assert last.asks >= gold.calls > 0 and last.judged >= last.asks
+    assert last.files == len(files) <= last.files_budget and len(last.votes) == 3
+
+
+async def test_a_trace_sink_that_raises_leaves_the_search_and_its_result_alone(repo_index):
+    root, index = repo_index
+    case = QUESTIONS[0]
+    plain = await search(
+        index, root, case["question"], DecisionClient(Gold(index, case["files"], case["symbols"]), lambda e: None), ASKS
+    )
+    calls: list[SearchTrace] = []
+
+    def broken(trace: SearchTrace) -> None:
+        calls.append(trace)
+        raise RuntimeError("the view is gone")
+
+    gold = Gold(index, case["files"], case["symbols"])
+    traced = await search(index, root, case["question"], DecisionClient(gold, lambda e: None), ASKS, trace=broken)
+    assert traced == plain and len(calls) == 1  # tried once, then no more traces
