@@ -11,21 +11,8 @@ dependencies = [
     "httpx>=0.27",
     "pydantic>=2.8",
     "textual>=8,<9",
-]
-
-[project.optional-dependencies]
-# Folders of documents and data: PDFs, Word, workbooks, CSV and Parquet (see src/callosum/workspace/).
-# PyMuPDF is AGPL-3.0: installing this extra brings that licence's terms with it.
-workspace = [
-    "duckdb>=1.1",
-    "openpyxl>=3.1",
-    "pymupdf>=1.24",
-    "python-docx>=1.1",
-    "xlrd>=2.0",
-]
-# Code search: the project as a tree System 1 walks (see src/callosum/abilities/search/). Without it, code is found by
-# the request's words alone.
-code-search = [
+    # Code search, the project as a tree System 1 walks (src/callosum/abilities/search/): the index is built with
+    # these.
     "networkx>=3.2",
     "numpy>=1.26",
     "scipy>=1.11",
@@ -45,6 +32,17 @@ code-search = [
     "tree-sitter-swift>=0.7",
     "tree-sitter-typescript>=0.23",
 ]
+
+[project.optional-dependencies]
+# Folders of documents and data: PDFs, Word, workbooks, CSV and Parquet (see src/callosum/workspace/).
+# PyMuPDF is AGPL-3.0: installing this extra brings that licence's terms with it.
+workspace = [
+    "duckdb>=1.1",
+    "openpyxl>=3.1",
+    "pymupdf>=1.24",
+    "python-docx>=1.1",
+    "xlrd>=2.0",
+]
 # OCR for scanned PDF pages, on top of `workspace`.
 ocr = [
     "opencv-python-headless>=4.9",
@@ -63,7 +61,7 @@ packages = ["src/callosum"]
 
 [dependency-groups]
 dev = [
-    "callosum[workspace,ocr,code-search]",
+    "callosum[workspace,ocr]",
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "ruff>=0.8",

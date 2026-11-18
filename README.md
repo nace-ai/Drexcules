@@ -30,11 +30,12 @@ No move hands the loop back. There is no "act" or "carry on": every System 2 req
 and a System 1 that is unsure still picks the step ([how](#how-it-works)). The steps that need no writing are
 System 1's own, so System 2 spends no round on them:
 
-- **It does the looking.** System 2 has no `grep`, `cat` or `read` for code. For a new request System 1 greps the
-  project for the request's names and words, cuts the files it finds into definitions and judges 24 of them at once
-  (~1 s); the best go into System 2's first message. After that System 2 calls `look` with what it needs (a path,
-  `path:line`, names, or a few words) and System 1 finds it: definitions for names, its own judgment for words. A
-  shell command that only searches or prints files is not run.
+- **It does the looking.** System 2 has no `grep`, `cat` or `read` for code. For a new request about code, System
+  1's first move is a search: it walks the project as a tree (folders, groups of files, files, their parts),
+  judging one card at a time, and what it finds goes into System 2's first message. A file the request names by its
+  path is opened outright. After that System 2 calls `look` with what it needs (a path, `path:line`, names, or a few
+  words) and System 1 finds it: definitions for names, a walk for words. A shell command that only searches or
+  prints files is not run.
 - **It opens what a failure points at.** A test fails: System 1 reads the traceback, opens the frames in your
   project and what the failing line calls, and hands them over with the cue for the fix.
 - **It runs the check again.** After a change, the command that failed before it is run again by System 1, with no
@@ -85,8 +86,7 @@ same model, with passes within noise of it.
 ```bash
 git clone git@github.com:nace-ai/callosum.git && cd callosum
 uv tool install --editable .        # puts `callosum` on your PATH
-uv tool install --editable '.[code-search]'     # with code search: System 1 walks the project as a tree (recommended)
-uv tool install --editable '.[code-search,workspace,ocr]'   # and documents and data: PDFs, Word, workbooks; OCR for scans
+uv tool install --editable '.[workspace,ocr]'   # or with documents and data: PDFs, Word, workbooks; OCR for scans
 export DREX_API_KEY=...              # System 1: a Nace console key (https://console.nace.ai)
 export ANTHROPIC_API_KEY=...         # System 2 (or OPENAI_API_KEY with -m openai/...)
 ```
@@ -146,10 +146,11 @@ agent (done, System 1) › Done. Changed: `shop/cart.py` (M +1 -1). Checks after
 - **System 2 asks, System 1 looks.** The `look` tool takes what System 2 needs to see; a step that only looked gets
   the same cue again, with no ask of System 1.
 - **System 1 searches the code as a tree.** A request in your own words often shares no word with the code, and
-  grep finds nothing for it. `search` is one of System 1's moves: it walks the project (folders, groups of files,
-  files, their parts), judging one card at a time, and opens what it finds for System 2. It is intern's
-  `decision_code`, copied unchanged. On 26 questions in plain words the keyword search showed the right definition
-  for 65%, the walk for all 26, at about 11 s and $0.007 a search
+  grep finds nothing for it. `search` is one of System 1's moves, and for a request about code its first: it walks
+  the project (folders, groups of files, files, their parts), judging one card at a time, and opens what it finds
+  for System 2. It is intern's `decision_code`, copied unchanged, and it replaced the search by the request's words
+  (18 Nov 2026), which now runs only where no walk can. On 26 questions in plain words the keyword search showed
+  the right definition for 65%, the walk for all 26, at about 11 s and $0.007 a search
   ([design](docs/design.md#what-system-1-does-itself)).
 - **Side replies fork.** Your mid-work question is answered from a snapshot of the thread plus each running
   command's output so far; the main thread learns what was said through a note.
@@ -440,9 +441,9 @@ its arXiv ID.
   longer started ahead), and a `look` is a round where System 2 names what it needs instead of grepping for it.
 - A code search is about 140 System 1 asks in a few waves. An endpoint that limits an account's requests refuses
   some of them (the Nace console did while another job used the same account, 18 Nov 2026): the search then gives
-  up within seconds, the keyword search runs instead, and no walk is tried for a minute. Without the `code-search`
-  extra there is no walk at all. The index is a file in the project, `.callosum/index.json` (99 MB for Django's
-  6,500 files), kept out of git by its own ignore file.
+  up within seconds, the keyword search runs instead, and no walk is tried for a minute. The index is a file in
+  the project, `.callosum/index.json` (99 MB for Django's 6,500 files), kept out of git by its own ignore file. The
+  packages it is built with (numpy, scipy, networkx, the tree-sitter grammars) are in every install.
 - A cue asks and does not force: System 2 can answer an `edit` cue with a command alone, and the call runs (counted
   as `off_cue`: 5 of 40 `edit` cues in the local runs). `look` cuts Python into its definitions with `ast`; a file in any other language is cut into windows
   of lines, so a name is shown by the window that defines it, not by the whole definition.

@@ -187,6 +187,20 @@ def pointers(text: str, root: Path) -> list[tuple[str, int, int | None]]:
     return out
 
 
+def named(root: Path, text: str, most: int = 4) -> list[str]:
+    """What a text names outright in the project, as lines of a look: its places (`shop/cart.py:120`, a traceback's
+    frames) and the files it names by their paths (`README.md`, `tests/test_cart.py`), in order. No search and no
+    model: a path is not a word to look for."""
+    out = [f"{path}:{start}" + (f"-{end}" if end else "") for path, start, end in pointers(text, root)]
+    held = {x.split(":")[0] for x in out}
+    for token in PLACE.sub(" ", text).split():
+        bare = token.strip("`'\"()[]{}<>:;,.!?")
+        if ("/" in bare or "." in bare) and (path := resolve(root, bare)) and path not in held:
+            held.add(path)
+            out.append(path)
+    return out[:most]
+
+
 def _lines(root: Path, path: str) -> list[str] | None:
     try:
         full = root / path

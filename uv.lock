@@ -30,15 +30,11 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
-    { name = "pydantic" },
-    { name = "textual" },
-]
-
-[package.optional-dependencies]
-code-search = [
     { name = "networkx" },
     { name = "numpy" },
+    { name = "pydantic" },
     { name = "scipy" },
+    { name = "textual" },
     { name = "tree-sitter" },
     { name = "tree-sitter-bash" },
     { name = "tree-sitter-c" },
@@ -54,6 +50,8 @@ code-search = [
     { name = "tree-sitter-swift" },
     { name = "tree-sitter-typescript" },
 ]
+
+[package.optional-dependencies]
 ocr = [
     { name = "opencv-python-headless" },
     { name = "rapidocr-onnxruntime" },
@@ -68,7 +66,7 @@ workspace = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "callosum", extra = ["code-search", "ocr", "workspace"] },
+    { name = "callosum", extra = ["ocr", "workspace"] },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
@@ -78,37 +76,37 @@ dev = [
 requires-dist = [
     { name = "duckdb", marker = "extra == 'workspace'", specifier = ">=1.1" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "networkx", marker = "extra == 'code-search'", specifier = ">=3.2" },
-    { name = "numpy", marker = "extra == 'code-search'", specifier = ">=1.26" },
+    { name = "networkx", specifier = ">=3.2" },
+    { name = "numpy", specifier = ">=1.26" },
     { name = "opencv-python-headless", marker = "extra == 'ocr'", specifier = ">=4.9" },
     { name = "openpyxl", marker = "extra == 'workspace'", specifier = ">=3.1" },
     { name = "pydantic", specifier = ">=2.8" },
     { name = "pymupdf", marker = "extra == 'workspace'", specifier = ">=1.24" },
     { name = "python-docx", marker = "extra == 'workspace'", specifier = ">=1.1" },
     { name = "rapidocr-onnxruntime", marker = "extra == 'ocr'", specifier = ">=1.4" },
-    { name = "scipy", marker = "extra == 'code-search'", specifier = ">=1.11" },
+    { name = "scipy", specifier = ">=1.11" },
     { name = "textual", specifier = ">=8,<9" },
-    { name = "tree-sitter", marker = "extra == 'code-search'", specifier = ">=0.25,<0.27" },
-    { name = "tree-sitter-bash", marker = "extra == 'code-search'", specifier = ">=0.25" },
-    { name = "tree-sitter-c", marker = "extra == 'code-search'", specifier = ">=0.24" },
-    { name = "tree-sitter-c-sharp", marker = "extra == 'code-search'", specifier = ">=0.23" },
-    { name = "tree-sitter-cpp", marker = "extra == 'code-search'", specifier = ">=0.23" },
-    { name = "tree-sitter-go", marker = "extra == 'code-search'", specifier = ">=0.25" },
-    { name = "tree-sitter-java", marker = "extra == 'code-search'", specifier = ">=0.23" },
-    { name = "tree-sitter-javascript", marker = "extra == 'code-search'", specifier = ">=0.25" },
-    { name = "tree-sitter-php", marker = "extra == 'code-search'", specifier = ">=0.25" },
-    { name = "tree-sitter-ruby", marker = "extra == 'code-search'", specifier = ">=0.23" },
-    { name = "tree-sitter-rust", marker = "extra == 'code-search'", specifier = ">=0.24" },
-    { name = "tree-sitter-sql", marker = "extra == 'code-search'", specifier = ">=0.3.11" },
-    { name = "tree-sitter-swift", marker = "extra == 'code-search'", specifier = ">=0.7" },
-    { name = "tree-sitter-typescript", marker = "extra == 'code-search'", specifier = ">=0.23" },
+    { name = "tree-sitter", specifier = ">=0.25,<0.27" },
+    { name = "tree-sitter-bash", specifier = ">=0.25" },
+    { name = "tree-sitter-c", specifier = ">=0.24" },
+    { name = "tree-sitter-c-sharp", specifier = ">=0.23" },
+    { name = "tree-sitter-cpp", specifier = ">=0.23" },
+    { name = "tree-sitter-go", specifier = ">=0.25" },
+    { name = "tree-sitter-java", specifier = ">=0.23" },
+    { name = "tree-sitter-javascript", specifier = ">=0.25" },
+    { name = "tree-sitter-php", specifier = ">=0.25" },
+    { name = "tree-sitter-ruby", specifier = ">=0.23" },
+    { name = "tree-sitter-rust", specifier = ">=0.24" },
+    { name = "tree-sitter-sql", specifier = ">=0.3.11" },
+    { name = "tree-sitter-swift", specifier = ">=0.7" },
+    { name = "tree-sitter-typescript", specifier = ">=0.23" },
     { name = "xlrd", marker = "extra == 'workspace'", specifier = ">=2.0" },
 ]
-provides-extras = ["workspace", "code-search", "ocr"]
+provides-extras = ["workspace", "ocr"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "callosum", extras = ["workspace", "ocr", "code-search"] },
+    { name = "callosum", extras = ["workspace", "ocr"] },
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-asyncio", specifier = ">=0.24" },
     { name = "ruff", specifier = ">=0.8" },

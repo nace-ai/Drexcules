@@ -4,13 +4,8 @@
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import re
 from pathlib import Path
-
-import pytest
-
-pytest.importorskip("networkx", reason="needs the code-search extra: uv sync")
 
 from callosum.abilities.search import CODE, Search, opened
 from callosum.abilities.search.client import DecisionClient
@@ -129,11 +124,9 @@ async def test_a_look_in_words_walks_the_tree_and_one_by_name_does_not(make_runt
     assert "def total(self):" in cue(provider.requests[2][0])  # a name is opened directly
 
 
-async def test_where_no_walk_can_run_the_session_goes_on_by_keywords(make_runtime, tmp_path: Path, monkeypatch):
-    """Without the packages the index needs: `search` is not a move, and a look in words is the keyword search."""
+async def test_where_no_walk_can_run_the_session_goes_on_by_keywords(make_runtime, tmp_path: Path):
+    """Code search turned off: `search` is not a move, and a look in words is the keyword search."""
     shop(tmp_path)
-    find_spec = importlib.util.find_spec
-    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *a: None if name == "networkx" else find_spec(name))
     replies = iter([call("look", what="where the coupon code is applied"), say("ok")])
 
     def rule(name: str, state: str) -> dict[str, float] | None:
@@ -141,13 +134,51 @@ async def test_where_no_walk_can_run_the_session_goes_on_by_keywords(make_runtim
             return {"done": 0.9} if "has just written to the user" in state else {"search": 0.9, "answer": 0.5}
         return {"routine": 1.0, "yes": 0.9 if name == "noul" and "apply_coupon" in state else 0.0}
 
-    runtime, provider, s1, events = make_runtime(rule, lambda m, c: next(replies))
+    runtime, provider, s1, events = make_runtime(rule, lambda m, c: next(replies), search=False)
     runtime.say("where is the coupon applied?")
     await asyncio.wait_for(runtime.wait_idle(), 20)
-    assert "needs networkx" in runtime.search.why
+    assert "turned off" in runtime.search.why
     assert all("search" not in options for kind, options in s1.options if kind == "move")
     assert "def apply_coupon(cart, code):" in cue(provider.requests[1][0])  # found by its words, as before
     assert not [e for e in events if e["type"] == "search"] and not (tmp_path / ".callosum").exists()
+
+
+async def test_the_first_read_is_the_folder_and_the_code_is_system1s_to_search_for(make_runtime, tmp_path: Path):
+    """The walk replaced the search by the request's words: nothing greps the project before System 1's first move.
+    System 2 is shown the folder, and what System 1's search found."""
+    shop(tmp_path)
+    for n in range(14):  # more files than a folder is shown whole with
+        (tmp_path / "shop" / f"other{n}.py").write_text(f"def other{n}():\n    return {n}\n")
+    runtime, provider, s1, events = make_runtime(
+        loop("apply_coupon"), lambda m, c: say("In apply_coupon."), scout_budget=3000
+    )
+    runtime.say("where do we take the discount off?")
+    await asyncio.wait_for(runtime.wait_idle(), 20)
+    first = cue(provider.requests[0][0])
+    assert "Opened for you: the working directory" in first and "[callosum] Searched for you" in first
+    assert "def apply_coupon(cart, code):" in first
+    assert not [e for e in events if e["type"] == "scout"]  # no search by keywords
+    assert not [state for kind, state in s1.asked if kind == "noul"]  # and none of its judgments asked
+    assert next(options for kind, options in s1.options if kind == "move")[:4] == ["edit", "run", "answer", "search"]
+
+
+async def test_system1s_own_search_is_by_keywords_when_its_walk_gets_no_answer(make_runtime, tmp_path: Path):
+    shop(tmp_path)
+
+    def rule(name: str, state: str) -> dict[str, float] | None:
+        if name == "q" or re.fullmatch(r"c\d+", name):
+            return None  # System 1 is down for the walk's asks
+        if name == "move":
+            return {"done": 0.9} if "has just written to the user" in state else {"search": 0.9, "answer": 0.5}
+        return {"routine": 1.0, "yes": 0.9 if name == "noul" and "apply_coupon" in state else 0.0}
+
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: say("In apply_coupon."))
+    runtime.say("where is the coupon applied?")
+    await asyncio.wait_for(runtime.wait_idle(), 30)
+    assert "System1Unavailable" in next(e for e in events if e["type"] == "search")["error"]
+    first = cue(provider.requests[0][0])
+    assert "[callosum] Searched for you" in first and "def apply_coupon(cart, code):" in first
+    assert len(provider.requests) == 1 and events[-1]["moves"]["search"] == 1
 
 
 async def test_a_walk_system1_does_not_answer_falls_back_to_keywords(make_runtime, tmp_path: Path):
@@ -246,3 +277,28 @@ async def test_an_ask_the_walk_repeats_is_answered_once(tmp_path: Path):
     other = await client.ask("workspace.files", "Question:\nwhere\n\nCandidate file:\ndef total", question)
     assert first is again and first["q"].noul == 0.9 and other["q"].noul == 0.02
     assert len(backend.asked) == 2 and client.usage.asks == 2
+
+
+async def test_what_a_request_names_by_its_path_is_opened_before_the_first_move(make_runtime, tmp_path: Path):
+    """A file the request names needs no search: it is opened as a look would open it, and System 1 decides its
+    first move with it in view."""
+    from callosum.abilities.look.engine import named
+
+    shop(tmp_path)
+    assert named(tmp_path, "in shop/cart.py, rename total (see check.py:8). Not e.g. version 2.0 or shop/") == [
+        "check.py:8",
+        "shop/cart.py",
+    ]
+
+    def rule(name: str, state: str) -> dict[str, float] | None:
+        if name == "move":
+            shown = "System 1 opened what the request names" in state
+            return {"done": 0.9} if "has just written to the user" in state else {"answer" if shown else "search": 0.9}
+        return {"routine": 1.0, "yes": 0.0}
+
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: say("Renamed."), scout_budget=3000)
+    runtime.say("what does total do in shop/cart.py?")
+    await asyncio.wait_for(runtime.wait_idle(), 20)
+    first = cue(provider.requests[0][0])
+    assert "Opened for you: what your request names" in first and "def total(self):" in first
+    assert "Opened for you: the working directory" not in first and "search" not in events[-1]["moves"]

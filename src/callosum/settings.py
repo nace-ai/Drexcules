@@ -39,9 +39,10 @@ class Settings:
     # words runs. Off: code is found by the request's words alone (the scout), as before 18 Nov 2026.
     search: bool = True
     # System 1's own search runs once its probability reaches this, though another step of the work be likelier: a
-    # search costs seconds, a System 2 round that starts without the code costs the round. (Nine first moves, 18 Nov
-    # 2026: where the first read had missed the place, search stood at 0.39, 0.49 and 0.79; where it had not, or no
-    # code was needed, at 0.06-0.21.)
+    # search costs seconds, a System 2 round that starts without the code costs the round. (Eleven first moves with
+    # only the folder shown, 18 Nov 2026: search stood at 0.84-1.0 for a request about code that named no file, and
+    # at 0.03-0.16 for the rest, so the bar decides little there; it decided when some code was already in view and
+    # was not the place: 0.39 and 0.49.)
     search_bar: float = 0.35
     search_timeout_s: float = 60.0  # a walk is about a hundred asks: 5-10 s, more when the endpoint spaces them
     look_budget: int = 6_000  # characters of code one look shows: System 2's call, or what a failure points at

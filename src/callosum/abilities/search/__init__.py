@@ -15,8 +15,8 @@ a request with no code, or the wrong code, in view. Here System 1 walks the proj
 
 Two things start a walk:
 
-- System 1's move `search` (`decisions.MOVES`), when the code a request concerns has not been shown. The question
-  is the request. It runs as a call of System 1's own, like its check: stoppable, in no thread of System 2's. Once a
+- System 1's move `search` (`decisions.MOVES`), when the code a request concerns has not been shown: for a request
+  about code, its first move. The question is the request. It runs as a call of System 1's own, like its check: stoppable, in no thread of System 2's. Once a
   request; after it System 2 says what else it needs to see.
 - a line of System 2's `look` that is words, not a path or a name (`look/engine.py`). The question is the line,
   and a folder or file it names is the scope.
@@ -25,14 +25,16 @@ What a walk finds reaches System 2 as code, not as pointers, since it has no rea
 order, as far as the look budget goes, and the rest named so that `look path:a-b` opens them (`opened`). System 1's
 own search goes in as a note with the next cue, and into System 1's timeline; System 2's is its `look` call's result.
 
-A walk that cannot run (the packages are missing, the folder holds documents, System 1 does not answer in time) is
-never an error of the session: the search by keywords runs instead.
+The walk replaced the search by the request's words as the way code is found (18 Nov 2026): no keyword search reads
+the project before System 1's first move any more. That search (`abilities/look/scout.py`) is what runs where no
+walk can: a folder that is not indexed (documents, a home folder, several repositories, a folder outside the
+project), a walk System 1 did not answer in time, or code search turned off. A walk that cannot run is never an error
+of the session.
 """
 
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import subprocess
 import time
 from pathlib import Path
@@ -54,10 +56,6 @@ if TYPE_CHECKING:
     from callosum.abilities.search.locate.index import Index
     from callosum.runtime import Runtime
 
-#: The packages the index is built with; the tree-sitter grammars are optional (a language without one is cut into
-#: windows of lines).
-NEEDS = ("numpy", "scipy", "networkx")
-INSTALL = "install callosum[code-search]"
 IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff"})
 #: The tools after which files may differ from the index.
 CHANGING = frozenset({"write", "edit", "bash", "py"})
@@ -154,7 +152,7 @@ def opened(root: Path, index: Index, result: SearchResult, budget: int, asks: in
 class Search(Ability):
     def __init__(self, rt: Runtime) -> None:
         super().__init__(rt)
-        self.store = Store(default_processors, "code-search", INSTALL, names.PROJECT_DIR)
+        self.store = Store(default_processors, "code-search", "", names.PROJECT_DIR)
         self.store.emit = rt.emit
         self.why = "the session has not opened yet"  # why no walk can run here; "" when one can
         self.building: asyncio.Task | None = None  # the index's first build, in a git work tree
@@ -173,9 +171,6 @@ class Search(Ability):
         built now, in the background (seconds for a project; a model is never called)."""
         if not self.settings.search:
             self.why = "code search is turned off"
-            return
-        if missing := [m for m in NEEDS if importlib.util.find_spec(m) is None]:
-            self.why = f"the code index needs {', '.join(missing)}: {INSTALL}"
             return
         self.why, git = await asyncio.to_thread(self._fit)
         if not self.why and git:
@@ -213,9 +208,14 @@ class Search(Ability):
         return not self.why
 
     @property
+    def available(self) -> bool:
+        """A walk can be tried now: one can run here, and walks are not resting after one System 1 did not answer."""
+        return self.ready and time.monotonic() >= self.resting
+
+    @property
     def offered(self) -> bool:
-        """`search` is a move System 1 may choose: once a request, and not while walks rest."""
-        return self.ready and not self.searched and time.monotonic() >= self.resting
+        """`search` is a move System 1 may choose: once a request."""
+        return self.available and not self.searched
 
     def settled(self, batch: list[Job]) -> None:
         """A step's calls have ended: after one that may have changed files, the index is checked before its next
@@ -227,7 +227,7 @@ class Search(Ability):
     async def find(self, question: str, scope: str | None = None, budget: int | None = None) -> engine.Looked | None:
         """What a walk finds for `question`, opened (`opened`). None when no walk can run here, or this one did not
         finish: the caller searches by keywords instead."""
-        if not self.ready or not question.strip() or time.monotonic() < self.resting:
+        if not self.available or not question.strip():
             return None
         usage, started = self.s1.usage, time.monotonic()
         asks, cost = usage.asks, usage.cost_usd
@@ -276,13 +276,15 @@ class Search(Ability):
         """The body of System 1's own search call: the walk, without what the thread already shows. Finding nothing
         is a result, not a failure: System 1 reads it and decides what comes next."""
         self.shown = False
+        seen = self.rt.look.seen
         found = await self.find(question)
         if found is None:
-            return f"The search could not run ({self.why or 'System 1 did not answer its questions in time'})."
-        seen = self.rt.look.seen
-        found.parts = [p for p in found.parts if not seen.covers(p.path, p.start, p.end)]
-        for part in found.parts:
-            seen.add(part.path, part.start, part.end)
+            # the walk did not finish: what the request names and its words find, as a look by keywords would
+            found = await engine.look(self.cwd, question, self.s1, seen, self.settings.look_budget)
+        else:
+            found.parts = [p for p in found.parts if not seen.covers(p.path, p.start, p.end)]
+            for part in found.parts:
+                seen.add(part.path, part.start, part.end)
         self.rt.look.report("s1", f"search: {question}", found)
         self.shown = bool(found.parts)
         if self.shown:

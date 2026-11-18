@@ -19,8 +19,6 @@ from typing import ClassVar
 
 import pytest
 
-pytest.importorskip("networkx", reason="needs the code-search extra: uv sync")
-
 from callosum.abilities.search.client import DecisionClient, System1Unavailable
 from callosum.abilities.search.locate import index as wi
 from callosum.abilities.search.locate import tree
