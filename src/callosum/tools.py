@@ -306,7 +306,7 @@ class Toolbox:
         return job
 
     def path(self, raw: object) -> Path:
-        p = Path(str(raw)).expanduser()
+        p = Path(os.path.expanduser(str(raw)))  # a ~word that is no user's home stays as written
         return p if p.is_absolute() else self.cwd / p
 
     async def _run(self, job: Job) -> ToolResult:

@@ -131,7 +131,7 @@ def resolve(root: Path, raw: str, folder: bool = False) -> str | None:
     raw = raw.strip().strip("'\"`(),;")
     if not raw or SKIP.search(raw):
         return None
-    base, p = root.resolve(), Path(raw).expanduser()
+    base, p = root.resolve(), Path(os.path.expanduser(raw))  # a ~word that is no user's stays as written
     exists = (lambda x: x.is_dir()) if folder else (lambda x: x.is_file())
     if p.is_absolute():
         try:
@@ -157,7 +157,7 @@ def elsewhere(root: Path, raw: str) -> Path | None:
     raw = raw.strip().strip("'\"`(),;")
     if not raw or raw in (".", "..", "/"):  # "/": a word of a line ("append / storage"), not the whole disk to search
         return None
-    p = Path(raw).expanduser()
+    p = Path(os.path.expanduser(raw))
     try:
         if not p.is_absolute():
             if len(p.parts) < 2 or (root / p).exists():
