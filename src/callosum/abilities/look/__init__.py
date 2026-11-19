@@ -249,8 +249,6 @@ class Look(Ability):
     async def follow(self) -> None:
         """System 1's own step: before System 2 is asked for a fix, it opens the code the failure points at (a
         traceback's frames, a failing test's line, a compiler's), where the thread does not show it yet."""
-        if not self.settings.follow:
-            return
         failed = [
             j
             for j in self.rt.jobs.values()

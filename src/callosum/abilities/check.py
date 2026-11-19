@@ -36,7 +36,7 @@ class Check(Ability):
     def due(self) -> Job | None:
         """The check System 1 could run again itself: the latest command of this request, when a change has been made
         since and no command has run after it. Not one that took long: System 2 may know a narrower one."""
-        if not (self.settings.recheck and self.unchecked and self.last_ok and not self.rechecked):
+        if not (self.unchecked and self.last_ok and not self.rechecked):
             return None
         ran = [
             j
