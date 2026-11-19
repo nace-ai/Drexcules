@@ -190,7 +190,8 @@ class Look(Ability):
 
     async def asked(self, what: str) -> tuple[bool, str]:
         """What System 2 asked to see, found and opened by System 1 (the `look` tool's whole body)."""
-        found = await engine.look(self.cwd, what, self.s1, self.seen, self.settings.look_budget, self.rt.search.find)
+        find = self.rt.search.looked  # a line of words: the cheap search, then the walk
+        found = await engine.look(self.cwd, what, self.s1, self.seen, self.settings.look_budget, find)
         self.report("s2", what, found)
         return bool(found.parts), found.text() or f'Nothing found for "{what[:200]}".'
 

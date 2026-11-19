@@ -315,12 +315,21 @@ class Search(Ability):
             self.store.mark_dirty()
 
     # ------------------------------------------------------------------ a walk
+    async def looked(self, line: str, scope: str | None, budget: int) -> engine.Looked | None:
+        """A line of words in System 2's `look`: the cheap search first, then the walk, as System 1's own search."""
+        return await self.find(line, scope, budget, near=True, asked=True)
+
     async def find(
-        self, question: str, scope: str | None = None, budget: int | None = None, near: bool = False
+        self,
+        question: str,
+        scope: str | None = None,
+        budget: int | None = None,
+        near: bool = False,
+        asked: bool = False,
     ) -> engine.Looked | None:
         """What a walk finds for `question`, opened (`opened`). None when no walk can run here, or this one did not
         finish: the caller searches by keywords instead. `near`: the cheap search goes first (`_near`), and the walk
-        runs only where System 1 is not sure of what that found."""
+        runs only where System 1 is not sure of what that found. `asked`: the question is System 2's, in a look."""
         if time.monotonic() < self.resting or not question.strip():
             return None
         if (where := await asyncio.to_thread(self._where, scope)) is None:
@@ -332,7 +341,7 @@ class Search(Ability):
         if root != self.cwd.resolve():
             event["root"] = str(root)
         budget = budget or self.settings.look_budget
-        if near and (out := await self._near(root, scope, question, budget)) is not None:
+        if near and (out := await self._near(root, scope, question, budget, asked)) is not None:
             out.judged, out.seconds = usage.asks - asks, time.monotonic() - started
             self.emit(
                 {
@@ -379,22 +388,33 @@ class Search(Ability):
         )
         return out
 
-    async def _near(self, root: Path, scope: str | None, question: str, budget: int) -> engine.Looked | None:
+    async def _near(
+        self, root: Path, scope: str | None, question: str, budget: int, asked: bool = False
+    ) -> engine.Looked | None:
         """The cheap search, before a walk: the question's words by keywords and BM25 (`look/scout.py`), System 1
         judging the 24 best parts in two asks, well under a second. What it shows stands in for the walk when
         System 1 is sure of its best part (`settings.search_sure`); None otherwise, and the walk runs. A walk is
         about 150 asks and 10-20 s whatever the question, and most questions do not need it (see the setting). A
-        scope that is one file is the walk's: it reads the file's parts."""
+        scope that is one file is the walk's: it reads the file's parts.
+
+        For a look of System 2's (`asked`) the best part is the best one the thread does not show yet: an agent
+        that asks again in words has read what the words find, and the walk is what can show it something else."""
         where = root / scope if scope else root
         if self.settings.search_sure > 1 or not where.is_dir():
             return None
+        ask = {"question": engine.ASKED, "lead": "The agent asks to see"} if asked else {}
         try:
-            found = await asyncio.wait_for(scout(where, question, self.s1, budget), self.settings.scout_timeout_s)
+            found = await asyncio.wait_for(
+                scout(where, question, self.s1, budget, **ask), self.settings.scout_timeout_s
+            )
         except Exception:  # System 1 down or slow: the walk has its own time limit and its own way out
             return None
-        if found.s1_failed or not found.chunks or found.chunks[0].score < self.settings.search_sure:
-            return None
         prefix = self.prefix(root) + (f"{scope}/" if scope else "")
+        best = found.chunks
+        if asked:
+            best = [c for c in best if not self.rt.look.seen.covers(prefix + c.path, c.start, c.end)]
+        if found.s1_failed or not best or best[0].score < self.settings.search_sure:
+            return None
         out = engine.Looked()
         out.parts = [engine.Part(prefix + c.path, c.start, c.end, c.name, c.text, c.p) for c in found.chunks]
         out.also = [f"{prefix}{c.path}:{c.start}-{c.end} {c.name}" for c in found.also]

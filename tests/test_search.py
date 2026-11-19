@@ -174,6 +174,69 @@ async def test_a_look_in_words_walks_the_tree_and_one_by_name_does_not(make_runt
     assert "def total(self):" in cue(provider.requests[2][0])  # a name is opened directly
 
 
+def looks(*whats: str):
+    """A System 2 that asks to see each of `whats` in turn, then answers."""
+    replies = iter([*(call("look", what=what) for what in whats), say("ok")])
+    return lambda m, c: next(replies)
+
+
+def sure_of(needle: str, sure: float = 0.95):
+    """A System 1 that never searches itself, gives a part the cheap search found `sure` when it holds `needle`,
+    and whose walk finds apply_coupon."""
+
+    def rule(name: str, state: str) -> dict[str, float] | None:
+        if (answer := walk("apply_coupon")(name, state)) is not None:
+            return answer
+        if name == "move":
+            return {"done": 0.9} if "has just written to the user" in state else {"answer": 0.9}
+        return {"routine": 1.0, "yes": sure if name == "noul" and needle in state else 0.0}
+
+    return rule
+
+
+def walk_asks(s1) -> list[str]:
+    return [kind for kind, _ in s1.asked if kind == "q" or re.fullmatch(r"c\d+", kind)]
+
+
+async def test_a_look_in_words_tries_the_cheap_search_before_the_walk(make_runtime, tmp_path: Path):
+    """System 2 asks in words the code holds. The keyword search finds the place and System 1 is sure of it: the
+    look shows it at two asks, and no walk runs. (On SWE-bench Verified, 18 Nov 2026, DeepSeek asked in words about
+    twice a run and every such look was a walk of 100-280 asks: more than half of what its walks cost.)"""
+    shop(tmp_path)
+    runtime, provider, s1, events = make_runtime(sure_of("apply_coupon"), looks("where the coupon code is applied"))
+    runtime.say("where do we take the discount off?")
+    await asyncio.wait_for(runtime.wait_idle(), 20)
+    assert "def apply_coupon(cart, code):" in cue(provider.requests[1][0])  # the look call's result
+    searches = [e for e in events if e["type"] == "search"]
+    assert len(searches) == 1 and searches[0]["tier"] == "keywords" and "walk" not in searches[0]
+    assert searches[0]["question"] == "where the coupon code is applied" and searches[0]["asks"] <= 2
+    assert not walk_asks(s1)
+
+
+async def test_a_look_in_words_walks_where_the_cheap_search_finds_only_what_is_shown(make_runtime, tmp_path: Path):
+    """System 2 asks in words a second time. The keyword search is sure again, but of the part the thread already
+    shows: asking again says that part is not it, so the walk runs."""
+    shop(tmp_path)
+    replies = looks("where the coupon code is applied", "where a coupon takes money off the cart")
+    runtime, _, s1, events = make_runtime(sure_of("apply_coupon"), replies)
+    runtime.say("where do we take the discount off?")
+    await asyncio.wait_for(runtime.wait_idle(), 20)
+    searches = [e for e in events if e["type"] == "search"]
+    assert [e.get("tier") for e in searches] == ["keywords", None] and searches[1]["walk"] is not None
+    assert walk_asks(s1)
+
+
+async def test_a_look_in_words_walks_where_system1_is_not_sure_of_what_the_words_found(make_runtime, tmp_path: Path):
+    shop(tmp_path)
+    system2 = looks("where the coupon code is applied")
+    runtime, provider, s1, events = make_runtime(sure_of("apply_coupon", 0.6), system2, search_sure=0.9)
+    runtime.say("where do we take the discount off?")
+    await asyncio.wait_for(runtime.wait_idle(), 20)
+    searches = [e for e in events if e["type"] == "search"]
+    assert len(searches) == 1 and "tier" not in searches[0] and searches[0]["walk"] is not None
+    assert "def apply_coupon(cart, code):" in cue(provider.requests[1][0]) and walk_asks(s1)
+
+
 async def test_where_no_walk_can_run_the_session_goes_on_by_keywords(make_runtime, tmp_path: Path):
     """Code search turned off: `search` is not a move, and a look in words is the keyword search."""
     shop(tmp_path)
@@ -241,9 +304,10 @@ async def test_a_walk_system1_does_not_answer_falls_back_to_keywords(make_runtim
             return None  # System 1 is down for the walk's asks
         if name == "move":
             return {"done": 0.9} if "has just written to the user" in state else {"answer": 0.9}
-        return {"routine": 1.0, "yes": 0.9 if name == "noul" and "apply_coupon" in state else 0.0}
+        # not sure enough of what the words found for it to stand in for the walk
+        return {"routine": 1.0, "yes": 0.6 if name == "noul" and "apply_coupon" in state else 0.0}
 
-    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies))
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), search_sure=0.9)
     runtime.say("where is the coupon applied?")
     await asyncio.wait_for(runtime.wait_idle(), 30)
     failed = [e for e in events if e["type"] == "search"]
