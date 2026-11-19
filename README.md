@@ -19,7 +19,8 @@ Callosum splits the two jobs, the way a full-duplex voice agent separates *when 
   finish? Steer, fold in, reply on the side, or stop? Keep waiting on this command, background it, or kill it? Is
   this call safe?*
 - **System 2** (Claude, GPT, ...) writes the one thing System 1 asks for: an edit, a command, a reply to the user.
-  It does not search or read files: it says what it needs to see and System 1 finds and opens it. It keeps an
+  It does not search or read files where System 1 can: it says what it needs to see and System 1 finds and opens
+  it. Where System 1 is not sure of what it found, System 2 is told so and searches for itself. It keeps an
   ordinary, valid, append-only tool-calling thread, so it works in the format it was trained on and its prompt
   cache keeps working.
 
@@ -30,13 +31,14 @@ No move hands the loop back. There is no "act" or "carry on": every System 2 req
 and a System 1 that is unsure still picks the step ([how](#how-it-works)). The steps that need no writing are
 System 1's own, so System 2 spends no round on them:
 
-- **It does the looking.** System 2 has no `grep`, `cat` or `read` for code. For a new request about code, System
-  1's first move is a search: by the request's words first, and where it is not sure of what they found, a walk of
-  the project as a tree (folders, groups of files, files, their parts), judging one card at a time. What it finds
-  goes into System 2's first message. A file the request names by its
-  path is opened outright. After that System 2 calls `look` with what it needs (a path, `path:line`, names, or a few
-  words) and System 1 finds it: definitions for names, a walk for words. A shell command that only searches or
-  prints files is not run.
+- **It does the looking, where it can.** For a new request about code, System 1's first move is a search by the
+  request's words: keywords and BM25, and System 1 judging the best parts in two asks, about a second. What it
+  finds goes into System 2's first message. A file the request names by its path is opened outright. After that
+  System 2 calls `look` with what it needs (a path, `path:line`, names, or a few words) and System 1 finds it:
+  definitions for names, the same search for words. While System 1 is sure of what it found, a shell command of
+  System 2's that only searches or prints files is not run. Where it is not sure, System 2 is shown what was
+  found, told so, and its own `grep` and `sed -n` run until its next step of the work: there it works as a plain
+  agent does, and costs what one costs.
 - **It opens what a failure points at.** A test fails: System 1 reads the traceback, opens the frames in your
   project and what the failing line calls, and hands them over with the cue for the fix.
 - **It runs the check again.** After a change, the command that failed before it is run again by System 1, with no
@@ -106,10 +108,12 @@ callosum --session 7e4d93 -p "and now?"   # one by its id (whole or partly) or i
 ```
 
 In the TUI, write at any time; `esc` stops the work, `shift+tab` cycles System 2's thinking level, `ctrl+t` cycles
-System 1's threshold (0.5, 0.7, 0.9), or type `/threshold 0.6`. `/system2` and `/system1` pick the models from what
+System 1's threshold (0.5, 0.7, 0.9), or type `/threshold 0.6`. `/s1_caps` lists what System 1 can do beyond its
+core and switches it (`/s1_caps code search on`: the walk of the project's tree, `--walk` on the command line).
+`/system2` and `/system1` pick the models from what
 each provider you have a key for lists, grouped by provider (or set one: `/system2 anthropic/claude-opus-5-5`), `/dark` and `/light` switch the look, `/clear` starts a new session with the same models, `/reload` restarts on the code as it is now and resumes the session, `/help` lists the rest. The prompt edits as a text box does: a click puts the cursor, Shift with the arrows or a drag selects, Enter sends and Shift+Enter or Ctrl+J starts a new line, `ctrl+c` copies what is selected or clears it, `ctrl+q` quits. The conversation is
 on the left; on the right, System 2's thread as it grows, and under it System 1's view of the same session, with its
-decisions and its walks of the code where they happened. Sessions are logged to `~/.callosum/sessions/*.jsonl`, and
+decisions and its searches of the code where they happened. Sessions are logged to `~/.callosum/sessions/*.jsonl`, and
 whenever one waits for you its state (System 2's thread, System 1's view) is saved beside its log, so that a resumed
 session goes on in its own folder with both as they were. The flags are pi's (`-c`, `-r`, `--session`,
 `--no-session`); on quit the TUI prints the command that resumes the session, as intern does.
@@ -155,16 +159,22 @@ agent (done, System 1) › Done. Changed: `shop/cart.py` (M +1 -1). Checks after
   System 2's thread: its result arrives as a note.
 - **System 2 asks, System 1 looks.** The `look` tool takes what System 2 needs to see; a step that only looked gets
   the same cue again, with no ask of System 1.
-- **System 1 searches the code in two tiers.** `search` is one of System 1's moves, and for a request about code
-  its first. The cheap search goes first: the request's words by keywords and BM25, System 1 judging the 24 best
-  parts in two asks, well under a second. Where it is sure of a part (0.9 or more), that is what System 2 gets.
-  Where it is not (a request in your own words often shares no word with the code), it walks the project as a tree
-  (folders, groups of files, files, their parts), judging one card at a time, and opens what it finds: intern's
-  `decision_code`, copied unchanged, 60 to 150 asks and 5 to 20 s by the size of the project. On 32 questions in
-  plain words over three projects no evaluation here asks about, the cheap search was sure for 25 and right for
-  24 of them; the two tiers showed the right definition for 31, at 1.9 s and 14 asks a question, against 5.8 s
-  and 60 asks for the walk alone, which showed all 32. With a SWE-bench issue as the request (40 outside the
-  evaluation), the two tiers showed a gold hunk for 35 and the walk alone for 33, at 69 asks against 178
+- **System 1 searches the code, and knows when it has not found it.** `search` is one of System 1's moves, and
+  for a request about code its first; a `look` in words from System 2 is searched the same way. The words are
+  searched by keywords and BM25, and System 1 judges the 24 best parts in two asks, about a second and $0.0005.
+  Its judgment of the best part is also the judgment of the search:
+  - **Sure (0.9 or more):** that is what System 2 gets, and the looking stays System 1's. On questions no
+    evaluation here asks, the search was sure for 25 of 32 in plain words and right for 24 of them, and with a
+    SWE-bench issue as the request for 27 of 40 and right for 25.
+  - **Not sure, or nothing found:** System 2 gets what was found, is told the search was not sure, and its own
+    search commands run until its next step that does more than search. A request in your own words often
+    shares no word with the code, and there a plain loop's way of finding it is the cheapest that works.
+  - **Code search, a capability** (`--walk`, or `/s1_caps code search on`): where it is not sure, System 1 walks
+    the project as a tree instead (folders, groups of files, files, their parts), judging one card at a time:
+    intern's `decision_code`, copied unchanged. It found the right definition for all 32 of the plain questions
+    at 60 asks, $0.003 and 6 s each. It is off by default because of what it costs on a large project: 150 to
+    280 asks, $0.015 and 20 to 60 s on Django or sympy, as much as a plain loop's whole run on a SWE-bench task.
+
   ([design](docs/design.md#what-system-1-does-itself)).
 - **Side replies fork.** Your mid-work question is answered from a snapshot of the thread plus each running
   command's output so far; the main thread learns what was said through a note.
@@ -453,9 +463,12 @@ its arXiv ID.
   has run the local everyday tasks with Haiku and Sonnet and nothing larger: no benchmark number on this page is
   its. What it costs is known in kind, not in size: a move is ~0.4 s on the critical path (the next step is no
   longer started ahead), and a `look` is a round where System 2 names what it needs instead of grepping for it.
-- A walk of the code is about 140 System 1 asks in a few waves. An endpoint that limits an account's requests refuses
-  some of them (the Nace console did while another job used the same account, 18 Nov 2026): the search then gives
-  up within seconds, the keyword search runs instead, and no walk is tried for a minute. The index is a folder
+- Where System 1's search is sure and wrong, System 2 starts from code that is not the place and has to ask
+  again: with an issue as the request that was 2 of the 27 it was sure of.
+- With code search on (`--walk`), a walk is 60 to 280 System 1 asks in a few waves. An endpoint that limits an
+  account's requests refuses some of them (the Nace console did whenever two or more sessions walked at once, 18
+  Nov 2026): the search then gives up within seconds, the keyword search runs instead, and no walk is tried for a
+  minute. Its index is a folder
   Callosum writes into what it searches, `.callosum_code/` (`index.json`, 99 MB for Django's 6,500 files, and
   `lexical.sqlite`), kept out of git by its own ignore file: in the working directory when that is a git work tree,
   else in the repository or folder a search runs in, which can be a subfolder of the working directory

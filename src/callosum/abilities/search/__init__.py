@@ -178,9 +178,11 @@ class Search(Ability):
         # names, the repository it names, or the only one there. A follow-up that names none keeps it.
         self.target: Path | None = None
         self.building: asyncio.Task | None = None  # the index's first build, in a git work tree
+        self.git = False  # the working directory is in a git work tree: what a walk indexes whole
         self.searched = False  # System 1 has searched for the request in progress
         self.own: set[str] = set()  # the ids of System 1's own search calls
         self.shown = False  # its latest one found code the thread did not show
+        self.unsure = False  # and System 1 was not sure of it, or it found none
         self.resting = 0.0  # until when no walk is tried, after one System 1 did not answer
         self.client: DecisionClient | None = None  # one a session: its cache answers an ask it has answered before
 
@@ -195,11 +197,21 @@ class Search(Ability):
             self.home = "code search is turned off"
             return
         cwd = self.cwd.resolve()
-        self.home, git, self.repos = await asyncio.to_thread(self._fit, cwd)
+        self.home, self.git, self.repos = await asyncio.to_thread(self._fit, cwd)
         if self.home:
             self.store.apart.add(cwd)  # intern's: a scope under it is searched in its own tree (`Store.place`)
-        elif git:
-            self.building = self.rt.spawn(self._build(cwd))
+        self._index()
+
+    def _index(self) -> None:
+        """The index a walk reads, built in the background where walks are on: the keyword search needs none."""
+        if self.settings.walk and self.git and not self.home and self.building is None:
+            self.building = self.rt.spawn(self._build(self.cwd.resolve()))
+
+    def set_walk(self, on: bool) -> None:
+        """The walk switched on or off mid-session (`/s1_caps`): on, its index is built now."""
+        self.settings.walk = on
+        if on:
+            self._index()
 
     async def aim(self, text: str) -> None:
         """Before a request, or the user's answer to a question, where the working directory cannot be walked whole:
@@ -220,7 +232,8 @@ class Search(Ability):
         for folder in folders:
             if (where := await asyncio.to_thread(self._where, str(folder))) is not None:
                 self.target = folder
-                self.building = self.rt.spawn(self._build(where[0]))
+                if self.settings.walk:
+                    self.building = self.rt.spawn(self._build(where[0]))
                 return
         if folders:  # it names only folders no walk can search (documents): none for this request
             self.target = None
@@ -315,12 +328,23 @@ class Search(Ability):
             self.store.mark_dirty()
 
     # ------------------------------------------------------------------ a walk
+    async def looked(self, line: str, scope: str | None, budget: int) -> engine.Looked | None:
+        """A line of words in System 2's `look`: searched as System 1's own search is."""
+        return await self.find(line, scope, budget, near=True, asked=True)
+
     async def find(
-        self, question: str, scope: str | None = None, budget: int | None = None, near: bool = False
+        self,
+        question: str,
+        scope: str | None = None,
+        budget: int | None = None,
+        near: bool = False,
+        asked: bool = False,
     ) -> engine.Looked | None:
-        """What a walk finds for `question`, opened (`opened`). None when no walk can run here, or this one did not
-        finish: the caller searches by keywords instead. `near`: the cheap search goes first (`_near`), and the walk
-        runs only where System 1 is not sure of what that found."""
+        """What a search in words finds for `question`, opened. `near`: the cheap search goes first (`_near`). Where
+        System 1 is sure of what that found, it is the result. Where it is not, the result says so (`unsure`) and
+        the agent may search for itself; with walks on (`settings.walk`) the walk runs instead, and what it finds
+        is the result (`opened`). `asked`: the question is System 2's, in a look. None when nothing here can
+        search, or a walk did not finish: the caller searches by keywords."""
         if time.monotonic() < self.resting or not question.strip():
             return None
         if (where := await asyncio.to_thread(self._where, scope)) is None:
@@ -332,12 +356,15 @@ class Search(Ability):
         if root != self.cwd.resolve():
             event["root"] = str(root)
         budget = budget or self.settings.look_budget
-        if near and (out := await self._near(root, scope, question, budget)) is not None:
+        out, sure = await self._near(root, scope, question, budget, asked) if near else (None, False)
+        if out is not None and (sure or not self.settings.walk):
+            out.unsure = not sure
             out.judged, out.seconds = usage.asks - asks, time.monotonic() - started
             self.emit(
                 {
                     **event,
                     "tier": "keywords",
+                    "sure": sure,
                     "seconds": round(out.seconds, 2),
                     "asks": out.judged,
                     "cost_usd": round(usage.cost_usd - cost, 6),
@@ -346,6 +373,8 @@ class Search(Ability):
                 }
             )
             return out
+        if not self.settings.walk:
+            return None
 
         async def walk() -> tuple[Index, SearchResult]:
             index = await self.store.ready(self.cwd, root)  # built at its first search, refreshed when files changed
@@ -379,26 +408,40 @@ class Search(Ability):
         )
         return out
 
-    async def _near(self, root: Path, scope: str | None, question: str, budget: int) -> engine.Looked | None:
-        """The cheap search, before a walk: the question's words by keywords and BM25 (`look/scout.py`), System 1
-        judging the 24 best parts in two asks, well under a second. What it shows stands in for the walk when
-        System 1 is sure of its best part (`settings.search_sure`); None otherwise, and the walk runs. A walk is
-        about 150 asks and 10-20 s whatever the question, and most questions do not need it (see the setting). A
-        scope that is one file is the walk's: it reads the file's parts."""
+    async def _near(
+        self, root: Path, scope: str | None, question: str, budget: int, asked: bool = False
+    ) -> tuple[engine.Looked | None, bool]:
+        """The cheap search: the question's words by keywords and BM25 (`look/scout.py`), System 1 judging the 24
+        best parts in two asks, about a second. What it found, and whether System 1 is sure of its best part
+        (`settings.search_sure`). None where it could not run (System 1 down or slow; the first tier turned off).
+
+        For a look of System 2's (`asked`) the best part is the best one the thread does not show yet: an agent
+        that asks again in words has read what the words find. With walks on, a scope that is one file is the
+        walk's, which reads the file's parts; without, the file's name is one of the words searched for."""
         where = root / scope if scope else root
-        if self.settings.search_sure > 1 or not where.is_dir():
-            return None
+        if not where.is_dir():
+            if self.settings.walk:
+                return None, False
+            where, scope = root, None
+        if self.settings.search_sure > 1:
+            return None, False
+        ask = {"question": engine.ASKED, "lead": "The agent asks to see"} if asked else {}
         try:
-            found = await asyncio.wait_for(scout(where, question, self.s1, budget), self.settings.scout_timeout_s)
-        except Exception:  # System 1 down or slow: the walk has its own time limit and its own way out
-            return None
-        if found.s1_failed or not found.chunks or found.chunks[0].score < self.settings.search_sure:
-            return None
+            found = await asyncio.wait_for(
+                scout(where, question, self.s1, budget, **ask), self.settings.scout_timeout_s
+            )
+        except Exception:  # System 1 down or slow: the caller has its own way out
+            return None, False
+        if found.s1_failed:
+            return None, False
         prefix = self.prefix(root) + (f"{scope}/" if scope else "")
+        best = found.chunks
+        if asked:
+            best = [c for c in best if not self.rt.look.seen.covers(prefix + c.path, c.start, c.end)]
         out = engine.Looked()
         out.parts = [engine.Part(prefix + c.path, c.start, c.end, c.name, c.text, c.p) for c in found.chunks]
         out.also = [f"{prefix}{c.path}:{c.start}-{c.end} {c.name}" for c in found.also]
-        return out
+        return out, bool(best) and best[0].score >= self.settings.search_sure
 
     async def run(self) -> None:
         """System 1's own step, the `search` move: a search for the request (`asked`). It runs as System 2's calls do (a job the
@@ -430,13 +473,19 @@ class Search(Ability):
                 seen.add(part.path, part.start, part.end)
         self.rt.look.report("s1", f"search: {question}", found)
         self.shown = bool(found.parts)
+        self.unsure = found.unsure or not self.shown
         if self.shown:
             self.rt.look.oriented = True
+        if self.unsure:
+            self.rt.look.free_up("System 1's search was not sure of what it found")
         return found.text() or "The search found only code the agent has already been shown."
 
     def note(self, job: Job) -> str | None:
-        """What System 2 is told of System 1's own search: the code it found; nothing when it found none."""
+        """What System 2 is told of System 1's own search: the code it found, and where System 1 was not sure of it
+        or found none, that the agent's own search commands run."""
         r = job.result
-        if not self.shown or not job.attached or r is None or job.status != "done":
+        if not job.attached or r is None or job.status != "done":
             return None
-        return prompts.SEARCHED_NOTE.format(code=r.content)
+        if not self.shown:
+            return prompts.SEARCHED_NOTHING_NOTE
+        return (prompts.SEARCHED_UNSURE_NOTE if self.unsure else prompts.SEARCHED_NOTE).format(code=r.content)

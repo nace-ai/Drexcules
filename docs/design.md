@@ -130,9 +130,10 @@ documents: pages and tabs).
 - `look` takes what System 2 needs to see, one request a line: a path, a place (`path:120`, `path:80-140`), names
   (`Cart.total`, `apply_coupon in shop/`), or a few words ("where the retry delay is computed"). System 1 does the
   finding (`abilities/look/engine.py`): a place is opened at the definition it lies in; a name is searched in one ripgrep pass and
-  shown by its definition, with its other places listed; words are a walk of the project's tree
-  ([below](#what-system-1-does-itself)), or where none can run the scout's search and System 1's judgment of the
-  candidates; a long file comes back as its outline; a folder as its listing. It keeps a ledger of what the
+  shown by its definition, with its other places listed; words are searched by keywords and BM25 with System
+  1's judgment of the candidates ([below](#what-system-1-does-itself)), and where it is not sure of them System
+  2's own search commands run (or, with code search on, System 1 walks the project's tree); a long file comes
+  back as its outline; a folder as its listing. It keeps a ledger of what the
   thread already shows.
 - A `bash` command that only searches or prints files (`grep`, `rg`, `cat`, `sed -n`, `head`, `find`, `ls`, `git
   grep`, in any pipe of them: `guard.only_looks`) is not run: its result says to call `look`. `pytest | tail` is
@@ -198,13 +199,16 @@ takes it and System 2 is not asked:
   every recorded run, and System 2 has no `ls`. What System 1 opens is in its own state too, as what System 2 read
   used to be: with the loop in view it stopped the local `hang` task's stuck test at its second look, 16 s in (kill
   0.67, then 0.87); without, it waited over four minutes (kill 0.02-0.06; Haiku, one run each, 17 Nov 2026).
-- **It searches the code as a tree** (`abilities/search/`). A coding agent spends its first rounds finding where the
-  work is: 50-70% of a SWE-bench run's wall time went to exploring before the first edit. Here finding the code is
-  a move of System 1's, `search`, and for a request about code it is its first: a walk of the project, which is
-  intern's `decision_code`, copied unchanged (`abilities/search/locate/`, with the list of what differs: imports).
-  It replaced the search by the request's words (18 Nov 2026, [below](#the-search-by-keywords)): a request in the
-  user's own words ("what makes the agent give up on a program that never finishes?") often holds none of the
-  code's, and System 2 then started with the wrong code in view, or none.
+- **It searches the code, and as a tree where that is switched on** (`abilities/search/`). A coding agent spends
+  its first rounds finding where the work is: 50-70% of a SWE-bench run's wall time went to exploring before the
+  first edit. Here finding the code is a move of System 1's, `search`, and for a request about code it is its
+  first: the search by the request's words ([below](#the-search-by-keywords)), and with code search on (`--walk`,
+  `/s1_caps code search on`) a walk of the project where System 1 is not sure of what the words found. The walk
+  is intern's `decision_code`, copied unchanged (`abilities/search/locate/`, with the list of what differs:
+  imports). It finds what the words do not: a request in the user's own words ("what makes the agent give up on
+  a program that never finishes?") often holds none of the code's. It was every search from 18 Nov 2026, the
+  second tier later that day, and is a capability that is off by default since (the last point below says why).
+  The points up to there describe it switched on.
   - *The index.* Every file as a card and chunks (definitions by `ast` and tree-sitter, sections of Markdown, keys
     of config files, windows of the rest), in a tree: folders first, then groups of files that import each other.
     It is built in a thread when a session opens in a git work tree (0.3 s for this repository, 5 s for Django),
@@ -252,10 +256,46 @@ takes it and System 2 is not asked:
     showed a gold hunk for 33 (16.7 s at the median, 178 asks, $0.0137 a question) and the cheap search alone for
     28; at 0.9 the cheap search stood for 27 and was right for 25, and the two tiers together showed one for 35,
     at 7.8 s and 69 asks a question: three issues the walk missed are ones the request's own words find, and one
-    went the other way. A `look` in words from System 2 still starts a walk: it comes after what the first search
-    showed was not enough, and no set of such lines exists to measure it on (with DeepSeek they were about a
-    third of the walks' asks in the local code suites, with Sonnet almost none). `--search-sure 2` turns the first
-    tier off.
+    went the other way. `--search-sure 2` turns the first tier off.
+  - *The walk is a capability, and System 2's own search is the second tier* (18 Nov 2026). Until then the walk
+    was the second tier of System 1's own search and the whole of a `look` in words. SWE-bench Verified against pi
+    on build `2bfc114` (the evaluation's 36 tasks, same model and effort, cost with System 1's asks) showed what
+    that costs. With Sonnet 5.5 Callosum passed 39 of 48 runs against pi's 40, at 28% more (+4 to +54) and in 92%
+    more time (+54 to +140); with DeepSeek V4.1 Flash, on the 24 tasks run once, 21 against 24, at 94% more (+45
+    to +156) and 34% more time. System 2's bill was at or under pi's; the walks were the rest. A walk of Django
+    or sympy is 150 to 280 asks, about $0.015 and 20 to 60 s with other sessions on the account, and pi's whole
+    run on such a task costs $0.02 to $0.03 and takes 20 s with Sonnet. The first search walked in 31% of the
+    Sonnet runs and 38% of DeepSeek's, and DeepSeek's looks in words started 2.4 walks a run more. Runs with no
+    walk cost 16% less than pi's (Sonnet, 31 runs) and 45% less (DeepSeek, 6 of 32, counting the held-out tasks
+    run before the queue was stopped); runs with a walk cost 108% and 119% more.
+    Making walks rarer was tried first: a look in two tiers, the bar at 0.7, and no walk for a line that
+    describes nothing. On the 13 of 40 issues outside the evaluation where the cheap search is under 0.9, beside
+    pi, that cost 25% more than pi with Sonnet (-27 to +88) and 40% more with DeepSeek (-3 to +90), where build
+    `2bfc114` cost 77% and 110% more on them. Rarer was not enough: one walk is a plain loop's whole run.
+    What changed:
+    - *A search in words is the keyword search, for a look too* (`Search.looked`), judged for a look as what the
+      agent asks to see.
+    - *Where System 1 is not sure of it, System 2 searches for itself* (`Look.free`). The best part under
+      `search_sure` (for a look, the best part the thread does not show yet), or nothing found: System 2 is given
+      what was found, with the word that the search was not sure, and its commands that only search or read
+      files run instead of being held. Until its next step that does more than search: then the looking is
+      System 1's again. The bar stays 0.9: it no longer buys a walk, it decides whose the search is, and a bar
+      that is too high costs what a plain loop spends, where one that is too low leaves System 2 with the wrong
+      code.
+    - *The walk is switched on* by `--walk` or `/s1_caps code search on` (`Settings.walk`). On, it is the second
+      tier as before, and its index is built; off, no index is built and nothing is written into the project.
+    On the same 13 issues beside pi (commit `5d76f25`, no walk in any run): with Sonnet 12 passed against pi's 11,
+    at the same cost (+0%, -18 to +30) and in 16% more time (-18 to +70; one run that went on 40 s after its
+    fix is most of it). System 1 was sure of its search in 2 of the 13 runs; in the other 11 System 2's search
+    was opened, and it ran 1.2 search commands of its own a run. With DeepSeek 12 passed against 13, at 25%
+    less (-46 to +6) and in 42% less time (-56 to -14).
+    DeepSeek's figures on SWE-bench, here and above, are not a clean comparison. Opening its one miss showed why:
+    it goes to the internet for the upstream fix ("SWE-bench instance django__django-11815 corresponds GitHub PR
+    #11815 ... Host may have internet. Let's try", then `curl` of the pull request's patch). Under pi it got that
+    patch in 10 of these 13 runs and in 18 of the 32 on build `2bfc114`, and passed every one; under Callosum in
+    3 and 4, because System 1's guard holds most such commands as risky for what was asked. Sonnet did it in no
+    run of either. The agent runs on the host with the network open; that is the evaluation's to close, not the
+    loop's.
 
   On the 26 local questions in plain words (23 over intern's source, 2 over Django, 1 over this repository; intern
   is where the walk was built, so the set shows the size of the gap, not how it holds on other code), with the same
@@ -275,7 +315,8 @@ takes it and System 2 is not asked:
   is among them 75% of the time, for 8.8k System 1 tokens a task. It now runs as the first tier of System 1's own
   search (with the look budget, 6,000 characters), for a folder that is not indexed (documents, a home folder,
   several repositories, a folder outside the project that a request names), for a walk System 1 did not answer,
-  and with code search off (`Settings.search`).
+  and for a `look` in words. `Settings.search` turns System 1's own search off, and the first read is then this
+  search before the first move.
 - **It ends a change with a receipt.** The move ask also asks how the work should end. When System 1 says `done`
   and judges that the changed files and the checks run since the last change say it all, it writes the receipt
   from facts (git's view of what this request changed, or outside git the folder's files before and after by size and

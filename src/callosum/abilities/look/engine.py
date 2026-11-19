@@ -105,6 +105,7 @@ class Looked:
     judged: int = 0
     seconds: float = 0.0
     s1_failed: bool = False
+    unsure: bool = False  # a search in words System 1 was not sure of: the agent may search for itself
 
     def text(self) -> str:
         out = [p.render() for p in self.parts] + self.notes
@@ -442,6 +443,7 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
             out.also += walked.also
             out.notes += walked.notes
             out.judged += walked.judged
+            out.unsure = out.unsure or walked.unsure
             return
         found = await scout(
             Path(where) if where else root,
