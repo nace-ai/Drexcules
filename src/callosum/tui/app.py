@@ -94,6 +94,7 @@ COMMANDS = {
     "/system1": "pick System 1, the model that decides; /system1 <model> sets it directly",
     "/thinking": "System 2's thinking level; /thinking <level> sets it (also Shift+Tab)",
     "/threshold": "how sure System 1 must be to decide: /threshold 0.7 (also Ctrl+T)",
+    "/s1_caps": "what System 1 can do beyond its core, on or off: /s1_caps code search on",
     "/dark": "the dark look",
     "/light": "the light look (the default)",
     "/clear": "start over: the screen cleared, a new session on a fresh journal; the models and settings stay",
@@ -101,9 +102,15 @@ COMMANDS = {
     "/help": "this list",
     "/quit": "close the session and exit (also Ctrl+Q)",
 }
+# System 1's capabilities (/s1_caps): what it can do beyond its core, each on or off. One so far.
+S1_CAPS = {
+    "code search": "System 1 walks the project as a tree (folders, files, their parts) where its keyword search is "
+    "not sure of what it found: 60 to 280 asks a walk, and an index kept in .callosum_code/. Off, System 2 "
+    "searches for itself there. /s1_caps code search on",
+}
 WELCOME = (
     "Two systems, one session. System 2 writes the work: its thread grows on the right, above. System 1 decides "
-    "every move, walks the code and watches what runs: the session as it reads it, below. Write here at any time, "
+    "every move, searches the code and watches what runs: the session as it reads it, below. Write here at any time, "
     "even mid-work.\n\n/system2 and /system1 pick the models · Shift+Tab System 2's thinking · /help"
 )
 EMPTY_2 = "System 2's thread starts with your first message: what enters it, and what System 2 writes."
@@ -748,6 +755,8 @@ class CallosumApp(App):
                     self.set_threshold(float(arg))
                 except ValueError:
                     self.notice("usage: /threshold 0.7", AMBER)
+            case "/s1_caps":
+                self.s1_caps(arg)
             case "/dark" | "/light":
                 self.theme = (DARK_THEME if name == "/dark" else LIGHT_THEME).name
             case "/clear":
@@ -811,6 +820,7 @@ class CallosumApp(App):
             "effort": s2.effort,
             "system1": self.system1_pick,
             "threshold": self.rt.settings.threshold,
+            "walk": self.rt.settings.walk,
             "theme": self.theme,
         }
         self.exit()
@@ -917,6 +927,24 @@ class CallosumApp(App):
         self.rt.settings.threshold = value
         self.notify(f"System 1 decides when it is at least {value:.0%} sure")
         self.draw_status()
+
+    def s1_caps(self, arg: str) -> None:
+        """System 1's capabilities, the things it can do that are not its core and are switched on or off: listed
+        with no argument; `/s1_caps code search on` (or `off`, or neither to flip it) sets one."""
+        words = arg.lower().split()
+        to = words.pop() if words and words[-1] in ("on", "off") else None
+        name = " ".join(words)
+        if name and name not in S1_CAPS:
+            self.notice(f"No capability called {name!r}: /s1_caps lists them.", AMBER)
+            return
+        if name:
+            on = (to == "on") if to else not self.rt.settings.walk
+            self.rt.search.set_walk(on)
+            self.notice(f"System 1's {name} is {'on' if on else 'off'} from its next search.", GREEN)
+            return
+        state = "on" if self.rt.settings.walk else "off"
+        parts = [part for k, v in S1_CAPS.items() for part in ((f"{k}  {state}", S_HEAD), (f"  {v}\n", MUTED))]
+        self.mount_in("#conversation", Static(Content.assemble(*parts).rstrip(), classes="notice"))
 
     # ------------------------------------------------------------------ drawing
     def notice(self, text: str, style: str) -> None:

@@ -22,7 +22,8 @@ You are an agent running inside Callosum, an agent harness. Help users inspect f
 
 - You do not search or read files yourself: the code and text you need are found and opened for you, and reach you \
 in look results and in notes starting with [callosum], as the files are now. To see more, call look and say what you \
-need (a path, a place such as path:line, names, or a few words); ask for everything you need in one call.
+need (a path, a place such as path:line, names, or a few words); ask for everything you need in one call. Where \
+a search was not sure of what it found you are told so: then search and read for yourself with commands.
 - Each step asks you for one thing, in a line starting with [callosum · ...]: a change (edit; write only for new \
 files or full rewrites), a command (bash), or words to the user. Give that, through the tool, not a description of \
 it. If you cannot yet, call look for what is missing, or say in a line what blocks you.
@@ -106,6 +107,21 @@ NAMED_NOTE = (
 SEARCHED_NOTE = (
     "[callosum] Searched for you: where in the project's code your request's subject lives, as the files are now, "
     "the likeliest place first.\n\n{code}\n\nCall look only for what this does not show."
+)
+# Where System 1's search was not sure (abilities/look, `free`): System 2 reads what it found and decides, and its
+# own search commands run. A plain loop's way, for the requests the cheap search cannot place.
+SEARCH_YOURSELF = (
+    "[callosum] The search was not sure this is the place. If it is not, search and read for yourself: commands "
+    "that only search or read files (grep, rg, find, ls, sed -n, cat) run for you now."
+)
+SEARCHED_UNSURE_NOTE = (
+    "[callosum] Searched for you: what the project's code holds on your request's subject, as the files are now, "
+    "the likeliest place first.\n\n{code}\n\n" + SEARCH_YOURSELF.removeprefix("[callosum] ")
+)
+SEARCHED_NOTHING_NOTE = (
+    "[callosum] Searched the project's code for your request's subject and found no place to be sure of. Search "
+    "and read for yourself: commands that only search or read files (grep, rg, find, ls, sed -n, cat) run for you "
+    "now."
 )
 OPENED_NOTE = (
     "[callosum] Opened for you: the code the failure above points at, as the files are now.\n\n{code}\n\n"

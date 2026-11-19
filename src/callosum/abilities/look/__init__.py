@@ -48,21 +48,53 @@ class Look(Ability):
         self.seen = engine.Seen()  # the parts of files the thread already shows
         self.followed: set[str] = set()  # the failed calls whose output System 1 has looked into
         self.held: set[str] = set()  # System 2's commands that only looked, and so did not run
+        # System 2 may search and read for itself: the latest search in words was not sure of what it found, or
+        # found nothing. Until its next step that is more than a search.
+        self.free = False
+        self.ran: set[str] = set()  # its commands that only looked and ran, while it was free to
         self.in_a_row = 0  # steps in a row in which System 2 only asked to see more
         self.oriented = False  # System 1 has shown System 2 code or the folder in this session
+
+    def new_request(self) -> None:
+        self.free = False
+
+    def free_up(self, why: str) -> None:
+        """A search in words was not sure of what it found: System 2's own search commands run from here on."""
+        if not self.free:
+            self.free = True
+            self.counts["look_free"] = self.counts.get("look_free", 0) + 1
+            self.emit(Decision("look", why, "free").event())
 
     def screen(self, msg: AssistantMessage, held: dict[str, str]) -> None:
         """Before a step's calls run. A file about to change is no longer what the thread shows of it. And looking
         is System 1's: a command of System 2's that only searches or reads files does not run, and its result says
-        how to ask (`look`). Held, the old loop cannot come back through bash."""
+        how to ask (`look`). Held, the old loop cannot come back through bash.
+
+        Except where System 1's search could not do it (`free`): then such commands run, as a plain agent's do,
+        until a step of System 2's does more than search. That bounds what a weak search costs at what a plain
+        loop spends finding the code, where a walk of a large project cost as much as the plain loop's whole run
+        (SWE-bench Verified against pi, 18 Nov 2026)."""
+        own = self.rt.check.own | self.rt.search.own
+        more = False  # the step does more than look
         for c in msg.tool_calls:
             if c.name in ("edit", "write") and (path := engine.resolve(self.cwd, str(c.arguments.get("path", "")))):
                 self.seen.forget(path)
-            if c.name == "bash" and c.id not in self.rt.check.own and only_looks(str(c.arguments.get("command", ""))):
+            if c.id in own:
+                continue
+            if c.name == "bash" and only_looks(str(c.arguments.get("command", ""))):
+                if self.free:
+                    self.ran.add(c.id)
+                    self.counts["look_own"] = self.counts.get("look_own", 0) + 1
+                    self.emit(Decision("look", f"bash: {summary(c)[:60]}", "run", subject=c.id).event())
+                    continue
                 held[c.id] = prompts.LOOK_HELD
                 self.held.add(c.id)
                 self.counts["look_held"] = self.counts.get("look_held", 0) + 1
                 self.emit(Decision("look", f"bash: {summary(c)[:60]}", "hold", subject=c.id).event())
+            elif c.name != "look":
+                more = True
+        if more:
+            self.free = False  # it has what it needs and went on with the work
 
     def same_again(self) -> bool:
         """System 2's latest step only asked to see more, which changes nothing about what comes next: it is asked
@@ -183,16 +215,22 @@ class Look(Ability):
         """System 2's latest step asked only to see more (look calls, or commands held as looks): nothing changed."""
         for m in reversed(self.rt.thread):
             if isinstance(m, AssistantMessage):
-                return bool(m.tool_calls) and all(c.name == "look" or c.id in self.held for c in m.tool_calls)
+                looked = self.held | self.ran
+                return bool(m.tool_calls) and all(c.name == "look" or c.id in looked for c in m.tool_calls)
             if not isinstance(m, ToolResultMessage):
                 return False
         return False
 
     async def asked(self, what: str) -> tuple[bool, str]:
         """What System 2 asked to see, found and opened by System 1 (the `look` tool's whole body)."""
-        found = await engine.look(self.cwd, what, self.s1, self.seen, self.settings.look_budget, self.rt.search.find)
+        find = self.rt.search.looked  # a line of words: searched as System 1's own search is
+        found = await engine.look(self.cwd, what, self.s1, self.seen, self.settings.look_budget, find)
         self.report("s2", what, found)
-        return bool(found.parts), found.text() or f'Nothing found for "{what[:200]}".'
+        text = found.text() or f'Nothing found for "{what[:200]}".'
+        if found.unsure or not found.parts:
+            self.free_up("the agent's look was not sure of what it found")
+            text += "\n\n" + prompts.SEARCH_YOURSELF
+        return bool(found.parts), text
 
     def report(self, by: str, what: str, found: engine.Looked) -> None:
         self.emit(

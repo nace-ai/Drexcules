@@ -67,6 +67,13 @@ def parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--scout-min-p", type=float, default=0.5, help=argparse.SUPPRESS)  # below 0: the old cut-off
     p.add_argument("--search-sure", type=float, default=0.9, help=argparse.SUPPRESS)  # above 1: always the walk
+    p.add_argument(
+        "--walk",
+        action="store_true",
+        help="code search by a walk of the project's tree where the keyword search is not sure (60-280 System 1 "
+        "asks a walk, and an index in .callosum_code/); without it you search yourself there. /s1_caps in the "
+        "terminal UI",
+    )
     p.add_argument("--scout-full", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--scout-pad", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--no-follow", action="store_true", help=argparse.SUPPRESS)  # ablations of System 1's own steps
@@ -168,6 +175,7 @@ def build(args: argparse.Namespace, emit, journal: Path | None = None) -> Runtim
         scout_full=args.scout_full,
         scout_pad=args.scout_pad,
         search_sure=args.search_sure,
+        walk=args.walk,
         follow=not args.no_follow,
         recheck=not args.no_recheck,
         review=args.review,
@@ -337,6 +345,7 @@ def main() -> None:
             ("effort", "effort"),
             ("system1", "system1"),
             ("threshold", "threshold"),
+            ("walk", "walk"),
         ):
             if picks.get(pick) is not None:
                 setattr(args, flag, picks[pick])

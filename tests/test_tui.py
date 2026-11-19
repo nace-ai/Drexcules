@@ -88,6 +88,26 @@ async def test_shift_tab_cycles_system2s_thinking_and_the_commands_switch_models
         assert app.screen.__class__.__name__ == "Picker"
 
 
+async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_path: Path):
+    """Code search, the walk of the project's tree, is a capability and off until switched on."""
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    runtime = app.rt
+    async with app.run_test(size=(180, 50)) as pilot:
+        assert runtime.settings.walk is False
+        app.command("/s1_caps", "")
+        await pilot.pause(0.1)
+        listed = "\n".join(str(w.render()) for w in app.query(".notice"))
+        assert "code search  off" in listed and "walks the project as a tree" in listed
+        app.command("/s1_caps", "code search on")
+        assert runtime.settings.walk is True
+        app.command("/s1_caps", "code search")  # no on or off: flipped
+        assert runtime.settings.walk is False
+        app.command("/s1_caps", "telepathy on")
+        await pilot.pause(0.1)
+        assert "No capability called 'telepathy'" in "\n".join(str(w.render()) for w in app.query(".notice"))
+        assert runtime.settings.walk is False
+
+
 async def test_the_pickers_list_what_the_providers_serve_grouped_by_provider(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "k")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
@@ -227,6 +247,7 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
             "effort": None,
             "system1": None,
             "threshold": 0.5,
+            "walk": False,
             "theme": "callosum-light",
         }
         assert not app.is_running

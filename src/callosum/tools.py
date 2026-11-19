@@ -106,9 +106,9 @@ LOOK = ToolSpec(
     "an outline, a folder as a listing, a PDF, Word file or workbook as its text: add `pages 3-5` or `tab Name` for "
     "more of it), a place (src/app.py:120 or src/app.py:100-180), names (apply_coupon, or Cart.total in "
     "shop/cart.py), or a few words on what you are looking for (where the retry delay is computed; revenue in "
-    "/data/reports), found by meaning even where the code uses other words, in the project or in a repository the "
-    "words name. This is the only way to search or read files, and it is your code search: ask for everything you "
-    "need in one call.",
+    "/data/reports), in the project or in a repository the words name. This is how you search and read files: ask "
+    "for everything you need in one call. Where a result says the search was not sure, your own commands that "
+    "search or read files run.",
     parameters={
         "type": "object",
         "properties": {"what": {"type": "string", "description": "What to find or open, one request per line."}},

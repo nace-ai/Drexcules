@@ -35,22 +35,34 @@ class Settings:
     scout_min_p: float | None = MIN_P
     scout_full: int = 0
     scout_pad: int = 0  # lines shown before and after the best part, and between parts that lie this close
-    # Code search, the walk of the project's tree (abilities/search): one of System 1's moves, and what a `look` in
-    # words runs. Off: code is found by the request's words alone (the scout), as before 18 Nov 2026.
+    # Code search (abilities/search): one of System 1's moves, and what a `look` in words runs. Off: `search` is no
+    # move, and code is found by the request's words before System 1's first move, as before 18 Nov 2026.
     search: bool = True
+    # The walk of the project's tree (intern's decision_code) is a capability, off unless asked for (`--walk`, or
+    # `/s1_caps` in the terminal UI). On, it is the search's second tier: it runs where System 1 is not sure of what
+    # the keyword search found, and its index is built (`.callosum_code/`). Off, the second tier is System 2's own
+    # search commands. (SWE-bench Verified against pi, 18 Nov 2026, build 2bfc114, walks on: a walk of Django or
+    # sympy was 150-280 asks, $0.015 and 20-60 s, as much as pi's whole run on the task. Runs with a walk cost 108%
+    # (Sonnet 5.5) and 119% (DeepSeek V4.1 Flash) more than pi's; runs without one 16% and 45% less. On small
+    # projects a walk is 60 asks, $0.003 and 6 s, and it found the right definition for 32 of 32 questions in
+    # plain words where the keyword search found 25.)
+    walk: bool = False
     # System 1's own search runs once its probability reaches this, though another step of the work be likelier: a
     # search costs seconds, a System 2 round that starts without the code costs the round. (Eleven first moves with
     # only the folder shown, 18 Nov 2026: search stood at 0.84-1.0 for a request about code that named no file, and
     # at 0.03-0.16 for the rest, so the bar decides little there; it decided when some code was already in view and
     # was not the place: 0.39 and 0.49.)
     search_bar: float = 0.35
-    # System 1's own search is two tiers: the keyword and BM25 search first (two asks, about a second), and the walk
-    # only where System 1 gives the best part that showed less than this. Above 1: the walk always runs. (18 Nov
-    # 2026, dev/scout_bench/tiers.py, on questions that are no evaluation's. 32 in plain words over httpx, rich and
-    # harness_eval: at 0.9 the first tier stood for 25 and was right for 24; both tiers showed the right definition
-    # for 31, at 14 asks and 1.9 s a question, the walk alone for 32 at 60 asks and 5.8 s. 40 SWE-bench issues: it
-    # stood for 27 and was right for 25; both tiers showed a gold hunk for 35, at 69 asks and 7.8 s, the walk alone
-    # for 33 at 178 asks and 16.7 s. At 0.8 it stood for four and six more and was right for one and three of them.)
+    # A search in words is two tiers, System 1's own and a look's alike: the keyword and BM25 search first (two asks,
+    # about a second), and where System 1 gives the best part that showed less than this, the second: System 2's
+    # own search commands run (abilities/look, `free`), or with walks on, the walk. Above 1: with walks on, the
+    # walk always runs. A bar that is too high costs what a plain loop spends finding the code; one that is too
+    # low leaves System 2 with code that is not the place. (18 Nov 2026, dev/scout_bench/tiers.py, on questions
+    # that are no evaluation's. 32 in plain words over httpx, rich and harness_eval: at 0.9 the first tier stood
+    # for 25 and was right for 24; at 0.8 for 29 and 25. 40 SWE-bench issues: at 0.9 it stood for 27 and was right
+    # for 25; at 0.8 for 33 and 28; at 0.7 for 36 and 28. With walks on, both tiers at 0.9 showed the right place
+    # for 31 of the 32 at 14 asks a question and for 35 of the 40 at 69 asks; the walk alone for 32 at 60 asks and
+    # for 33 at 178.)
     search_sure: float = 0.9
     search_timeout_s: float = 60.0  # a walk is about a hundred asks: 5-10 s, more when the endpoint spaces them
     look_budget: int = 6_000  # characters of code one look shows: System 2's call, or what a failure points at
