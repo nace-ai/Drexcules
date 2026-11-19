@@ -66,11 +66,8 @@ class Settings:
     search_sure: float = 0.9
     search_timeout_s: float = 60.0  # a walk is about a hundred asks: 5-10 s, more when the endpoint spaces them
     look_budget: int = 6_000  # characters of code one look shows: System 2's call, or what a failure points at
-    # System 1's own steps, each off for ablations: it opens the code a failed command's output points at before
-    # System 2 is asked for the fix, and after a change it may run again a check that ran before it (not one that
-    # took longer than recheck_max_s: System 2 may know a narrower one).
-    follow: bool = True
-    recheck: bool = True
+    # After a change System 1 may run again a check that ran before it, but not one that took longer than this:
+    # System 2 may know a narrower one.
     recheck_max_s: float = 120.0
     # A folder of documents is indexed in the background (System 1 watches the build) and System 1 searches it
     # before System 2's first step, as it greps code.

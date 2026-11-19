@@ -82,7 +82,7 @@ async def test_headless_the_work_cannot_end_before_a_change_is_made_and_checked(
     replies = iter([bash("wc -c notes.txt"), bash("echo fixed > notes.txt"), bash("wc -c notes.txt")])
     rule = lambda name, state: {"done": 0.95, "run": 0.05, "compose": 1.0, "routine": 1.0, "yes": 0.0}  # noqa: E731
     runtime, provider, s1, events = make_runtime(
-        rule, lambda m, c: say("Fixed.") if c == "none" else next(replies), user_present=False, recheck=False
+        rule, lambda m, c: say("Fixed.") if c == "none" else next(replies), user_present=False
     )
     (runtime.cwd / "notes.txt").write_text("broken")
     runtime.say("fix the notes")

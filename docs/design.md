@@ -187,13 +187,12 @@ takes it and System 2 is not asked:
   frames, `path:line` of a failing test or a compiler; not the standard library's or an installed package's), and
   one step further, what the last of those lines calls: a failing assertion sits in the test, the fault in what it
   called. One or two places that fit the budget are opened as they are; among more, System 1 judges which the fix
-  needs. They go to System 2 with the cue for the fix, so its next round can be the change (`--no-follow` turns it
-  off).
+  needs. They go to System 2 with the cue for the fix, so its next round can be the change.
 - **It runs the check again.** After a change, the command that ran before it (the failing test) is the check that
   counts. System 1 is offered `check`: the same command, run by the harness, with no System 2 round to write it
   again. A pass can end the work with the receipt; a failure reaches System 2 as a note with the cue for the next
   change. Once per change, and only for a command that took at most 120 s and writes no file; it is guarded and
-  watched as any call (`--no-recheck`).
+  watched as any call.
 - **It shows the folder** where a request names nothing the search finds ("run the tests and fix what is wrong"):
   the listing, and the files themselves where they are few and short. A plain loop's first step is `ls` in nearly
   every recorded run, and System 2 has no `ls`. What System 1 opens is in its own state too, as what System 2 read

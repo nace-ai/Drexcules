@@ -76,8 +76,6 @@ def parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--scout-full", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--scout-pad", type=int, default=0, help=argparse.SUPPRESS)
-    p.add_argument("--no-follow", action="store_true", help=argparse.SUPPRESS)  # ablations of System 1's own steps
-    p.add_argument("--no-recheck", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--review", choices=["off", "back", "sure", "gate"], default="off", help=argparse.SUPPRESS)
     p.add_argument("--checks", choices=["s2", "s1", "off"], default="s2", help=argparse.SUPPRESS)
     p.add_argument("--scout-lean", action="store_true", help=argparse.SUPPRESS)  # 16 parts of 20 lines, one ask
@@ -176,8 +174,6 @@ def build(args: argparse.Namespace, emit, journal: Path | None = None) -> Runtim
         scout_pad=args.scout_pad,
         search_sure=args.search_sure,
         walk=args.walk,
-        follow=not args.no_follow,
-        recheck=not args.no_recheck,
         review=args.review,
         checks=args.checks,
         big_steps=args.big_steps,
