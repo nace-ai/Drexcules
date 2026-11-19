@@ -11,7 +11,7 @@ import time
 import pytest
 
 from callosum.ids import new_id
-from callosum.llm.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
+from callosum.llm.messages import REFUSED, AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from conftest import bash, check_thread, cue, say
 
 
@@ -859,3 +859,67 @@ async def test_a_headless_run_stops_when_nobody_reads_its_output(tmp_path, monke
     assert leaving.done() and code == 141  # as a shell reports a process a closed pipe ended
     left = subprocess.run(["pgrep", "-f", "tick-61735"], capture_output=True)  # noqa: ASYNC221 - the run has ended
     assert left.stdout == b""
+
+
+async def test_a_reply_the_provider_refused_is_asked_for_again(make_runtime):
+    """A refusal is the provider's judgment of one reply: the same request goes out again, and the work goes on.
+    (Terminal-Bench, 19 Nov 2026: Sonnet's tenth step on a cipher task came back refused and the run ended there.)"""
+    replies = iter([AssistantMessage(stop="error", error=REFUSED), bash("echo ran")])
+
+    def script(messages, choice):
+        return say("Ran it.") if choice == "none" else next(replies)
+
+    def rule(name, state):
+        move = {"done": 0.9} if "echo ran" in state else {"run": 0.9}
+        return {"move": move, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0, "yes": 0.0})
+
+    runtime, provider, _, events = make_runtime(rule, script)
+    runtime.say("run it")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert [e["summary"] for e in events if e["type"] == "tool_start"] == ["echo ran"]
+    assert provider.requests[0] == provider.requests[1]  # the request as it was, not a new cue on top of it
+    assert [e["action"] for e in events if e["type"] == "decision" and e["name"] == "refused"] == ["run"]
+    assert [e["text"] for e in events if e["type"] == "agent"] == ["Ran it."]
+    assert events[-1]["type"] == "finished" and not events[-1]["stopped"]
+    for messages, _ in provider.requests:
+        check_thread(messages)
+
+
+async def test_a_provider_that_keeps_refusing_ends_the_session(make_runtime):
+    """Asked again twice and refused each time, the session fails as it did at the first refusal before."""
+    runtime, provider, _, events = make_runtime(
+        moves(move={"run": 0.9}), lambda m, c: AssistantMessage(stop="error", error=f"{REFUSED}: not this")
+    )
+    runtime.say("run it")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert len(provider.requests) == 3
+    assert [e["text"] for e in events if e["type"] == "agent"] == [f"System 2 failed: {REFUSED}: not this"]
+    assert events[-1]["type"] == "finished" and events[-1]["stopped"]
+
+
+@pytest.mark.parametrize("fail_rule", [True, False])
+async def test_done_alone_after_a_failed_call_does_not_end_the_work(make_runtime, tmp_path, fail_rule):
+    """System 2's command fails and its next reply is the word done. System 1, not sure that more is needed, would
+    let that stand: the fail rule does not, once. (Terminal-Bench, 19 Nov 2026: an edit script exited 1, "done", and
+    the work ended on a receipt saying no command had run since the change.) Without the rule the work ends there."""
+    steps = iter([bash("echo broken > a.txt; exit 1"), say("done"), bash("echo fixed > a.txt"), say("done")])
+
+    def script(messages, choice):
+        return say("Fixed a.txt.") if choice == "none" else next(steps)
+
+    def rule(name, state):
+        return {"move": {"run": 0.4, "done": 0.35, "edit": 0.25}, "finish": {"compose": 0.9}}.get(
+            name, {"routine": 1.0, "yes": 0.0}
+        )
+
+    runtime, provider, _, events = make_runtime(rule, script, user_present=False, fail_rule=fail_rule)
+    runtime.say("fix a.txt")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert (tmp_path / "a.txt").read_text() == ("fixed\n" if fail_rule else "broken\n")
+    assert events[-1]["type"] == "finished" and not events[-1]["stopped"]
+    if fail_rule:
+        sent_back = cue(provider.requests[2][0])
+        assert "Your latest call failed" in sent_back and "[callosum · run]" in sent_back
+        assert [e["action"] for e in events if e["type"] == "decision" and e["name"] == "move"][2] == "run"
+    for messages, _ in provider.requests:
+        check_thread(messages)

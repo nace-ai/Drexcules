@@ -33,6 +33,7 @@ from callosum.llm.base import (
     sse_lines,
 )
 from callosum.llm.messages import (
+    REFUSED,
     AssistantMessage,
     ImagePart,
     InvalidToolCall,
@@ -307,5 +308,5 @@ class OpenAIResponsesProvider:
             stop=stop,
             usage=priced(_usage(response.get("usage")), self.endpoint.ref),  # the API reports tokens, not dollars
             duration_ms=duration_ms,
-            error=f"the model refused to answer: {' '.join(refusals)}" if refusals else None,
+            error=f"{REFUSED}: {' '.join(refusals)}" if refusals else None,
         )

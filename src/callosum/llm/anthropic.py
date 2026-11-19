@@ -38,6 +38,7 @@ from callosum.llm.base import (
     sse_lines,
 )
 from callosum.llm.messages import (
+    REFUSED,
     AssistantMessage,
     ImagePart,
     InvalidToolCall,
@@ -409,5 +410,5 @@ class AnthropicProvider:
             stop=stop,
             usage=priced(_usage(reply.usage), self.endpoint.ref),  # the API reports tokens, not dollars
             duration_ms=duration_ms,
-            error="the model refused to answer" if reply.stop == "refusal" else None,
+            error=REFUSED if reply.stop == "refusal" else None,
         )

@@ -46,6 +46,7 @@ from callosum.decisions import PROMISE, SPEAK_STATUS, UNFINISHED, UNMADE, WORK, 
 from callosum.events import GenDone, IndexMore, IndexWatch, SideDone, Stop, ToolDone, UserSaid, WatchDue
 from callosum.ids import new_id
 from callosum.llm.messages import (
+    REFUSED,
     AssistantMessage,
     Message,
     SystemMessage,
@@ -63,6 +64,7 @@ from callosum.tools import CODE_SPECS, PY, READ_ONLY, SPECS, Job, Toolbox, summa
 from callosum.workspace.job import folder_for
 
 SHORT_ANSWERS = 2  # answers a request may have sent back for lacking what it asks for; the next one stands
+REFUSALS = 2  # replies in a row a provider may refuse before the session fails: each is asked for again
 STEPS = (*WORK, "last")  # what System 2 writes with its tools on: a step of the work, or its word that none is left
 MUST_SEE = (AGAIN, prompts.CUT_OFF)  # notes System 2 must read before the work may end
 # Events for the live view alone: the journal has what they show (tool results, the walk's `search` event).
@@ -141,6 +143,8 @@ class Runtime:
         self.nothing_new = True  # no work since the agent last talked to the user (or since the request)
         self.reopened = False  # an answer that was to end the work said it was not done, and no step has run since
         self.short = 0  # answers of this request that said they lacked what it asks for, and were asked for again
+        self.refused = 0  # replies in a row that System 2's provider refused
+        self.pushed = False  # this request has sent a bare "done" back once: its latest call had failed
         self.shadowed = False  # end == "s2": System 1 would have ended the work before the step now being written
         # System 1 would end the work (end == "next"): the step System 2 was asked for first, and System 1's decision
         self.ending: tuple[str, Decision] | None = None
@@ -400,7 +404,7 @@ class Runtime:
                     ability.new_request()
                 self.wrote, self.trigger, self.request = False, None, text
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
-                self.reopened, self.short = False, 0
+                self.reopened, self.short, self.pushed = False, 0, False
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
@@ -687,6 +691,13 @@ class Runtime:
         self.gen = (gen_id, kind, task)
         self.emit({"type": "s2_start", "id": gen_id, "kind": kind, "cue": content})
 
+    def again(self, kind: str) -> None:
+        """The same request to System 2 once more: the thread as it stands, which already ends on its cue."""
+        gen_id = new_id()
+        task = self.spawn(self.generate(gen_id, kind, list(self.thread), prompts.TOOL_CHOICE[kind], GenDone))
+        self.gen = (gen_id, kind, task)
+        self.emit({"type": "s2_start", "id": gen_id, "kind": kind, "cue": "(the same request again)"})
+
     async def generate(
         self, gen_id: str, kind: str, messages: list[Message], choice: str, done, text: str = "", context: str = ""
     ) -> None:
@@ -733,6 +744,15 @@ class Runtime:
                 return
             if msg.tool_calls:
                 self.timeline.add("note", "The work looked done, but the agent's next step finds out more: it goes on")
+        if (msg.error or "").startswith(REFUSED) and self.refused < REFUSALS:
+            # A refusal is the provider's judgment of one reply, not of the request: the same request is sent again
+            # before the session fails. (Terminal-Bench, 19 Nov 2026: Sonnet's tenth step on a task about breaking a
+            # Vigenere cipher came back refused, the run ended there with 2 of 6 tests, and its second run passed.)
+            self.refused += 1
+            self.timeline.add("note", "System 2's provider refused its reply: it is asked for the same thing again")
+            self.emit(Decision("refused", f"step {self.steps}: {kind}", kind, extra={"again": self.refused}).event())
+            self.again(kind)
+            return
         if msg.error or msg.stop == "error":
             self.timeline.add("note", f"System 2 failed: {msg.error}")
             self.emit({"type": "agent", "kind": "error", "text": f"System 2 failed: {msg.error}"})
@@ -744,8 +764,10 @@ class Runtime:
             self.timeline.add("note", f"System 2 wrote nothing when asked to {kind}; it is asked for its answer")
             self.launch("answer")
             return
+        failed = self.failed()  # of the step before this one: the thread still ends on its results
         self.thread.append(msg)
         self.steps += 1
+        self.refused = 0
         if kind in WORK and msg.tool_calls:
             # What System 2 wrote against what System 1 asked for. Its calls run all the same; the count shows how
             # often System 1 composed it wrong. A step that holds what was asked for is on cue whatever comes with it
@@ -774,7 +796,23 @@ class Runtime:
             self.text_only, self.text_only_streak, self.nothing_new, self.reopened = None, 0, False, False
             await self.start_batch(msg)
             return
-        if kind in STEPS and msg.text.strip().lower().strip(".!`* ") == "done":
+        bare = kind in STEPS and msg.text.strip().lower().strip(".!`* ") == "done"
+        if bare and failed and self.settings.fail_rule and not self.pushed:
+            # The fail rule, for a step answered with "done" alone: the call before it failed, so the work goes on.
+            # Once a request, so that a System 2 that means it cannot wedge the session. (Terminal-Bench, 19 Nov
+            # 2026: Sonnet's edit script exited 1, it answered the run cue with "done", System 1 was not sure more
+            # was needed, and the work ended on a receipt that said no command had run since the change: 0 of 37
+            # tests.)
+            self.pushed = True
+            self.inbox.append(prompts.FAILED_NOT_DONE)
+            self.timeline.add("note", "The agent says nothing is left to do, but its latest call failed: it goes on")
+            self.text_only, self.text_only_streak = None, 0
+            # how it goes on is System 1's to say, as after any failed call
+            await self.step(
+                "the agent said nothing is left, but its latest call failed", without=("done", "ask", "speak")
+            )
+            return
+        if bare:
             # System 2 says only that nothing is left to do: the ending is System 1's (its receipt, or its cue for an
             # answer), and no summary is written to be thrown away or said twice.
             self.timeline.add("note", "The agent says nothing is left to do")

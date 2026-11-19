@@ -374,7 +374,11 @@ two papers on harnesses for small models, Mingbird (arXiv 2610.02001) and "Feedb
   non-zero), or System 1's own check did: only the steps that carry the work on are offered (`edit`, `run`,
   `answer`), and System 1 says which. In the everyday-task runs of the earlier loop System 1 carried on at 1,030 of
   1,128 such moves, so the rule costs at most a step where System 1 would have ended. A call System 1's guard held does not count: what
-  comes after a hold (ask the user, or go on another way) is a judgment.
+  comes after a hold (ask the user, or go on another way) is a judgment. The rule holds for a step System 2 answers
+  with the word done alone: told that its latest call failed and that nothing has run since, it goes on, once a
+  request. (Terminal-Bench, 19 Nov 2026: Sonnet's edit script exited 1, it answered the next cue with "done", and
+  System 1, not sure that more was needed, ended the work on a receipt that said no command had run since the
+  change. The run passed 0 of 37 tests where its other runs passed 28.)
 - **A call that just failed is not made again unchanged.** System 2 makes again a call that failed in its previous
   step (same tool, same arguments), with no change made since, no word from the user ("I started the database")
   and no background job running (a server coming up can make the same call pass): it is not run, and its result says it would fail the same way, with the failure's
@@ -629,7 +633,11 @@ server running in the background holding the pipe); it has no timeout of its own
 remains). Within a batch, mutating calls run in order and read-only ones in parallel. Results are bounded to the
 first 8k and last 12k characters. System 2 is told to run everything in the foreground, servers too: System 1 moves
 a server to the background once it is up. A System 2 stream that breaks mid-reply (a provider closing the
-connection minutes into a step) is sent again, up to twice: nothing of it reached the thread.
+connection minutes into a step) is sent again, up to twice: nothing of it reached the thread. A reply the provider
+refused (Anthropic's `refusal` stop, OpenAI's refusal item) is asked for again too, up to twice in a row, before the
+session fails: a refusal is a judgment of that one reply, and the same request often passes (Terminal-Bench, 19 Nov
+2026: the tenth step of a run on a task about breaking a Vigenere cipher came back refused and ended the run with
+2 of 6 tests; the same task's second run passed).
 
 ## The baseline: pi
 
