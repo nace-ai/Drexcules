@@ -4,6 +4,7 @@ nace-harness's `sql` tool (`intern/extensions/workspace/tools.py`, Apache-2.0)."
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -174,6 +175,6 @@ def _cell(value: object) -> str:
 
 
 def table_folder(cwd: Path, path: object) -> Path:
-    p = Path(str(path)).expanduser() if path else cwd
+    p = Path(os.path.expanduser(str(path))) if path else cwd
     p = p if p.is_absolute() else cwd / p
     return p if p.is_dir() else cwd

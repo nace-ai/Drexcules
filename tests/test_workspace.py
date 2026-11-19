@@ -120,6 +120,9 @@ def test_the_folder_a_request_names_is_the_one_indexed_never_a_home_folder(tmp_p
     monkeypatch.setenv("HOME", str(tmp_path))
     assert folder_for("what does the budget say?", tmp_path) is None  # run from the home folder: not all of it
     assert folder_for("look through ~/ for it", cwd) == cwd.resolve()
+    # Markdown's strikethrough is no user's home folder: the request is read, where Path.expanduser raised and the
+    # session ended before its first step (a SWE-bench issue with "~~There ...~~" in it, 18 Nov 2026)
+    assert folder_for("the poly prints as zero ~~There is a fix~~ and `~nobody/x` too", cwd) == cwd.resolve()
     assert (
         folder_for(f"sum up {str(other.resolve()).lstrip('/')}/ ?", cwd) == other.resolve()
     )  # its first slash left off
