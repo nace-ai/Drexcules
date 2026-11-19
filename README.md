@@ -35,8 +35,8 @@ System 1's own, so System 2 spends no round on them:
   the project as a tree (folders, groups of files, files, their parts), judging one card at a time. What it finds
   goes into System 2's first message. A file the request names by its
   path is opened outright. After that System 2 calls `look` with what it needs (a path, `path:line`, names, or a few
-  words) and System 1 finds it: definitions for names, a walk for words. A shell command that only searches or
-  prints files is not run.
+  words) and System 1 finds it: definitions for names, the same two-tier search for words. A shell command that
+  only searches or prints files is not run.
 - **It opens what a failure points at.** A test fails: System 1 reads the traceback, opens the frames in your
   project and what the failing line calls, and hands them over with the cue for the fix.
 - **It runs the check again.** After a change, the command that failed before it is run again by System 1, with no
@@ -156,15 +156,23 @@ agent (done, System 1) › Done. Changed: `shop/cart.py` (M +1 -1). Checks after
 - **System 2 asks, System 1 looks.** The `look` tool takes what System 2 needs to see; a step that only looked gets
   the same cue again, with no ask of System 1.
 - **System 1 searches the code in two tiers.** `search` is one of System 1's moves, and for a request about code
-  its first. The cheap search goes first: the request's words by keywords and BM25, System 1 judging the 24 best
-  parts in two asks, well under a second. Where it is sure of a part (0.9 or more), that is what System 2 gets.
-  Where it is not (a request in your own words often shares no word with the code), it walks the project as a tree
-  (folders, groups of files, files, their parts), judging one card at a time, and opens what it finds: intern's
-  `decision_code`, copied unchanged, 60 to 150 asks and 5 to 20 s by the size of the project. On 32 questions in
-  plain words over three projects no evaluation here asks about, the cheap search was sure for 25 and right for
-  24 of them; the two tiers showed the right definition for 31, at 1.9 s and 14 asks a question, against 5.8 s
-  and 60 asks for the walk alone, which showed all 32. With a SWE-bench issue as the request (40 outside the
-  evaluation), the two tiers showed a gold hunk for 35 and the walk alone for 33, at 69 asks against 178
+  its first; a `look` in words from System 2 is searched the same way. The cheap search goes first: the words by
+  keywords and BM25, System 1 judging the 24 best parts in two asks, about a second. Where it gives the best part
+  0.7 or more, that is what System 2 gets. Where it does not (a request in your own words often shares no word
+  with the code), it walks the project as a tree (folders, groups of files, files, their parts), judging one card
+  at a time, and opens what it finds: intern's `decision_code`, copied unchanged.
+  - **A walk is the expensive tier.** It is 60 to 280 asks by the size of the project: $0.003 and 6 s on a small
+    one, $0.015 and 20 s or more on Django or sympy, which is what a plain agent loop spends on a whole SWE-bench
+    task. So the bar is where the cheap search is still mostly right, not where it is nearly always right.
+  - **What the bar trades,** on questions no evaluation here asks. With a SWE-bench issue as the request (40
+    issues): at 0.7 a walk runs for 4 and a gold hunk is shown for 31; at 0.9 a walk runs for 13 and one is shown
+    for 35; the walk alone shows one for 33. On 32 questions in plain words over three small projects: at 0.7 a
+    walk runs for 2 and the right definition is shown for 27; at 0.9 for 7 and 31; the walk alone shows all 32.
+  - **A look that describes nothing starts no walk.** A path that is not there, a number or a name nothing
+    defines is looked for as written, by keywords, and System 2 is told when nothing is found. A look in words
+    the cheap search answers only with code System 2 has already been shown does walk: asking again says that
+    was not it.
+
   ([design](docs/design.md#what-system-1-does-itself)).
 - **Side replies fork.** Your mid-work question is answered from a snapshot of the thread plus each running
   command's output so far; the main thread learns what was said through a note.
@@ -453,9 +461,12 @@ its arXiv ID.
   has run the local everyday tasks with Haiku and Sonnet and nothing larger: no benchmark number on this page is
   its. What it costs is known in kind, not in size: a move is ~0.4 s on the critical path (the next step is no
   longer started ahead), and a `look` is a round where System 2 names what it needs instead of grepping for it.
-- A walk of the code is about 140 System 1 asks in a few waves. An endpoint that limits an account's requests refuses
-  some of them (the Nace console did while another job used the same account, 18 Nov 2026): the search then gives
-  up within seconds, the keyword search runs instead, and no walk is tried for a minute. The index is a folder
+- A walk of the code is 60 to 280 System 1 asks in a few waves. An endpoint that limits an account's requests refuses
+  some of them (the Nace console did whenever two or more sessions walked at once, 18 Nov 2026): the search then
+  gives up within seconds, the keyword search runs instead, and no walk is tried for a minute. Where the cheap
+  search stands and is wrong, System 2 starts from the wrong code and has to ask again: with an issue as the
+  request it showed no gold hunk for 8 of the 36 issues it stood for at the bar of 0.7 (2 of 27 at 0.9). The index
+  is a folder
   Callosum writes into what it searches, `.callosum_code/` (`index.json`, 99 MB for Django's 6,500 files, and
   `lexical.sqlite`), kept out of git by its own ignore file: in the working directory when that is a git work tree,
   else in the repository or folder a search runs in, which can be a subfolder of the working directory

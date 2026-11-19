@@ -54,11 +54,11 @@ class Settings:
     # for 33 and 32, at 45 asks; at 0.7 for 36 and 31, at 24 asks.)
     # It was 0.9 until SWE-bench Verified was run against pi (build 2bfc114, 36 tasks): a walk of Django or sympy
     # is 150-280 asks, $0.015 and 20-60 s, as much as pi's whole run, and a run that walked cost twice pi's where
-    # one that did not cost 15% (Sonnet 5.5) and 41% (DeepSeek V4.1 Flash) less. On the 13 of the 40 issues where
+    # one that did not cost 16% (Sonnet 5.5) and 45% (DeepSeek V4.1 Flash) less. On the 13 of the 40 issues where
     # the bar decides (the first tier under 0.9), run end to end beside pi, 0.9, 0.8 and 0.5 passed 11, 11 and 11
-    # with Sonnet (pi 10) and 11, 11 and 10 with DeepSeek (pi 13), at +77%, +54% and +22% of pi's cost with Sonnet
-    # and +110%, +98% and +38% with DeepSeek. Below 0.7 nothing stood in the bench that 0.7 leaves to the walk
-    # but one question, and the walk was right for it.
+    # with Sonnet (pi 10) and 11, 11 and 10 with DeepSeek (pi 13), at 77%, 54% and 22% more than pi's cost with
+    # Sonnet and 110%, 98% and 38% more with DeepSeek. Between 0.5 and 0.7 the bench has one question, and the
+    # walk was right for it where the first tier was not. See docs/design.md.
     search_sure: float = 0.7
     search_timeout_s: float = 60.0  # a walk is about a hundred asks: 5-10 s, more when the endpoint spaces them
     look_budget: int = 6_000  # characters of code one look shows: System 2's call, or what a failure points at

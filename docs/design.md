@@ -252,10 +252,41 @@ takes it and System 2 is not asked:
     showed a gold hunk for 33 (16.7 s at the median, 178 asks, $0.0137 a question) and the cheap search alone for
     28; at 0.9 the cheap search stood for 27 and was right for 25, and the two tiers together showed one for 35,
     at 7.8 s and 69 asks a question: three issues the walk missed are ones the request's own words find, and one
-    went the other way. A `look` in words from System 2 still starts a walk: it comes after what the first search
-    showed was not enough, and no set of such lines exists to measure it on (with DeepSeek they were about a
-    third of the walks' asks in the local code suites, with Sonnet almost none). `--search-sure 2` turns the first
-    tier off.
+    went the other way. `--search-sure 2` turns the first tier off.
+  - *The bar at 0.7, and a look in two tiers too* (18 Nov 2026). The bar was 0.9, and a `look` in words from
+    System 2 went straight to the walk, until SWE-bench Verified was run against pi on build `2bfc114` (the
+    evaluation's 36 tasks, same model and effort, cost with System 1's asks). With Sonnet 5.5 Callosum passed 39
+    of 48 runs against pi's 40, at 28% more (+4 to +54) and in 92% more time (+54 to +140); with DeepSeek V4.1
+    Flash, on the 24 tasks run once, 21 against 24, at 94% more (+45 to +156) and 34% more time. System 2's bill
+    was at or under pi's; the walks were the rest. A walk of Django or sympy is 150 to 280 asks, about $0.015 and
+    20 to 60 s with other sessions on the account, and pi's whole run on such a task costs $0.02 to $0.03 and
+    takes 20 s with Sonnet. The first search walked in 31% of the Sonnet runs and 38% of DeepSeek's (the cheap
+    search under 0.9), and DeepSeek's looks in words started 2.4 walks a run more. Runs with no walk cost 16% less
+    than pi's (Sonnet, 31 runs) and 45% less (DeepSeek, 6 of 32, counting the held-out tasks run before the queue
+    was stopped); runs with a walk cost 108% and 119% more.
+    What changed:
+    - *A look in words is two tiers* (`Search.looked`): the same cheap search, judged as what the agent asks to
+      see, and the walk where System 1 is not sure. For a look the best part is the best one the thread does not
+      show yet: an agent that asks again in words has read what the words find, and the walk is what can show it
+      something else.
+    - *The bar is 0.7.* It is where the stored bench scores stop paying for a walk. On the 40 issues, the cheap
+      search stood for 27 at 0.9, for 33 at 0.8 and for 36 at 0.7, and the two tiers showed a gold hunk for 35,
+      32 and 31 (69, 45 and 24 asks a question): of the six issues between 0.8 and 0.9 the cheap search is right
+      for three and the walk for all six; of the three between 0.7 and 0.8 it is right for none and the walk for
+      one. The four below are issues the words find nothing for, and the walk is right for three. On the 32
+      plain questions it stood for 25, 29 and 30, and the right definition was shown for 31, 28 and 27. The
+      evaluation's own tasks are what showed the cost; the bar was chosen on these and on the test below.
+    - *The bar's test end to end:* the 13 of the 40 issues where the bar decides (cheap search under 0.9), with
+      pi beside, on build `2bfc114` (0.9, looks walk) and on this change at 0.8 and at 0.5 (`dev/light_swe.sh`).
+      Sonnet passed 11, 11 and 11 of 13 (pi 10), at 77%, 54% and 22% more than pi's cost; DeepSeek 11, 11 and 10
+      (pi 13), at 110%, 98% and 38% more. One of the 13 ended every Callosum run before its first step (a `~`
+      in the issue, fixed apart), so each count holds that miss. These are the issues the cheap search is least
+      sure of, a third of all: on the other two thirds no walk runs at any of the three bars.
+    - *A line that describes nothing starts no walk* (`engine.DESCRIBED`). At 0.5, 8 of the 17 walks DeepSeek's
+      looks still started in those 13 runs were for a path that is not there (`tests/i18n/patterns/urls.py`), a
+      number (`21379`) or `/`: two thirds of what those walks cost, and a walk of the whole tree finds nothing
+      for them. A look line walks when it has three plain words or more (no digit, dot, slash or underscore, and
+      not a name of the code); any other is the keyword search's, which looks for it as written.
 
   On the 26 local questions in plain words (23 over intern's source, 2 over Django, 1 over this repository; intern
   is where the walk was built, so the set shows the size of the gap, not how it holds on other code), with the same
