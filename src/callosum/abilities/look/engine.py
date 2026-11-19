@@ -42,6 +42,8 @@ SKIP = re.compile(r"(^|/)(\.git|\.venv|venv|node_modules|site-packages|dist-pack
 TRACE = re.compile(r'File "([^"\n]+)", line (\d+)')
 PLACE = re.compile(r"((?:[\w.+@-]+/)*[\w.+@-]+\.\w{1,8})(?::| lines? |\(|, line )(\d+)(?:\s?[-–]\s?(\d+))?")
 WORD = re.compile(r"[A-Za-z_][\w.]*")
+PLAIN = re.compile(r"[A-Za-z]+(?:[-'][A-Za-z]+)*")  # a word of the language: no digit, dot, slash or underscore
+DESCRIBED = 3  # plain words that make a line a description, which a walk can follow
 # Words of a request that name nothing
 NOISE = set("in of the a an and or at from for to file files function method class def lines line see show me".split())  # noqa: SIM905
 CALL = re.compile(r"([A-Za-z_][\w.]*)\s*\(")
@@ -437,7 +439,13 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
         # their place. A folder or file named in the line is the walk's scope, wherever it is (intern's
         # `Store.place`); where no walk can run there (documents), it is searched by keywords.
         scope = where or next((x for x in [*folders, *files] if x != "."), None)
-        if find is not None and (walked := await find(line, scope, budget)) is not None:
+        # A walk follows a description, a card at a time. A line without one (a path that is not there, a number,
+        # a name nothing defines) is the keyword search's: its terms are literal, and a walk of the whole tree for
+        # them found nothing either, at a hundred asks or two. (13 SWE-bench runs with DeepSeek, 18 Nov 2026: 8 of
+        # the 17 walks its looks started were for such lines, "tests/i18n/patterns/urls.py", "/", "21379", and
+        # they were two thirds of what those walks cost.)
+        described = sum(bool(PLAIN.fullmatch(w)) and not _codelike(w) for w in words) >= DESCRIBED
+        if find is not None and described and (walked := await find(line, scope, budget)) is not None:
             out.parts += walked.parts
             out.also += walked.also
             out.notes += walked.notes

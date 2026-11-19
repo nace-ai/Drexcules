@@ -44,14 +44,22 @@ class Settings:
     # at 0.03-0.16 for the rest, so the bar decides little there; it decided when some code was already in view and
     # was not the place: 0.39 and 0.49.)
     search_bar: float = 0.35
-    # System 1's own search is two tiers: the keyword and BM25 search first (two asks, about a second), and the walk
-    # only where System 1 gives the best part that showed less than this. Above 1: the walk always runs. (18 Nov
-    # 2026, dev/scout_bench/tiers.py, on questions that are no evaluation's. 32 in plain words over httpx, rich and
-    # harness_eval: at 0.9 the first tier stood for 25 and was right for 24; both tiers showed the right definition
-    # for 31, at 14 asks and 1.9 s a question, the walk alone for 32 at 60 asks and 5.8 s. 40 SWE-bench issues: it
-    # stood for 27 and was right for 25; both tiers showed a gold hunk for 35, at 69 asks and 7.8 s, the walk alone
-    # for 33 at 178 asks and 16.7 s. At 0.8 it stood for four and six more and was right for one and three of them.)
-    search_sure: float = 0.9
+    # A search in words is two tiers, System 1's own and a look's alike: the keyword and BM25 search first (two asks,
+    # about a second), and the walk only where System 1 gives the best part that showed less than this. Above 1: the
+    # walk always runs. (18 Nov 2026, dev/scout_bench/tiers.py, on questions that are no evaluation's. 32 in plain
+    # words over httpx, rich and harness_eval: the walk alone showed the right definition for 32, at 60 asks and
+    # 5.8 s a question; at 0.9 the first tier stood for 25 and both tiers were right for 31, at 14 asks; at 0.7 it
+    # stood for 30 and they were right for 27, at 5 asks. 40 SWE-bench issues: the walk alone showed a gold hunk for
+    # 33, at 178 asks and $0.0137; at 0.9 the first tier stood for 27 and both were right for 35, at 69 asks; at 0.8
+    # for 33 and 32, at 45 asks; at 0.7 for 36 and 31, at 24 asks.)
+    # It was 0.9 until SWE-bench Verified was run against pi (build 2bfc114, 36 tasks): a walk of Django or sympy
+    # is 150-280 asks, $0.015 and 20-60 s, as much as pi's whole run, and a run that walked cost twice pi's where
+    # one that did not cost 15% (Sonnet 5.5) and 41% (DeepSeek V4.1 Flash) less. On the 13 of the 40 issues where
+    # the bar decides (the first tier under 0.9), run end to end beside pi, 0.9, 0.8 and 0.5 passed 11, 11 and 11
+    # with Sonnet (pi 10) and 11, 11 and 10 with DeepSeek (pi 13), at +77%, +54% and +22% of pi's cost with Sonnet
+    # and +110%, +98% and +38% with DeepSeek. Below 0.7 nothing stood in the bench that 0.7 leaves to the walk
+    # but one question, and the walk was right for it.
+    search_sure: float = 0.7
     search_timeout_s: float = 60.0  # a walk is about a hundred asks: 5-10 s, more when the endpoint spaces them
     look_budget: int = 6_000  # characters of code one look shows: System 2's call, or what a failure points at
     # System 1's own steps, each off for ablations: it opens the code a failed command's output points at before

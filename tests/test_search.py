@@ -229,12 +229,25 @@ async def test_a_look_in_words_walks_where_the_cheap_search_finds_only_what_is_s
 async def test_a_look_in_words_walks_where_system1_is_not_sure_of_what_the_words_found(make_runtime, tmp_path: Path):
     shop(tmp_path)
     system2 = looks("where the coupon code is applied")
-    runtime, provider, s1, events = make_runtime(sure_of("apply_coupon", 0.6), system2, search_sure=0.9)
+    runtime, provider, s1, events = make_runtime(sure_of("apply_coupon", 0.6), system2)
     runtime.say("where do we take the discount off?")
     await asyncio.wait_for(runtime.wait_idle(), 20)
     searches = [e for e in events if e["type"] == "search"]
     assert len(searches) == 1 and "tier" not in searches[0] and searches[0]["walk"] is not None
     assert "def apply_coupon(cart, code):" in cue(provider.requests[1][0]) and walk_asks(s1)
+
+
+@pytest.mark.parametrize("what", ["shop/coupons.py", "/", "21379", "CouponError()", "tests/test_coupons.py shop/x.py"])
+async def test_a_look_that_describes_nothing_does_not_walk(make_runtime, tmp_path: Path, what: str):
+    """A path that is not there, a number, a name nothing defines: no walk can follow it. The keyword search looks
+    for it as it is written, and System 2 is told when nothing is found."""
+    shop(tmp_path)
+    runtime, provider, s1, events = make_runtime(sure_of("apply_coupon", 0.0), looks(what))
+    runtime.say("where do we take the discount off?")
+    await asyncio.wait_for(runtime.wait_idle(), 20)
+    assert not [e for e in events if e["type"] == "search"] and not walk_asks(s1)
+    assert "Nothing found" in cue(provider.requests[1][0])
+    assert events[-1]["type"] == "finished" and not events[-1]["stopped"]
 
 
 async def test_where_no_walk_can_run_the_session_goes_on_by_keywords(make_runtime, tmp_path: Path):
@@ -283,8 +296,8 @@ async def test_system1s_own_search_is_by_keywords_when_its_walk_gets_no_answer(m
             return None  # System 1 is down for the walk's asks
         if name == "move":
             return {"done": 0.9} if "has just written to the user" in state else {"search": 0.9, "answer": 0.5}
-        # 0.8: likely, and not sure enough for the cheap search to stand in for the walk
-        return {"routine": 1.0, "yes": 0.8 if name == "noul" and "apply_coupon" in state else 0.0}
+        # 0.6: likely, and not sure enough for the cheap search to stand in for the walk
+        return {"routine": 1.0, "yes": 0.6 if name == "noul" and "apply_coupon" in state else 0.0}
 
     runtime, provider, _, events = make_runtime(rule, lambda m, c: say("In apply_coupon."))
     runtime.say("where is the coupon applied?")
@@ -307,7 +320,7 @@ async def test_a_walk_system1_does_not_answer_falls_back_to_keywords(make_runtim
         # not sure enough of what the words found for it to stand in for the walk
         return {"routine": 1.0, "yes": 0.6 if name == "noul" and "apply_coupon" in state else 0.0}
 
-    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), search_sure=0.9)
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies))
     runtime.say("where is the coupon applied?")
     await asyncio.wait_for(runtime.wait_idle(), 30)
     failed = [e for e in events if e["type"] == "search"]

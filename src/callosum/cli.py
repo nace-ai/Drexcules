@@ -66,7 +66,8 @@ def parser() -> argparse.ArgumentParser:
         "message (default 3000; 0: System 2 asks for what it needs with look)",
     )
     p.add_argument("--scout-min-p", type=float, default=0.5, help=argparse.SUPPRESS)  # below 0: the old cut-off
-    p.add_argument("--search-sure", type=float, default=0.9, help=argparse.SUPPRESS)  # above 1: always the walk
+    # above 1: always the walk
+    p.add_argument("--search-sure", type=float, default=Settings.search_sure, help=argparse.SUPPRESS)
     p.add_argument("--scout-full", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--scout-pad", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--no-follow", action="store_true", help=argparse.SUPPRESS)  # ablations of System 1's own steps
