@@ -142,6 +142,11 @@ class UserMessage(BaseModel):
 StopKind = Literal["stop", "length", "tool_calls", "error", "aborted"]
 
 
+# How a reply the provider refused is marked (`AssistantMessage.error` starts with it): a judgment of that one
+# reply, so the same request may be sent again.
+REFUSED = "the model refused to answer"
+
+
 class AssistantMessage(BaseModel):
     role: Literal["assistant"] = "assistant"
     text: str = ""

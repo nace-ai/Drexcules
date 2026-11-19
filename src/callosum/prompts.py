@@ -127,6 +127,10 @@ OPENED_NOTE = (
     "[callosum] Opened for you: the code the failure above points at, as the files are now.\n\n{code}\n\n"
     "Call look only for what this does not show."
 )
+FAILED_NOT_DONE = (
+    "[callosum] Your latest call failed (its result is above), so the work is not done: nothing has run "
+    "since. See what went wrong and take the step that puts it right."
+)
 SHORT = (
     "[callosum] Your answer says you have not seen or done what the request needs, so it did not end the work. Call "
     "look for what is missing (the names or words to search for, not only paths you know), or take the step it needs."
