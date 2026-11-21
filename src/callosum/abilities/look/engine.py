@@ -37,6 +37,7 @@ REQUESTS = 8  # lines of one look call
 # A document asked for by its pages or its tab: "report.pdf pages 3-5", "book.xlsx tab Q1"
 OF_DOCUMENT = re.compile(r"\s+(?:pages?\s+(?P<pages>\d[\d\s,-]*)|tab\s+(?P<tab>.+))$", re.I)
 FEW_FILES = 12  # a folder of at most this many files, all short, is shown whole where a request names nothing in it
+WHOLE_FILES = 40  # a project of at most this many files is read whole, where their text fits (`whole`)
 # Not the project's own code: a traceback's frames in the interpreter or an installed package
 SKIP = re.compile(r"(^|/)(\.git|\.venv|venv|node_modules|site-packages|dist-packages|__pycache__|\.tox)(/|$)|^<")
 TRACE = re.compile(r'File "([^"\n]+)", line (\d+)')
@@ -286,6 +287,35 @@ def orient(root: Path, budget: int = BUDGET, at: Path | None = None) -> Looked:
     if sum(len(part.text) for part in parts) <= budget:
         out.parts = parts
     return out
+
+
+def whole(root: Path, budget: int) -> Looked | None:
+    """A small project, every text file of it: what a plain loop's model reads before it does anything (`cat` of
+    each file, in its first two steps, in every recorded run on such a project). None where the project is not
+    small: more than WHOLE_FILES files, or more text than `budget` characters. A file that is no text, or alone
+    larger than the budget, is named with its size and not shown."""
+    paths: list[str] = []
+    for base, dirs, names in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not SKIP.search(d))
+        paths += [os.path.relpath(os.path.join(base, n), root) for n in sorted(names) if not n.startswith(".")]
+        if len(paths) > WHOLE_FILES:
+            return None
+    out, size = Looked(), 0
+    for path in paths:
+        try:
+            bytes_ = (root / path).stat().st_size
+        except OSError:
+            continue
+        lines = None if Path(path).suffix.lower() in DOCUMENTS or bytes_ > budget else _lines(root, path)
+        if lines is None or "\x00" in "".join(lines[:20]):
+            out.also.append(f"{path} ({bytes_:,} bytes)")
+            continue
+        body = "\n".join(lines)
+        size += len(body)
+        if size > budget:
+            return None
+        out.parts.append(Part(path, 1, max(len(lines), 1), "the whole file", body))
+    return out if out.parts else None
 
 
 async def _grep(root: Path, names: list[str], scope: list[str]) -> dict[str, dict[str, list[int]]]:

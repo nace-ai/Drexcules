@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from callosum.abilities.guard.shell import only_looks
-from callosum.abilities.look.engine import Seen, follow, look, orient, pointers
+from callosum.abilities.look.engine import WHOLE_FILES, Seen, follow, look, orient, pointers, whole
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall, ToolResultMessage
 from callosum.tools import CODE_SPECS
@@ -424,3 +424,37 @@ async def test_a_silent_system1_asks_a_question_for_its_answer(make_runtime):
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert "[callosum · answer]" in cue(provider.requests[0][0])
     assert next(e for e in events if e["type"] == "decision" and e["name"] == "move")["fallback"]
+
+
+async def test_a_small_project_is_read_whole_before_the_first_step(make_runtime, tmp_path):
+    """A project of a few files is not searched: System 2 starts with every text file of it in view, once a session,
+    as a plain loop's model does by its own `cat`s. A file that is no text is named; a project with more files or
+    more text than the budget is searched as before."""
+    shop(tmp_path)
+    (tmp_path / "weights.bin").write_bytes(b"\x00\x01" * 50)
+    here = whole(tmp_path, 60_000)
+    assert here is not None and [p.path for p in here.parts] == ["check.py", "shop/cart.py"]
+    assert here.also == ["weights.bin (100 bytes)"] and "def apply_coupon" in here.text()
+    assert whole(tmp_path, 100) is None  # more text than the budget
+    for i in range(WHOLE_FILES):
+        (tmp_path / f"more{i}.py").write_text("x = 1\n")
+    assert whole(tmp_path, 60_000) is None  # more files than a small project has
+    for i in range(WHOLE_FILES):
+        (tmp_path / f"more{i}.py").unlink()
+
+    rule = lambda name, state: {  # noqa: E731
+        "move": {"done": 0.9} if "has just written to the user" in state else {"answer": 0.9}
+    }.get(name, {"routine": 1.0, "yes": 0.0})
+    script = lambda m, c: say("It holds a cart.")  # noqa: E731
+    runtime, provider, _, events = make_runtime(rule, script, scout_budget=3000, whole_budget=60_000)
+    runtime.say("what is wrong with the coupon?")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    first = cue(provider.requests[0][0])
+    assert "Opened for you: every file of the project" in first and "weights.bin (100 bytes)" in first
+    assert "def apply_coupon" in first and "from shop.cart import Cart" in first  # both files, whole
+    assert next(e for e in events if e["type"] == "look")["what"] == "the whole project"
+    assert runtime.look.whole and not runtime.search.offered  # nothing is left to search for
+    assert not [e for e in events if e["type"] == "search"]
+    runtime.say("and the total?")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert "every file of the project" not in cue(provider.requests[1][0])  # once a session: the thread has it

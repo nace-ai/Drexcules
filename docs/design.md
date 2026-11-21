@@ -182,6 +182,13 @@ A System 2 round costs seconds and dollars; a System 1 ask costs ~0.4 s. So wher
 takes it and System 2 is not asked:
 
 - **It finds what System 2 asks to see** (`abilities/look/`, [above](#the-loop-is-system-1s)).
+- **It reads a small project whole.** A project of at most 40 files whose text is at most 60,000 characters
+  (`whole_budget`) is not searched: at a session's first request every text file of it goes to System 2 (`look/engine.py`,
+  `whole`), and System 1's `search` is not offered after that. A file that is no text, or alone larger than the
+  budget, is named with its size. This is what a plain loop's model does for itself: on Terminal-Bench 4.1 (21 Nov
+  2026) pi's Sonnet and DeepSeek began every task in such a project with `cat` of each file, then changed four
+  files where the defects were in four; System 2 here was shown the parts a search by the request's words found,
+  asked for two more files, and changed two.
 - **It opens what a failure points at.** When a command of the work fails (by its exit status, or by what it
   printed: `pytest | tail` exits as `tail` does), System 1 reads the output for places in the project (a traceback's
   frames, `path:line` of a failing test or a compiler; not the standard library's or an installed package's), and

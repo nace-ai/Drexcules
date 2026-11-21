@@ -112,7 +112,9 @@ async def make_runtime(tmp_path: Path):
             System1(s1, timeout_s=2, attempts=1),
             System2(provider=provider, ref="fake/s2", model="s2"),
             tmp_path,
-            Settings(**{"scout_budget": 0, **settings}),  # an empty folder: nothing to search before the first step
+            # an empty folder: nothing to search before the first step. And no fixture's few files are read whole:
+            # the tests of the searches run on them.
+            Settings(**{"scout_budget": 0, "whole_budget": 0, **settings}),
             emit=events.append,
         )
         runtime.start()

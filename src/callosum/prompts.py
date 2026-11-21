@@ -100,6 +100,10 @@ CHECKED_NOTE = "[callosum] After your change the harness ran `{command}` again (
 FOLDER_NOTE = (
     "[callosum] Opened for you: {what}, as it is now.\n\n{folder}\n\nCall look for what you need to see of it."
 )
+WHOLE_NOTE = (
+    "[callosum] Opened for you: every file of the project, as the files are now.\n\n{code}\n\n"
+    "That is all of it: there is nothing more to search for here. Call look to see a file again after it changes."
+)
 NAMED_NOTE = (
     "[callosum] Opened for you: what your request names, as the files are now.\n\n{code}\n\n"
     "Call look for what else you need to see."

@@ -54,6 +54,7 @@ class Look(Ability):
         self.ran: set[str] = set()  # its commands that only looked and ran, while it was free to
         self.in_a_row = 0  # steps in a row in which System 2 only asked to see more
         self.oriented = False  # System 1 has shown System 2 code or the folder in this session
+        self.whole = False  # all of it: the project is small, and System 2 started with every file of it in view
 
     def new_request(self) -> None:
         self.free = False
@@ -124,6 +125,23 @@ class Look(Ability):
         s = self.settings
         where = named or self.cwd
         found = None
+        if documents is None and named is None and not self.oriented and not too_broad(self.cwd) and s.scout_budget > 0:
+            # A small project is read whole, once a session, and nothing in it is searched for after that. On
+            # Terminal-Bench 4.1 (21 Nov 2026) pi's models began every task in such a project with `cat` of each
+            # file; System 2 here was shown the parts a search by the request's words found, changed two files
+            # where four held the defects, and spent up to five of eight steps asking for more.
+            all_of_it = await asyncio.to_thread(engine.whole, self.cwd, s.whole_budget)
+            if all_of_it is not None:
+                for part in all_of_it.parts:
+                    self.seen.add(part.path, part.start, part.end)
+                self.oriented = self.whole = True
+                self.counts["look"] = self.counts.get("look", 0) + 1
+                self.inbox.append(prompts.WHOLE_NOTE.format(code=all_of_it.text()))
+                names = ", ".join(p.path for p in all_of_it.parts)
+                self.timeline.add("result", all_of_it.text(), f"System 1 opened every file of the project: {names}")
+                self.report("s1", "the whole project", all_of_it)
+                await self.rt.documents.found(text, documents)
+                return
         # Where a walk can run, finding the code is System 1's move. A home folder is never read whole: ripgrep took
         # minutes there, and was left running after the scout's time ran out (18 Nov 2026).
         if s.scout_budget > 0 and not self.rt.search.walks(where) and not too_broad(where):

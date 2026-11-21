@@ -318,8 +318,8 @@ class Search(Ability):
 
     @property
     def offered(self) -> bool:
-        """`search` is a move System 1 may choose: once a request."""
-        return self.available and not self.searched
+        """`search` is a move System 1 may choose: once a request, and not in a project System 2 has all of in view."""
+        return self.available and not self.searched and not self.rt.look.whole
 
     def settled(self, batch: list[Job]) -> None:
         """A step's calls have ended: after one that may have changed files, the index is checked before its next

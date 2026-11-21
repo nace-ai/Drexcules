@@ -66,6 +66,7 @@ def parser() -> argparse.ArgumentParser:
         "message (default 3000; 0: System 2 asks for what it needs with look)",
     )
     p.add_argument("--scout-min-p", type=float, default=0.5, help=argparse.SUPPRESS)  # below 0: the old cut-off
+    p.add_argument("--whole-budget", type=int, default=60_000, help=argparse.SUPPRESS)  # 0: no project is read whole
     p.add_argument("--search-sure", type=float, default=0.9, help=argparse.SUPPRESS)  # above 1: always the walk
     p.add_argument(
         "--walk",
@@ -169,6 +170,7 @@ def build(args: argparse.Namespace, emit, journal: Path | None = None) -> Runtim
         end=args.end,
         done_sure=args.done_sure,
         scout_budget=args.scout_budget,
+        whole_budget=args.whole_budget,
         scout_min_p=None if args.scout_min_p < 0 else args.scout_min_p,
         scout_full=args.scout_full,
         scout_pad=args.scout_pad,

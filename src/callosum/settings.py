@@ -32,6 +32,9 @@ class Settings:
     # gives at least scout_min_p (None: 0.15, or 0.3 of the best part's, as before 15 Nov 2026), and the first scout_full of them in full
     # with the rest by place only (0: all in full).
     scout_budget: int = 3_000
+    # A project whose text is at most this many characters, in at most 40 files, is opened whole at a session's first
+    # request (abilities/look, `whole`); 0: never. About 15k tokens: what pi's models read first in such a project.
+    whole_budget: int = 60_000
     scout_min_p: float | None = MIN_P
     scout_full: int = 0
     scout_pad: int = 0  # lines shown before and after the best part, and between parts that lie this close
