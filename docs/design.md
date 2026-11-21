@@ -137,7 +137,7 @@ documents: pages and tabs).
   to at most 1568 px, sent with the look's result. Until 21 Nov 2026 it was "not a text file": on Terminal-Bench
   4.1's two tasks that start from a picture, pi's Sonnet read it in one step and wrote the answer in 8 requests,
   where Callosum's printed the pixels as characters or read note positions out of a PDF's drawing commands, in 10
-  and 28 requests at 4.7 and 2.5 times pi's cost). It keeps a ledger of what the
+  and 28 requests at 2.5 and 4.7 times pi's cost). It keeps a ledger of what the
   thread already shows.
 - A `bash` command that only searches or prints files (`grep`, `rg`, `cat`, `sed -n`, `head`, `find`, `ls`, `git
   grep`, in any pipe of them: `guard.only_looks`) is not run: its result says to call `look`. `pytest | tail` is
