@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from callosum.abilities.look.scout import CHUNK_LINES, RG, SOURCE, _kind, _run, chunks_of, scout
+from callosum.images import is_image, unescape
 from callosum.system1.client import System1
 from callosum.system1.protocol import NoulAnswer, NoulQuestion, Question
 from callosum.workspace.extract import DOCUMENTS
@@ -244,6 +245,8 @@ def _file(root: Path, path: str, budget: int) -> tuple[Part | None, str]:
     """A file asked for by its path alone: whole when short, else its outline; a document as its text."""
     if Path(path).suffix.lower() in DOCUMENTS:
         return None, _document(root, path)
+    if is_image(Path(path)):  # the tool result carries the image itself (`callosum.images`)
+        return None, f"{path}: an image, shown with this result"
     lines = _lines(root, path)
     if lines is None or "\x00" in "".join(lines[:20]):
         return None, f"{path}: not a text file that can be shown"
@@ -407,7 +410,7 @@ async def _named(root: Path, names: list[str], scope: list[str], budget: int, ou
 def _whole(root: Path, line: str) -> str | None:
     """The line as one path, when it is one: a path outside the project, or a name with spaces in it (which the
     reading of a line word by word would cut apart). Relative to the project, or absolute outside it."""
-    raw = line.strip().strip("'\"`")
+    raw = unescape(line)  # a path pasted from a shell: `Screenshot\ 2026.png`
     if (p := elsewhere(root, raw)) is not None:
         return p.as_posix()
     try:
