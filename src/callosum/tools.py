@@ -319,8 +319,10 @@ class Toolbox:
                 return _result(call, "error", "look is not available in this session", job.started)
             what = str(a.get("what", ""))
             _, text = await self.look(what)
+            shown = await asyncio.to_thread(images_in, self.cwd, what)
+            text = "\n\n".join([text, *shown.notes]) if shown.notes else text
             result = _result(call, "ok", bounded(text), job.started)  # finding nothing is an answer, not a failure
-            result.images = await asyncio.to_thread(images_in, self.cwd, what)
+            result.images = shown.images
             return result
         if call.name == "search" and self.search is not None:
             return _result(call, "ok", bounded(await self.search(str(a.get("question", "")))), job.started)
@@ -328,8 +330,8 @@ class Toolbox:
             path = self.path(unescape(str(a.get("path", ""))))
             if is_image(path) and path.is_file():
                 image = await asyncio.to_thread(image_part, path, str(a.get("path", "")))
-                if image is None:
-                    return _result(call, "error", f"{path}: could not be read as an image", job.started)
+                if isinstance(image, str):
+                    return _result(call, "error", image, job.started)
                 result = _result(call, "ok", f"{path}: an image, {image.width}x{image.height}, shown", job.started)
                 result.images = [image]
                 return result

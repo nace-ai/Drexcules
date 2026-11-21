@@ -7,8 +7,8 @@ import base64
 import time
 from pathlib import Path
 
-from callosum.images import image_part, images_in, unescape
-from callosum.llm.messages import ToolCall
+from callosum.images import MAX_SEND_BYTES, MAX_SIDE, image_part, images_in, unescape
+from callosum.llm.messages import ImagePart, ToolCall
 from callosum.tools import Toolbox
 
 # a 1x1 red PNG
@@ -18,17 +18,45 @@ PNG = base64.b64decode(
 
 
 def test_a_shell_escaped_path_is_the_files_name():
-    assert unescape(r"/tmp/Screenshot\ 2026-11-21\ at\ 3.35.36 PM.png") == "/tmp/Screenshot 2026-11-21 at 3.35.36 PM.png"
+    assert (
+        unescape(r"/tmp/Screenshot\ 2026-11-21\ at\ 3.35.36 PM.png") == "/tmp/Screenshot 2026-11-21 at 3.35.36 PM.png"
+    )
 
 
 def test_an_image_with_spaces_in_its_name_is_stored_for_the_providers(tmp_path: Path):
     shot = tmp_path / "Screenshot 2026-11-21 at 3.35.36 PM.png"
     shot.write_bytes(PNG)
     part = image_part(shot, shot.name)
-    assert part is not None and part.mime == "image/png" and Path(part.path).read_bytes()
+    assert isinstance(part, ImagePart) and part.mime == "image/png" and Path(part.path).read_bytes()
     escaped = str(shot).replace(" ", "\\ ")
-    assert [p.sha256 for p in images_in(tmp_path, f"src/app.py\n{escaped}")] == [part.sha256]
-    assert image_part(tmp_path / "missing.png", "x") is None
+    assert [p.sha256 for p in images_in(tmp_path, f"src/app.py\n{escaped}").images] == [part.sha256]
+    assert isinstance(image_part(tmp_path / "missing.png", "x"), str)
+
+
+def test_a_large_screenshot_is_scaled_and_reencoded_under_the_providers_limit(tmp_path: Path):
+    import os
+
+    from PIL import Image
+
+    big = tmp_path / "retina.png"
+    Image.frombytes("RGB", (3000, 2000), os.urandom(3000 * 2000 * 3)).save(big)  # noise: ~18 MB as PNG
+    assert big.stat().st_size > MAX_SEND_BYTES
+    part = image_part(big, big.name)
+    assert isinstance(part, ImagePart)
+    assert Path(part.path).stat().st_size <= MAX_SEND_BYTES and max(part.width, part.height) <= MAX_SIDE
+
+
+def test_without_pillow_an_image_over_the_limit_is_not_sent(tmp_path: Path, monkeypatch):
+    import sys
+
+    big = tmp_path / "big.png"
+    big.write_bytes(PNG + b"\0" * (MAX_SEND_BYTES + 1))
+    monkeypatch.setitem(sys.modules, "PIL", None)  # `from PIL import Image` raises ImportError
+    shown = images_in(tmp_path, "big.png")
+    assert shown.images == [] and "Pillow is not installed" in shown.notes[0]
+    small = tmp_path / "small.png"
+    small.write_bytes(PNG)
+    assert isinstance(image_part(small, "small.png"), ImagePart)
 
 
 def test_look_and_read_attach_the_image(tmp_path: Path):
