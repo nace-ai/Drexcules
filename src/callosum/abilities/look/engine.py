@@ -21,7 +21,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from callosum.abilities.look.images import IMAGES, load_image
 from callosum.abilities.look.scout import CHUNK_LINES, RG, SOURCE, _kind, _run, chunks_of, scout
+from callosum.llm.messages import ImagePart
 from callosum.system1.client import System1
 from callosum.system1.protocol import NoulAnswer, NoulQuestion, Question
 from callosum.workspace.extract import DOCUMENTS
@@ -106,6 +108,8 @@ class Looked:
     seconds: float = 0.0
     s1_failed: bool = False
     unsure: bool = False  # a search in words System 1 was not sure of: the agent may search for itself
+    images: list[ImagePart] = field(default_factory=list)  # image files asked for by path: sent as images
+    sees: bool = False  # the one who looks takes images (System 2, unless switched off)
 
     def text(self) -> str:
         out = [p.render() for p in self.parts] + self.notes
@@ -390,6 +394,15 @@ def _show(root: Path, path: str, budget: int, out: Looked) -> None:
     if (root / path).is_dir():
         out.notes.append(_listing(root, path))
         return
+    if Path(path).suffix.lower() in IMAGES and out.sees:
+        try:
+            image = load_image(root / path, path)
+        except (OSError, ValueError) as e:
+            out.notes.append(f"{path}: could not be opened as an image ({e})")
+            return
+        out.images.append(image)
+        out.notes.append(f"{path}: an image, {image.width}x{image.height} as shown below")
+        return
     part, note = _file(root, path, budget)
     if part:
         out.parts.append(part)
@@ -477,12 +490,19 @@ def _codelike(word: str) -> bool:
 
 
 async def look(
-    root: Path, what: str, s1: System1 | None, seen: Seen, budget: int = BUDGET, find: Find | None = None
+    root: Path,
+    what: str,
+    s1: System1 | None,
+    seen: Seen,
+    budget: int = BUDGET,
+    find: Find | None = None,
+    sees: bool = False,
 ) -> Looked:
     """What System 2 asked to see, found and opened. `find`: the walk of the project's tree, for a line of words
-    (question, scope, budget); it answers None when no walk can run, and the search by keywords runs instead."""
+    (question, scope, budget); it answers None when no walk can run, and the search by keywords runs instead.
+    `sees`: an image file asked for by its path is sent as an image."""
     started = time.monotonic()
-    out = Looked()
+    out = Looked(sees=sees)
     for line in [x.strip() for x in what.splitlines() if x.strip()][:REQUESTS]:
         await _one(root, line, s1, budget, out, find)
     kept: list[Part] = []

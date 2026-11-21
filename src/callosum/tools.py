@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Literal
 
 from callosum.llm.base import ToolSpec
-from callosum.llm.messages import ToolCall, ToolResult
+from callosum.llm.messages import ImagePart, ToolCall, ToolResult
 from callosum.workspace.tools import SQL_ROWS, SqlSession, is_document, read_document, table_folder
 
 HEAD_CHARS = 8_000
@@ -103,8 +103,8 @@ LOOK = ToolSpec(
     name="look",
     description="Say what you need to see, and it is found and opened for you, as the files are now. `what` takes, "
     "one per line: a path, in the project or anywhere on this machine (a short file is shown whole, a long one as "
-    "an outline, a folder as a listing, a PDF, Word file or workbook as its text: add `pages 3-5` or `tab Name` for "
-    "more of it), a place (src/app.py:120 or src/app.py:100-180), names (apply_coupon, or Cart.total in "
+    "an outline, a folder as a listing, an image as the picture, a PDF, Word file or workbook as its text: add "
+    "`pages 3-5` or `tab Name` for more of it), a place (src/app.py:120 or src/app.py:100-180), names (apply_coupon, or Cart.total in "
     "shop/cart.py), or a few words on what you are looking for (where the retry delay is computed; revenue in "
     "/data/reports), in the project or in a repository the words name. This is how you search and read files: ask "
     "for everything you need in one call. Where a result says the search was not sure, your own commands that "
@@ -280,7 +280,7 @@ class Toolbox:
         self._count = 0
         self.folder = cwd  # the folder the task is about: where `sql` finds its tables
         # System 1's look, set by the runtime: what System 2 asked to see -> (found anything, what it is shown)
-        self.look: Callable[[str], Awaitable[tuple[bool, str]]] | None = None
+        self.look: Callable[[str], Awaitable[tuple[bool, str, list[ImagePart]]]] | None = None
         self.search: Callable[[str], Awaitable[str]] | None = None  # System 1's own call; System 2 has no such tool
         self._sql: dict[Path, SqlSession] = {}
 
@@ -316,8 +316,9 @@ class Toolbox:
         if call.name == "look":
             if self.look is None:
                 return _result(call, "error", "look is not available in this session", job.started)
-            _, text = await self.look(str(a.get("what", "")))
-            return _result(call, "ok", bounded(text), job.started)  # finding nothing is an answer, not a failure
+            _, text, images = await self.look(str(a.get("what", "")))
+            # finding nothing is an answer, not a failure
+            return _result(call, "ok", bounded(text), job.started).model_copy(update={"images": images})
         if call.name == "search" and self.search is not None:
             return _result(call, "ok", bounded(await self.search(str(a.get("question", "")))), job.started)
         if call.name == "read":

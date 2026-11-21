@@ -133,7 +133,11 @@ documents: pages and tabs).
   shown by its definition, with its other places listed; words are searched by keywords and BM25 with System
   1's judgment of the candidates ([below](#what-system-1-does-itself)), and where it is not sure of them System
   2's own search commands run (or, with code search on, System 1 walks the project's tree); a long file comes
-  back as its outline; a folder as its listing. It keeps a ledger of what the
+  back as its outline; a folder as its listing; an image file as the picture (`abilities/look/images.py`: resized
+  to at most 1568 px, sent with the look's result. Until 21 Nov 2026 it was "not a text file": on Terminal-Bench
+  4.1's two tasks that start from a picture, pi's Sonnet read it in one step and wrote the answer in 8 requests,
+  where Callosum's printed the pixels as characters or read note positions out of a PDF's drawing commands, in 10
+  and 28 requests at 4.7 and 2.5 times pi's cost). It keeps a ledger of what the
   thread already shows.
 - A `bash` command that only searches or prints files (`grep`, `rg`, `cat`, `sed -n`, `head`, `find`, `ls`, `git
   grep`, in any pipe of them: `guard.only_looks`) is not run: its result says to call `look`. `pytest | tail` is
@@ -665,6 +669,7 @@ src/callosum/
       scout.py        the search by keywords, the first tier and where no walk can run: BM25 over the best
                       files' definitions, System 1 judging the first 24
       engine.py       what a `look` request opens: a place, a name's definition, words, a file's outline, a folder
+      images.py       an image file asked for by its path, resized and stored for the provider to send
     search/         code search: the project's index, System 1's `search` move, what a walk's result shows System 2
       locate/         the index and the walk of its tree: intern's `decision_code` engine, copied unchanged
       client.py       System 1 as the walk asks it: every question answered, or the walk gives up

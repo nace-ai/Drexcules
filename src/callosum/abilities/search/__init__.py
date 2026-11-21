@@ -51,6 +51,7 @@ from typing import TYPE_CHECKING
 from callosum import names, prompts
 from callosum.abilities import Ability
 from callosum.abilities.look import engine
+from callosum.abilities.look.images import IMAGES
 from callosum.abilities.look.scout import scout
 from callosum.abilities.search.client import DecisionClient
 from callosum.abilities.search.locate.index import DOCUMENT_SUFFIXES, TooManyFiles, default_processors, sample
@@ -66,7 +67,6 @@ if TYPE_CHECKING:
     from callosum.abilities.search.locate.index import Index
     from callosum.runtime import Runtime
 
-IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff"})
 #: The tools after which files may differ from the index.
 CHANGING = frozenset({"write", "edit", "bash", "py"})
 #: After a walk System 1 did not answer, no walk is tried for this long: its asks are refused together (the console

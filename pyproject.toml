@@ -9,6 +9,7 @@ requires-python = ">=3.12"
 authors = [{ name = "Nace AI" }]
 dependencies = [
     "httpx>=0.27",
+    "pillow>=10",  # an image System 2 looks at is resized before it is sent (abilities/look/images.py)
     "pydantic>=2.8",
     "textual>=8,<9",
     # Code search, the project as a tree System 1 walks (src/callosum/abilities/search/): the index is built with

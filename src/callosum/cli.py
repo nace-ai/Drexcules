@@ -82,6 +82,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--py", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--no-gate", action="store_true", help=argparse.SUPPRESS)  # ablations of the rules in code
     p.add_argument("--no-fail-rule", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--no-images", action="store_true", help=argparse.SUPPRESS)  # for a System 2 that takes none
     p.add_argument("--no-repeat-block", action="store_true", help=argparse.SUPPRESS)
     p.add_argument(
         "--say",
@@ -180,6 +181,7 @@ def build(args: argparse.Namespace, emit, journal: Path | None = None) -> Runtim
         py=args.py,
         finish_gate=not args.no_gate,
         fail_rule=not args.no_fail_rule,
+        images=not args.no_images,
         repeat_block=not args.no_repeat_block,
         user_present=not (getattr(args, "headless", None) and not args.say),  # `-p` alone: nobody is there
     )

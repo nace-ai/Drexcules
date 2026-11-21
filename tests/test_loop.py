@@ -424,3 +424,32 @@ async def test_a_silent_system1_asks_a_question_for_its_answer(make_runtime):
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert "[callosum · answer]" in cue(provider.requests[0][0])
     assert next(e for e in events if e["type"] == "decision" and e["name"] == "move")["fallback"]
+
+
+@pytest.mark.parametrize("images", [True, False])
+async def test_an_image_system2_looks_at_reaches_it_as_an_image(make_runtime, tmp_path, images):
+    """A drawing or a scanned page is read by looking at it: the look's result carries the picture, resized, for the
+    provider to send. With images off (a System 2 that takes none) the look says it is no text, as before."""
+    from PIL import Image
+
+    from callosum.abilities.look.images import MAX_EDGE
+
+    Image.new("RGB", (4000, 1000), "white").save(tmp_path / "plan.png")
+    (tmp_path / "broken.png").write_bytes(b"not a picture")
+    steps = iter([call("look", what="plan.png\nbroken.png"), say("It is blank.")])
+    rule = lambda name, state: {  # noqa: E731
+        "move": {"done": 0.9} if "It is blank" in state else {"answer": 0.9}
+    }.get(name, {"routine": 1.0})
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(steps), images=images)
+    runtime.say("what does the plan show?")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    result = next(m.result for m in provider.requests[1][0] if isinstance(m, ToolResultMessage))
+    if not images:
+        assert not result.images and "plan.png: not a text file that can be shown" in result.content
+        return
+    (image,) = result.images
+    assert (image.width, image.height, image.mime, image.source) == (MAX_EDGE, MAX_EDGE // 4, "image/png", "plan.png")
+    assert Image.open(image.path).size == (MAX_EDGE, MAX_EDGE // 4)
+    assert "plan.png: an image" in result.content and "broken.png: could not be opened as an image" in result.content
+    assert "search and read for yourself" not in result.content  # the picture is what was asked for: found
+    assert next(e for e in events if e["type"] == "look" and e["by"] == "s2")["images"] == 1

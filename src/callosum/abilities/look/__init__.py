@@ -25,7 +25,7 @@ from callosum.abilities import Ability
 from callosum.abilities.guard.shell import only_looks
 from callosum.abilities.look import engine, scout
 from callosum.decisions import Decision
-from callosum.llm.messages import AssistantMessage, ToolResultMessage
+from callosum.llm.messages import AssistantMessage, ImagePart, ToolResultMessage
 from callosum.state import BRIEF
 from callosum.tools import summary
 from callosum.workspace.job import too_broad
@@ -221,16 +221,17 @@ class Look(Ability):
                 return False
         return False
 
-    async def asked(self, what: str) -> tuple[bool, str]:
+    async def asked(self, what: str) -> tuple[bool, str, list[ImagePart]]:
         """What System 2 asked to see, found and opened by System 1 (the `look` tool's whole body)."""
         find = self.rt.search.looked  # a line of words: searched as System 1's own search is
-        found = await engine.look(self.cwd, what, self.s1, self.seen, self.settings.look_budget, find)
+        s = self.settings
+        found = await engine.look(self.cwd, what, self.s1, self.seen, s.look_budget, find, s.images)
         self.report("s2", what, found)
         text = found.text() or f'Nothing found for "{what[:200]}".'
-        if found.unsure or not found.parts:
+        if found.unsure or not (found.parts or found.images):
             self.free_up("the agent's look was not sure of what it found")
             text += "\n\n" + prompts.SEARCH_YOURSELF
-        return bool(found.parts), text
+        return bool(found.parts or found.images), text, found.images
 
     def report(self, by: str, what: str, found: engine.Looked) -> None:
         self.emit(
@@ -243,6 +244,7 @@ class Look(Ability):
                 "seconds": round(found.seconds, 2),
                 "chars": sum(len(p.text) for p in found.parts),
                 "s1_failed": found.s1_failed,
+                **({"images": len(found.images)} if found.images else {}),
             }
         )
 

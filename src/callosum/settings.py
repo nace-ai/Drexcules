@@ -66,6 +66,7 @@ class Settings:
     search_sure: float = 0.9
     search_timeout_s: float = 60.0  # a walk is about a hundred asks: 5-10 s, more when the endpoint spaces them
     look_budget: int = 6_000  # characters of code one look shows: System 2's call, or what a failure points at
+    images: bool = True  # an image file System 2 looks at is sent to it as an image; off for a model that takes none
     # After a change System 1 may run again a check that ran before it, but not one that took longer than this:
     # System 2 may know a narrower one.
     recheck_max_s: float = 120.0
