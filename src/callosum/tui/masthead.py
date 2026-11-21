@@ -1,9 +1,8 @@
-"""The masthead: the mark, the wordmark in block letters, and a table of the two systems.
+"""The masthead: the mark, the name, and a table of the two systems.
 
-The mark is two hemispheres in the mint, folded as a brain is, with an eye each, joined by a bridge: the corpus
-callosum, the session's two systems talking. It glances and blinks on a loop; while the work runs, a signal crosses
-the bridge. Both are
-drawn as intern's are (`tui/widgets.py` on intern's brand refresh): whole pixels, two to a cell, one over the other.
+The mark is two plain mint lobes with an eye each, joined by a bridge: the corpus callosum, the session's two
+systems talking. It glances and blinks on a loop; while the work runs, a signal crosses the bridge. It is drawn as
+intern's marks are (`tui/widgets.py` on intern's brand refresh): whole pixels, two to a cell, one over the other.
 """
 
 from __future__ import annotations
@@ -19,18 +18,18 @@ from callosum.tui.theme import DARK, LIGHT, MUTED, S_BOX, S_BOX_MUTED, S_BRAND_B
 Part = tuple[str, str]
 
 HALF = (
-    "...BBBBB....",
-    "..BHHBBBBB..",
-    ".BHBBSSSBBB.",
-    ".BHBSBBBSBB.",
-    "BBBBBBBooBB.",
-    "BBSBBBooooB.",
-    "BBBSBBooooB.",
-    "BBBBSBBooBB=",
-    "BBBBBBBBBBB=",
-    ".SBBBBBBBBS.",
-    "..SSBBBBSS..",
-    "....SSSS....",
+    "....BBBBB...",
+    "..BBBBBBBBB.",
+    ".BHHBBBBBBBB",
+    ".BHBBBBBBBBB",
+    "BBBBBBBooBBB",
+    "BBBBBBooooBB",
+    "BBBBBBooooBB",
+    "BBBBBBBooBB=",
+    ".BBBBBBBBBB=",
+    ".BBBBBBBBBBB",
+    "..SSBBBBBSS.",
+    "....SSSSS...",
 )
 """The left hemisphere, a pixel a character: `B` its body, `H` where the light catches it, `S` its folds and shade,
 `o` the white of its eye, `=` its half of the bridge; the right one is its mirror."""
@@ -50,18 +49,6 @@ COLOURS = {
 LOOP_S = 8.0
 """The mark's loop: it glances left, then right, and blinks twice."""
 
-LETTERS = {
-    "C": (" █████", "██    ", "██    ", "██    ", " █████"),
-    "A": (" ████ ", "██  ██", "██████", "██  ██", "██  ██"),
-    "L": ("██    ", "██    ", "██    ", "██    ", "██████"),
-    "O": (" ████ ", "██  ██", "██  ██", "██  ██", " ████ "),
-    "S": (" █████", "██    ", " ████ ", "    ██", "█████ "),
-    "U": ("██  ██", "██  ██", "██  ██", "██  ██", " ████ "),
-    "M": ("██   ██", "███ ███", "██ █ ██", "██   ██", "██   ██"),
-}
-ART = tuple(" ".join(LETTERS[c][row] for c in "CALLOSUM") for row in range(5))
-LETTERS_WIDTH = MARK_COLUMNS + 2 + len(ART[0]) + 1 + 4
-"""The mark, the block letters and the air after each: what the table needs beside it to stand with the letters."""
 LABEL_WIDTH = 10
 PIPS = ("▰", "▱")
 
@@ -129,23 +116,6 @@ def mark(pose: str = "rest", signal: int = -1, dark: bool = False) -> tuple[Cont
     return tuple(pixels(grid, (DARK if dark else LIGHT)["card"]))
 
 
-@functools.cache
-def wordmark(dark: bool = False) -> tuple[Content, ...]:
-    """The block letters in ink with a shadow in the accent to their right, whole cells."""
-    c = DARK if dark else LIGHT
-    width, height = len(ART[0]) + 1, 2 * len(ART) + 2
-    grid = [[""] * width for _ in range(height)]
-    for row, line in enumerate(ART):
-        for column, cell in enumerate(line):
-            if cell == "█":
-                grid[2 * row][column] = grid[2 * row + 1][column] = c["ink"]
-    for y in range(height):
-        for x in range(width - 1, 0, -1):
-            if not grid[y][x] and grid[y][x - 1] not in ("", c["brand"]):
-                grid[y][x] = c["brand"]
-    return tuple(pixels(grid, c["card"]))
-
-
 def pips(level: str | None, levels: tuple[str, ...]) -> str:
     if level not in levels:
         return ""
@@ -161,17 +131,12 @@ class Masthead(Static):
         dark = self.app.current_theme.dark
         signal = int(seconds * 6) % (len(BRIDGE) + 1) if working else -1  # a beat dark after each crossing
         drawn_mark = mark(pose_at(seconds), signal, dark)
-        letters = wordmark(dark)
-        widths = [Content.assemble(*row).cell_length for row in rows]
-        wide = max(widths, default=0) + LETTERS_WIDTH <= (self.size.width or 200)
         table: list[Content] = [Content.assemble(*row) for row in rows]
-        if not wide and table:
-            table[0] = Content.assemble(("CALLOSUM", S_BRAND_BOLD))  # in type, on the table's blank first row
+        if table:
+            table[0] = Content.assemble(("Callosum", S_BRAND_BOLD))  # the name in type, on the table's blank first row
         lines = []
         for i, art in enumerate(drawn_mark):
-            line = [art, Content("  ")]
-            if wide:
-                line += [letters[i] if i < len(letters) else Content(" " * len(letters[0])), Content("    ")]
+            line = [art, Content("   ")]
             if i < len(table):
                 line.append(table[i])
             lines.append(Content("").join(line))
