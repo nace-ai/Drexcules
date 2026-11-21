@@ -113,14 +113,13 @@ class Look(Ability):
             return None
 
     async def first(self, text: str, named: Path | None = None) -> None:
-        """What System 2 starts a new request with, before System 1's first move: the folder, once a session, and in
-        a folder of documents the pages found in the index (the documents ability). The project's code is not
+        """What System 2 starts a new request with, before System 1's first move: the folder, once a session. The
+        folder's documents are not searched here either: that is System 1's `documents` move. The project's code is not
         searched here: finding it is System 1's move (`abilities/search`), a walk of the project's tree, which
         replaced the search by the request's words (18 Nov 2026). Where no walk can run that search still reads
         first (scout.py), and so it does in a folder the request names outside the project (`named`), which is
         not indexed and which System 2 cannot list or search itself."""
         self.emit({"type": "scout_start"})
-        documents = self.rt.documents.search(text, named)  # beside the first read
         s = self.settings
         where = named or self.cwd
         found = None
@@ -134,7 +133,6 @@ class Look(Ability):
             if found is not None and named is not None:
                 for c in [*found.chunks, *found.also]:
                     c.path = f"{named}/{c.path}"
-        await self.rt.documents.found(text, documents)
         if s.scout_budget <= 0:
             return
         if found is None:
@@ -154,7 +152,7 @@ class Look(Ability):
                 + "; ".join(f"{c.path}:{c.start}-{c.end} {c.name}" for c in found.chunks),
             )
             self.oriented = True
-        elif documents is None and (not self.oriented or where != self.cwd):
+        elif not self.oriented or where != self.cwd:
             # The request names nothing the search finds ("run the tests and fix what is wrong"): the folder, and
             # its files where they are few and short. A plain loop's first step is `ls`, in every recorded run.
             there = where if where != self.cwd else None

@@ -393,7 +393,7 @@ class Runtime:
             new = self.phase == "idle"  # a new request, not the answer to the agent's question
             before = asyncio.ensure_future(asyncio.to_thread(self.finish.changes)) if new else None
             folder = folder_for(text, self.cwd) if new or self.specs is None else None
-            documents = folder is not None and await self.documents.wanted(text, folder)
+            documents = await self.documents.holds(folder) > 0  # what the folder holds, not what the request asks
             if self.specs is None:
                 self.specs = self._tools(documents)
             if self._opening is not None:
@@ -402,6 +402,7 @@ class Runtime:
             if new:
                 for ability in self.abilities:
                     ability.new_request()
+                await self.documents.aim(folder)  # where System 1's `documents` move searches, if it chooses it
                 self.wrote, self.trigger, self.request = False, None, text
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
                 self.reopened, self.short, self.pushed = False, 0, False
@@ -409,8 +410,6 @@ class Runtime:
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
             self.idle.clear()
-            if new and documents and folder is not None and self.settings.workspace:
-                await self.documents.start_index(text, folder)
             if new and self.settings.scout:
                 # a folder named outside the working directory, or inside one too broad to read whole (a home folder)
                 elsewhere = folder is not None and folder != self.cwd.resolve()
@@ -471,6 +470,10 @@ class Runtime:
         mine = [*WORK, *(["check"] if check is not None else [])]  # the steps that carry the work on
         if self.search.offered and not self.text_only:
             mine.append("search")  # System 1's own: a walk of the project's tree for the request, once
+        if self.documents.offered and (not self.text_only or self.documents.fresh):
+            # System 1's own: a search of the folder's documents, once a request, and again as more is read (an answer
+            # of System 2's from the few read so far does not end that: the new pages may hold what it lacked)
+            mine.append("documents")
         allowed = [*mine, "speak", "ask", "done"] if self.settings.user_present else [*mine, "done"]
         # the index is worth a wait while its next search is seconds away: before a big folder's first pages are in
         soon = (job := self.documents.indexing()) is not None and not job.glimpsed
@@ -526,6 +529,8 @@ class Runtime:
         if any(n.startswith(AGAIN) for n in self.inbox):
             now += "\nSystem 1's new search of the documents found passages the agent has not seen: they go in next."
         now += self.check.says(check)
+        if "documents" in allowed:
+            now += self.documents.now()
         # git status can take 0.3 s on a large tree: once per move
         changed = await self.finish.changed() if "done" in allowed or "speak" in allowed else {}
         if "done" in allowed or "speak" in allowed:
@@ -549,10 +554,14 @@ class Runtime:
         decision = await self.decide("move", allowed, fallback, now, moment=moment, extra=extra, threshold=0.0)
         kind, probs = decision.action, decision.probabilities
         p = probs.get(kind, 1.0)
-        if kind in WORK and "search" in allowed and probs.get("search", 0.0) >= self.settings.search_bar:
-            # its own search first, where System 1 gives it this much: then the step it chose, with the code in view
-            self.emit(Decision("search", moment, "search", probabilities={"search": probs["search"], kind: p}).event())
-            kind = "search"
+        own = [m for m in ("search", "documents") if m in allowed and probs.get(m, 0.0) >= self.settings.search_bar]
+        if kind in WORK and own:
+            # its own search first, where System 1 gives it this much: then the step it chose, with what it found
+            mine_first = max(own, key=lambda m: probs[m])
+            self.emit(
+                Decision(mine_first, moment, mine_first, probabilities={mine_first: probs[mine_first], kind: p}).event()
+            )
+            kind = mine_first
 
         def carry_on() -> str:
             """The step that carries the work on when System 1's first choice does not stand: its likeliest."""
@@ -642,6 +651,9 @@ class Runtime:
             return
         if kind == "search":
             await self.search.run()
+            return
+        if kind == "documents":
+            await self.documents.run()
             return
         if kind == "done" and self.text_only and not self.bare:
             self.finish_work()  # its latest step already answered the user

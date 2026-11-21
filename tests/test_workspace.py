@@ -7,6 +7,7 @@ import asyncio
 import io
 import shlex
 import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
@@ -20,9 +21,13 @@ from callosum.tools import Toolbox
 from callosum.workspace import index as indexing
 from callosum.workspace import job as jobs
 from callosum.workspace.extract import extract, ocr_available
-from callosum.workspace.index import HOME, Index, build, needs_index
+from callosum.workspace.index import HOME, Index, build, needs_index, sample
 from callosum.workspace.job import folder_for
 from conftest import bash, say
+
+# System 1 searches the documents first (the move is offered once a request), then, the move gone, the likeliest
+# step left: before System 2's first step "done" is not offered either, and the first option stands.
+SEARCH_DOCS = {"documents": 0.9, "done": 0.05}
 
 
 def pdf(path: Path, pages: list[str]) -> None:
@@ -165,7 +170,7 @@ async def test_system1_searches_the_documents_before_system2_starts(make_runtime
     def rule(name, state):
         if name == "noul":  # the scout's question about one passage
             return {"yes": 0.95 if "lot C" in state else 0.05}
-        return {"move": {"done": 0.9}}.get(name, {"routine": 1.0})
+        return {"move": SEARCH_DOCS}.get(name, {"routine": 1.0})
 
     runtime, provider, _, events = make_runtime(rule, lambda m, c: say("In lot C, after 6 pm."), index_wait_s=10)
     runtime.say("Where can staff park in the evening?")
@@ -183,7 +188,7 @@ async def test_system1_watches_the_index_and_stops_one_that_hangs(make_runtime, 
     def rule(name, state):
         if name == "watch":
             return {"kill": 0.9} if "indexing the documents" in state else {"wait": 0.9}
-        return {"move": {"done": 0.9}}.get(name, {"routine": 1.0})
+        return {"move": SEARCH_DOCS}.get(name, {"routine": 1.0})
 
     runtime, provider, _, events = make_runtime(rule, lambda m, c: say("Nothing indexed yet."), index_wait_s=0.1)
     runtime.say("Where can staff park?")
@@ -235,6 +240,8 @@ async def test_system1_waits_for_a_big_folders_first_pages_and_shows_system2_wha
             return {"yes": 0.95 if "battery" in state else 0.05}
         if name != "move":
             return {"wait": 0.9} if name == "watch" else {"routine": 1.0}
+        if "has not searched them" in state or "since then the first page" in state:
+            return {"documents": 1.0}  # the move, offered again once the first pages are read
         if "Steps since the user's latest message: 0" in state:
             return {"run": 1.0}
         if "searched the documents again" in state:
@@ -282,7 +289,7 @@ async def test_the_receipt_off_git_names_what_a_command_changed_and_moved(make_r
 async def test_system2_learns_where_the_documents_text_is_even_when_system1_finds_nothing(make_runtime, tmp_path):
     office(tmp_path)
     runtime, provider, _, _ = make_runtime(
-        lambda name, state: {"move": {"done": 0.9}}.get(name, {"routine": 1.0}),
+        lambda name, state: {"move": SEARCH_DOCS}.get(name, {"routine": 1.0}),
         lambda m, c: say("No."),
         index_wait_s=10,
     )
@@ -295,7 +302,7 @@ async def test_system2_learns_where_the_documents_text_is_even_when_system1_find
 async def test_system2_is_told_a_python_that_can_edit_a_workbook(make_runtime, tmp_path):
     office(tmp_path)
     runtime, provider, _, _ = make_runtime(
-        lambda name, state: {"move": {"done": 0.9}}.get(name, {"routine": 1.0}),
+        lambda name, state: {"move": SEARCH_DOCS}.get(name, {"routine": 1.0}),
         lambda m, c: say("Done."),
         index_wait_s=10,
     )
@@ -307,26 +314,41 @@ async def test_system2_is_told_a_python_that_can_edit_a_workbook(make_runtime, t
     assert await check.wait() == 0
 
 
-async def test_a_folder_of_code_with_a_few_documents_is_indexed_only_when_the_request_is_about_them(
-    make_runtime, tmp_path
-):
-    """System 1 reads the request: a bug report leaves the documents alone (no index, no `sql` tool); a question about
-    them gets both. A folder that is mostly documents needs no ask (the tests above)."""
+async def test_the_documents_are_searched_only_when_system1_chooses_the_move(make_runtime, tmp_path):
+    """Searching the documents is a move among the others, not a rule: offered where the folder holds documents, with
+    NOW saying so, and taken where System 1 judges the request needs them. A bug report leaves them alone (no index,
+    no search); a question about them gets both, in the same folder and session."""
     office(tmp_path)
     for i in range(12):
         (tmp_path / f"module_{i}.py").write_text("x = 1\n")
 
     def rule(name, state):
-        if name == "documents":
-            return {"yes": 0.9 if "handbook say" in state else 0.05}
-        return {"move": {"done": 0.9}}.get(name, {"routine": 1.0, "yes": 0.0})
+        if name != "move":
+            return {"routine": 1.0, "yes": 0.0}
+        if "handbook say" in state and "has not searched them" in state:
+            return {"documents": 0.9, "answer": 0.1}
+        return {"answer": 0.6, "documents": 0.05, "done": 0.9}
 
-    runtime, _, _, events = make_runtime(rule, lambda m, c: say("Fixed."), index_wait_s=10)
+    runtime, _, s1, events = make_runtime(rule, lambda m, c: say("Fixed."), index_wait_s=10)
     runtime.say("module_3.py raises on import, fix it")
     await asyncio.wait_for(runtime.wait_idle(), 15)
-    assert not [e for e in events if e["type"] == "index_start"]
-    assert "sql" not in [spec.name for spec in runtime.specs]
-    assert [e["action"] for e in events if e["type"] == "decision" and e["name"] == "documents"] == ["leave"]
+    options = [o for kind, o in s1.options if kind == "move"]
+    states = [s for kind, s in s1.asked if kind == "move"]
+    assert "documents" in options[0] and "holds documents or data files" in states[0]
+    assert not [e for e in events if e["type"] in ("index_start", "doc_scout")]
+    assert {"read", "sql"} <= {spec.name for spec in runtime.specs}  # in the tools from the start: the cache holds
     runtime.say("What does the handbook say about parking?")
     await asyncio.wait_for(runtime.wait_idle(), 15)
-    assert [e for e in events if e["type"] == "index_start"]
+    assert [e for e in events if e["type"] == "index_start"] and [e for e in events if e["type"] == "doc_scout"]
+
+
+def test_git_ignored_and_noindex_folders_are_not_the_folders_documents(tmp_path):
+    """A repository's eval fixtures (git-ignored, or in a `*.noindex` folder) are no documents of its own: they made
+    every request of a session in it search arXiv papers. A folder the user names is searched though git ignores it."""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ".gitignore").write_text("dev/\n")
+    (tmp_path / "app.py").write_text("x = 1\n")
+    pdf(tmp_path / "dev" / "evals" / "paper.pdf", ["An eval paper."])
+    pdf(tmp_path / "papers.noindex" / "copy.pdf", ["A copy."])
+    assert sample(tmp_path) == ["app.py"] and not needs_index(tmp_path)
+    assert needs_index(tmp_path / "dev" / "evals")
