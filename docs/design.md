@@ -186,9 +186,10 @@ takes it and System 2 is not asked:
   (`whole_budget`) is not searched: at a session's first request every text file of it goes to System 2 (`look/engine.py`,
   `whole`), and System 1's `search` is not offered after that. A file that is no text, or alone larger than the
   budget, is named with its size. This is what a plain loop's model does for itself: on Terminal-Bench 4.1 (21 Nov
-  2026) pi's Sonnet and DeepSeek began every task in such a project with `cat` of each file, then changed four
-  files where the defects were in four; System 2 here was shown the parts a search by the request's words found,
-  asked for two more files, and changed two.
+  2026) pi's Sonnet and DeepSeek began all 24 runs in such a project (7 tasks) with a listing and `cat` of every
+  source file, 5 to 24 thousand tokens before the first change. System 2 here was shown the parts a search by the
+  request's words found: in one task it asked for two more files and changed two, where pi's Sonnet changed four;
+  in another, five of DeepSeek's eight steps asked to see more.
 - **It opens what a failure points at.** When a command of the work fails (by its exit status, or by what it
   printed: `pytest | tail` exits as `tail` does), System 1 reads the output for places in the project (a traceback's
   frames, `path:line` of a failing test or a compiler; not the standard library's or an installed package's), and

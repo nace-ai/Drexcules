@@ -290,10 +290,10 @@ def orient(root: Path, budget: int = BUDGET, at: Path | None = None) -> Looked:
 
 
 def whole(root: Path, budget: int) -> Looked | None:
-    """A small project, every text file of it: what a plain loop's model reads before it does anything (`cat` of
-    each file, in its first two steps, in every recorded run on such a project). None where the project is not
-    small: more than WHOLE_FILES files, or more text than `budget` characters. A file that is no text, or alone
-    larger than the budget, is named with its size and not shown."""
+    """A small project, every text file of it: what a plain loop's model reads before it does anything (a listing,
+    then `cat` of each file, in its first three steps). None where the project is not small: more than WHOLE_FILES
+    files, or more text than `budget` characters. A file that is no text, or alone larger than the budget, is named
+    with its size and not shown."""
     paths: list[str] = []
     for base, dirs, names in os.walk(root):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not SKIP.search(d))

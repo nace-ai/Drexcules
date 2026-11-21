@@ -127,9 +127,10 @@ class Look(Ability):
         found = None
         if documents is None and named is None and not self.oriented and not too_broad(self.cwd) and s.scout_budget > 0:
             # A small project is read whole, once a session, and nothing in it is searched for after that. On
-            # Terminal-Bench 4.1 (21 Nov 2026) pi's models began every task in such a project with `cat` of each
-            # file; System 2 here was shown the parts a search by the request's words found, changed two files
-            # where four held the defects, and spent up to five of eight steps asking for more.
+            # Terminal-Bench 4.1 (21 Nov 2026) pi's models began all 24 runs in such a project with a listing and
+            # `cat` of every source file. System 2 here was shown the parts a search by the request's words found:
+            # in one task it changed two files where pi's, with all six read, changed four; in another, five of
+            # its eight steps asked to see more.
             all_of_it = await asyncio.to_thread(engine.whole, self.cwd, s.whole_budget)
             if all_of_it is not None:
                 for part in all_of_it.parts:
