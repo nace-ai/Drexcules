@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from callosum.images import image_part, images_in, is_image, unescape
 from callosum.llm.base import ToolSpec
 from callosum.llm.messages import ToolCall, ToolResult
 from callosum.workspace.tools import SQL_ROWS, SqlSession, is_document, read_document, table_folder
@@ -46,8 +47,8 @@ SPECS = [
     ToolSpec(
         name="read",
         description="Read a document: a PDF, Word document, workbook or Parquet file is shown as text, page by "
-        "page (a workbook's tabs, a Word document in parts): use pages, or tab for a workbook. Not for code or "
-        "text files: call look for those.",
+        "page (a workbook's tabs, a Word document in parts): use pages, or tab for a workbook. An image (png, jpg, "
+        "gif, webp) is shown as the image. Not for code or text files: call look for those.",
         parameters={
             "type": "object",
             "properties": {
@@ -104,7 +105,7 @@ LOOK = ToolSpec(
     description="Say what you need to see, and it is found and opened for you, as the files are now. `what` takes, "
     "one per line: a path, in the project or anywhere on this machine (a short file is shown whole, a long one as "
     "an outline, a folder as a listing, a PDF, Word file or workbook as its text: add `pages 3-5` or `tab Name` for "
-    "more of it), a place (src/app.py:120 or src/app.py:100-180), names (apply_coupon, or Cart.total in "
+    "more of it, an image such as a screenshot as the image), a place (src/app.py:120 or src/app.py:100-180), names (apply_coupon, or Cart.total in "
     "shop/cart.py), or a few words on what you are looking for (where the retry delay is computed; revenue in "
     "/data/reports), in the project or in a repository the words name. This is how you search and read files: ask "
     "for everything you need in one call. Where a result says the search was not sure, your own commands that "
@@ -316,12 +317,22 @@ class Toolbox:
         if call.name == "look":
             if self.look is None:
                 return _result(call, "error", "look is not available in this session", job.started)
-            _, text = await self.look(str(a.get("what", "")))
-            return _result(call, "ok", bounded(text), job.started)  # finding nothing is an answer, not a failure
+            what = str(a.get("what", ""))
+            _, text = await self.look(what)
+            result = _result(call, "ok", bounded(text), job.started)  # finding nothing is an answer, not a failure
+            result.images = await asyncio.to_thread(images_in, self.cwd, what)
+            return result
         if call.name == "search" and self.search is not None:
             return _result(call, "ok", bounded(await self.search(str(a.get("question", "")))), job.started)
         if call.name == "read":
-            path = self.path(a.get("path", ""))
+            path = self.path(unescape(str(a.get("path", ""))))
+            if is_image(path) and path.is_file():
+                image = await asyncio.to_thread(image_part, path, str(a.get("path", "")))
+                if image is None:
+                    return _result(call, "error", f"{path}: could not be read as an image", job.started)
+                result = _result(call, "ok", f"{path}: an image, {image.width}x{image.height}, shown", job.started)
+                result.images = [image]
+                return result
             if is_document(path) and path.is_file():
                 ok, text = await asyncio.to_thread(read_document, path, self.cwd, a.get("pages"), a.get("tab"))
                 return _result(call, "ok" if ok else "error", bounded(text), job.started)
