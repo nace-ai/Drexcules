@@ -245,7 +245,7 @@ def _file(root: Path, path: str, budget: int) -> tuple[Part | None, str]:
     if Path(path).suffix.lower() in DOCUMENTS:
         return None, _document(root, path)
     if is_image(Path(path)):  # the tool result carries the image itself (`callosum.images`)
-        return None, f"{path}: an image, shown with this result"
+        return None, f"{path}: an image, attached to this result"
     lines = _lines(root, path)
     if lines is None or "\x00" in "".join(lines[:20]):
         return None, f"{path}: not a text file that can be shown"

@@ -16,6 +16,8 @@ dependencies = [
     "networkx>=3.2",
     "numpy>=1.26",
     "scipy>=1.11",
+    # Images the agent is shown (src/callosum/images.py): scaled and re-encoded to fit what the providers accept.
+    "pillow>=10",
     # The grammars `locate/symbols.py` chunks code by; a language without its grammar is chunked by windows of lines.
     "tree-sitter>=0.25,<0.27",
     "tree-sitter-bash>=0.25",
