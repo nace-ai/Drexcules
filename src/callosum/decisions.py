@@ -31,6 +31,11 @@ MOVES = {
     "search": "System 1 searches the project's code for where the request's subject lives and opens what it finds "
     "for the agent (some seconds): the request is about code, and the code it concerns has not been shown yet, or "
     "what was shown is not where its subject lives",
+    "documents": "System 1 searches the folder's documents and data files (PDF, Word, spreadsheets, CSV: NOW says "
+    "what the folder holds) for the request and shows the agent the best pages (seconds; the first time, it also "
+    "starts reading them all in the background): the request needs what they say or the data in them, and that has "
+    "not been shown yet, or more of them have been read since the last search and what was shown fell short. Not "
+    "for a request about the code, the tools or the session itself",
     "check": "System 1 runs again, unchanged, the command named in NOW that the agent ran before its latest "
     "change: it is a test, a build or a run of the changed code, so its result now shows whether the change works",
     "speak": "tell the user where things stand, then keep working: they have heard nothing for many steps or "
@@ -97,10 +102,6 @@ PROMISE = (
 
 ASKS = "Does the agent's latest message ask the user something they need to answer before the work can go on?"
 
-DOCUMENTS_WANTED = (
-    "Is the request about what the folder's documents or data files say (PDF, Word, Excel, CSV and the like): does "
-    "the work need them read or queried, rather than only the folder's code and text?"
-)
 # System 1 reads a change against the request (--review, an experiment). Its P follows the task, not whether the change
 # is right: AUC 0.72 on the patches of the 12 tasks it was built on, 0.47 on those of 24 fresh tasks.
 REVIEW = "Does the change shown fully resolve what the request describes, including every case it names or shows?"

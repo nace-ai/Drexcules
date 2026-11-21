@@ -82,8 +82,8 @@ class DocScouted:
             if self.done
             else f"{self.read} of {self.listed} read whole so far"
             + (", and the first page of every PDF" if self.glimpsed else "")
-            + "; the rest are being read in the background, and System 1 searches again as they come in: a search "
-            "that finds nothing has not seen them"
+            + "; the rest are being read in the background, and System 1 can search again as they come in: a "
+            "search that finds nothing has not seen them"
         )
         tools = (
             '`read` shows any document by page (pages="3-5"; tab= for a workbook), `sql` queries every spreadsheet '

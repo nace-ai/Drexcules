@@ -27,6 +27,7 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 import sys
 import time
 from collections.abc import Iterator
@@ -50,15 +51,48 @@ SKIP_DIRS = frozenset(
 _WORD = re.compile(r"[^\W_]+")
 
 
+def ignored(root: Path) -> frozenset[str]:
+    """What git ignores under `root`, relative to it (a folder whole, as one entry): not the folder's own documents
+    but copies, outputs and fixtures (in this repository, the 1,838 eval PDFs under `dev/`, which made every request
+    of a session in it search arXiv papers). Empty outside a git work tree, and where `root` itself is ignored: a
+    folder the user names is searched though git ignores it."""
+
+    def git(*args: str) -> subprocess.CompletedProcess | None:
+        try:
+            return subprocess.run(["git", "-C", str(root), *args], capture_output=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+
+    done = git("ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
+    if done is None or done.returncode != 0:
+        return frozenset()
+    names = frozenset(n.rstrip("/") for n in done.stdout.decode(errors="replace").split("\0") if n)
+    if (
+        "" in names
+        or "." in names
+        or ((root_ignored := git("check-ignore", "-q", str(root))) and not root_ignored.returncode)
+    ):
+        return frozenset()
+    return names
+
+
 def walk(root: Path) -> Iterator[tuple[str, os.stat_result]]:
-    """Every file under `root` as (relative path, stat), sorted, without hidden folders and tool caches."""
+    """Every file under `root` as (relative path, stat), sorted, without hidden folders, tool caches, folders marked
+    not to be indexed (macOS's `*.noindex`) and what git ignores."""
+    skip = ignored(root)
     for folder, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in SKIP_DIRS)
+        rel_folder = os.path.relpath(folder, root).replace(os.sep, "/")
+        under = "" if rel_folder == "." else rel_folder + "/"
+        dirs[:] = sorted(
+            d
+            for d in dirs
+            if not d.startswith(".") and d not in SKIP_DIRS and not d.endswith(".noindex") and under + d not in skip
+        )
         if "CACHEDIR.TAG" in files and folder != str(root):
             dirs[:] = []
             continue
         for name in sorted(files):
-            if name.startswith("."):
+            if name.startswith(".") or under + name in skip:
                 continue
             path = os.path.join(folder, name)
             with contextlib.suppress(OSError):
