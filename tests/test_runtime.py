@@ -142,6 +142,45 @@ async def test_system1_answers_how_it_is_going_itself(make_runtime):
     assert "System 1 showed them" in cue(provider.requests[-1][0])
 
 
+async def test_no_status_beside_a_reply_on_its_way(make_runtime):
+    """The user asks mid-work and the answer is written on the side: the work's next move does not tell them where
+    things stand as well. (21 Nov 2026: "any idea on the docs yet?" got a reply and a speak, both on the docs.)"""
+
+    def script(messages, choice):
+        text = cue(messages)
+        if "[callosum · reply]" in text:
+            return say("Not yet: still on the tests.")
+        if "[callosum · speak]" in text:
+            return say("Where things stand: the tests.")
+        if "[callosum · done]" in text:
+            return say("Finished.")
+        return bash("sleep 0.5")
+
+    def rule(name, state):
+        if name == "move":
+            return {"speak": 0.9, "done": 0.6} if "sleep 0.5` ended" in state or "#1 ended" in state else {"run": 0.9}
+        return {"floor": {"reply": 0.9}, "watch": {"wait": 1.0}}.get(name, {"routine": 1.0})
+
+    runtime, provider, s1, events = make_runtime(rule, script, first_watch_s=60)
+    real = provider.stream
+
+    async def slow_replies(request):  # the reply is still being written when the command ends
+        if "[callosum · reply]" in cue(request.messages):
+            await asyncio.sleep(1.0)
+        async for chunk in real(request):
+            yield chunk
+
+    provider.stream = slow_replies
+    runtime.say("run it")
+    await asyncio.sleep(0.2)
+    runtime.say("any idea on the docs yet?")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    await asyncio.sleep(1.2)  # the reply lands
+    assert sorted(e["kind"] for e in events if e["type"] == "agent") == ["done", "reply"]
+    assert not any("[callosum · speak]" in cue(m) for m, _ in provider.requests)
+    assert all("speak" not in o for kind, o in s1.options[1:] if kind == "move")
+
+
 async def test_system1_tells_a_waiting_user_what_takes_long(make_runtime):
     def script(messages, choice):
         if "[callosum · done]" in cue(messages):

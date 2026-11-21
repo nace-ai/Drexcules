@@ -479,7 +479,8 @@ class Runtime:
         soon = (job := self.documents.indexing()) is not None and not job.glimpsed
         if soon:  # not for a command System 1 moved to the background: a server never ends (Terminal-Bench, 5 stalls)
             allowed.insert(allowed.index("done"), "wait")
-        if (self.nothing_new or self.unseen) and "speak" in allowed:
+        if (self.nothing_new or self.unseen or self.floor.sides) and "speak" in allowed:
+            # a reply on the side is on its way to the user: a status beside it says the same twice (21 Nov 2026)
             allowed.remove("speak")
         if self.unseen or news or not self.steps:
             # Before System 2's first step there is nothing to end: an answer from what System 1 found is one round
