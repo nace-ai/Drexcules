@@ -1,8 +1,8 @@
 """An image System 2 asks to see reaches it as an image: resized to a bounded size and stored once as a PNG, which
 its provider sends with the look's result. Intern's (nace/intern, tools/images.py). Until 21 Nov 2026 a look at an
 image said "not a text file that can be shown": on the two Terminal-Bench 4.1 tasks whose input is a picture (a
-part's drawing, a page of sheet music) a plain loop's model read it in one step, and System 2 here spent 20 steps
-printing the pixels as characters, or read note positions out of the PDF's drawing commands."""
+part's drawing, a page of sheet music) a plain loop's model read it in one step, and System 2 here spent 18 steps
+printing the pixels as characters and measuring them, or read note positions out of the PDF's drawing commands."""
 
 from __future__ import annotations
 
