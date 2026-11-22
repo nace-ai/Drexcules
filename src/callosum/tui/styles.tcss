@@ -18,9 +18,10 @@ Screen {
     height: 1fr;
 }
 
-/* Left: the conversation with you. Right: the two systems, System 2's thread over System 1's view of it. */
+/* Left: the conversation with you, the main page. Right: the two systems behind it, System 2's thread over System 1's
+view of it. */
 #left {
-    width: 50%;
+    width: 65%;
     min-width: 44;
     height: 1fr;
 }
