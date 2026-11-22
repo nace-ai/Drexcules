@@ -609,6 +609,30 @@ async def test_system1_ends_a_change_with_a_receipt_and_no_system2_round(make_ru
     assert "pycache" not in final["text"]
 
 
+async def test_a_receipt_names_files_changed_again_that_git_counts_the_same(make_runtime, tmp_path):
+    """A file already changed before the request, changed again with the same counts (0.05 to 0.10 is +1 -1 either
+    way), and an untracked file changed again: the receipt left both out, and System 1 read that nothing had changed
+    (21 Nov 2026, live: "actually make it 10%" got "Changed: test_cart.py" alone)."""
+    (tmp_path / "cart.py").write_text("RATE = 0.05\n")
+    git = "git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm cart"
+    subprocess.run(git, shell=True, cwd=tmp_path, check=True)  # noqa: ASYNC221 - setup, before the loop runs
+    (tmp_path / "cart.py").write_text("RATE = 0.06\n")  # an earlier request's change, not committed
+    (tmp_path / "notes.md").write_text("rate: 6%\n")
+    edit = ToolCall(id=new_id(), name="edit", arguments={"path": "cart.py", "old_text": "0.06", "new_text": "0.10"})
+    steps = iter([AssistantMessage(text="", tool_calls=[edit]), bash("sed -i.orig 's/6%/10%/' notes.md; echo ok")])
+
+    def rule(name, state):
+        return {"move": {"done": 0.9} if "echo ok" in state else {"edit": 0.9}, "finish": {"receipt": 0.9}}.get(
+            name, {"routine": 1.0}
+        )
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("make it 10%")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    final = [e for e in events if e["type"] == "agent"][-1]
+    assert final["kind"] == "done" and "`cart.py` (M +1 -1)" in final["text"] and "`notes.md` (??)" in final["text"]
+
+
 async def test_a_receipt_lists_only_checks_that_ran_after_a_commands_change(make_runtime, tmp_path):
     """A change made by a command (a script, `sed -i`), not by edit: the receipt said "checks after the last change"
     over a look at the file taken before it (14 Nov 2026)."""
