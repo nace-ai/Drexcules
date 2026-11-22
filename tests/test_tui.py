@@ -286,6 +286,19 @@ async def test_the_session_picker_lists_this_folders_sessions_and_tab_every_fold
         assert [o.id for o in listed._options if not o.disabled] == ["a.jsonl"]
 
 
+@pytest.mark.parametrize(
+    ("label", "mark"),
+    [
+        ("#1 bash (ok) after 0s, 9 chars", "✓"),
+        ("#1 bash (error) after 0s, 9 chars", "✗"),
+        ("held bash (refused)", "✗"),
+        ("System 1 opened what the request names, for the agent", "✓"),  # no status: it did not fail
+    ],
+)
+def test_system1s_view_marks_only_a_result_that_failed(label: str, mark: str):
+    assert EntryView({"kind": "result", "text": "x = 1", "label": label, "t": 0.0}).render().plain.split()[1] == mark
+
+
 async def test_the_prompt_edits_as_a_text_box_and_ctrl_c_copies_or_clears(tmp_path: Path):
     app = app_on(tmp_path, lambda m, c: say("ok"))
     async with app.run_test(size=(180, 50)) as pilot:

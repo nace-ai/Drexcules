@@ -523,7 +523,7 @@ class EntryView(Static):
         e = self.e
         kind, text, label = e["kind"], e["text"], e["label"]
         mark, style = ENTRY_MARKS.get(kind, ("·", MUTED))
-        if kind == "result" and "(ok)" not in label:
+        if kind == "result" and ("(error)" in label or "(refused)" in label):  # not System 1's look: it has no status
             mark, style = "✗", RED
         head = {
             "user": "you",
