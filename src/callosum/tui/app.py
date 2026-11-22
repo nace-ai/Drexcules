@@ -93,7 +93,7 @@ COMMANDS = {
     "/system2": "pick System 2, the model that writes; /system2 <provider/model> sets it directly",
     "/system1": "pick System 1, the model that decides; /system1 <model> sets it directly",
     "/thinking": "System 2's thinking level; /thinking <level> sets it (also Shift+Tab)",
-    "/threshold": "how sure System 1 must be to decide: /threshold 0.7 (also Ctrl+T)",
+    "/threshold": "how sure System 1 must be to decide: /threshold 0.7 or 70% (also Ctrl+T)",
     "/s1_caps": "what System 1 can do beyond its core: Enter on one switches it on or off",
     "/dark": "the dark look (the default)",
     "/light": "the light look",
@@ -771,10 +771,12 @@ class CallosumApp(App):
             case "/thinking":
                 self.set_thinking(arg or None)
             case "/threshold":
+                from callosum.cli import sure_at
+
                 try:
-                    self.set_threshold(float(arg))
-                except ValueError:
-                    self.notice("usage: /threshold 0.7", AMBER)
+                    self.set_threshold(sure_at(arg))
+                except (ValueError, argparse.ArgumentTypeError):
+                    self.notice("usage: /threshold 0.7 (or 70%), from 0 to 1", AMBER)
             case "/s1_caps":
                 self.s1_caps(arg)
             case "/dark" | "/light":

@@ -6,6 +6,7 @@ import argparse
 import asyncio
 from pathlib import Path
 
+import pytest
 from textual.widgets import OptionList
 
 from callosum.runtime import Runtime, Settings
@@ -86,6 +87,17 @@ async def test_shift_tab_cycles_system2s_thinking_and_the_commands_switch_models
         app.command("/system2", "")
         await pilot.pause(0.1)
         assert app.screen.__class__.__name__ == "Picker"
+
+
+async def test_threshold_takes_a_share_or_a_percentage_and_nothing_out_of_range(tmp_path: Path):
+    """The masthead says "sure at 50%": `/threshold 70` was 7000%, and `/threshold -1` -100%."""
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(180, 50)):
+        for typed, now in [("0.7", 0.7), ("90", 0.9), ("60%", 0.6), ("200", 0.6), ("-1", 0.6), ("x", 0.6), ("1", 1.0)]:
+            app.command("/threshold", typed)
+            assert app.rt.settings.threshold == pytest.approx(now), typed
+        notices = [str(w.render()) for w in app.query_one("#conversation").query(".notice")]
+        assert notices.count("usage: /threshold 0.7 (or 70%), from 0 to 1") == 3  # 200, -1 and x
 
 
 async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_path: Path):
