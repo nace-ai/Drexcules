@@ -132,7 +132,7 @@ def meter(p: float, style: str, width: int = METER) -> list[tuple[str, str]]:
 
 def readout(asks: int, each_s: float | None, failed: int, decided: Mapping[str, int], width: int) -> Content:
     """System 1's readout at the top of its panel: its asks, their average time and its failures, then the moves it
-    decided with their counts, in as many columns as `width` holds, most decided first and down each column."""
+    decided with their counts, most decided first, in lines as wide as `width`."""
     stats = [(str(asks), " asks", S_HEAD)]
     if each_s is not None:
         stats.append((f"{each_s:.1f}s", " each", S_HEAD))
@@ -142,15 +142,12 @@ def readout(asks: int, each_s: float | None, failed: int, decided: Mapping[str, 
     for i, (value, label, style) in enumerate(stats):
         parts += [(" · ", MUTED)] if i else []
         parts += [(value, style), (label, MUTED)]
-    ranked = sorted(decided.items(), key=lambda kv: -kv[1])
-    if ranked:
-        name_w, count_w, gap = max(len(move) for move, _ in ranked), len(str(ranked[0][1])), 4
-        columns = max(1, (width + gap) // (name_w + 1 + count_w + gap))
-        rows = -(-len(ranked) // columns)
-        for r in range(rows):
-            for c, (move, n) in enumerate(ranked[r::rows]):
-                parts += [("\n" if c == 0 else " " * gap, ""), (f"{move:<{name_w}} ", INK_SOFT)]
-                parts.append((f"{n:>{count_w}}", S_HEAD))
+    line = width  # the moves start on a line of their own
+    for move, n in sorted(decided.items(), key=lambda kv: -kv[1]):
+        size = len(move) + 1 + len(str(n))
+        gap = "\n" if line + 3 + size > width else "   "  # a move and its count are never split
+        line = size if gap == "\n" else line + 3 + size
+        parts += [(gap, ""), (f"{move} ", INK_SOFT), (str(n), S_HEAD)]
     return Content.assemble(*parts)
 
 
