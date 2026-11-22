@@ -12,7 +12,7 @@ from callosum.abilities.guard.shell import only_looks
 from callosum.abilities.look.engine import Seen, follow, look, orient, pointers
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall, ToolResultMessage
-from callosum.tools import CODE_SPECS
+from callosum.tools import CODE_SPECS, check_part
 from conftest import bash, check_thread, cue, say
 
 CART = '''"""The cart."""
@@ -95,6 +95,24 @@ def test_a_command_that_only_searches_or_prints_files_is_a_look(command):
 )
 def test_a_command_that_runs_measures_or_writes_is_not_a_look(command):
     assert not only_looks(command)
+
+
+@pytest.mark.parametrize(
+    ("command", "check"),
+    [
+        (
+            "cat >> t.py <<'EOF'\ndef test_x():\n    assert a > 3\nEOF\npytest -q 2>&1 | tail -3",
+            "pytest -q 2>&1 | tail -3",
+        ),
+        ("rm -f bench.sh; pytest -q", "pytest -q"),
+        ("sed -i 's/a/b/' x.py && python -c \"import x; x.main()\"", 'python -c "import x; x.main()"'),
+        ("cat > x.py <<EOF\nprint(1)\nEOF", ""),
+        ("python - <<'E'\nwb.save(p)\nE", ""),
+        ("echo hi > a.txt", ""),
+    ],
+)
+def test_what_a_command_runs_after_its_own_change_is_its_check(command, check):
+    assert check_part(ToolCall(id="c", name="bash", arguments={"command": command})) == check
 
 
 def test_system2_has_no_tool_that_reads_files():

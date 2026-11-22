@@ -206,6 +206,33 @@ def writes(call: ToolCall) -> bool:
     return call.name in ("write", "edit") or (call.name in ("bash", "py") and bool(WRITES.search(summary(call))))
 
 
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1")
+SEPARATOR = re.compile(r"\n|;|&&|\|\|")
+
+
+def check_part(call: ToolCall) -> str:
+    """What a command that changes files runs after its last change (`cat >> test_x.py <<EOF ... EOF` then `pytest`,
+    `rm -f bench.sh; pytest`): a check of the change made in the same call. "" when nothing runs after it."""
+    if call.name != "bash":
+        return ""
+    kept: list[str] = []
+    end = None
+    for line in summary(call).splitlines():
+        if end is not None:  # a heredoc's body: what it writes, not what runs
+            end = None if line.strip() == end else end
+            continue
+        kept.append(line)
+        if m := HEREDOC.search(line):
+            end = m.group(2)
+    text, start, after = "\n".join(kept), 0, None
+    for sep in [*SEPARATOR.finditer(text), None]:
+        stop = sep.start() if sep else len(text)
+        if WRITES.search(text[start:stop]):
+            after = stop
+        start = sep.end() if sep else len(text)
+    return "" if after is None else text[after:].strip(" \n;&|")
+
+
 def signature(call: ToolCall) -> str:
     return f"{call.name} {json.dumps(call.arguments, sort_keys=True)}"
 
