@@ -533,6 +533,32 @@ async def test_system1_is_not_offered_ask_before_the_first_step_nor_right_after_
     assert [e["text"] for e in events if e["type"] == "agent"] == ["It is a shop."]
 
 
+@pytest.mark.parametrize("short", [False, True])
+async def test_an_answer_is_not_asked_for_again_right_after_one(make_runtime, short):
+    """Right after System 2's answer, with nothing new since, System 1's answer move stands for the end: asked again,
+    System 2 wrote the same answer twice (21 Nov 2026, live: two near-identical answers 3 s apart). After a command,
+    it answers again; an answer that falls short goes back to it through `unfinished`, told so."""
+    replies = iter([say("I could not run them."), bash("echo 3 passed")])
+    judged: list[str] = []
+
+    def rule(name, state):
+        if name == "move":
+            return {"run": 0.9} if "I could not" in state and "3 passed" not in state else {"answer": 0.9, "done": 0.1}
+        if name == "unfinished" and "wrote: 3 passed." in state:  # it falls short the first time only
+            judged.append(state)
+            return {"yes": 0.9 if short and len(judged) == 1 else 0.0}
+        return {"compose": 0.9}
+
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies, say("3 passed.")))
+    runtime.say("run the tests")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    said = [e["text"] for e in events if e["type"] == "agent"]
+    if not short:
+        assert said == ["I could not run them.", "3 passed."] and len(provider.requests) == 3
+    else:  # asked again, and told why
+        assert len(provider.requests) == 4 and "did not end the work" in cue(provider.requests[3][0])
+
+
 async def test_with_nobody_there_system1_is_not_offered_ask_or_speak(make_runtime):
     """A headless run nobody watches: an update or a question would cost a generation and reach no one."""
     replies = iter([bash("echo one > one.txt"), bash("echo two"), say("Done.")])
