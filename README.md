@@ -102,6 +102,7 @@ callosum --cwd ~/code/project "the tests fail, find out why and fix it"
 callosum -m anthropic/claude-haiku-5-5    # System 2 (default: claude-sonnet-5-5)
 callosum -p "fix the bug" --json          # headless, one JSON event per line
 callosum -p "run the tests" --say "6:how is it going?"   # headless, with a scripted user message
+git diff | callosum -p "review this"      # headless, with what is piped in after the task
 callosum -c                               # continue the latest session in this folder
 callosum -r                               # pick a session to resume (Tab: every folder's)
 callosum --session 7e4d93 -p "and now?"   # one by its id (whole or partly) or its journal's path, headless

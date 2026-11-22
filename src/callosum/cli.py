@@ -7,8 +7,10 @@ import asyncio
 import datetime
 import json
 import os
+import select
 import sys
 from pathlib import Path
+from typing import TextIO
 
 from callosum import __version__, sessions
 from callosum.ids import new_id
@@ -287,6 +289,29 @@ class Printer:
             print(out, flush=True)
 
 
+PIPED_CHARS = 100_000  # shortcut: longer input is cut, not kept in a file System 2 could search; upgrade if logs come
+
+
+def with_piped(task: str, stdin: TextIO | None = None, wait_s: float = 3.0) -> str:
+    """The task with what is piped in after it (`git diff | callosum -p "review this"`). The input was dropped, and
+    System 2 answered "I couldn't find an error to explain" (22 Nov 2026). Nothing is read from a terminal, nor from a
+    pipe nothing comes down within `wait_s`: a parent can hold one open and never write to it."""
+    stdin = sys.stdin if stdin is None else stdin
+    try:
+        if stdin is None or stdin.isatty():
+            return task
+        if not select.select([stdin], [], [], wait_s)[0]:
+            print(f"callosum: nothing came on stdin in {wait_s:g}s; the task goes on without it", file=sys.stderr)
+            return task
+        text = stdin.read()
+    except (OSError, ValueError):  # a closed stdin, or bytes that are not text
+        return task
+    if not text.strip():
+        return task
+    cut = f"\n[cut at {PIPED_CHARS:,} of {len(text):,} characters]" if len(text) > PIPED_CHARS else ""
+    return f"{task}\n\n{text[:PIPED_CHARS].rstrip()}{cut}"
+
+
 async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> int:
     show = (lambda e: print(json.dumps(e, default=str), flush=True)) if args.json else Printer(sys.stdout.isatty())
     unread = asyncio.Event()
@@ -353,6 +378,7 @@ def main() -> None:
                 raise ConfigError(
                     "-p takes --session PATH|ID or --continue; --resume lists sessions in the terminal UI"
                 )
+            args.headless = with_piped(args.headless)
             sys.exit(asyncio.run(headless(args, picked)))
         runtime = build(args, None, picked[0] if picked else None)
         if picked:
