@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from callosum.runtime import Runtime
 
 # Files a run leaves behind that no one means as a change: caches and build output, when no .gitignore hides them.
+SEEN = "\t"  # in a git snapshot, between what git says of a file and its content (`changes`)
 JUNK = re.compile(r"(^|/)(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|node_modules|\.DS_Store)(/|$)|\.py[co]$")
 
 
@@ -58,6 +59,7 @@ class Finish(Ability):
         self.reviewed: tuple[str, float | None] = ("", None)  # the change System 1 last read, and what it gave it
         self.sent_back = False  # this request's change has gone back to System 2 on System 1's doubt once
         self.gated = False  # this request's end has gone back to System 2 on the finish gate once
+        self.hashes: dict[tuple[str, int, int], str] = {}  # a changed file's content by its path, size and mtime
 
     def new_request(self) -> None:
         self.sent_back = self.gated = False
@@ -83,7 +85,24 @@ class Finish(Ability):
                     out[line[3:]] = line[:2].strip()
                 elif len(bits := line.split("\t")) == 3:
                     out[bits[2]] = f"{out.get(bits[2], 'M')} +{bits[0]} -{bits[1]}"
-        return "git", out
+        # with each file's content: changed again, a file can keep its counts (0.05 to 0.10 is +1 -1 either way), and
+        # a file git does not track reads "??" however often it changes
+        return "git", {p: f"{v}{SEEN}{self.content(p)}" for p, v in out.items()}
+
+    def content(self, path: str) -> str:
+        """A file's content as a short hash, read again only when its size or mtime moves; past 8 MB, those alone."""
+        if path[:1] == '"' == path[-1:] and "\\" not in path:
+            path = path[1:-1]  # git quotes a path with a space
+        try:
+            st = (self.cwd / path).stat()
+            if st.st_size > 8_000_000:
+                return f"{st.st_size}:{st.st_mtime_ns}"
+            key = (path, st.st_size, st.st_mtime_ns)
+            if key not in self.hashes:
+                self.hashes[key] = hashlib.sha1((self.cwd / path).read_bytes()).hexdigest()[:12]
+            return self.hashes[key]
+        except OSError:
+            return ""
 
     def fingerprint(self) -> str:
         """The change so far, as a hash: git's diff, or off git the changed files' sizes and times."""
@@ -116,7 +135,7 @@ class Finish(Ability):
         kind, now = await asyncio.to_thread(self.changes)  # git status takes ~0.3 s on a large tree: not on the loop
         before_kind, before = self.before
         if kind == "git":
-            return {p: v for p, v in now.items() if before.get(p) != v}
+            return {p: v.split(SEEN)[0] for p, v in now.items() if before.get(p) != v}
         if kind == "files" and before_kind == "files":
             return moved(before, now)
         mine = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and j.result is not None]
