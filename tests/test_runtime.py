@@ -342,13 +342,20 @@ async def test_system1_does_not_wait_on_a_command_it_moved_to_the_background(mak
 
 @pytest.mark.parametrize(
     ("command", "p_kill", "first_kill_at"),
-    [("python3 -c 'while True: pass'", 0.6, 3.0), ("python3 -c 'while True: pass'", 0.9, 0.0), ("sleep 30", 0.6, 0.0)],
+    [
+        ("python3 -c 'while True: pass'", 0.6, 3.0),
+        ("python3 -c 'while True: pass'", 0.9, 0.0),
+        ("sleep 30", 0.6, 0.0),
+        ("sleep 30 | tail -5", 0.6, 3.0),
+        ("sleep 30 | tail -5", 0.9, 0.0),
+    ],
 )
 async def test_a_command_that_computes_is_stopped_early_only_on_a_clear_call(
     make_runtime, command, p_kill, first_kill_at
 ):
     """A busy command is stopped before busy_kill_after_s only when System 1 is sure; an unsure kill waits until then.
-    An idle one is stopped on the usual call."""
+    So is one whose output goes through tail, which shows nothing while it runs, and System 2 is told why nothing
+    showed. An idle one that could print is stopped on the usual call."""
     replies = iter([bash(command), say("Stopped it.")])
 
     def rule(name, state):
@@ -363,6 +370,7 @@ async def test_a_command_that_computes_is_stopped_early_only_on_a_clear_call(
     await asyncio.wait_for(runtime.wait_idle(), 20)
     job = next(iter(runtime.jobs.values()))
     assert job.status == "killed" and first_kill_at <= job.elapsed < first_kill_at + 2.5
+    assert job.result is not None and ("prints as it goes" in job.result.content) == ("tail" in command)
 
 
 async def test_guard_holds_a_risky_call(make_runtime, tmp_path):
@@ -523,6 +531,32 @@ async def test_system1_is_not_offered_ask_before_the_first_step_nor_right_after_
     moves = [options for kind, options in s1.options if kind == "move"]
     assert len(moves) == 2 and not any("ask" in options for options in moves)
     assert [e["text"] for e in events if e["type"] == "agent"] == ["It is a shop."]
+
+
+@pytest.mark.parametrize("short", [False, True])
+async def test_an_answer_is_not_asked_for_again_right_after_one(make_runtime, short):
+    """Right after System 2's answer, with nothing new since, System 1's answer move stands for the end: asked again,
+    System 2 wrote the same answer twice (21 Nov 2026, live: two near-identical answers 3 s apart). After a command,
+    it answers again; an answer that falls short goes back to it through `unfinished`, told so."""
+    replies = iter([say("I could not run them."), bash("echo 3 passed")])
+    judged: list[str] = []
+
+    def rule(name, state):
+        if name == "move":
+            return {"run": 0.9} if "I could not" in state and "3 passed" not in state else {"answer": 0.9, "done": 0.1}
+        if name == "unfinished" and "wrote: 3 passed." in state:  # it falls short the first time only
+            judged.append(state)
+            return {"yes": 0.9 if short and len(judged) == 1 else 0.0}
+        return {"compose": 0.9}
+
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies, say("3 passed.")))
+    runtime.say("run the tests")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    said = [e["text"] for e in events if e["type"] == "agent"]
+    if not short:
+        assert said == ["I could not run them.", "3 passed."] and len(provider.requests) == 3
+    else:  # asked again, and told why
+        assert len(provider.requests) == 4 and "did not end the work" in cue(provider.requests[3][0])
 
 
 async def test_with_nobody_there_system1_is_not_offered_ask_or_speak(make_runtime):
