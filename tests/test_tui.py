@@ -90,50 +90,36 @@ async def test_shift_tab_cycles_system2s_thinking_and_the_commands_switch_models
 
 async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_path: Path):
     """Code search, the walk of the project's tree, is a capability, on until switched off: `/s1_caps` alone lists
-    its settings to pick from, the one in use highlighted."""
+    the capabilities, each with whether it is on, and Enter on one switches it."""
     app = app_on(tmp_path, lambda m, c: say("ok"))
     runtime = app.rt
     async with app.run_test(size=(180, 50)) as pilot:
         assert runtime.settings.walk is True
 
-        async def picker() -> OptionList:
+        async def switched() -> str:
             app.command("/s1_caps", "")
             await pilot.pause(0.1)
             assert app.screen.__class__.__name__ == "Picker"
-            return app.screen.query_one("#picker-list", OptionList)
+            listed = app.screen.query_one("#picker-list", OptionList)
+            shown = str(listed.get_option_at_index(listed.highlighted).prompt)
+            await pilot.press("enter")
+            await pilot.pause(0.1)
+            return shown
 
-        listed = await picker()
-        assert listed.get_option_at_index(listed.highlighted).id == "code search on"
-        await pilot.press("down", "down", "enter")  # on, always, off
-        await pilot.pause(0.1)
-        assert runtime.settings.walk is False
-        listed = await picker()
-        assert listed.get_option_at_index(listed.highlighted).id == "code search off"
-        await pilot.press("escape")
-        await pilot.pause(0.1)
-        assert runtime.settings.walk is False
-        app.command("/s1_caps", "code search on")
+        assert "code search  on" in await switched() and runtime.settings.walk is False
+        assert "code search  off" in await switched() and runtime.settings.walk is True
         app.command("/s1_caps", "code search off")
         assert runtime.settings.walk is False
         app.command("/s1_caps", "code search")  # no on or off: flipped
         assert runtime.settings.walk is True
-        app.command("/s1_caps", "code search always")  # every search walks, the keyword search never stands
-        assert runtime.settings.walk is True and runtime.settings.search_sure > 1
-        listed = await picker()
-        assert listed.get_option_at_index(listed.highlighted).id == "code search always"
-        await pilot.press("escape")
-        app.command("/s1_caps", "code search on")
-        assert runtime.settings.walk is True and runtime.settings.search_sure == Settings.search_sure
-        app.command("/s1_caps", "code search off")
-        assert runtime.settings.walk is False
         app.command("/s1_caps", "telepathy on")
         await pilot.pause(0.1)
         assert "No capability called 'telepathy'" in "\n".join(str(w.render()) for w in app.query(".notice"))
-        assert runtime.settings.walk is False
+        assert runtime.settings.walk is True
 
 
 async def test_a_search_the_keywords_answered_says_why_no_walk_followed(tmp_path: Path):
-    """A search that stopped at the keyword search says why in System 1's stream, and how to have the walk."""
+    """A search that stopped at the keyword search says why in System 1's stream."""
     app = app_on(tmp_path, lambda m, c: say("ok"))
     async with app.run_test(size=(180, 50)) as pilot:
         for sure in (True, False):
@@ -142,8 +128,8 @@ async def test_a_search_the_keywords_answered_says_why_no_walk_followed(tmp_path
             )
         await pilot.pause(0.1)
         lines = [str(w.render()) for w in app.query_one("#decisions").query(".decision")]
-        assert "no walk" in lines[-2] and "code search always" in lines[-2]
-        assert "no walk" in lines[-1] and "code search on" in lines[-1]
+        assert "no walk" in lines[-2] and "was sure" in lines[-2]
+        assert "no walk" in lines[-1] and "code search is off" in lines[-1]
 
 
 async def test_the_pickers_list_what_the_providers_serve_grouped_by_provider(tmp_path: Path, monkeypatch):
@@ -286,7 +272,6 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
             "system1": None,
             "threshold": 0.5,
             "walk": True,
-            "search_sure": 0.9,
             "theme": "callosum-light",
         }
         assert not app.is_running

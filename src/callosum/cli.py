@@ -343,7 +343,6 @@ def main() -> None:
             ("system1", "system1"),
             ("threshold", "threshold"),
             ("walk", "walk"),
-            ("search_sure", "search_sure"),
         ):
             if picks.get(pick) is not None:
                 setattr(args, flag, picks[pick])

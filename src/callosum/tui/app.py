@@ -42,7 +42,6 @@ from callosum.llm.messages import Usage
 from callosum.llm.prices import prices
 from callosum.llm.registry import PROVIDERS, ConfigError, resolve_endpoint
 from callosum.runtime import Runtime
-from callosum.settings import Settings
 from callosum.state import clock
 from callosum.system1.client import DEFAULT_MODEL as SYSTEM1_DEFAULT
 from callosum.system1.client import System1Usage
@@ -95,7 +94,7 @@ COMMANDS = {
     "/system1": "pick System 1, the model that decides; /system1 <model> sets it directly",
     "/thinking": "System 2's thinking level; /thinking <level> sets it (also Shift+Tab)",
     "/threshold": "how sure System 1 must be to decide: /threshold 0.7 (also Ctrl+T)",
-    "/s1_caps": "what System 1 can do beyond its core: pick one on or off; /s1_caps code search off sets it directly",
+    "/s1_caps": "what System 1 can do beyond its core: Enter on one switches it on or off",
     "/dark": "the dark look",
     "/light": "the light look (the default)",
     "/clear": "start over: the screen cleared, a new session on a fresh journal; the models and settings stay",
@@ -103,16 +102,10 @@ COMMANDS = {
     "/help": "this list",
     "/quit": "close the session and exit (also Ctrl+Q)",
 }
-# System 1's capabilities (/s1_caps): what it can do beyond its core, each on or off. One so far: its settings.
+# System 1's capabilities (/s1_caps): what it can do beyond its core, each on or off. One so far.
 S1_CAPS = {
-    "code search": {
-        "on": "walks the project as a tree where its keyword search is not sure (60-280 asks; .callosum_code/)",
-        "always": "walks every search, even where the keyword search was sure",
-        "off": "no walk: where the keyword search is not sure, System 2 searches for itself",
-    },
+    "code search": "walks the project as a tree where its keyword search is not sure (60-280 asks a walk)",
 }
-# `settings.search_sure` above 1: no keyword search is sure enough to stand for the walk, so every search walks.
-ALWAYS_WALK = 1.01
 WELCOME = (
     "Two systems, one session. System 2 writes the work: its thread grows on the right, above. System 1 decides "
     "every move, searches the code and watches what runs: the session as it reads it, below. Write here at any time, "
@@ -479,7 +472,8 @@ class Picker(ModalScreen[str | None]):
     def heading(self) -> Content:
         used = " · ● in use" if self.current else ""
         more = " · Tab: all folders" if self.more is not None else ""
-        return tab(self.title_text, f"{len(self.rows)} {self.noun}s{used}{more} · Enter picks · Esc closes")
+        nouns = f"{self.noun[:-1]}ies" if self.noun.endswith("y") else f"{self.noun}s"
+        return tab(self.title_text, f"{len(self.rows)} {nouns}{used}{more} · Enter picks · Esc closes")
 
     def fill(self, text: str) -> None:
         listed = self.query_one("#picker-list", OptionList)
@@ -826,7 +820,6 @@ class CallosumApp(App):
             "system1": self.system1_pick,
             "threshold": self.rt.settings.threshold,
             "walk": self.rt.settings.walk,
-            "search_sure": self.rt.settings.search_sure,
             "theme": self.theme,
         }
         self.exit()
@@ -935,28 +928,24 @@ class CallosumApp(App):
         self.draw_status()
 
     def s1_caps(self, arg: str) -> None:
-        """System 1's capabilities, the things it can do that are not its core and are switched on or off: picked
-        from a list with no argument; `/s1_caps code search on` (or `off`, `always`, or none to flip it) sets one."""
-        settings = self.rt.settings
+        """System 1's capabilities, the things it can do that are not its core and are switched on or off: listed
+        with no argument, and the one picked is switched; `/s1_caps code search on` (or `off`, or neither to flip it)
+        sets one."""
         if not arg.strip():
-            state = "off" if not settings.walk else "always" if settings.search_sure > 1 else "on"
-            rows = [(cap, f"{cap} {to}", to, note) for cap, tos in S1_CAPS.items() for to, note in tos.items()]
-            picker = Picker("System 1's capabilities", rows, f"code search {state}", noun="setting")
+            state = "on" if self.rt.settings.walk else "off"
+            rows = [("Enter switches it on or off", k, f"{k}  {state}", v) for k, v in S1_CAPS.items()]
+            picker = Picker("System 1's capabilities", rows, "", noun="capability")
             self.push_screen(picker, lambda picked: picked and self.s1_caps(picked))
             return
         words = arg.lower().split()
-        to = words.pop() if words and words[-1] in ("on", "off", "always") else None
+        to = words.pop() if words and words[-1] in ("on", "off") else None
         name = " ".join(words)
         if name not in S1_CAPS:
             self.notice(f"No capability called {name!r}: /s1_caps lists them.", AMBER)
             return
-        to = to or ("off" if settings.walk else "on")
-        self.rt.search.set_walk(to != "off")
-        if to == "always":
-            settings.search_sure = ALWAYS_WALK
-        elif settings.search_sure > 1:  # back from always: the keyword search stands where it is sure again
-            settings.search_sure = Settings.search_sure
-        self.notice(f"System 1's {name} is {to} from its next search.", GREEN)
+        on = (to == "on") if to else not self.rt.settings.walk
+        self.rt.search.set_walk(on)
+        self.notice(f"System 1's {name} is {'on' if on else 'off'} from its next search.", GREEN)
 
     # ------------------------------------------------------------------ drawing
     def notice(self, text: str, style: str) -> None:
@@ -1135,9 +1124,9 @@ class CallosumApp(App):
                 return
         if e.get("tier") == "keywords":  # the first tier stood: why no walk followed it
             why = (
-                "System 1 was sure of what the keyword search found (/s1_caps code search always walks anyway)"
+                "System 1 was sure of what the keyword search found"
                 if e.get("sure")
-                else "code search is off, so the agent searches for itself (/s1_caps code search on)"
+                else "code search is off, so the agent searches for itself (/s1_caps switches it on)"
             )
             self.mount_in("#decisions", places(e, "no walk", why, []))
         elif e.get("error"):
