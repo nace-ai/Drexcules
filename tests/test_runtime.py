@@ -983,3 +983,23 @@ async def test_done_alone_after_a_failed_call_does_not_end_the_work(make_runtime
         assert [e["action"] for e in events if e["type"] == "decision" and e["name"] == "move"][2] == "run"
     for messages, _ in provider.requests:
         check_thread(messages)
+
+
+async def test_a_receipt_counts_the_lines_this_request_changed(make_runtime, tmp_path):
+    """git counts from the last commit: a second request on a file left uncommitted read "M +47 -0" in its receipt for
+    the 21 lines it added (22 Nov 2026)."""
+    (tmp_path / "notes.txt").write_text("a\n")
+    git = "git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm notes"
+    subprocess.run(git, shell=True, cwd=tmp_path, check=True)  # noqa: ASYNC221 - setup, before the loop runs
+    (tmp_path / "notes.txt").write_text("a\nb\nc\nd\n")  # the last request's change, not committed
+    steps = iter([bash("sed -i.orig 's/^b$/B/' notes.txt && echo e >> notes.txt"), bash("wc -l notes.txt")])
+
+    def rule(name, state):
+        done = "wc -l" in state.split("NOW")[-1]
+        return {"move": {"done": 0.9} if done else {"run": 0.9}, "finish": {"receipt": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("capitalise b and add e")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    receipt = [e for e in events if e["type"] == "agent"][-1]["text"]
+    assert "`notes.txt` (M +2 -1), `notes.txt.orig` (new)" in receipt  # git: (M +4 -0), (??)
