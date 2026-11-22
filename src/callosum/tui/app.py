@@ -1,13 +1,18 @@
-"""The terminal UI, in graphite, cool grays and a steel-blue accent (`theme.py`).
+"""The terminal UI, on a near-black page with a colour for each system: cyan for System 1, violet for System 2
+(`theme.py`).
 
-    masthead       the mark, the wordmark, and the two systems: model, setting, spend
-    conversation   left: you and the agent, and a prompt that never locks: write at any time
+    masthead       the mark (a link of a chain for each system, one through the other), the name, and a row for each:
+                   model, setting, spend; at the right the session's phase, clock, folder and journal
+    conversation   left: you and the agent, and a prompt that never locks: write at any time. The prompt's frame
+                   says what is happening now and whose turn it is; a command being typed lists the ones it could be
     System 2       right, above: its thread as it grows: what entered it (System 1's cue, your words, the notes),
                    what System 2 wrote, its tool calls running live
     System 1       right, below: the same session as System 1 reads it (its timeline), with its decisions and its
                    walks of the code (`search_view.py`) where they happened, in one stream
+    footer         the keys
 
-Everything on screen is drawn from the runtime's events; the runtime runs in the app's own event loop.
+A panel's frame lights up in its system's colour while that system is at work. Everything on screen is drawn from the
+runtime's events; the runtime runs in the app's own event loop.
 """
 
 from __future__ import annotations
@@ -18,15 +23,20 @@ import contextlib
 import datetime
 import os
 import re
+import textwrap
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections import deque
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
+from rich.cells import cell_len
 from textual import events, on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
+from textual.css.query import NoMatches
 from textual.geometry import Offset
 from textual.screen import ModalScreen
 from textual.widget import Widget
@@ -45,31 +55,48 @@ from callosum.runtime import Runtime
 from callosum.state import clock
 from callosum.system1.client import DEFAULT_MODEL as SYSTEM1_DEFAULT
 from callosum.system1.client import System1Usage
-from callosum.tui.masthead import Masthead, box, pips, row, version_row
+from callosum.tui.masthead import GLINT_STEPS, Masthead, chip, phase_row, pips, row
 from callosum.tui.prompt import Prompt
 from callosum.tui.search_view import SearchPanel, SearchState
 from callosum.tui.theme import (
     AMBER,
     BRAND,
     DARK_THEME,
+    FAINT,
     GREEN,
     INK,
     INK_SOFT,
     LIGHT_THEME,
     MUTED,
     RED,
-    RULE,
+    S1,
+    S2,
     S_BRAND_BOLD,
     S_HEAD,
+    S_KEY,
     S_MUTED_ITALIC,
-    S_TAB,
+    S_S1,
+    S_S2,
+    tab_style,
 )
 
 KIND_LABEL = {
-    "receipt": "done · System 1's receipt",
-    "status": "status · System 1",
+    "receipt": "done · its receipt",
+    "status": "status",
     "last": "anything left?",
 }
+BY_SYSTEM1 = ("receipt", "status")  # what System 1 writes to you itself, with no System 2 round
+WRITING = {
+    "edit": "a change",
+    "run": "a command",
+    "answer": "its answer",
+    "last": "a last look at what is left",
+    "speak": "a word to you",
+    "ask": "a question for you",
+    "done": "its last message",
+    "reply": "a reply to you",
+}
+"""What System 2 is writing, by the kind of step System 1 asked for: the prompt's frame says it while it writes."""
 # Events a resumed session's screen is not drawn again from: the toasts of index builds long done
 UNREPLAYED = frozenset({"indexing", "index_start", "index_done"})
 REPLAYED = 30  # requests of a resumed session drawn again; the earlier ones are in its journal
@@ -78,10 +105,15 @@ THRESHOLDS = [0.5, 0.7, 0.9]
 DEFAULT_LEVELS = ("low", "medium", "high")
 """The thinking levels of a provider that names none (OpenAI-compatible chat completions)."""
 SYSTEM1_MODELS = (SYSTEM1_DEFAULT, "drex-max")
-METER = 16
+METER = 12
 CUE_LINES = 4
 OUTPUT_LINES = 3
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+SPARK = "▁▂▃▄▅▆▇█"
+LATENCIES = 24
+"""How many of System 1's latest decisions its readout draws the latency of."""
+FLASH_S = 0.5
+"""How long System 1's frame stays lit after a decision."""
 TICK_S = 0.125
 PHASES = {
     "idle": ("idle", MUTED),
@@ -106,11 +138,6 @@ COMMANDS = {
 S1_CAPS = {
     "code search": "walks the project as a tree where its keyword search is not sure (60-280 asks a walk)",
 }
-WELCOME = (
-    "Two systems, one session. System 2 writes the work: its thread grows on the right, above. System 1 decides "
-    "every move, searches the code and watches what runs: the session as it reads it, below. Write here at any time, "
-    "even mid-work.\n\n/system2 and /system1 pick the models · Shift+Tab System 2's thinking · /help"
-)
 EMPTY_2 = "System 2's thread starts with your first message: what enters it, and what System 2 writes."
 EMPTY_1 = "What System 1 reads of the session, each decision it makes and each walk of the code, as they come."
 COMMAND = re.compile(r"/[a-z0-9]+")
@@ -122,26 +149,55 @@ KEYS = {
     "Shift+Tab": "cycle System 2's thinking level",
     "Ctrl+T": "cycle System 1's threshold",
 }
+HINTS = (
+    ("esc", "stop"),
+    ("shift+tab", "thinking"),
+    ("ctrl+t", "sure at"),
+    ("/", "commands"),
+    ("ctrl+q", "quit"),
+)
+"""The footer: the keys worth knowing at a glance; /help has them all."""
+
+Part = tuple[str, str]
 
 
-def meter(p: float, style: str, width: int = METER) -> list[tuple[str, str]]:
+def meter(p: float, style: str, width: int = METER) -> list[Part]:
     """A thin line filled to `p`, as a slider shows a level: heavy where filled, a hairline for the rest."""
     filled = max(0, min(width, round(p * width)))
-    return [part for part in [("━" * filled, style), ("─" * (width - filled), RULE)] if part[0]]
+    return [part for part in [("━" * filled, style), ("─" * (width - filled), FAINT)] if part[0]]
 
 
-def readout(asks: int, each_s: float | None, failed: int, decided: Mapping[str, int], width: int) -> Content:
-    """System 1's readout at the top of its panel: its asks, their average time and its failures, then the moves it
-    decided with their counts, most decided first, in lines as wide as `width`."""
+def spark(values: Sequence[float]) -> str:
+    """Values as a line of bars, from the smallest of them (the lowest bar) to the largest (the tallest)."""
+    low, high = min(values, default=0.0), max(values, default=0.0)
+    steps = len(SPARK) - 1
+    return "".join(SPARK[round((v - low) / (high - low) * steps) if high > low else 0] for v in values)
+
+
+def readout(
+    asks: int,
+    each_s: float | None,
+    failed: int,
+    decided: Mapping[str, int],
+    width: int,
+    recent: Sequence[float] = (),
+) -> Content:
+    """System 1's readout at the top of its panel: its asks, their average time and its failures (and, where there
+    is room, the latency of its `recent` decisions as a line of bars), then the moves it decided with their counts,
+    most decided first, in lines as wide as `width`."""
     stats = [(str(asks), " asks", S_HEAD)]
     if each_s is not None:
         stats.append((f"{each_s:.1f}s", " each", S_HEAD))
     if failed:
         stats.append((str(failed), " failed", f"bold {RED}"))
-    parts: list[tuple[str, str]] = []
+    parts: list[Part] = []
     for i, (value, label, style) in enumerate(stats):
         parts += [(" · ", MUTED)] if i else []
         parts += [(value, style), (label, MUTED)]
+    used = sum(len(text) for text, _ in parts)
+    if recent and used + 3 + len(recent) + 8 <= width:  # bars at the line's end, the latest decision's time after
+        last = f" {recent[-1]:.0f}ms"
+        parts += [(" " * (width - used - len(recent) - len(last)), ""), (spark(recent), S1), (last, MUTED)]
     line = width  # the moves start on a line of their own
     for move, n in sorted(decided.items(), key=lambda kv: -kv[1]):
         size = len(move) + 1 + len(str(n))
@@ -163,13 +219,82 @@ def lines(text: str, keep: int, *, tail: bool = False) -> tuple[list[str], int]:
     return shown, len(all_lines) - len(shown)
 
 
-def tab(name: str, note: str) -> Content:
-    return Content.assemble((f" {name} ", S_TAB), (f" {note} ", MUTED))
+def tab(name: str, colour: str = BRAND, note: str = "") -> Content:
+    """A panel's title on its frame: its name alone, on a tab in its colour; a picker's says how to use it too."""
+    parts = [(f" {name.upper()} ", tab_style(colour))]
+    return Content.assemble(*parts, *([(f" {note} ", MUTED)] if note else []))
+
+
+def spinner() -> str:
+    return SPIN[int(time.monotonic() / TICK_S) % len(SPIN)]
 
 
 def empty(text: str) -> Static:
     """What a panel says before anything is in it."""
     return Static(Content.styled(text, S_MUTED_ITALIC), classes="empty")
+
+
+def listing(rows: Sequence[tuple[Content, Content]], width: int = 0) -> list[Widget]:
+    """Rows of a name and what it does, in two columns: the names as wide as the widest (or `width`), what each does
+    wrapping in its own."""
+    width = width or max(name.cell_length for name, _ in rows) + 2
+    listed: list[Widget] = []
+    for name, does in rows:
+        key = Static(name, classes="listing-key")
+        key.styles.width = width
+        listed.append(Horizontal(key, Static(does, classes="listing-does"), classes="listing-row"))
+    return listed
+
+
+def welcome() -> Vertical:
+    """The conversation's first lines: who is who on the screen, in the colours they keep, and where to start."""
+    who = [
+        (("◆ System 1", S_S1), "decides every move, searches the code and watches what runs: below, on the right"),
+        (("◆ System 2", S_S2), "writes the work, one step at a time: its thread grows above that"),
+        (("› You", S_HEAD), "write here at any time, even mid-work: System 1 decides what your message means"),
+    ]
+    start = Content.assemble(
+        ("/system2", S_HEAD),
+        (" ", MUTED),
+        ("/system1", S_HEAD),
+        (" pick the models · ", MUTED),
+        ("/", S_HEAD),
+        (" the commands · ", MUTED),
+        ("/help", S_HEAD),
+        (" the keys", MUTED),
+    )
+    return Vertical(
+        Static(Content.styled("Two systems, one session.", S_HEAD), classes="welcome-title"),
+        *listing([(Content.assemble(name), Content.styled(does, MUTED)) for name, does in who]),
+        Static(start, classes="welcome-start"),
+        classes="welcome",
+    )
+
+
+def help_view() -> Vertical:
+    """/help: the commands and the keys, each beside what it does."""
+    rows: list[Widget] = []
+    width = max(len(name) for name in (*COMMANDS, *KEYS)) + 2
+    for title, listed in (("Commands", COMMANDS), ("Keys", KEYS)):
+        rows.append(Static(Content.styled(title, f"bold {MUTED}"), classes="help-title"))
+        named = [(Content.styled(k, S_BRAND_BOLD), Content.styled(v, INK_SOFT)) for k, v in listed.items()]
+        rows += listing(named, width)
+    return Vertical(*rows, classes="help")
+
+
+@dataclass
+class Activity:
+    """What is happening now, for the prompt's frame, the mark and the panels' frames."""
+
+    who: str
+    """Whose turn it is: `s1`, `s2`, `tool` (a command of System 2's runs), `job` (the work waits on one in the
+    background) or `you`."""
+    text: str
+    since: float | None = None
+    """When it began (`time.monotonic`), where that is known."""
+
+
+WHO_STYLE = {"s1": S1, "s2": S2, "tool": AMBER, "job": AMBER, "you": BRAND}
 
 
 class Following(VerticalScroll, can_focus=False):
@@ -203,23 +328,24 @@ class UserMessage(Static):
 
 
 class AgentMessage(Vertical):
-    """One message to you; System 2's stream in as it writes them."""
+    """One message to you, under who wrote it: System 2, or System 1 where it answered itself (a status, the
+    receipt). System 2's stream in as it writes them."""
 
-    def __init__(self, kind: str, text: str = "") -> None:
+    def __init__(self, kind: str, text: str = "", at: float | None = None) -> None:
         super().__init__(classes="agent")
-        self.kind, self.body, self.dirty = kind, text, False
+        self.kind, self.body, self.at, self.dirty = kind, text, at, False
 
     def compose(self) -> ComposeResult:
-        by_system1 = self.kind in ("receipt", "status")
         label = KIND_LABEL.get(self.kind, self.kind)
-        yield Static(
-            Content.assemble(
-                ("callosum", S_HEAD),
-                (" · ", MUTED),
-                (label, S_BRAND_BOLD if by_system1 else (RED if self.kind == "error" else MUTED)),
-            ),
-            classes="head",
-        )
+        if self.kind == "error":
+            parts: list[Part] = [("✗ ", RED), ("error", f"bold {RED}")]
+        elif self.kind in BY_SYSTEM1:
+            parts = [("◆ ", S1), ("System 1", S_S1), (f" · {label}", MUTED)]
+        else:
+            parts = [("◆ ", S2), ("System 2", S_S2), (f" · {label}", MUTED)]
+        if self.at is not None:
+            parts.append((f"  {clock(self.at)}", FAINT))
+        yield Static(Content.assemble(*parts), classes="head")
         yield Markdown(self.body or "…")
 
     def add(self, text: str) -> None:
@@ -240,7 +366,7 @@ class AgentMessage(Vertical):
 
 class CueView(Static):
     """What entered System 2's thread for its next generation: System 1's cue, with your words and the notes before
-    it. Folded to its first lines; a click shows it whole."""
+    it, under a bar in System 1's colour. Folded to its first lines; a click shows it whole."""
 
     def __init__(self, kind: str, cue: str) -> None:
         super().__init__(classes="cue")
@@ -249,7 +375,7 @@ class CueView(Static):
 
     def redraw(self) -> None:
         shown, hidden = lines(self.cue, 10_000 if self.open else CUE_LINES)
-        parts: list[tuple[str, str]] = [("→ ", S_BRAND_BOLD), (KIND_LABEL.get(self.kind, self.kind), S_BRAND_BOLD)]
+        parts: list[Part] = [("▸ ", S_S1), (KIND_LABEL.get(self.kind, self.kind), S_S1)]
         parts.append(("  into the thread", MUTED))
         for line in shown:
             parts.append(("\n" + line, MUTED))
@@ -274,10 +400,10 @@ class StepView(Static):
 
     def redraw(self) -> None:
         self.dirty = False
-        parts: list[tuple[str, str]] = []
+        parts: list[Part] = []
         if self.reasoning.strip():
             if self.done or self.body.strip():
-                parts.append((f"✻ thought · {len(self.reasoning.split()):,} words", S_MUTED_ITALIC))
+                parts += [("✻ ", S2), (f"thought · {len(self.reasoning.split()):,} words", S_MUTED_ITALIC)]
             else:
                 shown, hidden = lines(self.reasoning, 3, tail=True)
                 parts.append((("…\n" if hidden else "") + "\n".join(shown), S_MUTED_ITALIC))
@@ -291,13 +417,17 @@ class StepView(Static):
             parts.append(("\n" if parts else "", ""))
             parts.append((f"✗ {self.error}", RED))
         elif not parts:
-            spin = SPIN[int(time.monotonic() / TICK_S) % len(SPIN)]
-            parts.append((f"{spin} writing…" if not self.done else "(calls only)", S_MUTED_ITALIC))
+            parts += (
+                [(f"{spinner()} ", S2), ("writing…", S_MUTED_ITALIC)]
+                if not self.done
+                else [("(calls only)", S_MUTED_ITALIC)]
+            )
         self.update(Content.assemble(*parts))
 
 
 class ToolView(Static):
-    """A tool call, live: running time, the tail of its output, how it ended."""
+    """A tool call, live, under a bar in the colour of how it stands: its running time at the right, the tail of its
+    output, how it ended."""
 
     def __init__(self, event: dict) -> None:
         super().__init__(classes="tool")
@@ -310,57 +440,86 @@ class ToolView(Static):
             self.status = "refused"
         self.redraw()
 
+    def on_resize(self) -> None:
+        self.redraw()
+
     def redraw(self) -> None:
         running = self.status == "running"
         elapsed = time.monotonic() - self.started if running else self.elapsed
         if running:
-            mark = (SPIN[int(time.monotonic() / TICK_S) % len(SPIN)], AMBER)
+            mark = (spinner(), AMBER)
         elif self.status in ("killed", "refused"):
             mark = ("■" if self.status == "killed" else "⊘", RED)
         else:
             mark = ("✓", GREEN) if self.ok else ("✗", RED)
+        self.set_class(running, "-running")
+        self.set_class(not running and mark[1] == RED, "-failed")
         name = "$" if self.tool_name == "bash" else self.tool_name
-        summary = self.summary.replace("\n", " ⏎ ")
-        room = max(30, (self.size.width or 100) - len(name) - 16)
-        parts: list[tuple[str, str]] = [
-            (mark[0] + " ", mark[1]),
-            (f"{name} ", S_HEAD),
-            (clip(summary, room), INK_SOFT),
-        ]
+        tags: list[Part] = []
         if self.own:
-            parts.append(("  System 1's own", S_BRAND_BOLD))
+            tags.append(("System 1's own", S_S1))
+        if self.detached:
+            tags.append(("↷ in the background", AMBER))
+        if self.status == "killed":
+            tags.append(("stopped by System 1" if "System 1" in self.output else "stopped", RED))
+        elif self.status == "refused":
+            tags.append(("held by System 1", RED))
+        tags.append((f"{elapsed:.1f}s", INK_SOFT if running else MUTED))
+        width = self.size.width or 100
+        if width - len(name) - 3 - sum(len(text) + 2 for text, _ in tags) < 12:
+            tags = tags[-1:]  # a narrow panel: the time alone
+        right = sum(len(text) + 2 for text, _ in tags)
+        summary = clip(self.summary.replace("\n", " ⏎ "), max(4, width - len(name) - 3 - right))
+        used = 2 + len(name) + 1 + cell_len(summary)
+        parts: list[Part] = [(mark[0] + " ", mark[1]), (f"{name} ", S_HEAD), (summary, INK_SOFT)]
+        parts.append((" " * max(0, width - used - right), ""))
+        for text, style in tags:
+            parts += [("  ", ""), (text, style)]
         tail, _ = lines(self.output, OUTPUT_LINES, tail=True)
         for line in tail:
-            parts.append(("\n" + clip(line, room + 10), MUTED))
-        tag = {
-            "killed": "  stopped by System 1" if "System 1" in self.output else "  stopped",
-            "refused": "  held by System 1",
-        }
-        parts.append((f"\nTook {elapsed:.1f}s" if not running else f"\n{elapsed:.1f}s", MUTED))
-        if self.detached:
-            parts.append(("  ↷ in the background", AMBER))
-        if self.status in tag:
-            parts.append((tag[self.status], RED))
+            parts.append(("\n  " + clip(line, max(12, width - 2)), MUTED))
         self.update(Content.assemble(*parts))
+
+
+def finished_view(e: dict) -> Static:
+    """A request's end, a rule across System 2's thread: how it ended, its steps and time, and what it cost."""
+    done = (RED, "■ stopped") if e["stopped"] else (GREEN, "✓ finished")
+    note = Static(classes="finished")
+    note.border_title = Content.assemble(
+        (f" {done[1]}", f"bold {done[0]}"),
+        (f" · {e['steps']} steps · {e['elapsed']:.0f}s · ${e['s2_cost_usd']:.4f} · {e['s1_asks']} asks ", MUTED),
+    )
+    return note
 
 
 # -- System 1's view ----------------------------------------------------------------------------------------------
 
 ENTRY_MARKS = {
-    "user": ("›", S_BRAND_BOLD),
-    "step": ("·", INK),
+    "user": ("›", S_HEAD),
+    "step": ("◇", S2),
     "call": ("→", INK_SOFT),
     "result": ("✓", GREEN),
-    "say": ("»", BRAND),
+    "say": ("»", S2),
     "note": ("⚑", AMBER),
 }
+INDENT = " " * 8
+"""Under an entry's head, past its time and its mark."""
 
 
 class EntryView(Static):
-    """One entry of System 1's timeline (`state.Entry`): the session as System 1 reads it in every ask."""
+    """One entry of System 1's timeline (`state.Entry`): the session as System 1 reads it in every ask. A result's
+    or a note's first lines are under its head, each wrapped under the head's text, not under its time."""
 
     def __init__(self, e: dict) -> None:
         super().__init__(classes="entry")
+        self.e = e
+        self.redraw()
+
+    def on_resize(self) -> None:
+        self.redraw()
+
+    def redraw(self) -> None:
+        e = self.e
         kind, text, label = e["kind"], e["text"], e["label"]
         mark, style = ENTRY_MARKS.get(kind, ("·", MUTED))
         if kind == "result" and "(ok)" not in label:
@@ -371,57 +530,93 @@ class EntryView(Static):
             "say": f"to you ({label})",
             "note": "harness",
         }.get(kind, label)
-        parts: list[tuple[str, str]] = [(clock(e["t"]) + " ", MUTED), (f"{mark} ", style), (head, S_HEAD)]
+        parts: list[Part] = [(clock(e["t"]) + " ", MUTED), (f"{mark} ", style), (head, S_HEAD)]
         if kind in ("result", "note"):
+            room = max(16, (self.size.width or 100) - len(INDENT))
             shown, hidden = lines(text, 2)
             for line in shown:
-                parts.append(("\n        " + clip(line, 110), MUTED))
+                for piece in textwrap.wrap(clip(line, 110), room) or [""]:
+                    parts.append((f"\n{INDENT}{piece}", MUTED))
             if hidden:
-                parts.append((f"\n        … {hidden} more lines", S_MUTED_ITALIC))
+                parts.append((f"\n{INDENT}… {hidden} more lines", S_MUTED_ITALIC))
         elif text.strip():
             parts.append(("  " + clip(text, 220), INK if kind == "user" else INK_SOFT))
         self.update(Content.assemble(*parts))
 
 
-def decision_view(e: dict) -> Static:
-    """A decision: what was asked, the move taken, how sure System 1 was."""
-    action, probs = e["action"], e["probabilities"]
-    style = MUTED if e["fallback"] else S_BRAND_BOLD
-    parts: list[tuple[str, str]] = [
-        (clock(e["t"]) + " ", MUTED),
-        ("◆ ", style),
-        (f"{e['name']} ", S_HEAD),
-        (action, style),
-    ]
-    if probs:
-        top = sorted(probs.items(), key=lambda kv: -kv[1])
-        parts += [("  ", ""), *meter(top[0][1], MUTED if e["fallback"] else BRAND), (f" {top[0][1]:.2f}", INK)]
-        parts.append(("   " + "  ".join(f"{k} {v:.2f}" for k, v in top[1:3]), MUTED))
-    else:
-        parts.append(("  no answer" if e.get("error") else "  no ask", MUTED))
-    if e["fallback"] and probs:
-        parts.append(("  ↺ unsure: the default", S_MUTED_ITALIC))
-    if e["latency_ms"]:
-        parts.append((f"  {e['latency_ms']:.0f}ms", MUTED))
-    extra = e.get("extra") or {}
-    if action == "done" and isinstance(finish := extra.get("finish"), dict) and finish:
-        best = max(finish, key=lambda k: finish[k])
-        parts.append((f"  → {best} {finish[best]:.2f}", BRAND))
-    status = extra.get("status")
-    if action in ("reply", "speak") and isinstance(status, float):
-        parts.append((f"  · status says it {status:.2f}", BRAND))
-    refused = e["name"] == "guard" and action not in ("run", "routine")
-    classes = "decision" + (" fallback" if e["fallback"] else "") + (" refused" if refused else "")
-    return Static(Content.assemble(*parts), classes=classes)
+class DecisionView(Static):
+    """A decision: what was asked, the move taken, how sure System 1 was and how long it took; the runners-up and
+    what was asked along with it beside that where there is room, under it where there is not."""
+
+    def __init__(self, e: dict) -> None:
+        refused = e["name"] == "guard" and e["action"] not in ("run", "routine")
+        classes = "decision choice" + (" fallback" if e["fallback"] else "") + (" refused" if refused else "")
+        super().__init__(classes=classes)
+        self.e = e
+        self.redraw()
+
+    def on_resize(self) -> None:
+        self.redraw()
+
+    def redraw(self) -> None:
+        e = self.e
+        action, probs, fallback = e["action"], e["probabilities"], e["fallback"]
+        style = MUTED if fallback else S_S1
+        parts: list[Part] = [
+            (clock(e["t"]) + " ", MUTED),
+            ("◆ ", style),
+            (f"{e['name']} ", INK_SOFT),
+            ("→ ", MUTED),
+            (action, style),
+        ]
+        took = f"{e['latency_ms']:.0f}ms" if e["latency_ms"] else ""
+        end = 2 + len(took) if took else 0  # the time it took, at the line's end
+        width = self.size.width or 100
+        used = sum(len(text) for text, _ in parts)
+        notes: list[Part] = []  # the runners-up, then what else was asked
+        if probs:
+            top = sorted(probs.items(), key=lambda kv: -kv[1])
+            bar = min(METER, width - used - 2 - 5 - end)  # shorter in a narrow panel, and none in a very narrow one
+            if bar >= 4:
+                parts += [("  ", ""), *meter(top[0][1], MUTED if fallback else S1, bar)]
+            parts.append((f" {top[0][1]:.2f}", S_HEAD))
+            if top[1:]:
+                notes.append((" · ".join(f"{k} {v:.2f}" for k, v in top[1:3]), MUTED))
+        else:
+            parts.append(("  no answer" if e.get("error") else "  no ask", MUTED))
+        if fallback and probs:
+            notes.append(("↺ unsure: the default", S_MUTED_ITALIC))
+        extra = e.get("extra") or {}
+        if action == "done" and isinstance(finish := extra.get("finish"), dict) and finish:
+            best = max(finish, key=lambda k: finish[k])
+            notes.append((f"→ {best} {finish[best]:.2f}", S1))
+        status = extra.get("status")
+        if action in ("reply", "speak") and isinstance(status, float):
+            notes.append((f"status says it {status:.2f}", S1))
+        used = sum(len(text) for text, _ in parts)
+        beside = sum(len(text) + 3 for text, _ in notes)
+        under = bool(notes) and used + beside + end > width  # no room beside: the notes go under
+        if not under:
+            for note in notes:
+                parts += [("   ", ""), note]
+            used += beside
+        if took and used + end <= width:
+            parts += [(" " * (width - used - len(took)), ""), (took, MUTED)]
+        if under:
+            parts.append((f"\n{INDENT}", ""))
+            for i, note in enumerate(notes):
+                parts += [(" · ", MUTED)] if i else []
+                parts.append(note)
+        self.update(Content.assemble(*parts))
 
 
 def places(e: dict, head: str, what: str, rows: list[tuple[str, str, str]]) -> Static:
     """A look at the code or the documents: what was asked and the places shown, `(score, where, title)` a row."""
-    parts: list[tuple[str, str]] = [(clock(e["t"]) + " ", MUTED), ("⌕ ", S_BRAND_BOLD), (head, S_HEAD)]
+    parts: list[Part] = [(clock(e["t"]) + " ", MUTED), ("⌕ ", S_S1), (head, S_HEAD)]
     parts.append(("  " + what, MUTED))
     for score, where, title in rows:
-        parts += [("\n  ", ""), (score, S_BRAND_BOLD), (where + " ", INK_SOFT), (clip(title, 60), MUTED)]
-    return Static(Content.assemble(*parts), classes="decision")
+        parts += [(f"\n{INDENT}", ""), (score, S_S1), (where + " ", INK_SOFT), (clip(title, 60), MUTED)]
+    return Static(Content.assemble(*parts), classes="decision look")
 
 
 def scout_view(e: dict) -> Static:
@@ -474,14 +669,21 @@ class Picker(ModalScreen[str | None]):
     BINDINGS = [Binding("escape", "dismiss(None)", "close")]
 
     def __init__(
-        self, title: str, rows: list[Row], current: str, noun: str = "model", more: list[Row] | None = None
+        self,
+        title: str,
+        rows: list[Row],
+        current: str,
+        noun: str = "model",
+        more: list[Row] | None = None,
+        system: str = "s1",
     ) -> None:
         super().__init__()
         self.title_text, self.rows, self.current, self.noun = title, rows, current, noun
         self.more = more  # what Tab shows instead, and back (pi's session selector: every folder's sessions)
+        self.system = system  # whose colour its frame and tab are in: System 1's, or System 2's for its models
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="picker") as box:
+        with Vertical(id="picker", classes=f"-{self.system}") as box:
             box.border_title = self.heading()
             yield Input(placeholder=f"filter, or type a {self.noun}", id="picker-filter")
             yield OptionList(id="picker-list")
@@ -494,7 +696,8 @@ class Picker(ModalScreen[str | None]):
         used = " · ● in use" if self.current else ""
         more = " · Tab: all folders" if self.more is not None else ""
         nouns = f"{self.noun[:-1]}ies" if self.noun.endswith("y") else f"{self.noun}s"
-        return tab(self.title_text, f"{len(self.rows)} {nouns}{used}{more} · Enter picks · Esc closes")
+        note = f"{len(self.rows)} {nouns}{used}{more} · Enter picks · Esc closes"
+        return tab(self.title_text, S2 if self.system == "s2" else S1, note)
 
     def fill(self, text: str) -> None:
         listed = self.query_one("#picker-list", OptionList)
@@ -509,8 +712,8 @@ class Picker(ModalScreen[str | None]):
                 continue
             if g != group:
                 group, width = g, min(widths[g], 48)
-                listed.add_option(Option(Content.styled(g, S_HEAD), disabled=True))
-            mark = ("● ", S_BRAND_BOLD) if model == self.current else ("  ", INK)  # the one in use
+                listed.add_option(Option(Content.styled(g, f"bold {MUTED}"), disabled=True))
+            mark = ("● ", S_S2 if self.system == "s2" else S_S1) if model == self.current else ("  ", INK)
             listed.add_option(Option(Content.assemble(mark, (label.ljust(width), INK), ("  " + note, MUTED)), id=model))
             first = listed.option_count - 1 if first is None else first
             current = listed.option_count - 1 if model == self.current else current
@@ -598,6 +801,10 @@ def system1_rows(listed: Listed, current: str) -> list[Row]:
 class CallosumApp(App):
     CSS_PATH = "styles.tcss"
     TITLE = "callosum"
+    HORIZONTAL_BREAKPOINTS = [(0, "-slim"), (96, "-narrow"), (120, "-wide")]
+    """Under 120 columns the masthead leaves out the phase and the folder beside the name, and under 96 the mark."""
+    VERTICAL_BREAKPOINTS = [(0, "-short"), (34, "-tall")]
+    """Under 34 rows the masthead is three lines: the name in type with the phase, and the systems' rows."""
     BINDINGS = [
         Binding("escape", "stop", "stop the work", show=False),
         Binding("shift+tab", "cycle_thinking", "thinking", show=False, priority=True),
@@ -626,6 +833,10 @@ class CallosumApp(App):
         self.tools: dict[str, ToolView] = {}
         self.searches: dict[str, SearchPanel] = {}
         self.decided: dict[str, int] = {}
+        self.latencies: deque[float] = deque(maxlen=LATENCIES)  # of System 1's latest decisions, for its readout
+        self.writing: dict[str, tuple[str, float]] = {}  # System 2's generations under way: their kind, their start
+        self.decided_at = 0.0  # when System 1 last decided: its frame stays lit a moment
+        self.framed: dict[str, object] = {}  # what the frames last said, so a tick draws only what changed
         self.started = time.monotonic()
         self.register_theme(LIGHT_THEME)
         self.register_theme(DARK_THEME)
@@ -636,11 +847,10 @@ class CallosumApp(App):
         with Horizontal(id="body"):
             with Vertical(id="left"):
                 yield Following(id="conversation")
-                yield Prompt(
-                    placeholder="Write to the agent, any time (/help for commands; Esc stops)",
-                    id="prompt",
-                    commands=COMMANDS,
-                )
+                yield Static(id="command-menu")
+                with Horizontal(id="prompt-box"):
+                    yield Static("›", id="prompt-mark")
+                    yield Prompt(placeholder="Write to the agent, at any time", id="prompt", commands=COMMANDS)
             with Vertical(id="side"):
                 with Vertical(id="system2"), Following(id="work"):
                     yield empty(EMPTY_2)
@@ -648,11 +858,17 @@ class CallosumApp(App):
                     yield Static(id="s1-usage")
                     with Following(id="decisions"):
                         yield empty(EMPTY_1)
+        yield Static(id="hints")
 
     def on_mount(self) -> None:
-        self.query_one("#conversation").border_title = tab("Conversation", "you and the agent")
-        self.query_one("#system2").border_title = tab("System 2", "thinking slow · its thread")
-        self.query_one("#system1").border_title = tab("System 1", "thinking fast · the session as it reads it")
+        self.query_one("#conversation").border_title = tab("Conversation", INK)
+        self.query_one("#system2").border_title = tab("System 2", S2)
+        self.query_one("#system1").border_title = tab("System 1", S1)
+        self.query_one("#command-menu").border_title = Content.assemble(
+            (" commands ", f"bold {MUTED}"), ("↑↓ pick · Tab takes · Enter runs ", MUTED)
+        )
+        keys = [part for key, does in HINTS for part in ((f" {key} ", S_KEY), (f" {does}   ", MUTED))]
+        self.query_one("#hints", Static).update(Content.assemble(*keys))
         self.listing = asyncio.get_running_loop().create_task(self.lister())
         self.set_interval(TICK_S, self.tick)
         self.query_one("#prompt", Prompt).focus()
@@ -672,7 +888,7 @@ class CallosumApp(App):
         if self.resumed is not None:
             self.replay(self.resumed)
         else:
-            self.notice(WELCOME, MUTED)
+            self.mount_in("#conversation", welcome())
         self.runtime.start()
         self.draw_status()
         if self.args.prompt:
@@ -730,6 +946,8 @@ class CallosumApp(App):
             if view.status == "running":
                 view.status = "killed"
                 view.redraw()
+        self.writing.clear()
+        self.decided_at = 0.0
         waits = " The agent's question waits for your answer." if self.rt.phase == "asking" else ""
         name = self.rt.journal_path.stem if self.rt.journal_path else "the session"
         self.notice(
@@ -784,8 +1002,7 @@ class CallosumApp(App):
             case "/reload":
                 self.reload()
             case "/help":
-                parts = [part for k, v in {**COMMANDS, **KEYS}.items() for part in ((k, S_HEAD), (f"  {v}\n", MUTED))]
-                self.mount_in("#conversation", Static(Content.assemble(*parts).rstrip(), classes="notice"))
+                self.mount_in("#conversation", help_view())
             case "/quit":
                 self.exit()
 
@@ -820,11 +1037,13 @@ class CallosumApp(App):
         self.tools.clear()
         self.searches.clear()
         self.decided.clear()
+        self.latencies.clear()
+        self.writing.clear()
         self.started = time.monotonic()
         journal = journal_path() if journaled else None
         self.runtime = Runtime(s1, s2, old.cwd, old.settings, emit=self.runtime_event, journal=journal)
         self.runtime.start()
-        self.notice(WELCOME, MUTED)
+        self.mount_in("#conversation", welcome())
         self.notice("Session cleared." + (f" A new journal: {journal}" if journal else ""), GREEN)
         self.draw_status()
 
@@ -844,6 +1063,27 @@ class CallosumApp(App):
             "theme": self.theme,
         }
         self.exit()
+
+    @on(Prompt.Completing, "#prompt")
+    def completing(self, event: Prompt.Completing) -> None:
+        """A command is being typed: the ones it could be are listed above the prompt, each with what it does and
+        the one Tab takes marked; once its argument is being typed, the command's own line stays."""
+        prompt, menu = event.prompt, self.query_one("#command-menu", Static)
+        menu.display = bool(prompt.matches)
+        if not prompt.matches:
+            return
+        width = max(len(name) for name in prompt.matches) + 2
+        rows = []
+        for i, name in enumerate(prompt.matches):
+            picked = prompt.completing and i == prompt.picked
+            rows.append(
+                Content.assemble(
+                    ("› " if picked else "  ", S_BRAND_BOLD),
+                    (name.ljust(width), S_BRAND_BOLD if picked else S_HEAD),
+                    (COMMANDS[name], INK_SOFT if picked else MUTED),
+                )
+            )
+        menu.update(Content("\n").join(rows))
 
     def on_text_selected(self, event: events.TextSelected) -> None:
         """A drag that selected text in a panel has ended: it is copied there and then, as a terminal's own
@@ -871,7 +1111,7 @@ class CallosumApp(App):
             system2, system1 = [], []
         if role == "system2":
             rows = system2_rows(system2, self.rt.s2.ref, os.environ)
-            self.push_screen(Picker("System 2", rows, self.rt.s2.ref), self.picked2)
+            self.push_screen(Picker("System 2", rows, self.rt.s2.ref, system="s2"), self.picked2)
         else:
             self.push_screen(Picker("System 1", system1_rows(system1, self.rt.s1.name), self.rt.s1.name), self.picked1)
 
@@ -972,46 +1212,119 @@ class CallosumApp(App):
     def notice(self, text: str, style: str) -> None:
         self.mount_in("#conversation", Static(Content.styled(text, style), classes="notice"))
 
+    def activity(self) -> Activity | None:
+        """What is happening now and whose turn it is; None while the session is idle."""
+        phase = self.rt.phase
+        if self.writing:
+            kind, since = next(reversed(self.writing.values()))
+            return Activity("s2", f"System 2 is writing {WRITING.get(kind, kind)}", since)
+        running = [view for view in self.tools.values() if view.status == "running" and not view.detached]
+        if running:
+            view = running[-1]
+            name = "$" if view.tool_name == "bash" else view.tool_name
+            what = f"{name} {clip(view.summary, 48)}"
+            if view.own:
+                return Activity("s1", f"System 1 runs the check again: {what}", view.started)
+            return Activity("tool", f"running {what}", view.started)
+        if phase == "working":
+            if any(panel.state.live for panel in self.searches.values()):
+                return Activity("s1", "System 1 is searching the code")
+            return Activity("s1", "System 1 has the loop: deciding the next move")
+        if phase == "waiting":
+            return Activity("job", "waiting on a job in the background")
+        if phase == "asking":
+            return Activity("you", "the agent asked you something: your answer goes here")
+        return None
+
+    def draw_frames(self, now: Activity | None) -> None:
+        """The frames say whose turn it is: the prompt's carries what is happening now, and a system's panel lights
+        up in its colour while that system is at work (System 1's for a moment after each decision too)."""
+        who = now.who if now else ""
+        decided = time.monotonic() - self.decided_at < FLASH_S
+        elapsed = f" · {time.monotonic() - now.since:.1f}s" if now and now.since is not None else ""
+        spin = "?" if who == "you" else spinner()
+        doing = (now.text.partition(": ")[2] or now.text.partition(" is ")[2]) if now else ""
+        said: dict[str, object] = {
+            "prompt": (f"{spin} {now.text}{elapsed}", WHO_STYLE[who]) if now else None,
+            "system2": (f"{spin} writing{elapsed}", S2) if who == "s2" else None,
+            "system1": (f"{spin} {doing}", S1) if who == "s1" else None,
+            "live2": who == "s2",
+            "live1": who == "s1" or decided,
+        }
+        if all(self.framed.get(key) == value for key, value in said.items()):
+            return
+        self.framed.update(said)
+
+        def line(part: object) -> Content:
+            return Content.assemble((f" {part[0]} ", f"bold {part[1]}")) if isinstance(part, tuple) else Content("")
+
+        box = self.query_one("#prompt-box")
+        box.border_title = line(said["prompt"])
+        for turn in ("s1", "s2", "tool", "job", "you"):
+            box.set_class(who == turn, f"-{turn}")
+        for n in ("1", "2"):
+            panel = self.query_one(f"#system{n}")
+            panel.border_subtitle = line(said[f"system{n}"])
+            panel.set_class(bool(said[f"live{n}"]), "-live")
+
     def draw_status(self) -> None:
         masthead = next(iter(self.query(Masthead)), None)  # none while the app closes, as a tick may still come
         if self.runtime is None or masthead is None:
             return
         rt = self.runtime
         s2, s1 = rt.s2, rt.s1
-        width = max(len(s2.ref), len(s1.name)) + 3
         level = s2.effort or "default"
         levels = pips(s2.effort, self.levels(s2))
         sure = f"{rt.settings.threshold:.0%}"
         boxed = max(len("thinking") + len(level) + len(levels), len("sure at") + len(sure)) + 5
         stats = rt.stats()
         each = f" · {stats['s1_ms'] / stats['s1_asks'] / 1000:.1f}s each" if stats["s1_asks"] else ""
-        rows = [
-            [],
-            version_row(PHASES.get(rt.phase, (rt.phase, MUTED)), clock(time.monotonic() - self.started)),
-            [],
-            row(
-                "System 2",
-                (s2.ref.ljust(width), INK),
-                *box("thinking", level, levels, boxed),
-                ("   ", ""),
-                (f"${s2.usage.cost_usd:.4f}", INK),
-                (f" · {s2.calls} calls", MUTED),
-            ),
-            row(
-                "System 1",
-                (s1.name.ljust(width), INK),
-                *box("sure at", sure, "", boxed),
-                ("   ", ""),
-                (f"${s1.usage.cost_usd:.4f}", INK),
-                (f" · {s1.usage.asks} asks{each}", MUTED),
-            ),
-            [("Shift+Tab thinking · Ctrl+T sure at · Esc stops · /help", MUTED)],
-        ]
+        room = self.query_one("#mast-table", Static).size.width or 200
+        model = s2.ref.rpartition("/")[2]
+        rows: list[list[Part]] = []
+        for writes, spent in ((s2.ref, True), (model, True), (model, False)):
+            width = max(len(writes), len(s1.name)) + 3
+            spend1 = [("   ", ""), (f"${s1.usage.cost_usd:.4f}", INK), (f" · {s1.usage.asks} asks{each}", MUTED)]
+            spend2 = [("   ", ""), (f"${s2.usage.cost_usd:.4f}", INK), (f" · {s2.calls} calls", MUTED)]
+            rows = [
+                row("SYSTEM 1", S_S1, (s1.name.ljust(width), INK), *chip("sure at", sure, "", boxed), *spend1 * spent),
+                row(
+                    "SYSTEM 2",
+                    S_S2,
+                    (writes.ljust(width), INK),
+                    *chip("thinking", level, levels, boxed),
+                    *spend2 * spent,
+                ),
+            ]
+            if max(sum(len(text) for text, _ in r) for r in rows) <= room:
+                break  # in a narrow terminal the model goes without its provider, then the rows without the spend
         seconds = time.monotonic() - self.started
-        masthead.show(rows, seconds=seconds, working=rt.phase != "idle")
+        home, folder = str(Path.home()), str(rt.cwd)
+        folder = "~" + folder[len(home) :] if folder == home or folder.startswith(home + os.sep) else folder
+        journal = f"session {rt.journal_path.stem.rpartition('-')[2]}" if rt.journal_path else "no journal"
+        side = [
+            phase_row(PHASES.get(rt.phase, (rt.phase, MUTED)), clock(seconds)),
+            [(folder if len(folder) <= 44 else "…" + folder[-43:], INK_SOFT)],
+            [(journal, MUTED)],
+        ]
+        now = self.activity()
+        who = now.who if now else ""
+        step = int(seconds / TICK_S)
+        masthead.show(
+            rows,
+            side,
+            step=step,
+            working=("1" if rt.phase == "working" else "") + ("2" if who == "s2" else ""),
+            glint=step % GLINT_STEPS if now and who != "you" else -1,
+        )
+        self.draw_frames(now)
         panel = self.query_one("#s1-usage", Static)
         each_s = stats["s1_ms"] / stats["s1_asks"] / 1000 if stats["s1_asks"] else None
-        panel.update(readout(s1.usage.asks, each_s, s1.usage.failed, self.decided, panel.content_size.width or 40))
+        room = panel.content_size.width or 40
+        figures = (s1.usage.asks, each_s, s1.usage.failed, dict(self.decided), room, tuple(self.latencies))
+        if self.framed.get("readout") != figures:
+            self.framed["readout"] = figures
+            panel.update(readout(*figures))
 
     def tick(self) -> None:
         for view in self.tools.values():
@@ -1022,7 +1335,8 @@ class CallosumApp(App):
                 step.redraw()
         for message in self.messages.values():
             message.flush()
-        self.draw_status()
+        with contextlib.suppress(NoMatches):  # a tick that comes while the app closes: its panels are going
+            self.draw_status()
 
     def mount_in(self, pane: str, widget: Widget) -> None:
         feed = self.query_one(pane, Following)
@@ -1038,7 +1352,10 @@ class CallosumApp(App):
             self.mount_in("#decisions", EntryView(e))
         elif t == "decision":
             self.decided[e["action"]] = self.decided.get(e["action"], 0) + 1
-            self.mount_in("#decisions", decision_view(e))
+            self.decided_at = time.monotonic()
+            if e["latency_ms"]:
+                self.latencies.append(e["latency_ms"])
+            self.mount_in("#decisions", DecisionView(e))
         elif t == "search_trace":
             self.search_traced(SearchTrace.model_validate(e["trace"]))
         elif t == "search":
@@ -1061,8 +1378,9 @@ class CallosumApp(App):
             self.mount_in("#work", CueView(e["kind"], e.get("cue", "")))
             self.steps[e["id"]] = step = StepView()
             self.mount_in("#work", step)
+            self.writing[e["id"]] = (e["kind"], time.monotonic())
             if e["kind"] not in WORK_KINDS:  # words to you: they show in the conversation as they are written
-                self.messages[e["id"]] = message = AgentMessage(e["kind"])
+                self.messages[e["id"]] = message = AgentMessage(e["kind"], at=e.get("t"))
                 self.mount_in("#conversation", message)
         elif t == "s2_text":
             if (step := self.steps.get(e["id"])) is not None:
@@ -1075,23 +1393,25 @@ class CallosumApp(App):
                 step.reasoning += e["text"]
                 step.dirty = True
         elif t == "s2_done":
+            self.writing.pop(e["id"], None)
             if (step := self.steps.get(e["id"])) is not None:
                 step.body, step.done, step.error, step.dirty = e["text"], True, e["error"], True
             if (message := self.messages.get(e["id"])) is not None:
                 message.set(e["text"] or ("(no answer)" if not e["error"] else f"error: {e['error']}"))
         elif t == "s2_cancelled":
+            self.writing.pop(e["id"], None)
             if (step := self.steps.get(e["id"])) is not None:
                 step.cancelled = step.dirty = True
             if (message := self.messages.get(e["id"])) is not None:
                 message.add(" *(cancelled)*")
         elif t == "agent":
             if e.get("receipt"):  # System 1 ended the work itself: no System 2 stream carried it
-                self.mount_in("#conversation", AgentMessage("receipt", e["text"]))
+                self.mount_in("#conversation", AgentMessage("receipt", e["text"], e.get("t")))
             elif e.get("status"):  # System 1 told you where the work stands: no System 2 stream either
-                self.mount_in("#conversation", AgentMessage("status", e["text"]))
+                self.mount_in("#conversation", AgentMessage("status", e["text"], e.get("t")))
             elif e["kind"] in (*WORK_KINDS, "error"):  # a work step that only wrote: its answer to you
                 kind = "error" if e["kind"] == "error" else "answer"
-                self.mount_in("#conversation", AgentMessage(kind, e["text"]))
+                self.mount_in("#conversation", AgentMessage(kind, e["text"], e.get("t")))
         elif t == "tool_start":
             self.tools[e["id"]] = view = ToolView(e)
             # A call of System 1's own (a check, a walk) is in no thread of System 2's: its result reaches it as a note.
@@ -1109,18 +1429,10 @@ class CallosumApp(App):
                 view.detached = True
                 view.redraw()
         elif t == "finished":
-            done = (RED, "■ stopped") if e["stopped"] else (GREEN, "■ finished")
-            note = Content.assemble(
-                (done[1], done[0]),
-                (
-                    f" · {e['steps']} steps · {e['elapsed']:.0f}s · System 2 ${e['s2_cost_usd']:.4f} · "
-                    f"System 1 {e['s1_asks']} asks",
-                    MUTED,
-                ),
-            )
-            self.mount_in("#work", Static(note, classes="finished"))
+            self.writing.clear()
+            self.mount_in("#work", finished_view(e))
         elif t == "error":
-            self.mount_in("#conversation", AgentMessage("error", e["text"]))
+            self.mount_in("#conversation", AgentMessage("error", e["text"], e.get("t")))
 
     def search_traced(self, trace: SearchTrace) -> None:
         """A walk of the code as it goes: its panel, in System 1's stream where the walk began."""

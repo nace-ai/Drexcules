@@ -1,4 +1,4 @@
-/* Graphite, cool grays and the accent: see theme.py for the colours. Square corners and hairlines throughout. */
+/* A near-black page, hairlines with round corners, and a colour for each system: see theme.py for the colours. */
 
 Screen {
     layout: vertical;
@@ -6,16 +6,92 @@ Screen {
     color: $foreground;
 }
 
+/* The masthead: the mark; beside it the name in its letters, with the phase, the folder and the journal at the right
+of it; and under the name a row for each system. */
 #status {
-    dock: top;
-    height: auto;
-    padding: 0 1;
-    background: $surface;
-    border-bottom: solid $rule;
+    height: 8;
+    padding: 1 2;
+}
+
+#mast-mark {
+    width: 25;
+    height: 6;
+}
+
+#mast-main {
+    width: 1fr;
+    height: 6;
+}
+
+#mast-top {
+    height: 4;
+}
+
+#mast-name {
+    width: auto;
+    height: 3;
+    text-wrap: nowrap;
+}
+
+.-slim #mast-mark {
+    display: none;
+}
+
+/* In a short terminal the masthead is three lines: the name in type with the phase, then the systems' rows. */
+#mast-title {
+    display: none;
+    height: 1;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+.-short #status {
+    height: 4;
+    padding: 0 2 1 2;
+}
+
+.-short #mast-mark, .-short #mast-top {
+    display: none;
+}
+
+.-short #mast-main {
+    height: 3;
+}
+
+.-short #mast-title {
+    display: block;
+}
+
+#mast-side {
+    width: 1fr;
+    height: 3;
+    padding-left: 2;
+    text-align: right;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#mast-table {
+    height: 2;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+.-narrow #mast-side, .-slim #mast-side {
+    display: none;
 }
 
 #body {
     height: 1fr;
+}
+
+/* The footer: the keys worth knowing at a glance. */
+#hints {
+    height: 1;
+    padding: 0 2;
+    color: $muted;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 /* Left: the conversation with you, the main page. Right: the two systems behind it, System 2's thread over System 1's
@@ -31,19 +107,17 @@ view of it. */
     height: 1fr;
 }
 
-/* Each panel a window: a square border with its name on it as a tab. The conversation, the main page, framed in the
-accent; the two systems behind it in hairlines. */
+/* Each panel a window: a hairline frame with its name on it as a tab in its colour. A system's frame is a dim shade
+of its colour, and lights up while that system is at work; what it is doing is said at the frame's foot. */
 #conversation, #system2, #system1 {
     padding: 0 1;
-    border: solid $rule;
-}
-
-#conversation {
-    border: solid $brand 50%;
+    border: round $rule;
+    border-subtitle-align: right;
 }
 
 #conversation {
     height: 1fr;
+    border: round $faint;
     scrollbar-size-vertical: 1;
 }
 
@@ -52,31 +126,89 @@ accent; the two systems behind it in hairlines. */
     height: 1fr;
 }
 
+#system2 {
+    border: round $s2-dim;
+}
+
+#system1 {
+    border: round $s1-dim;
+}
+
+#system2.-live {
+    border: round $s2;
+}
+
+#system1.-live {
+    border: round $s1;
+}
+
 #work, #decisions {
     height: 1fr;
     scrollbar-size-vertical: 1;
 }
 
-/* System 1's readout: its figures and its moves on a wash between hairlines, set apart from the stream below. */
+.empty {
+    height: auto;
+    margin: 1 1;
+}
+
+/* System 1's readout: its figures and its moves over a hairline, set apart from the stream below. */
 #s1-usage {
     height: auto;
-    margin-bottom: 1;
     padding: 0 1;
-    background: $wash;
-    border-top: solid $rule;
     border-bottom: solid $rule;
 }
 
-/* The prompt grows with what is written in it, up to a few lines, and scrolls past them. */
+/* The prompt: a frame in the accent while it has the keyboard, and in the colour of whose turn it is while the work
+runs, with what is happening now on it. It grows with what is written in it, up to a few lines, and scrolls past
+them. */
+#prompt-box {
+    height: auto;
+    padding: 0 1;
+    background: $surface;
+    border: round $faint;
+    border-subtitle-align: right;
+}
+
+#prompt-box:focus-within {
+    border: round $brand;
+}
+
+#prompt-box.-s2 {
+    border: round $s2;
+}
+
+#prompt-box.-tool, #prompt-box.-job {
+    border: round $warning;
+}
+
+#prompt-mark {
+    width: 2;
+    height: 1;
+    color: $brand;
+    text-style: bold;
+}
+
+#prompt-box.-s2 #prompt-mark {
+    color: $s2;
+}
+
+#prompt-box.-tool #prompt-mark, #prompt-box.-job #prompt-mark {
+    color: $warning;
+}
+
 #prompt {
+    width: 1fr;
     height: auto;
     max-height: 10;
-    background: $surface;
-    border: solid $rule;
+    padding: 0;
+    border: none;
+    background: transparent;
 }
 
 #prompt:focus {
-    border: solid $brand;
+    border: none;
+    background-tint: transparent;
 }
 
 #prompt .text-area--selection {
@@ -88,13 +220,54 @@ accent; the two systems behind it in hairlines. */
     background: $brand;
 }
 
-/* The conversation. Your messages: a bar in the accent on a deeper shade. */
+/* The commands a command being typed could be, listed over the prompt. */
+#command-menu {
+    display: none;
+    height: auto;
+    max-height: 14;
+    padding: 0 1;
+    background: $surface;
+    border: round $faint;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* A name and what it does, in two columns: the welcome's and /help's rows. */
+.listing-row {
+    height: auto;
+}
+
+.listing-key {
+    height: 1;
+}
+
+.listing-does {
+    width: 1fr;
+    height: auto;
+}
+
+/* The conversation. Its first lines say who is who; your messages: a bar in the accent on a wash. */
+.welcome {
+    height: auto;
+    margin: 1 1;
+}
+
+.welcome-title {
+    height: 1;
+    margin-bottom: 1;
+}
+
+.welcome-start {
+    height: auto;
+    margin-top: 1;
+}
+
 .user {
     height: auto;
     margin: 1 0 1 0;
     padding: 0 1;
-    background: $select;
-    border-left: outer $brand;
+    background: $wash;
+    border-left: wide $brand;
 }
 
 .agent {
@@ -107,7 +280,7 @@ accent; the two systems behind it in hairlines. */
 }
 
 .agent Markdown {
-    margin: 0;
+    margin: 0 0 0 2;
     padding: 0;
     background: transparent;
 }
@@ -118,57 +291,97 @@ accent; the two systems behind it in hairlines. */
     text-style: none !important;
 }
 
+.agent MarkdownFence {
+    margin: 1 0;
+    background: $surface;
+    border-left: wide $rule;
+}
+
 .notice {
     height: auto;
     color: $muted;
-    margin: 0 0 1 0;
+    margin: 0 1 1 1;
 }
 
-/* System 2's thread: what entered it (System 1's cue, your words, notes), then what System 2 wrote. */
+/* /help: the commands and the keys, each beside what it does. */
+.help {
+    height: auto;
+    margin: 0 1 1 1;
+}
+
+.help-title {
+    height: 1;
+    margin-top: 1;
+}
+
+/* System 2's thread: what entered it (System 1's cue, your words, notes) under a bar in System 1's colour, then what
+System 2 wrote, and its calls under a bar in the colour of how each stands. */
 .cue {
     height: auto;
     margin: 1 0 0 0;
     padding: 0 1;
-    border-left: outer $brand 45%;
+    border-left: wide $s1-dim;
     color: $muted;
 }
 
 .step {
     height: auto;
     margin: 1 0 0 0;
+    padding: 0 1;
 }
 
 .tool {
     height: auto;
     margin: 1 0 0 0;
     padding: 0 1;
-    background: $wash;
-    color: $primary;
+    background: $surface;
+    border-left: wide $success;
 }
 
+.tool.-running {
+    border-left: wide $warning;
+}
+
+.tool.-failed {
+    border-left: wide $error;
+}
+
+/* A request's end: a rule across the thread with how it ended on it. */
 .finished {
-    height: auto;
+    height: 1;
     margin: 1 0 1 0;
+    border-top: solid $faint;
 }
 
-/* System 1's view: the timeline it reads, its decisions and its walks, in the order they came. */
+/* System 1's view: the timeline it reads, its decisions and its walks, in the order they came. A decision is a line
+on a wash under a bar in System 1's colour: each begins a turn of the loop. */
 .entry {
     height: auto;
+    padding: 0 1;
 }
 
 .decision {
     height: auto;
-    background: $surface;
-    border-left: wide $brand;
     padding: 0 1;
-    margin: 1 0 1 0;
 }
 
-.decision.fallback {
+.look {
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+.choice {
+    margin: 1 0 0 0;
+    padding: 0 1 0 0;
+    background: $wash;
+    border-left: wide $s1;
+}
+
+.choice.fallback {
     border-left: wide $muted;
 }
 
-.decision.refused {
+.choice.refused {
     border-left: wide $error;
 }
 
@@ -179,30 +392,37 @@ accent; the two systems behind it in hairlines. */
 /* /system2 and /system1 with no model: a list to pick from. */
 Picker {
     align: center middle;
-    background: $background 60%;
+    background: $background 70%;
 }
 
 #picker {
     width: 96;
     max-width: 96%;
     height: 70%;
-    border: solid $brand;
+    border: round $brand;
     background: $surface;
     padding: 0 1;
 }
 
+#picker.-s2 {
+    border: round $s2;
+}
+
 #picker-filter {
-    margin: 0 0 1 0;
-    background: $surface;
-    border: solid $rule;
+    height: 1;
+    margin: 1 0 1 0;
+    padding: 0 1;
+    background: $wash;
+    border: none;
 }
 
 #picker-filter:focus {
-    border: solid $brand;
+    border: none;
 }
 
 #picker-list {
     height: 1fr;
     background: $surface;
     border: none;
+    scrollbar-size-vertical: 1;
 }

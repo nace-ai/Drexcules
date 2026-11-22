@@ -11,8 +11,19 @@ from textual.widgets import OptionList
 from callosum.runtime import Runtime, Settings
 from callosum.system1.client import System1
 from callosum.system2 import System2
-from callosum.tui.app import CallosumApp, CueView, EntryView, ToolView, UserMessage, readout
-from callosum.tui.masthead import MARK_COLUMNS, STEPS, mark
+from callosum.tui.app import CallosumApp, CueView, DecisionView, EntryView, ToolView, UserMessage, readout, spark
+from callosum.tui.masthead import (
+    GLINT_STEPS,
+    LAPS,
+    LINKS,
+    MARK_COLUMNS,
+    MARK_ROWS,
+    NAME_COLUMNS,
+    NAME_ROWS,
+    STEPS,
+    mark,
+    wordmark,
+)
 from callosum.tui.prompt import Prompt
 from conftest import FakeProvider, FakeS1, bash, say
 
@@ -230,7 +241,7 @@ async def test_the_prompt_edits_as_a_text_box_and_ctrl_c_copies_or_clears(tmp_pa
         prompt = app.query_one("#prompt", Prompt)
         await pilot.press(*"hello world", "ctrl+j", *"two")
         assert prompt.text == "hello world\ntwo"
-        await pilot.click("#prompt", offset=(6, 1))  # the border, then the text: a click puts the cursor where it lands
+        await pilot.click("#prompt", offset=(4, 0))  # a click puts the cursor where it lands
         assert prompt.cursor_location == (0, 4)
         await pilot.press("shift+left", "shift+left", "backspace")  # a selection goes at once
         assert prompt.text == "heo world\ntwo"
@@ -277,6 +288,103 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
         assert not app.is_running
 
 
+async def test_a_command_being_typed_lists_the_ones_it_could_be_and_tab_or_enter_takes_the_one_picked(tmp_path: Path):
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(180, 50)) as pilot:
+        prompt, menu = app.query_one("#prompt", Prompt), app.query_one("#command-menu")
+        assert not menu.display
+        await pilot.press(*"/th")
+        await pilot.pause(0.1)
+        assert menu.display and prompt.matches == ("/thinking", "/threshold")
+        listed = str(menu.render()).split("\n")
+        assert listed[0].startswith("› /thinking") and listed[1].startswith("  /threshold")  # the first is picked
+        await pilot.press("down")
+        await pilot.pause(0.1)
+        assert str(menu.render()).split("\n")[1].startswith("› /threshold") and prompt.suggestion == "reshold"
+        await pilot.press("enter")  # `/th` is no command: Enter takes the one picked, and sends nothing yet
+        assert prompt.text == "/threshold" and app.rt.settings.threshold == 0.5
+        await pilot.press(*" 0.7")
+        await pilot.pause(0.1)
+        assert menu.display and prompt.matches == ("/threshold",)  # its line stays while its argument is typed
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+        assert prompt.text == "" and app.rt.settings.threshold == 0.7 and not menu.display
+        await pilot.press(*"/da", "tab")
+        assert prompt.text == "/dark"
+        await pilot.press("ctrl+c", *"/usr/bin/x fails")  # a path is a message, not a command
+        await pilot.pause(0.1)
+        assert not menu.display and not prompt.matches
+
+
+async def test_the_frames_say_whose_turn_it_is(tmp_path: Path):
+    """While System 2 writes, its panel is lit and the prompt's frame says what it writes; while a command of its
+    runs, the prompt's frame says so; in between, the loop is System 1's; and idle, nothing is lit."""
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(180, 50)) as pilot:
+        box, system1, system2 = (app.query_one(f"#{name}") for name in ("prompt-box", "system1", "system2"))
+
+        async def title() -> str:
+            await pilot.pause(0.3)
+            return str(box.border_title)
+
+        assert await title() == "" and not system1.has_class("-live") and not system2.has_class("-live")
+        app.rt.phase = "working"
+        assert "System 1 has the loop" in await title() and system1.has_class("-live")
+        app.runtime_event({"t": 1.0, "type": "s2_start", "id": "g", "kind": "edit", "cue": "fix it"})
+        assert "System 2 is writing a change" in await title()
+        assert system2.has_class("-live") and box.has_class("-s2") and "writing" in str(system2.border_subtitle)
+        app.runtime_event({"t": 2.0, "type": "s2_done", "id": "g", "kind": "edit", "text": "", "error": None})
+        call = {"t": 2.1, "type": "tool_start", "id": "c", "number": 1, "name": "bash", "summary": "pytest -q"}
+        app.runtime_event(call)
+        assert "running $ pytest -q" in await title() and box.has_class("-tool") and not system2.has_class("-live")
+        done = {"t": 3.0, "type": "tool_done", "id": "c", "status": "done", "ok": True, "elapsed": 0.9, "content": ""}
+        app.runtime_event(done)
+        app.rt.phase = "idle"
+        assert await title() == "" and not system1.has_class("-live") and not box.has_class("-tool")
+
+
+async def test_a_decision_puts_its_runners_up_beside_it_where_there_is_room_and_under_it_where_not(tmp_path: Path):
+    e = {
+        "t": 7.0,
+        "type": "decision",
+        "name": "move",
+        "action": "edit",
+        "probabilities": {"edit": 0.88, "run": 0.08, "answer": 0.03},
+        "fallback": False,
+        "latency_ms": 398,
+        "error": None,
+        "extra": {},
+    }
+    for columns, rows in ((220, 1), (110, 2)):
+        app = app_on(tmp_path, lambda m, c: say("ok"))
+        async with app.run_test(size=(columns, 40)) as pilot:
+            app.runtime_event(e)
+            await pilot.pause(0.2)
+            view = app.query_one(DecisionView)
+            drawn = view.render().plain.split("\n")
+            assert len(drawn) == rows == view.size.height
+            assert drawn[0].startswith("00:07 ◆ move → edit") and drawn[0].endswith("398ms")
+            assert "run 0.08 · answer 0.03" in drawn[-1]
+            assert all(len(line) <= view.size.width for line in drawn)
+
+
+async def test_the_masthead_draws_only_what_changed(tmp_path: Path):
+    """Idle, the mark and the name stand still and are not drawn again at each tick; at work, the mark's light
+    is, a step a tick."""
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(180, 50)) as pilot:
+        await pilot.pause(0.3)
+        drawn: list[str] = []
+        for part in ("mark", "name", "table"):
+            widget = app.query_one(f"#mast-{part}")
+            widget.update = lambda content, part=part, update=widget.update: (drawn.append(part), update(content))[1]
+        await pilot.pause(0.5)
+        assert not drawn
+        app.rt.phase = "working"
+        await pilot.pause(0.5)
+        assert drawn.count("mark") >= 2 and "table" not in drawn
+
+
 def test_system1s_readout_has_its_figures_then_its_moves_as_wide_as_it_is():
     moves = {"run": 26, "edit": 14, "answer": 14, "free": 6, "search": 4, "fold": 1}
     lines = readout(100, 0.6, 1, moves, 30).plain.split("\n")
@@ -285,14 +393,45 @@ def test_system1s_readout_has_its_figures_then_its_moves_as_wide_as_it_is():
     assert lines[1:] == ["run 26   edit 14   answer 14", "free 6   search 4   fold 1"]
     assert len(readout(100, 0.6, 1, moves, 90).plain.split("\n")) == 2  # all on one line at 90
     assert readout(0, None, 0, {}, 40).plain == "0 asks"  # before the first ask: no time, no moves
+    # its latest decisions' latency as bars at the end of the first line, where there is room for them
+    assert spark([300, 400, 350, 400, 300]) == "▁█▅█▁" and spark([400, 400]) == "▁▁"
+    timed = readout(100, 0.6, 1, moves, 60, (300, 400, 350)).plain.split("\n")
+    assert timed[0].startswith("100 asks · 0.6s each · 1 failed ") and timed[0].endswith(" ▁█▅ 350ms")
+    assert len(timed[0]) == 60 and timed[1:] == readout(100, 0.6, 1, moves, 60).plain.split("\n")[1:]
+    assert readout(100, 0.6, 1, moves, 30, (300, 400, 350)).plain.split("\n") == lines  # no room: no bars
 
 
-def test_the_mark_stands_still_when_idle_and_turns_its_lights_while_working():
-    def look(*args) -> tuple:
-        return tuple((line.plain, tuple(line.spans)) for line in mark(*args))
+def look(rows) -> tuple:
+    return tuple((line.plain, tuple(line.spans)) for line in rows)
 
-    assert len(mark()) == 6 and all(line.cell_length == MARK_COLUMNS for line in mark())
-    assert look() != look(-1, True)  # the dark look in its own tones
-    lit = [look(step) for step in range(STEPS)]
-    assert len(set(lit)) == STEPS and look() not in lit  # a new place at each step of the turn, none of them idle
-    assert look(STEPS) == lit[0]  # and round again
+
+def test_the_mark_is_two_links_and_a_light_runs_round_the_link_of_each_system_at_work():
+    idle = mark()
+    assert len(idle) == MARK_ROWS == 6 and all(line.cell_length == MARK_COLUMNS for line in idle)
+    assert look(idle) != look(mark(dark=False))  # the light look in its own tones
+    one, two = LINKS["1"], LINKS["2"]
+    # System 2's link is System 1's turned half round: each passes over the other once and under it once
+    assert {(MARK_COLUMNS - 1 - x, 2 * MARK_ROWS - 1 - y) for x, y in one} == set(two)
+    around = ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))
+    assert not any((x + dx, y + dy) in two for x, y in one for dx, dy in around)  # the one under is cut clear
+    # a light's way round a link: from the middle of its top, clockwise
+    far = {pixel: along for pixel, (along, _, _) in one.items()}
+    assert far[(7, 0)] < 0.05 and 0.2 < far[(13, 4)] < 0.3 and 0.7 < far[(0, 4)] < 0.8 and far[(6, 0)] > 0.95
+    assert len({look(mark(0, working)) for working in ("", "1", "12")}) == 3
+    first = [look(mark(step, "1")) for step in range(STEPS)]  # System 1's light: twice round in the steps
+    assert first[: LAPS["1"]] == first[LAPS["1"] :] and len(set(first)) == LAPS["1"]
+    both = [look(mark(step, "12")) for step in range(STEPS)]  # System 2's with it: once round
+    assert len(set(both)) == STEPS == LAPS["2"] and not set(both) & set(first)
+    assert look(mark(STEPS, "12")) == both[0] and look(idle) not in first + both  # and round again
+
+
+def test_the_name_is_set_in_its_own_letters_and_a_glint_passes_over_them():
+    name = wordmark()
+    assert len(name) == NAME_ROWS == 3 and all(line.cell_length == NAME_COLUMNS for line in name)
+    assert look(name) != look(wordmark(dark=False))
+    first, last = name[0].spans[0], name[0].spans[-1]
+    assert str(first.style) != str(last.style)  # from System 1's colour at its start to System 2's at its end
+    glints = [look(wordmark(True, step)) for step in range(GLINT_STEPS)]
+    crossing = [g for g in glints if g != look(name)]
+    assert 8 < len(crossing) < GLINT_STEPS // 2 and len(set(crossing)) == len(crossing)  # it crosses, then is away
+    assert glints[-1] == look(name)

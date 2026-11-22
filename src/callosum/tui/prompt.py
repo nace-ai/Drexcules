@@ -4,8 +4,10 @@ Enter sends, Shift+Enter or Ctrl+J starts a new line, a paste keeps its lines, a
 lands. It grows with the text up to a few lines and scrolls past them. Shift with the arrows (or a drag) selects, a
 double click selects a word and a triple click the line; typing, Backspace, Delete or a paste replace the selection.
 Ctrl+C (Cmd+C where the terminal passes it on) copies what is selected, else clears the prompt. A command being typed
-is completed in ghost text that → accepts. TextArea's own keys stay: F7 selects all, Ctrl+X cuts, Ctrl+Z and Ctrl+Y
-undo and redo, Ctrl+W or Alt+Backspace delete a word, Ctrl+U and Ctrl+K delete to the line's ends.
+is completed in ghost text that → accepts, and the commands it could be are listed above the prompt (`matches`, drawn
+by the app): ↑ and ↓ pick one, Tab takes it, and Enter takes it too where what is typed is not a command yet.
+TextArea's own keys stay: F7 selects all, Ctrl+X cuts, Ctrl+Z and Ctrl+Y undo and redo, Ctrl+W or Alt+Backspace delete
+a word, Ctrl+U and Ctrl+K delete to the line's ends.
 """
 
 from __future__ import annotations
@@ -88,9 +90,24 @@ class Prompt(TextArea):
         def control(self) -> Prompt:
             return self.prompt
 
+    class Completing(Message):
+        """The commands that complete what is typed have changed, or the one picked among them has."""
+
+        def __init__(self, prompt: Prompt) -> None:
+            super().__init__()
+            self.prompt = prompt
+
+        @property
+        def control(self) -> Prompt:
+            return self.prompt
+
     def __init__(self, *, placeholder: str, id: str, commands: Iterable[str] = ()) -> None:
         super().__init__(placeholder=placeholder, id=id, soft_wrap=True, highlight_cursor_line=False)
         self.commands = tuple(commands)
+        self.matches: tuple[str, ...] = ()
+        """The commands what is typed could be, while a command is being typed; the one typed, once its argument is."""
+        self.picked = 0
+        """Which of `matches` the ghost text completes and Tab takes."""
 
     def action_copy_or_clear(self) -> None:
         if self.selected_text:
@@ -138,19 +155,50 @@ class Prompt(TextArea):
         elif event.chain >= 3:
             self.select_line(self.cursor_location[0])
 
+    @property
+    def completing(self) -> bool:
+        """Whether a command is being typed that the list above the prompt could complete."""
+        return bool(self.matches) and " " not in self.text
+
+    def take_match(self) -> None:
+        """The command picked in the list replaces what is typed."""
+        self.replace(self.matches[self.picked], (0, 0), self.document.end)
+        self.move_cursor(self.document.end)
+
     async def _on_key(self, event: events.Key) -> None:
+        if self.completing and event.key in ("up", "down", "tab"):
+            event.stop()
+            event.prevent_default()
+            if event.key == "tab":
+                self.take_match()
+            else:
+                self.picked = (self.picked + (1 if event.key == "down" else -1)) % len(self.matches)
+                self.update_suggestion()
+            return
         if event.key == "enter" or event.key in NEWLINE_KEYS:
             event.stop()
             event.prevent_default()
-            if event.key == "enter" and not shift_held():
-                self.post_message(self.Submitted(self, self.text))
-            else:
+            if event.key != "enter" or shift_held():
                 self.replace("\n", *self.selection)
+            elif self.completing and self.text.casefold() not in self.commands:
+                self.take_match()  # `/th` is no command yet: Enter completes it, and the next one sends it
+            else:
+                self.post_message(self.Submitted(self, self.text))
             return
         await super()._on_key(event)
 
     def update_suggestion(self) -> None:
         text = self.text
-        typed = text.casefold()
-        command = next((c for c in self.commands if text.startswith("/") and c.startswith(typed) and c != typed), "")
-        self.suggestion = command[len(text) :]
+        word, space, _ = text.partition(" ")
+        typed = word.casefold()
+        if not text.startswith("/") or "\n" in text:
+            matches: tuple[str, ...] = ()
+        elif space:
+            matches = tuple(c for c in self.commands if c == typed)  # its line stays while its argument is typed
+        else:
+            matches = tuple(c for c in self.commands if c.startswith(typed))
+        if matches != self.matches:
+            self.matches, self.picked = matches, 0
+        command = matches[self.picked] if matches and not space else ""
+        self.suggestion = command[len(text) :] if command.startswith(typed) else ""
+        self.post_message(self.Completing(self))
