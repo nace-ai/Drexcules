@@ -45,6 +45,7 @@ from callosum.runtime import Runtime
 from callosum.state import clock
 from callosum.system1.client import DEFAULT_MODEL as SYSTEM1_DEFAULT
 from callosum.system1.client import System1Usage
+from callosum.tools import summary
 from callosum.tui.masthead import Masthead, box, pips, row, version_row
 from callosum.tui.prompt import Prompt
 from callosum.tui.search_view import SearchPanel, SearchState
@@ -621,6 +622,7 @@ class CallosumApp(App):
         self.system1_pick: str | None = None  # the model /system1 last set, as written (`decisions:...`)
         self.reloading: dict | None = None
         """Set by /reload: the picks the restarted process opens on. `cli.main` restarts it once the app has exited."""
+        self.left: list[str] = []  # what still ran in the background when the app closed, and closing stopped
         self.steps: dict[str, StepView] = {}
         self.messages: dict[str, AgentMessage] = {}
         self.tools: dict[str, ToolView] = {}
@@ -1153,4 +1155,6 @@ class CallosumApp(App):
             self.listing.cancel()
         if self.runtime:
             self.runtime._emit = None  # what closing reports has no screen left to go to
+            running = [j for j in self.runtime.jobs.values() if j.status == "running" and not j.attached]
+            self.left = [f"#{j.number} {summary(j.call)[:120]}" for j in running]
             await self.runtime.close()

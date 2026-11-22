@@ -368,6 +368,8 @@ def main() -> None:
     if app.reloading is not None:
         # The same interpreter and command line, so an editable install or a reinstall runs its new code.
         os.execve(sys.executable, sys.orig_argv, {**os.environ, RELOAD_ENV: json.dumps(app.reloading)})
+    for job in app.left:  # a server the user asked to leave running: it does not outlive the session
+        print(f"Stopped what still ran in the background: {job}")
     # as intern does on quit: how to come back to this session
     if (journal := app.rt.journal_path) is not None and sessions.state_path(journal).is_file():
         print(f"Resume this session with: callosum --session {journal.stem}")
