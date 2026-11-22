@@ -89,23 +89,46 @@ async def test_shift_tab_cycles_system2s_thinking_and_the_commands_switch_models
 
 
 async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_path: Path):
-    """Code search, the walk of the project's tree, is a capability and off until switched on."""
+    """Code search, the walk of the project's tree, is a capability, on until switched off."""
     app = app_on(tmp_path, lambda m, c: say("ok"))
     runtime = app.rt
     async with app.run_test(size=(180, 50)) as pilot:
-        assert runtime.settings.walk is False
+        assert runtime.settings.walk is True
         app.command("/s1_caps", "")
         await pilot.pause(0.1)
         listed = "\n".join(str(w.render()) for w in app.query(".notice"))
-        assert "code search  off" in listed and "walks the project as a tree" in listed
-        app.command("/s1_caps", "code search on")
-        assert runtime.settings.walk is True
+        assert "code search  on" in listed and "walks the project as a tree" in listed
+        app.command("/s1_caps", "code search off")
+        assert runtime.settings.walk is False
         app.command("/s1_caps", "code search")  # no on or off: flipped
+        assert runtime.settings.walk is True
+        app.command("/s1_caps", "code search always")  # every search walks, the keyword search never stands
+        assert runtime.settings.walk is True and runtime.settings.search_sure > 1
+        app.command("/s1_caps", "")
+        await pilot.pause(0.1)
+        assert "code search  always" in str(list(app.query(".notice"))[-1].render())
+        app.command("/s1_caps", "code search on")
+        assert runtime.settings.walk is True and runtime.settings.search_sure == Settings.search_sure
+        app.command("/s1_caps", "code search off")
         assert runtime.settings.walk is False
         app.command("/s1_caps", "telepathy on")
         await pilot.pause(0.1)
         assert "No capability called 'telepathy'" in "\n".join(str(w.render()) for w in app.query(".notice"))
         assert runtime.settings.walk is False
+
+
+async def test_a_search_the_keywords_answered_says_why_no_walk_followed(tmp_path: Path):
+    """A search that stopped at the keyword search says why in System 1's stream, and how to have the walk."""
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(180, 50)) as pilot:
+        for sure in (True, False):
+            app.runtime_event(
+                {"t": 1.0, "type": "search", "question": "q", "scope": None, "tier": "keywords", "sure": sure}
+            )
+        await pilot.pause(0.1)
+        lines = [str(w.render()) for w in app.query_one("#decisions").query(".decision")]
+        assert "no walk" in lines[-2] and "code search always" in lines[-2]
+        assert "no walk" in lines[-1] and "code search on" in lines[-1]
 
 
 async def test_the_pickers_list_what_the_providers_serve_grouped_by_provider(tmp_path: Path, monkeypatch):
@@ -247,7 +270,8 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
             "effort": None,
             "system1": None,
             "threshold": 0.5,
-            "walk": False,
+            "walk": True,
+            "search_sure": 0.9,
             "theme": "callosum-light",
         }
         assert not app.is_running

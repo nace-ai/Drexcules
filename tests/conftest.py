@@ -112,7 +112,8 @@ async def make_runtime(tmp_path: Path):
             System1(s1, timeout_s=2, attempts=1),
             System2(provider=provider, ref="fake/s2", model="s2"),
             tmp_path,
-            Settings(**{"scout_budget": 0, **settings}),  # an empty folder: nothing to search before the first step
+            # an empty folder: nothing to search before the first step; the walk only where a test asks for it
+            Settings(**{"scout_budget": 0, "walk": False, **settings}),
             emit=events.append,
         )
         runtime.start()

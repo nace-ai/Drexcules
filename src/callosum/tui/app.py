@@ -42,6 +42,7 @@ from callosum.llm.messages import Usage
 from callosum.llm.prices import prices
 from callosum.llm.registry import PROVIDERS, ConfigError, resolve_endpoint
 from callosum.runtime import Runtime
+from callosum.settings import Settings
 from callosum.state import clock
 from callosum.system1.client import DEFAULT_MODEL as SYSTEM1_DEFAULT
 from callosum.system1.client import System1Usage
@@ -94,7 +95,7 @@ COMMANDS = {
     "/system1": "pick System 1, the model that decides; /system1 <model> sets it directly",
     "/thinking": "System 2's thinking level; /thinking <level> sets it (also Shift+Tab)",
     "/threshold": "how sure System 1 must be to decide: /threshold 0.7 (also Ctrl+T)",
-    "/s1_caps": "what System 1 can do beyond its core, on or off: /s1_caps code search on",
+    "/s1_caps": "what System 1 can do beyond its core, on or off: /s1_caps code search on (or always)",
     "/dark": "the dark look",
     "/light": "the light look (the default)",
     "/clear": "start over: the screen cleared, a new session on a fresh journal; the models and settings stay",
@@ -106,8 +107,10 @@ COMMANDS = {
 S1_CAPS = {
     "code search": "System 1 walks the project as a tree (folders, files, their parts) where its keyword search is "
     "not sure of what it found: 60 to 280 asks a walk, and an index kept in .callosum_code/. Off, System 2 "
-    "searches for itself there. /s1_caps code search on",
+    "searches for itself there. /s1_caps code search on; always: every search walks, sure or not",
 }
+# `settings.search_sure` above 1: no keyword search is sure enough to stand for the walk, so every search walks.
+ALWAYS_WALK = 1.01
 WELCOME = (
     "Two systems, one session. System 2 writes the work: its thread grows on the right, above. System 1 decides "
     "every move, searches the code and watches what runs: the session as it reads it, below. Write here at any time, "
@@ -821,6 +824,7 @@ class CallosumApp(App):
             "system1": self.system1_pick,
             "threshold": self.rt.settings.threshold,
             "walk": self.rt.settings.walk,
+            "search_sure": self.rt.settings.search_sure,
             "theme": self.theme,
         }
         self.exit()
@@ -930,19 +934,24 @@ class CallosumApp(App):
 
     def s1_caps(self, arg: str) -> None:
         """System 1's capabilities, the things it can do that are not its core and are switched on or off: listed
-        with no argument; `/s1_caps code search on` (or `off`, or neither to flip it) sets one."""
+        with no argument; `/s1_caps code search on` (or `off`, `always`, or none to flip it) sets one."""
         words = arg.lower().split()
-        to = words.pop() if words and words[-1] in ("on", "off") else None
+        to = words.pop() if words and words[-1] in ("on", "off", "always") else None
         name = " ".join(words)
         if name and name not in S1_CAPS:
             self.notice(f"No capability called {name!r}: /s1_caps lists them.", AMBER)
             return
+        settings = self.rt.settings
         if name:
-            on = (to == "on") if to else not self.rt.settings.walk
-            self.rt.search.set_walk(on)
-            self.notice(f"System 1's {name} is {'on' if on else 'off'} from its next search.", GREEN)
+            to = to or ("off" if settings.walk else "on")
+            self.rt.search.set_walk(to != "off")
+            if to == "always":
+                settings.search_sure = ALWAYS_WALK
+            elif settings.search_sure > 1:  # back from always: the keyword search stands where it is sure again
+                settings.search_sure = Settings.search_sure
+            self.notice(f"System 1's {name} is {to} from its next search.", GREEN)
             return
-        state = "on" if self.rt.settings.walk else "off"
+        state = "off" if not settings.walk else "always" if settings.search_sure > 1 else "on"
         parts = [part for k, v in S1_CAPS.items() for part in ((f"{k}  {state}", S_HEAD), (f"  {v}\n", MUTED))]
         self.mount_in("#conversation", Static(Content.assemble(*parts).rstrip(), classes="notice"))
 
@@ -1121,7 +1130,14 @@ class CallosumApp(App):
             if panel.state.status is None and panel.state.question[:300] == e["question"]:
                 panel.end("error" if e.get("error") else "ok", e.get("error") or "")
                 return
-        if e.get("error"):
+        if e.get("tier") == "keywords":  # the first tier stood: why no walk followed it
+            why = (
+                "System 1 was sure of what the keyword search found (/s1_caps code search always walks anyway)"
+                if e.get("sure")
+                else "code search is off, so the agent searches for itself (/s1_caps code search on)"
+            )
+            self.mount_in("#decisions", places(e, "no walk", why, []))
+        elif e.get("error"):
             self.mount_in("#decisions", places(e, "search", f"did not run: {clip(e['error'], 120)}", []))
 
     async def on_unmount(self) -> None:
