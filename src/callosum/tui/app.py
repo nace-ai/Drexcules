@@ -1,4 +1,4 @@
-"""The terminal UI, in intern's look (paper, ink and the Nace mint; `theme.py`).
+"""The terminal UI, in graphite, cool grays and a steel-blue accent (`theme.py`).
 
     masthead       the mark, the wordmark, and the two systems: model, setting, spend
     conversation   left: you and the agent, and a prompt that never locks: write at any time
@@ -47,7 +47,7 @@ from callosum.system1.client import DEFAULT_MODEL as SYSTEM1_DEFAULT
 from callosum.system1.client import System1Usage
 from callosum.tui.masthead import Masthead, box, pips, row, version_row
 from callosum.tui.prompt import Prompt
-from callosum.tui.search_view import SearchPanel, SearchState
+from callosum.tui.search_view import SPARK, SearchPanel, SearchState
 from callosum.tui.theme import (
     AMBER,
     BRAND,
@@ -95,8 +95,8 @@ COMMANDS = {
     "/thinking": "System 2's thinking level; /thinking <level> sets it (also Shift+Tab)",
     "/threshold": "how sure System 1 must be to decide: /threshold 0.7 (also Ctrl+T)",
     "/s1_caps": "what System 1 can do beyond its core, on or off: /s1_caps code search on",
-    "/dark": "the dark look",
-    "/light": "the light look (the default)",
+    "/dark": "the dark look (the default)",
+    "/light": "the light look",
     "/clear": "start over: the screen cleared, a new session on a fresh journal; the models and settings stay",
     "/reload": "restart on the code as it is now and resume this session, with the models and settings kept",
     "/help": "this list",
@@ -130,6 +130,32 @@ def meter(p: float, style: str, width: int = METER) -> list[tuple[str, str]]:
     """A thin line filled to `p`, as a slider shows a level: heavy where filled, a hairline for the rest."""
     filled = max(0, min(width, round(p * width)))
     return [part for part in [("━" * filled, style), ("─" * (width - filled), RULE)] if part[0]]
+
+
+def readout(asks: int, each_s: float | None, failed: int, decided: Mapping[str, int], width: int) -> Content:
+    """System 1's readout at the top of its panel: its asks, their average time and its failures as labelled figures,
+    then the moves it decided in a grid as wide as `width` allows, most decided first, each with a bar scaled to the
+    top one's count."""
+    stats = [("ASKS", str(asks), S_HEAD)]
+    if each_s is not None:
+        stats.append(("AVG", f"{each_s:.1f}s", S_HEAD))
+    if failed:
+        stats.append(("FAILED", str(failed), f"bold {RED}"))
+    parts: list[tuple[str, str]] = []
+    for i, (label, value, style) in enumerate(stats):
+        parts += [("  │  ", RULE)] if i else []
+        parts += [(f"{label} ", MUTED), (value, style)]
+    ranked = sorted(decided.items(), key=lambda kv: -kv[1])
+    if ranked:
+        top = ranked[0][1]
+        name_w, count_w = max(len(move) for move, _ in ranked), len(str(top))
+        gap = 3
+        columns = max(1, (width + gap) // (2 + name_w + 1 + count_w + gap))
+        for i, (move, n) in enumerate(ranked):
+            parts.append(("\n" if i % columns == 0 else " " * gap, ""))
+            bar = SPARK[max(0, round(n / top * (len(SPARK) - 1)))] if top else SPARK[0]
+            parts += [(f"{bar} ", BRAND), (move.ljust(name_w + 1), INK_SOFT), (str(n).rjust(count_w), S_HEAD)]
+    return Content.assemble(*parts)
 
 
 def clip(text: str, width: int) -> str:
@@ -609,7 +635,7 @@ class CallosumApp(App):
         self.started = time.monotonic()
         self.register_theme(LIGHT_THEME)
         self.register_theme(DARK_THEME)
-        self.theme = LIGHT_THEME.name
+        self.theme = DARK_THEME.name
 
     def compose(self) -> ComposeResult:
         yield Masthead(id="status")
@@ -987,14 +1013,9 @@ class CallosumApp(App):
         ]
         seconds = time.monotonic() - self.started
         masthead.show(rows, seconds=seconds, working=rt.phase != "idle")
-        moves = "  ".join(f"{k} {n}" for k, n in sorted(self.decided.items(), key=lambda kv: -kv[1]))
-        usage = Content.assemble(
-            (f"{s1.usage.asks}", S_HEAD),
-            (f" asks{each}", MUTED),
-            *([(" · ", MUTED), (f"{s1.usage.failed} failed", RED)] if s1.usage.failed else []),
-            *([("\n", ""), (moves, INK_SOFT)] if moves else []),
-        )
-        self.query_one("#s1-usage", Static).update(usage)
+        panel = self.query_one("#s1-usage", Static)
+        each_s = stats["s1_ms"] / stats["s1_asks"] / 1000 if stats["s1_asks"] else None
+        panel.update(readout(s1.usage.asks, each_s, s1.usage.failed, self.decided, panel.content_size.width or 40))
 
     def tick(self) -> None:
         for view in self.tools.values():

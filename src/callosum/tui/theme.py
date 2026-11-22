@@ -1,10 +1,9 @@
-"""The look: paper, ink and one accent, the Nace mint, in light and dark (intern's brand refresh, unchanged).
+"""The look: graphite, cool grays and one accent, a steel blue, in dark (the default) and light.
 
-An off-white page, white cards, hairline rules, near-black ink, a warm gray for what is secondary. The accent
-(`brand`) is for what is alive in the session: the panels' tabs and borders, the prompt's bar and cursor, System 1's
-picks and the wordmark's shadow; green only for what went right, amber for what needs a look, red for what went wrong.
-The dark look swaps paper and ink, each a little grayed down, and takes the mint as the brand has it (`/dark`,
-`/light`).
+A near-black page, cards a shade lighter, hairline rules, pale ink, a cool gray for what is secondary. The accent
+(`brand`) is for what is alive in the session: the panels' tabs, the conversation's frame, the prompt's bar and cursor,
+System 1's picks and the wordmark; green only for what went right, amber for what needs a look, red for what went
+wrong. The light look swaps page and ink and takes a deeper blue (`/light`, `/dark`).
 
 Widgets name colours by role (`INK`, `MUTED`, ...), which are the theme's variables: `Content` reads them when it
 draws, so a switch of theme redraws everything in the other look.
@@ -15,34 +14,34 @@ from __future__ import annotations
 from textual.theme import Theme
 
 LIGHT = {
-    "paper": "#fbfbf9",
+    "paper": "#f5f6f8",
     "card": "#ffffff",
-    "wash": "#f4f4f0",
-    "rule": "#e8e8e3",
-    "ink": "#0c0c09",
-    "ink-soft": "#2b2b22",
-    "muted": "#7c7c67",
-    "green": "#3fb55a",
+    "wash": "#eef0f3",
+    "rule": "#dde1e6",
+    "ink": "#0f1318",
+    "ink-soft": "#2b333d",
+    "muted": "#66707c",
+    "green": "#2f9e63",
     "amber": "#b7791f",
-    "red": "#b23a3a",
-    "select": "#dedcd3",
-    "brand": "#00795f",
-    "glint": "#22c7a4",
+    "red": "#c0392b",
+    "select": "#dfe5ee",
+    "brand": "#1f5fd1",
+    "glint": "#5aa2ff",
 }
 DARK = {
-    "paper": "#141411",
-    "card": "#1b1b17",
-    "wash": "#20201b",
-    "rule": "#2d2d26",
-    "ink": "#e6e5de",
-    "ink-soft": "#c4c3b8",
-    "muted": "#8d8c78",
-    "green": "#4cbf66",
-    "amber": "#d4973a",
-    "red": "#d9625f",
-    "select": "#3a3a31",
-    "brand": "#0fdbb4",
-    "glint": "#c2fbe9",
+    "paper": "#0d1014",
+    "card": "#11151a",
+    "wash": "#171c22",
+    "rule": "#262d36",
+    "ink": "#d5dbe2",
+    "ink-soft": "#a3adb8",
+    "muted": "#68737f",
+    "green": "#5bbf8a",
+    "amber": "#d9a54a",
+    "red": "#e06c6c",
+    "select": "#1e2731",
+    "brand": "#5aa2ff",
+    "glint": "#a9cdff",
 }
 
 PAPER = "$background"

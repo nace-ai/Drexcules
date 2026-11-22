@@ -1,13 +1,16 @@
 """The masthead: the mark, the name, and a table of the two systems.
 
-The mark is two plain mint lobes with an eye each, joined by a bridge: the corpus callosum, the session's two
-systems talking. It glances and blinks on a loop; while the work runs, a signal crosses the bridge. It is drawn as
+The mark is two squares linked as a chain's links are, each over the other at one crossing: the session's two
+systems, System 2 in the accent and System 1 in steel gray, held together. It stands still while the session is idle;
+while the work runs, a light turns round each square, the two in opposite directions, each in the other's colour. It
+is drawn as
 intern's marks are (`tui/widgets.py` on intern's brand refresh): whole pixels, two to a cell, one over the other.
 """
 
 from __future__ import annotations
 
 import functools
+import math
 
 from textual.content import Content
 from textual.widgets import Static
@@ -17,37 +20,45 @@ from callosum.tui.theme import DARK, LIGHT, MUTED, S_BOX, S_BOX_MUTED, S_BRAND_B
 
 Part = tuple[str, str]
 
-HALF = (
-    "....BBBBB...",
-    "..BBBBBBBBB.",
-    ".BHHBBBBBBBB",
-    ".BHBBBBBBBBB",
-    "BBBBBBBooBBB",
-    "BBBBBBooooBB",
-    "BBBBBBooooBB",
-    "BBBBBBBooBB=",
-    ".BBBBBBBBBB=",
-    ".BBBBBBBBBBB",
-    "..SSBBBBBSS.",
-    "....SSSSS...",
+GRID = (
+    ".AAAAAAAAAAAAA..........",
+    "AAAAAAAAAAAAAAA.........",
+    "AA...........AA.........",
+    "AA........BB.AA.BBBBBBB.",
+    "AA.......BBB.AA.BBBBBBBB",
+    "AA.......BB..AA.......BB",
+    "AA.......BB..AA.......BB",
+    "AAAAAAAA.BB.AAA.......BB",
+    ".AAAAAAA.BB.AA........BB",
+    ".........BB...........BB",
+    ".........BBBBBBBBBBBBBBB",
+    "..........BBBBBBBBBBBBB.",
 )
-"""The left hemisphere, a pixel a character: `B` its body, `H` where the light catches it, `S` its folds and shade,
-`o` the white of its eye, `=` its half of the bridge; the right one is its mirror."""
-PUPIL_ROWS = (5, 6)
-PUPIL_COLUMNS = (7, 8)
-"""The left pupil looking ahead; the right one is its mirror, and both move the same way."""
-LID_ROW = 6
-"""Where a shut eye is a line."""
-MARK_COLUMNS = 2 * len(HALF[0])
-BRIDGE = sorted({x for row in HALF for x, cell in enumerate(row + row[::-1]) if cell == "="})
-"""The bridge's columns, left to right, that the signal lights in turn."""
-COLOURS = {
-    False: {"B": "#22c7a4", "H": "#8ff0d8", "S": "#00795f", "o": "#ffffff", "pupil": "#0c0c09", "=": "#00795f"},
-    True: {"B": "#0fdbb4", "H": "#c2fbe9", "S": "#079c80", "o": "#f4f4f0", "pupil": "#141411", "=": "#079c80"},
+"""The mark, a pixel a character: `A` System 2's square, `B` System 1's, `.` the page. Where they cross, the one
+under is cut a pixel either side of the one over: A over B at the top right, B over A at the bottom left."""
+MARK_COLUMNS = len(GRID[0])
+SQUARES = {
+    letter: [(x, y) for y, row in enumerate(GRID) for x, cell in enumerate(row) if cell == letter] for letter in "AB"
 }
-"""The mark's colours in the light and the dark: the mint of each theme's accent; the signal is `H`."""
-LOOP_S = 8.0
-"""The mark's loop: it glances left, then right, and blinks twice."""
+CENTRES = {
+    letter: (
+        (min(x for x, _ in cells) + max(x for x, _ in cells)) / 2,
+        (min(y for _, y in cells) + max(y for _, y in cells)) / 2,
+    )
+    for letter, cells in SQUARES.items()
+}
+STEPS = 12
+"""The steps of one turn of the light round a square."""
+REACH = math.pi / 6
+"""Half the arc of a square the light covers, seen from its centre."""
+TURNS = {"A": (1, 0.0), "B": (-1, math.pi)}
+"""Each square's light: its direction (1 clockwise on the screen) and where it starts."""
+COLOURS = {
+    False: {"A": "#1f5fd1", "B": "#7d8794"},
+    True: {"A": "#5aa2ff", "B": "#7f8a98"},
+}
+"""The squares' colours in the light and the dark: each theme's accent and a steel gray; each one's light is the
+other's."""
 
 LABEL_WIDTH = 10
 PIPS = ("▰", "▱")
@@ -80,39 +91,20 @@ def pixels(grid: list[list[str]], page: str) -> list[Content]:
     return rows
 
 
-def pose_at(seconds: float) -> str:
-    """Where the eyes are, `seconds` into the mark's life."""
-    at = seconds % LOOP_S / LOOP_S
-    if 0.165 <= at < 0.365:
-        return "left"
-    if 0.485 <= at < 0.665:
-        return "right"
-    if 0.85 <= at < 0.87 or 0.905 <= at < 0.925:
-        return "shut"
-    return "rest"
-
-
 @functools.cache
-def mark(pose: str = "rest", signal: int = -1, dark: bool = False) -> tuple[Content, ...]:
-    """The mark, one `Content` per row: eyes in `pose`; `signal`, an index into `BRIDGE`, the column lit (none when
-    it is past the bridge or below 0)."""
+def mark(signal: int = -1, dark: bool = False) -> tuple[Content, ...]:
+    """The mark, one `Content` per row: `signal`, a step of `STEPS`, where the lights are on their turns (none below
+    0, as while the session is idle)."""
     c = COLOURS[dark]
-    cells = {**c, "o": c["B"]} if pose == "shut" else c  # the lids down: the whites in the body's colour
-    rows = [row + row[::-1] for row in HALF]
-    grid = [[cells.get(cell, "") for cell in row] for row in rows]
-    for x in BRIDGE[signal : signal + 1] if signal >= 0 else ():
-        for y, row in enumerate(rows):
-            if row[x] == "=":
-                grid[y][x] = c["H"]
-    if pose == "shut":  # and a line where the eyes were
-        for x, cell in enumerate(HALF[LID_ROW]):
-            if cell == "o":
-                grid[LID_ROW][x] = grid[LID_ROW][MARK_COLUMNS - 1 - x] = c["pupil"]
-    else:
-        shift = {"left": -1, "right": 1}.get(pose, 0)
-        for y in PUPIL_ROWS:
-            for x in PUPIL_COLUMNS:
-                grid[y][x + shift] = grid[y][MARK_COLUMNS - 1 - x + shift] = c["pupil"]
+    grid = [[c.get(cell, "") for cell in row] for row in GRID]
+    if signal >= 0:
+        for letter, (direction, start) in TURNS.items():
+            at = start + direction * 2 * math.pi * (signal % STEPS) / STEPS
+            cx, cy = CENTRES[letter]
+            other = c["B" if letter == "A" else "A"]
+            for x, y in SQUARES[letter]:
+                if abs((math.atan2(y - cy, x - cx) - at + math.pi) % (2 * math.pi) - math.pi) < REACH:
+                    grid[y][x] = other
     return tuple(pixels(grid, (DARK if dark else LIGHT)["card"]))
 
 
@@ -129,11 +121,11 @@ class Masthead(Static):
     def show(self, rows: list[list[Part]], *, seconds: float, working: bool) -> None:
         """`rows`: the table's, label first; drawn beside the mark and the letters."""
         dark = self.app.current_theme.dark
-        signal = int(seconds * 6) % (len(BRIDGE) + 1) if working else -1  # a beat dark after each crossing
-        drawn_mark = mark(pose_at(seconds), signal, dark)
+        signal = int(seconds * 8) % STEPS if working else -1  # a turn in a second and a half
+        drawn_mark = mark(signal, dark)
         table: list[Content] = [Content.assemble(*row) for row in rows]
         if table:
-            table[0] = Content.assemble(("Callosum", S_BRAND_BOLD))  # the name in type, on the table's blank first row
+            table[0] = Content.assemble(("CALLOSUM", S_BRAND_BOLD))  # the name in type, on the table's blank first row
         lines = []
         for i, art in enumerate(drawn_mark):
             line = [art, Content("   ")]
