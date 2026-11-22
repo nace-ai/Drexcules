@@ -34,7 +34,7 @@ from textual.widgets import Static
 
 from callosum.abilities.search.locate.search import GAP
 from callosum.abilities.search.locate.trace import PHASES, Phase, Ranked, SearchNode, SearchTrace, Vote
-from callosum.tui.theme import AMBER, GREEN, INK, INK_SOFT, MUTED, RED, RULE
+from callosum.tui.theme import AMBER, FAINT, GREEN, INK, INK_SOFT, MUTED, RED, S1
 
 FPS = 12
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
@@ -218,14 +218,14 @@ def bar(p: float, width: int, fill: str, cut: float | None = None) -> list[Part]
         elif i == full and half:
             parts.append((HALF, fill))
         else:
-            parts.append((TRACK, RULE))
+            parts.append((TRACK, FAINT))
     return runs(parts)
 
 
 def shimmer(width: int, frame: int) -> list[Part]:
     """An empty track with a dash running along it: the card is with System 1."""
     at = frame % (width + 3) - 2
-    return runs([(FILLED, AMBER) if at <= i < at + 3 else (TRACK, RULE) for i in range(width)])
+    return runs([(FILLED, AMBER) if at <= i < at + 3 else (TRACK, FAINT) for i in range(width)])
 
 
 def fit(text: str, width: int, *, keep_end: bool = False) -> str:
@@ -532,7 +532,7 @@ def histogram(state: SearchState) -> list[Part]:
             bins[min(9, int(node.score * 10))] += 1
     top = max(bins) or 1
     return [
-        (SPARK[0] if b == 0 else SPARK[max(1, round(b / top * (len(SPARK) - 1)))], INK_SOFT if b else RULE)
+        (SPARK[0] if b == 0 else SPARK[max(1, round(b / top * (len(SPARK) - 1)))], INK_SOFT if b else FAINT)
         for b in bins
     ]
 
@@ -583,7 +583,7 @@ def header(state: SearchState, width: int, frame: int, replay: bool) -> Content:
         status = [(spin, AMBER), (f" {secs:.1f}s", INK)]
     if replay:
         status = [(f"⟲ replay ×{REPLAY_SPEED:g}  ", f"bold {AMBER}"), *status]
-    first: list[Part] = [("⌕ ", f"bold {AMBER}"), ("System 1 walks the index", f"bold {INK}")]
+    first: list[Part] = [("⌕ ", f"bold {S1}"), ("System 1 walks the index", f"bold {INK}")]
     if state.scope:
         first.append((f"  under {state.scope}", MUTED))
     used = sum(len(p[0]) for p in first) + sum(len(p[0]) for p in status)
@@ -592,7 +592,7 @@ def header(state: SearchState, width: int, frame: int, replay: bool) -> Content:
     current = PHASES.index(state.phase) if state.phase is not None else -1
     for i, phase in enumerate(PHASES):
         if i:
-            second.append(("  ──  ", RULE))
+            second.append(("  ──  ", FAINT))
         started = state.phase_started.get(phase)
         if state.finished or i < current:
             if started is None:
@@ -635,7 +635,7 @@ def feed(state: SearchState, width: int, frame: int) -> Content:
 
 def card(state: SearchState, frame: int) -> Content:
     """The search in one line: the folded panel."""
-    head: list[Part] = [("⌕ ", f"bold {AMBER}")]
+    head: list[Part] = [("⌕ ", f"bold {S1}")]
     if state.finished:
         secs = state.elapsed_ms / 1000
         t = state.last
@@ -711,7 +711,7 @@ class SearchPanel(Vertical):
     SearchPanel {
         height: auto;
         background: $surface;
-        border-left: thick $warning;
+        border-left: wide $s1;
         padding: 0 1;
     }
     SearchPanel .decision-head, SearchPanel .decision-tree, SearchPanel .decision-section, SearchPanel .decision-feed {

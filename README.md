@@ -112,9 +112,12 @@ System 1's threshold (0.5, 0.7, 0.9), or type `/threshold 0.6`. `/s1_caps` lists
 core, each with a short description and whether it is on; Enter on one switches it (code search: `--no-walk` on the
 command line).
 `/system2` and `/system1` pick the models from what
-each provider you have a key for lists, grouped by provider (or set one: `/system2 anthropic/claude-opus-5-5`), `/dark` and `/light` switch the look, `/clear` starts a new session with the same models, `/reload` restarts on the code as it is now and resumes the session, `/help` lists the rest. The prompt edits as a text box does: a click puts the cursor, Shift with the arrows or a drag selects, Enter sends and Shift+Enter or Ctrl+J starts a new line, `ctrl+c` copies what is selected or clears it, `ctrl+q` quits. The conversation is
+each provider you have a key for lists, grouped by provider (or set one: `/system2 anthropic/claude-opus-5-5`), `/dark` and `/light` switch the look, `/clear` starts a new session with the same models, `/reload` restarts on the code as it is now and resumes the session, `/help` lists the rest. A command being typed lists the ones it could be above the prompt: ↑ and ↓ pick one, Tab (or Enter, where what is typed is no command yet) takes it. The prompt edits as a text box does: a click puts the cursor, Shift with the arrows or a drag selects, Enter sends and Shift+Enter or Ctrl+J starts a new line, `ctrl+c` copies what is selected or clears it, `ctrl+q` quits. The conversation is
 on the left; on the right, System 2's thread as it grows, and under it System 1's view of the same session, with its
-decisions and its searches of the code where they happened. Sessions are logged to `~/.callosum/sessions/*.jsonl`, and
+decisions and its searches of the code where they happened. Each system has its colour, cyan for System 1 and violet for
+System 2: its panel's frame lights up while it is at work, the prompt's frame says what is happening now (whose turn it
+is, what is being written or run, for how long), and the mark, a link of a chain for each system, has a light running
+round the link of each system at work. Sessions are logged to `~/.callosum/sessions/*.jsonl`, and
 whenever one waits for you its state (System 2's thread, System 1's view) is saved beside its log, so that a resumed
 session goes on in its own folder with both as they were. The flags are pi's (`-c`, `-r`, `--session`,
 `--no-session`); on quit the TUI prints the command that resumes the session, as intern does.
