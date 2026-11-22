@@ -23,7 +23,7 @@ from callosum.abilities.finish import gate
 from callosum.decisions import MORE_WORK, REVIEW, UNFINISHED, Decision
 from callosum.llm.messages import AssistantMessage
 from callosum.system1.protocol import NoulAnswer, NoulQuestion
-from callosum.tools import command_of, summary, writes
+from callosum.tools import check_part, command_of, summary, writes
 from callosum.workspace.index import walk
 
 if TYPE_CHECKING:
@@ -249,7 +249,11 @@ class Finish(Ability):
         if not changed:
             return ""
         last_edit = max([j.number for j in mine if j.call.name in ("edit", "write")] + [self.after])
-        checks = [j for j in sorted(mine, key=lambda j: j.number) if j.call.name == "bash" and j.number > last_edit]
+        checks = [
+            j
+            for j in sorted(mine, key=lambda j: j.number)
+            if j.call.name == "bash" and (j.number > last_edit or (j.number == last_edit and check_part(j.call)))
+        ]
         lines = ["Done. Changed: " + ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:12]) + "."]
         if checks:
             lines.append("\nChecks after the last change:")
@@ -257,7 +261,8 @@ class Finish(Ability):
                 assert j.result is not None
                 tail = next((x.strip() for x in reversed(j.result.content.splitlines()) if x.strip()), "")
                 mark = "✓" if j.result.status == "ok" else "✗"
-                lines.append(f"- {mark} `{command_of(j)[:120]}` → {tail[:160]}")
+                command = check_part(j.call) if j.number == last_edit else command_of(j)
+                lines.append(f"- {mark} `{command[:120]}` → {tail[:160]}")
         else:
             lines.append("\nNo command has run since the last change.")
         if self.reviewed[1] is not None:

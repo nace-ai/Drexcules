@@ -15,7 +15,7 @@ from callosum.abilities import Ability
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall
 from callosum.state import ago
-from callosum.tools import Job, command_of, writes
+from callosum.tools import Job, check_part, command_of, writes
 
 if TYPE_CHECKING:
     from callosum.runtime import Runtime
@@ -98,9 +98,12 @@ class Check(Ability):
         ran = [
             i
             for i, j in enumerate(self.rt.batch)
-            if j.call.name in ("bash", "py") and not writes(j.call) and j.result is not None and j.result.status == "ok"
+            if j.call.name in ("bash", "py")
+            and (not writes(j.call) or check_part(j.call))  # a command that runs the tests after its own change too
+            and j.result is not None
+            and j.result.status == "ok"
         ]
-        if changes and not any(i > changes[-1] for i in ran):
+        if changes and not any(i >= changes[-1] for i in ran):
             self.unchecked = True
         elif ran:
             self.unchecked = False

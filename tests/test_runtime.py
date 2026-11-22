@@ -652,6 +652,24 @@ async def test_a_receipt_lists_only_checks_that_ran_after_a_commands_change(make
     assert "wc -c vendors.csv" in receipt and "wc -l vendors.csv" not in receipt
 
 
+async def test_a_receipt_lists_the_check_a_command_runs_after_its_own_change(make_runtime, tmp_path):
+    """A test appended with a heredoc and the tests run in the same command: the receipt said "No command has run
+    since the last change" (25 of 30 receipts that said so, 15-21 Nov 2026)."""
+    (tmp_path / "vendors.csv").write_text("vendor,terms\nAcme,net 30\n")
+    command = "cat >> vendors.csv <<'EOF'\nTern,card > cash\nEOF\ngrep -c Tern vendors.csv"
+
+    def rule(name, state):
+        done = "grep -c Tern" in state.split("NOW")[-1]
+        return {"move": {"done": 0.9} if done else {"run": 0.9}, "finish": {"receipt": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: bash(command))
+    runtime.say("add Tern on card terms")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    receipt = [e for e in events if e["type"] == "agent"][-1]["text"]
+    assert "✓ `grep -c Tern vendors.csv` → 1" in receipt and "No command has run" not in receipt
+    assert not runtime.check.unchecked
+
+
 async def test_a_receipt_lists_no_check_from_before_a_file_was_changed_again(make_runtime, tmp_path):
     """Off git, a file changed a second time still reads "M": the receipt listed a check from before the second change
     as one after the last change (Terminal-Bench in the task container, 14 Nov 2026)."""
