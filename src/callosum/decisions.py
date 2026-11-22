@@ -88,9 +88,13 @@ FINISH = {
     "receipt": "the request was to change files (code, documents or data: fix, add, update, rename, move, "
     "configure), and the changed files and the "
     "checks that ran already show what was done and that it works: a written summary would only repeat them",
-    "compose": "the user asked a question or wants findings, an explanation, a review or a plan in words, or the "
-    "outcome needs explaining: it could not be met, a check failed or was not run, or a trade-off was made",
+    "compose": "the user asked a question or wants findings, an explanation, a review or a plan in words, or to see "
+    'what a command prints ("run it on ...", "show me the output"), or the outcome needs explaining: it could not '
+    "be met, a check failed or was not run, or a trade-off was made",
 }
+# The output clause: "write wc_url.py ... print the 5 most common words. run it on https://example.com" ended on a
+# receipt (compose 0.09) whose check line showed the last of the 5 words; now 0.80. 30 receipts sampled from the
+# journals stay receipts (compose 0.13 or under before and after), as do edit-and-run-the-tests requests (22 Nov 2026).
 FINISH_INSTRUCTIONS = (
     "The state is an agent's session (its work: code, documents or data), whose work is about to end. How should it end: with a receipt of the "
     "changed files and the checks that ran, or with a final answer the agent writes?"
