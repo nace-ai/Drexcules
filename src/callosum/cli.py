@@ -29,6 +29,16 @@ DIM, BOLD, CYAN, MAGENTA, GREEN, RED, YELLOW, RESET = (
 )
 
 
+def sure_at(text: str) -> float:
+    """How sure System 1 must be, as 0.7 or as the masthead shows it, 70%. `/threshold 70` was taken as 7000%: no
+    decision was ever that sure, and every move fell back to its default."""
+    value = float(text.strip().removesuffix("%"))
+    value = value / 100 if value > 1 or text.strip().endswith("%") else value
+    if not 0 <= value <= 1:
+        raise argparse.ArgumentTypeError(f"{text.strip()} is not between 0 and 1, nor 0% and 100%")
+    return value
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="callosum", description="An agent harness whose loop belongs to System 1.")
     p.add_argument("prompt", nargs="?", help="a first message (the TUI sends it at start)")
@@ -36,7 +46,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="headless: print every event as a JSON line")
     p.add_argument("--model", "-m", help="System 2, as provider/model (default $CALLOSUM_SYSTEM2 or Claude Sonnet 5.5)")
     p.add_argument("--system1", help="System 1 decision model on the console (default drex-latest)")
-    p.add_argument("--threshold", type=float, default=0.5, help="how sure System 1 must be to decide (default 0.5)")
+    p.add_argument(
+        "--threshold", type=sure_at, default=0.5, help="how sure System 1 must be to decide: 0.7 or 70%% (default 0.5)"
+    )
     p.add_argument("--effort", help="System 2's reasoning effort (low, medium, high, ...)")
     p.add_argument(
         "--thinking",
