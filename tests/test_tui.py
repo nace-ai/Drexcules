@@ -279,15 +279,11 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
 
 def test_system1s_readout_has_its_figures_then_its_moves_in_columns():
     moves = {"run": 26, "edit": 14, "answer": 14, "free": 6, "search": 4, "fold": 1}
-    lines = readout(100, 0.6, 1, moves, 40).plain.split("\n")
+    lines = readout(100, 0.6, 1, moves, 30).plain.split("\n")
     assert lines[0] == "100 asks · 0.6s each · 1 failed"
-    # two columns at 40, most decided first and down each column, the top move's meter full
-    assert lines[1:] == [
-        "run    ━━━━━━ 26    free   ━─────  6",
-        "edit   ━━━─── 14    search ━─────  4",
-        "answer ━━━─── 14    fold   ──────  1",
-    ]
-    assert len(readout(100, 0.6, 1, moves, 90).plain.split("\n")) == 3  # three columns at 90
+    # two columns at 30, most decided first and down each column
+    assert lines[1:] == ["run    26    free    6", "edit   14    search  4", "answer 14    fold    1"]
+    assert len(readout(100, 0.6, 1, moves, 60).plain.split("\n")) == 3  # three columns at 60
     assert readout(0, None, 0, {}, 40).plain == "0 asks"  # before the first ask: no time, no moves
 
 
