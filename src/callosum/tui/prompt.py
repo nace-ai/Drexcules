@@ -91,6 +91,31 @@ class Prompt(TextArea):
     def __init__(self, *, placeholder: str, id: str, commands: Iterable[str] = ()) -> None:
         super().__init__(placeholder=placeholder, id=id, soft_wrap=True, highlight_cursor_line=False)
         self.commands = tuple(commands)
+        self.sent: list[str] = []  # the messages sent, oldest first: Up in an empty prompt brings them back
+        self.back = 0  # how many messages back Up has gone; 0: the prompt is the user's own
+
+    def remember(self, text: str) -> None:
+        if not self.sent or self.sent[-1] != text:
+            self.sent.append(text)
+        self.back = 0
+
+    def recall(self, back: int) -> None:
+        self.back = back
+        self.text = self.sent[-back] if back else ""
+        self.move_cursor(self.document.end)
+
+    def action_cursor_up(self, select: bool = False) -> None:
+        """On the first line, the message sent before the one shown, as a shell does; never over a draft."""
+        if select or self.cursor_location[0] > 0 or self.back >= len(self.sent) or (self.text and not self.back):
+            super().action_cursor_up(select)
+        else:
+            self.recall(self.back + 1)
+
+    def action_cursor_down(self, select: bool = False) -> None:
+        if select or not self.back or self.cursor_location[0] < self.document.line_count - 1:
+            super().action_cursor_down(select)
+        else:
+            self.recall(self.back - 1)
 
     def action_copy_or_clear(self) -> None:
         if self.selected_text:
