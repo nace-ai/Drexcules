@@ -967,6 +967,7 @@ class CallosumApp(App):
         event.prompt.clear()
         if not text:
             return
+        event.prompt.remember(text)
         name, _, arg = text.partition(" ")
         if name in COMMANDS:
             self.command(name, arg.strip())

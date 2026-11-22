@@ -108,6 +108,36 @@ class Prompt(TextArea):
         """The commands what is typed could be, while a command is being typed; the one typed, once its argument is."""
         self.picked = 0
         """Which of `matches` the ghost text completes and Tab takes."""
+        self.sent: list[str] = []  # the messages sent, oldest first: Up in an empty prompt brings them back
+        self.back = 0  # how many messages back Up has gone; 0: the prompt is the user's own
+
+    def remember(self, text: str) -> None:
+        if not self.sent or self.sent[-1] != text:
+            self.sent.append(text)
+        self.back = 0
+
+    @property
+    def recalled(self) -> bool:
+        """Whether the prompt shows a message Up brought back, as it was sent: once edited, it is a draft."""
+        return bool(self.back) and self.text == self.sent[-self.back]
+
+    def recall(self, back: int) -> None:
+        self.back = back
+        self.text = self.sent[-back] if back else ""
+        self.move_cursor(self.document.end)
+
+    def action_cursor_up(self, select: bool = False) -> None:
+        """On the first line, the message sent before the one shown, as a shell does; never over a draft."""
+        if select or self.cursor_location[0] > 0 or self.back >= len(self.sent) or (self.text and not self.recalled):
+            super().action_cursor_up(select)
+        else:
+            self.recall(self.back + 1)
+
+    def action_cursor_down(self, select: bool = False) -> None:
+        if select or not self.recalled or self.cursor_location[0] < self.document.line_count - 1:
+            super().action_cursor_down(select)
+        else:
+            self.recall(self.back - 1)
 
     def action_copy_or_clear(self) -> None:
         if self.selected_text:
@@ -166,7 +196,7 @@ class Prompt(TextArea):
         self.move_cursor(self.document.end)
 
     async def _on_key(self, event: events.Key) -> None:
-        if self.completing and event.key in ("up", "down", "tab"):
+        if self.completing and (event.key == "tab" or (event.key in ("up", "down") and not self.recalled)):
             event.stop()
             event.prevent_default()
             if event.key == "tab":

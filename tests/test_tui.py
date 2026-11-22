@@ -155,6 +155,31 @@ async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_
         assert runtime.settings.walk is True
 
 
+async def test_up_in_an_empty_prompt_brings_back_the_messages_sent(tmp_path: Path):
+    """A message lost to a typo had to be typed again: Up and Down go through the ones sent, as in a shell."""
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(180, 50)) as pilot:
+        prompt = app.query_one("#prompt", Prompt)
+        await pilot.click("#prompt")
+        for text in ("/sytem2", "/help", "two\nlines"):
+            prompt.text = text
+            await pilot.press("enter")
+        await run(app, pilot)
+        shown = []
+        for key in ("up", "up", "up", "up", "down", "down", "down"):
+            await pilot.press(key)
+            shown.append(prompt.text)
+        # Up again is on the second line first; a command brought back goes on back, not through the commands' list
+        assert shown == ["two\nlines", "two\nlines", "/help", "/sytem2", "/help", "two\nlines", ""]
+        await pilot.press("up", "up", "up")
+        prompt.text = "/sytem2 edited"  # once edited it is a draft, as one typed is
+        await pilot.press("up")
+        assert prompt.text == "/sytem2 edited"
+        prompt.text = "a draft"
+        await pilot.press("up")
+        assert prompt.text == "a draft"
+
+
 async def test_a_search_the_keywords_answered_says_why_no_walk_followed(tmp_path: Path):
     """A search that stopped at the keyword search says why in System 1's stream."""
     app = app_on(tmp_path, lambda m, c: say("ok"))
