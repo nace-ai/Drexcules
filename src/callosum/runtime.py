@@ -142,6 +142,7 @@ class Runtime:
         self.idle = asyncio.Event()
         self.idle.set()
         self.request_at = time.monotonic()
+        self.spent_at: dict = {}  # the session's `stats` when the request came: its finish says what the request took
         self.steps = 0
         self.wrote = False  # this request has run something that may have changed files
         self.trigger: str | None = None  # the latest step of the work System 2 was asked for (edit, run, answer)
@@ -414,6 +415,7 @@ class Runtime:
                 await self.documents.aim(folder)  # where System 1's `documents` move searches, if it chooses it
                 self.wrote, self.trigger, self.request = False, None, text
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
+                self.spent_at = self.stats()
                 self.reopened, self.short, self.pushed = False, 0, False
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
@@ -1047,6 +1049,10 @@ class Runtime:
     def finish_work(self, stopped: bool = False) -> None:
         self.phase = "idle"
         self.text_only, self.text_only_streak = None, 0
+        stats, before = self.stats(), self.spent_at
+        # the stats are the session's; a second request's finish read "S2 11 calls $0.1361" for its 1 call
+        this = {k: round(stats[k] - before.get(k, 0), 6) for k in ("s2_calls", "s2_cost_usd", "s1_asks", "s1_ms")}
+        moves = {k: n - before.get("moves", {}).get(k, 0) for k, n in stats["moves"].items()}
         self.emit(
             {
                 "type": "finished",
@@ -1054,7 +1060,8 @@ class Runtime:
                 "steps": self.steps,
                 "elapsed": round(time.monotonic() - self.request_at, 2),
                 **({"fingerprint": self.finish.fingerprint()} if self.settings.end == "s2" else {}),
-                **self.stats(),
+                **stats,
+                "this_request": {**this, "moves": {k: n for k, n in moves.items() if n}},
             }
         )
         self.save()

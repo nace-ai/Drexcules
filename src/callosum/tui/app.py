@@ -1110,11 +1110,12 @@ class CallosumApp(App):
                 view.redraw()
         elif t == "finished":
             done = (RED, "■ stopped") if e["stopped"] else (GREEN, "■ finished")
+            r = e.get("this_request", e)  # the masthead has the session's
             note = Content.assemble(
                 (done[1], done[0]),
                 (
-                    f" · {e['steps']} steps · {e['elapsed']:.0f}s · System 2 ${e['s2_cost_usd']:.4f} · "
-                    f"System 1 {e['s1_asks']} asks",
+                    f" · {e['steps']} steps · {e['elapsed']:.0f}s · System 2 ${r['s2_cost_usd']:.4f} · "
+                    f"System 1 {r['s1_asks']} asks",
                     MUTED,
                 ),
             )
