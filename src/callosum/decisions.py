@@ -115,12 +115,18 @@ MORE_WORK = (
 UNFINISHED = (
     "Does the agent's answer say that it has not yet done what the user asked (not yet computed, checked, changed or "
     "found it, or part of it still does not work), or that it will do more of the work before it is finished? An offer "
-    "to do a step of what the user asked counts; an offer of optional extra work after a complete answer does not."
+    "to do a step of what the user asked counts; an offer of optional extra work after a complete answer does not. "
+    "A question only the user can answer (what they meant, which of two ways they want) does not count: the work "
+    "waits for their answer. A question whether to do a step of what they asked still counts."
 )
 # The offer clause: "committed and pushed, but I haven't opened the PR yet... or I can run gh pr create next" got 0.75,
 # and "There isn't one yet... tell me to and I'll create it" 0.50 (the user had asked for the PR); now 0.90 and 0.70,
 # and "I didn't push the branch or open the PR... Tell me to and I'll" 0.55. Complete answers with an offer of more
 # stay at 0.11 or under (21 Nov 2026).
+# The question clause: asked "rename it to something clearer", the agent asked which "it" (0.45 to 0.57), and "should I
+# change the test or the code?" got 0.62; sent back, the agent asked again, and the user read the question twice. Now
+# 0.01 and 0.02; "Should I also search config/?" for a search the user asked for 0.90, the PR cases above 0.89 to 0.99
+# (22 Nov 2026).
 
 UNMADE = (
     "Did the user ask for a change (to code, a document, a spreadsheet or other files) that the work has not made yet?"
