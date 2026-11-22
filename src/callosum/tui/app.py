@@ -95,7 +95,7 @@ COMMANDS = {
     "/system1": "pick System 1, the model that decides; /system1 <model> sets it directly",
     "/thinking": "System 2's thinking level; /thinking <level> sets it (also Shift+Tab)",
     "/threshold": "how sure System 1 must be to decide: /threshold 0.7 (also Ctrl+T)",
-    "/s1_caps": "what System 1 can do beyond its core, on or off: /s1_caps code search on (or always)",
+    "/s1_caps": "what System 1 can do beyond its core: pick one on or off; /s1_caps code search off sets it directly",
     "/dark": "the dark look",
     "/light": "the light look (the default)",
     "/clear": "start over: the screen cleared, a new session on a fresh journal; the models and settings stay",
@@ -103,11 +103,13 @@ COMMANDS = {
     "/help": "this list",
     "/quit": "close the session and exit (also Ctrl+Q)",
 }
-# System 1's capabilities (/s1_caps): what it can do beyond its core, each on or off. One so far.
+# System 1's capabilities (/s1_caps): what it can do beyond its core, each on or off. One so far: its settings.
 S1_CAPS = {
-    "code search": "System 1 walks the project as a tree (folders, files, their parts) where its keyword search is "
-    "not sure of what it found: 60 to 280 asks a walk, and an index kept in .callosum_code/. Off, System 2 "
-    "searches for itself there. /s1_caps code search on; always: every search walks, sure or not",
+    "code search": {
+        "on": "walks the project as a tree where its keyword search is not sure (60-280 asks; .callosum_code/)",
+        "always": "walks every search, even where the keyword search was sure",
+        "off": "no walk: where the keyword search is not sure, System 2 searches for itself",
+    },
 }
 # `settings.search_sure` above 1: no keyword search is sure enough to stand for the walk, so every search walks.
 ALWAYS_WALK = 1.01
@@ -933,27 +935,28 @@ class CallosumApp(App):
         self.draw_status()
 
     def s1_caps(self, arg: str) -> None:
-        """System 1's capabilities, the things it can do that are not its core and are switched on or off: listed
-        with no argument; `/s1_caps code search on` (or `off`, `always`, or none to flip it) sets one."""
+        """System 1's capabilities, the things it can do that are not its core and are switched on or off: picked
+        from a list with no argument; `/s1_caps code search on` (or `off`, `always`, or none to flip it) sets one."""
+        settings = self.rt.settings
+        if not arg.strip():
+            state = "off" if not settings.walk else "always" if settings.search_sure > 1 else "on"
+            rows = [(cap, f"{cap} {to}", to, note) for cap, tos in S1_CAPS.items() for to, note in tos.items()]
+            picker = Picker("System 1's capabilities", rows, f"code search {state}", noun="setting")
+            self.push_screen(picker, lambda picked: picked and self.s1_caps(picked))
+            return
         words = arg.lower().split()
         to = words.pop() if words and words[-1] in ("on", "off", "always") else None
         name = " ".join(words)
-        if name and name not in S1_CAPS:
+        if name not in S1_CAPS:
             self.notice(f"No capability called {name!r}: /s1_caps lists them.", AMBER)
             return
-        settings = self.rt.settings
-        if name:
-            to = to or ("off" if settings.walk else "on")
-            self.rt.search.set_walk(to != "off")
-            if to == "always":
-                settings.search_sure = ALWAYS_WALK
-            elif settings.search_sure > 1:  # back from always: the keyword search stands where it is sure again
-                settings.search_sure = Settings.search_sure
-            self.notice(f"System 1's {name} is {to} from its next search.", GREEN)
-            return
-        state = "off" if not settings.walk else "always" if settings.search_sure > 1 else "on"
-        parts = [part for k, v in S1_CAPS.items() for part in ((f"{k}  {state}", S_HEAD), (f"  {v}\n", MUTED))]
-        self.mount_in("#conversation", Static(Content.assemble(*parts).rstrip(), classes="notice"))
+        to = to or ("off" if settings.walk else "on")
+        self.rt.search.set_walk(to != "off")
+        if to == "always":
+            settings.search_sure = ALWAYS_WALK
+        elif settings.search_sure > 1:  # back from always: the keyword search stands where it is sure again
+            settings.search_sure = Settings.search_sure
+        self.notice(f"System 1's {name} is {to} from its next search.", GREEN)
 
     # ------------------------------------------------------------------ drawing
     def notice(self, text: str, style: str) -> None:

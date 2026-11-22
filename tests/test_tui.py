@@ -89,24 +89,39 @@ async def test_shift_tab_cycles_system2s_thinking_and_the_commands_switch_models
 
 
 async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_path: Path):
-    """Code search, the walk of the project's tree, is a capability, on until switched off."""
+    """Code search, the walk of the project's tree, is a capability, on until switched off: `/s1_caps` alone lists
+    its settings to pick from, the one in use highlighted."""
     app = app_on(tmp_path, lambda m, c: say("ok"))
     runtime = app.rt
     async with app.run_test(size=(180, 50)) as pilot:
         assert runtime.settings.walk is True
-        app.command("/s1_caps", "")
+
+        async def picker() -> OptionList:
+            app.command("/s1_caps", "")
+            await pilot.pause(0.1)
+            assert app.screen.__class__.__name__ == "Picker"
+            return app.screen.query_one("#picker-list", OptionList)
+
+        listed = await picker()
+        assert listed.get_option_at_index(listed.highlighted).id == "code search on"
+        await pilot.press("down", "down", "enter")  # on, always, off
         await pilot.pause(0.1)
-        listed = "\n".join(str(w.render()) for w in app.query(".notice"))
-        assert "code search  on" in listed and "walks the project as a tree" in listed
+        assert runtime.settings.walk is False
+        listed = await picker()
+        assert listed.get_option_at_index(listed.highlighted).id == "code search off"
+        await pilot.press("escape")
+        await pilot.pause(0.1)
+        assert runtime.settings.walk is False
+        app.command("/s1_caps", "code search on")
         app.command("/s1_caps", "code search off")
         assert runtime.settings.walk is False
         app.command("/s1_caps", "code search")  # no on or off: flipped
         assert runtime.settings.walk is True
         app.command("/s1_caps", "code search always")  # every search walks, the keyword search never stands
         assert runtime.settings.walk is True and runtime.settings.search_sure > 1
-        app.command("/s1_caps", "")
-        await pilot.pause(0.1)
-        assert "code search  always" in str(list(app.query(".notice"))[-1].render())
+        listed = await picker()
+        assert listed.get_option_at_index(listed.highlighted).id == "code search always"
+        await pilot.press("escape")
         app.command("/s1_caps", "code search on")
         assert runtime.settings.walk is True and runtime.settings.search_sure == Settings.search_sure
         app.command("/s1_caps", "code search off")
