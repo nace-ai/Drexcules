@@ -20,7 +20,7 @@ Screen {
 
 /* Left: the conversation with you. Right: the two systems, System 2's thread over System 1's view of it. */
 #left {
-    width: 38%;
+    width: 50%;
     min-width: 44;
     height: 1fr;
 }
@@ -41,13 +41,9 @@ Screen {
     scrollbar-size-vertical: 1;
 }
 
-#system2 {
-    height: 2fr;
-}
-
-/* System 1's stream holds the walks of the code, a tree and a leaderboard each: the taller. */
-#system1 {
-    height: 3fr;
+/* The two systems split the side down the middle. */
+#system2, #system1 {
+    height: 1fr;
 }
 
 #work, #decisions {

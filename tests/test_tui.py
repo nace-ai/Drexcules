@@ -12,7 +12,7 @@ from callosum.runtime import Runtime, Settings
 from callosum.system1.client import System1
 from callosum.system2 import System2
 from callosum.tui.app import CallosumApp, CueView, EntryView, ToolView, UserMessage
-from callosum.tui.masthead import BRIDGE, MARK_COLUMNS, mark
+from callosum.tui.masthead import MARK_COLUMNS, STEPS, mark
 from callosum.tui.prompt import Prompt
 from conftest import FakeProvider, FakeS1, bash, say
 
@@ -253,11 +253,12 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
         assert not app.is_running
 
 
-def test_the_mark_glances_blinks_and_lights_the_bridge():
+def test_the_mark_stands_still_when_idle_and_turns_its_lights_while_working():
     def look(*args) -> tuple:
         return tuple((line.plain, tuple(line.spans)) for line in mark(*args))
 
     assert len(mark()) == 6 and all(line.cell_length == MARK_COLUMNS for line in mark())
-    assert len({look(pose) for pose in ("rest", "left", "right", "shut")}) == 4
-    lit = [look("rest", step) for step in range(len(BRIDGE) + 1)]
-    assert len(set(lit)) == len(BRIDGE) + 1 and lit[-1] == look()  # each column in turn, then a beat dark
+    assert look() != look(-1, True)  # the dark look in its own tones
+    lit = [look(step) for step in range(STEPS)]
+    assert len(set(lit)) == STEPS and look() not in lit  # a new place at each step of the turn, none of them idle
+    assert look(STEPS) == lit[0]  # and round again
