@@ -89,23 +89,47 @@ async def test_shift_tab_cycles_system2s_thinking_and_the_commands_switch_models
 
 
 async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_path: Path):
-    """Code search, the walk of the project's tree, is a capability and off until switched on."""
+    """Code search, the walk of the project's tree, is a capability, on until switched off: `/s1_caps` alone lists
+    the capabilities, each with whether it is on, and Enter on one switches it."""
     app = app_on(tmp_path, lambda m, c: say("ok"))
     runtime = app.rt
     async with app.run_test(size=(180, 50)) as pilot:
-        assert runtime.settings.walk is False
-        app.command("/s1_caps", "")
-        await pilot.pause(0.1)
-        listed = "\n".join(str(w.render()) for w in app.query(".notice"))
-        assert "code search  off" in listed and "walks the project as a tree" in listed
-        app.command("/s1_caps", "code search on")
         assert runtime.settings.walk is True
-        app.command("/s1_caps", "code search")  # no on or off: flipped
+
+        async def switched() -> str:
+            app.command("/s1_caps", "")
+            await pilot.pause(0.1)
+            assert app.screen.__class__.__name__ == "Picker"
+            listed = app.screen.query_one("#picker-list", OptionList)
+            shown = str(listed.get_option_at_index(listed.highlighted).prompt)
+            await pilot.press("enter")
+            await pilot.pause(0.1)
+            return shown
+
+        assert "code search  on" in await switched() and runtime.settings.walk is False
+        assert "code search  off" in await switched() and runtime.settings.walk is True
+        app.command("/s1_caps", "code search off")
         assert runtime.settings.walk is False
+        app.command("/s1_caps", "code search")  # no on or off: flipped
+        assert runtime.settings.walk is True
         app.command("/s1_caps", "telepathy on")
         await pilot.pause(0.1)
         assert "No capability called 'telepathy'" in "\n".join(str(w.render()) for w in app.query(".notice"))
-        assert runtime.settings.walk is False
+        assert runtime.settings.walk is True
+
+
+async def test_a_search_the_keywords_answered_says_why_no_walk_followed(tmp_path: Path):
+    """A search that stopped at the keyword search says why in System 1's stream."""
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(180, 50)) as pilot:
+        for sure in (True, False):
+            app.runtime_event(
+                {"t": 1.0, "type": "search", "question": "q", "scope": None, "tier": "keywords", "sure": sure}
+            )
+        await pilot.pause(0.1)
+        lines = [str(w.render()) for w in app.query_one("#decisions").query(".decision")]
+        assert "no walk" in lines[-2] and "was sure" in lines[-2]
+        assert "no walk" in lines[-1] and "code search is off" in lines[-1]
 
 
 async def test_the_pickers_list_what_the_providers_serve_grouped_by_provider(tmp_path: Path, monkeypatch):
@@ -247,20 +271,20 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
             "effort": None,
             "system1": None,
             "threshold": 0.5,
-            "walk": False,
+            "walk": True,
             "theme": "callosum-dark",
         }
         assert not app.is_running
 
 
-def test_system1s_readout_labels_its_figures_and_grids_its_moves():
+def test_system1s_readout_has_its_figures_then_its_moves_as_wide_as_it_is():
     moves = {"run": 26, "edit": 14, "answer": 14, "free": 6, "search": 4, "fold": 1}
     lines = readout(100, 0.6, 1, moves, 30).plain.split("\n")
-    assert lines[0] == "ASKS 100  │  AVG 0.6s  │  FAILED 1"
-    assert lines[1] == "█ run    26   ▅ edit   14"  # two to a row at 30 columns, the top move's bar full
-    assert len(readout(100, 0.6, 1, moves, 90).plain.split("\n")) == 2  # all six in one row at 90
-    assert len(lines) == 4 and lines[3].endswith("fold    1")
-    assert readout(0, None, 0, {}, 40).plain == "ASKS 0"  # before the first ask: no time, no moves
+    assert lines[0] == "100 asks · 0.6s each · 1 failed"
+    # most decided first, a move never split from its count, no line past 30
+    assert lines[1:] == ["run 26   edit 14   answer 14", "free 6   search 4   fold 1"]
+    assert len(readout(100, 0.6, 1, moves, 90).plain.split("\n")) == 2  # all on one line at 90
+    assert readout(0, None, 0, {}, 40).plain == "0 asks"  # before the first ask: no time, no moves
 
 
 def test_the_mark_stands_still_when_idle_and_turns_its_lights_while_working():

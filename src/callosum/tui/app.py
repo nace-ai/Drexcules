@@ -47,7 +47,7 @@ from callosum.system1.client import DEFAULT_MODEL as SYSTEM1_DEFAULT
 from callosum.system1.client import System1Usage
 from callosum.tui.masthead import Masthead, box, pips, row, version_row
 from callosum.tui.prompt import Prompt
-from callosum.tui.search_view import SPARK, SearchPanel, SearchState
+from callosum.tui.search_view import SearchPanel, SearchState
 from callosum.tui.theme import (
     AMBER,
     BRAND,
@@ -94,7 +94,7 @@ COMMANDS = {
     "/system1": "pick System 1, the model that decides; /system1 <model> sets it directly",
     "/thinking": "System 2's thinking level; /thinking <level> sets it (also Shift+Tab)",
     "/threshold": "how sure System 1 must be to decide: /threshold 0.7 (also Ctrl+T)",
-    "/s1_caps": "what System 1 can do beyond its core, on or off: /s1_caps code search on",
+    "/s1_caps": "what System 1 can do beyond its core: Enter on one switches it on or off",
     "/dark": "the dark look (the default)",
     "/light": "the light look",
     "/clear": "start over: the screen cleared, a new session on a fresh journal; the models and settings stay",
@@ -104,9 +104,7 @@ COMMANDS = {
 }
 # System 1's capabilities (/s1_caps): what it can do beyond its core, each on or off. One so far.
 S1_CAPS = {
-    "code search": "System 1 walks the project as a tree (folders, files, their parts) where its keyword search is "
-    "not sure of what it found: 60 to 280 asks a walk, and an index kept in .callosum_code/. Off, System 2 "
-    "searches for itself there. /s1_caps code search on",
+    "code search": "walks the project as a tree where its keyword search is not sure (60-280 asks a walk)",
 }
 WELCOME = (
     "Two systems, one session. System 2 writes the work: its thread grows on the right, above. System 1 decides "
@@ -133,28 +131,23 @@ def meter(p: float, style: str, width: int = METER) -> list[tuple[str, str]]:
 
 
 def readout(asks: int, each_s: float | None, failed: int, decided: Mapping[str, int], width: int) -> Content:
-    """System 1's readout at the top of its panel: its asks, their average time and its failures as labelled figures,
-    then the moves it decided in a grid as wide as `width` allows, most decided first, each with a bar scaled to the
-    top one's count."""
-    stats = [("ASKS", str(asks), S_HEAD)]
+    """System 1's readout at the top of its panel: its asks, their average time and its failures, then the moves it
+    decided with their counts, most decided first, in lines as wide as `width`."""
+    stats = [(str(asks), " asks", S_HEAD)]
     if each_s is not None:
-        stats.append(("AVG", f"{each_s:.1f}s", S_HEAD))
+        stats.append((f"{each_s:.1f}s", " each", S_HEAD))
     if failed:
-        stats.append(("FAILED", str(failed), f"bold {RED}"))
+        stats.append((str(failed), " failed", f"bold {RED}"))
     parts: list[tuple[str, str]] = []
-    for i, (label, value, style) in enumerate(stats):
-        parts += [("  │  ", RULE)] if i else []
-        parts += [(f"{label} ", MUTED), (value, style)]
-    ranked = sorted(decided.items(), key=lambda kv: -kv[1])
-    if ranked:
-        top = ranked[0][1]
-        name_w, count_w = max(len(move) for move, _ in ranked), len(str(top))
-        gap = 3
-        columns = max(1, (width + gap) // (2 + name_w + 1 + count_w + gap))
-        for i, (move, n) in enumerate(ranked):
-            parts.append(("\n" if i % columns == 0 else " " * gap, ""))
-            bar = SPARK[max(0, round(n / top * (len(SPARK) - 1)))] if top else SPARK[0]
-            parts += [(f"{bar} ", BRAND), (move.ljust(name_w + 1), INK_SOFT), (str(n).rjust(count_w), S_HEAD)]
+    for i, (value, label, style) in enumerate(stats):
+        parts += [(" · ", MUTED)] if i else []
+        parts += [(value, style), (label, MUTED)]
+    line = width  # the moves start on a line of their own
+    for move, n in sorted(decided.items(), key=lambda kv: -kv[1]):
+        size = len(move) + 1 + len(str(n))
+        gap = "\n" if line + 3 + size > width else "   "  # a move and its count are never split
+        line = size if gap == "\n" else line + 3 + size
+        parts += [(gap, ""), (f"{move} ", INK_SOFT), (str(n), S_HEAD)]
     return Content.assemble(*parts)
 
 
@@ -500,7 +493,8 @@ class Picker(ModalScreen[str | None]):
     def heading(self) -> Content:
         used = " · ● in use" if self.current else ""
         more = " · Tab: all folders" if self.more is not None else ""
-        return tab(self.title_text, f"{len(self.rows)} {self.noun}s{used}{more} · Enter picks · Esc closes")
+        nouns = f"{self.noun[:-1]}ies" if self.noun.endswith("y") else f"{self.noun}s"
+        return tab(self.title_text, f"{len(self.rows)} {nouns}{used}{more} · Enter picks · Esc closes")
 
     def fill(self, text: str) -> None:
         listed = self.query_one("#picker-list", OptionList)
@@ -956,21 +950,23 @@ class CallosumApp(App):
 
     def s1_caps(self, arg: str) -> None:
         """System 1's capabilities, the things it can do that are not its core and are switched on or off: listed
-        with no argument; `/s1_caps code search on` (or `off`, or neither to flip it) sets one."""
+        with no argument, and the one picked is switched; `/s1_caps code search on` (or `off`, or neither to flip it)
+        sets one."""
+        if not arg.strip():
+            state = "on" if self.rt.settings.walk else "off"
+            rows = [("Enter switches it on or off", k, f"{k}  {state}", v) for k, v in S1_CAPS.items()]
+            picker = Picker("System 1's capabilities", rows, "", noun="capability")
+            self.push_screen(picker, lambda picked: picked and self.s1_caps(picked))
+            return
         words = arg.lower().split()
         to = words.pop() if words and words[-1] in ("on", "off") else None
         name = " ".join(words)
-        if name and name not in S1_CAPS:
+        if name not in S1_CAPS:
             self.notice(f"No capability called {name!r}: /s1_caps lists them.", AMBER)
             return
-        if name:
-            on = (to == "on") if to else not self.rt.settings.walk
-            self.rt.search.set_walk(on)
-            self.notice(f"System 1's {name} is {'on' if on else 'off'} from its next search.", GREEN)
-            return
-        state = "on" if self.rt.settings.walk else "off"
-        parts = [part for k, v in S1_CAPS.items() for part in ((f"{k}  {state}", S_HEAD), (f"  {v}\n", MUTED))]
-        self.mount_in("#conversation", Static(Content.assemble(*parts).rstrip(), classes="notice"))
+        on = (to == "on") if to else not self.rt.settings.walk
+        self.rt.search.set_walk(on)
+        self.notice(f"System 1's {name} is {'on' if on else 'off'} from its next search.", GREEN)
 
     # ------------------------------------------------------------------ drawing
     def notice(self, text: str, style: str) -> None:
@@ -1142,7 +1138,14 @@ class CallosumApp(App):
             if panel.state.status is None and panel.state.question[:300] == e["question"]:
                 panel.end("error" if e.get("error") else "ok", e.get("error") or "")
                 return
-        if e.get("error"):
+        if e.get("tier") == "keywords":  # the first tier stood: why no walk followed it
+            why = (
+                "System 1 was sure of what the keyword search found"
+                if e.get("sure")
+                else "code search is off, so the agent searches for itself (/s1_caps switches it on)"
+            )
+            self.mount_in("#decisions", places(e, "no walk", why, []))
+        elif e.get("error"):
             self.mount_in("#decisions", places(e, "search", f"did not run: {clip(e['error'], 120)}", []))
 
     async def on_unmount(self) -> None:

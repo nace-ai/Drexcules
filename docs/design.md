@@ -201,12 +201,13 @@ takes it and System 2 is not asked:
 - **It searches the code, and as a tree where that is switched on** (`abilities/search/`). A coding agent spends
   its first rounds finding where the work is: 50-70% of a SWE-bench run's wall time went to exploring before the
   first edit. Here finding the code is a move of System 1's, `search`, and for a request about code it is its
-  first: the search by the request's words ([below](#the-search-by-keywords)), and with code search on (`--walk`,
-  `/s1_caps code search on`) a walk of the project where System 1 is not sure of what the words found. The walk
+  first: the search by the request's words ([below](#the-search-by-keywords)), and with code search on (the
+  default; `--no-walk` or `/s1_caps code search off` switch it off) a walk of the project where System 1 is not sure of what the words found. The walk
   is intern's `decision_code`, copied unchanged (`abilities/search/locate/`, with the list of what differs:
   imports). It finds what the words do not: a request in the user's own words ("what makes the agent give up on
   a program that never finishes?") often holds none of the code's. It was every search from 18 Nov 2026, the
-  second tier later that day, and is a capability that is off by default since (the last point below says why).
+  second tier later that day, and is a capability: off by default from then (the last point below says why), on
+  by default again from 21 Nov 2026.
   The points up to there describe it switched on.
   - *The index.* Every file as a card and chunks (definitions by `ast` and tree-sitter, sections of Markdown, keys
     of config files, windows of the rest), in a tree: folders first, then groups of files that import each other.
@@ -281,7 +282,7 @@ takes it and System 2 is not asked:
       System 1's again. The bar stays 0.9: it no longer buys a walk, it decides whose the search is, and a bar
       that is too high costs what a plain loop spends, where one that is too low leaves System 2 with the wrong
       code.
-    - *The walk is switched on* by `--walk` or `/s1_caps code search on` (`Settings.walk`). On, it is the second
+    - *The walk is on* by default, and switched off by `--no-walk` or `/s1_caps code search off` (`Settings.walk`). On, it is the second
       tier as before, and its index is built; off, no index is built and nothing is written into the project.
     On the same 13 issues beside pi (commit `5d76f25`, no walk in any run): with Sonnet 12 passed against pi's 11,
     at the same cost (+0%, -18 to +30) and in 16% more time (-18 to +70; one run that went on 40 s after its

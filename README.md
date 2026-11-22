@@ -109,7 +109,8 @@ callosum --session 7e4d93 -p "and now?"   # one by its id (whole or partly) or i
 
 In the TUI, write at any time; `esc` stops the work, `shift+tab` cycles System 2's thinking level, `ctrl+t` cycles
 System 1's threshold (0.5, 0.7, 0.9), or type `/threshold 0.6`. `/s1_caps` lists what System 1 can do beyond its
-core and switches it (`/s1_caps code search on`: the walk of the project's tree, `--walk` on the command line).
+core, each with a short description and whether it is on; Enter on one switches it (code search: `--no-walk` on the
+command line).
 `/system2` and `/system1` pick the models from what
 each provider you have a key for lists, grouped by provider (or set one: `/system2 anthropic/claude-opus-5-5`), `/dark` and `/light` switch the look, `/clear` starts a new session with the same models, `/reload` restarts on the code as it is now and resumes the session, `/help` lists the rest. The prompt edits as a text box does: a click puts the cursor, Shift with the arrows or a drag selects, Enter sends and Shift+Enter or Ctrl+J starts a new line, `ctrl+c` copies what is selected or clears it, `ctrl+q` quits. The conversation is
 on the left; on the right, System 2's thread as it grows, and under it System 1's view of the same session, with its
@@ -169,11 +170,11 @@ agent (done, System 1) › Done. Changed: `shop/cart.py` (M +1 -1). Checks after
   - **Not sure, or nothing found:** System 2 gets what was found, is told the search was not sure, and its own
     search commands run until its next step that does more than search. A request in your own words often
     shares no word with the code, and there a plain loop's way of finding it is the cheapest that works.
-  - **Code search, a capability** (`--walk`, or `/s1_caps code search on`): where it is not sure, System 1 walks
+  - **Code search, a capability, on by default** (`--no-walk` or `/s1_caps code search off` switch it off): where it is not sure, System 1 walks
     the project as a tree instead (folders, groups of files, files, their parts), judging one card at a time:
     intern's `decision_code`, copied unchanged. It found the right definition for all 32 of the plain questions
-    at 60 asks, $0.003 and 6 s each. It is off by default because of what it costs on a large project: 150 to
-    280 asks, $0.015 and 20 to 60 s on Django or sympy, as much as a plain loop's whole run on a SWE-bench task.
+    at 60 asks, $0.003 and 6 s each. On a large project it costs more: 150 to 280 asks, $0.015 and 20 to 60 s on
+    Django or sympy, as much as a plain loop's whole run on a SWE-bench task; switch it off there.
 
   ([design](docs/design.md#what-system-1-does-itself)).
 - **Side replies fork.** Your mid-work question is answered from a snapshot of the thread plus each running
@@ -465,7 +466,7 @@ its arXiv ID.
   longer started ahead), and a `look` is a round where System 2 names what it needs instead of grepping for it.
 - Where System 1's search is sure and wrong, System 2 starts from code that is not the place and has to ask
   again: with an issue as the request that was 2 of the 27 it was sure of.
-- With code search on (`--walk`), a walk is 60 to 280 System 1 asks in a few waves. An endpoint that limits an
+- With code search on (the default), a walk is 60 to 280 System 1 asks in a few waves. An endpoint that limits an
   account's requests refuses some of them (the Nace console did whenever two or more sessions walked at once, 18
   Nov 2026): the search then gives up within seconds, the keyword search runs instead, and no walk is tried for a
   minute. Its index is a folder

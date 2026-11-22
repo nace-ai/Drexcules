@@ -69,10 +69,11 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--search-sure", type=float, default=0.9, help=argparse.SUPPRESS)  # above 1: always the walk
     p.add_argument(
         "--walk",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=True,
         help="code search by a walk of the project's tree where the keyword search is not sure (60-280 System 1 "
-        "asks a walk, and an index in .callosum_code/); without it you search yourself there. /s1_caps in the "
-        "terminal UI",
+        "asks a walk, and an index in .callosum_code/; on by default); with --no-walk you search yourself there. "
+        "/s1_caps in the terminal UI",
     )
     p.add_argument("--scout-full", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--scout-pad", type=int, default=0, help=argparse.SUPPRESS)
