@@ -11,7 +11,7 @@ from textual.widgets import OptionList
 from callosum.runtime import Runtime, Settings
 from callosum.system1.client import System1
 from callosum.system2 import System2
-from callosum.tui.app import CallosumApp, CueView, EntryView, ToolView, UserMessage
+from callosum.tui.app import CallosumApp, CueView, EntryView, ToolView, UserMessage, readout
 from callosum.tui.masthead import MARK_COLUMNS, STEPS, mark
 from callosum.tui.prompt import Prompt
 from conftest import FakeProvider, FakeS1, bash, say
@@ -251,6 +251,16 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
             "theme": "callosum-dark",
         }
         assert not app.is_running
+
+
+def test_system1s_readout_labels_its_figures_and_grids_its_moves():
+    moves = {"run": 26, "edit": 14, "answer": 14, "free": 6, "search": 4, "fold": 1}
+    lines = readout(100, 0.6, 1, moves, 30).plain.split("\n")
+    assert lines[0] == "ASKS 100  │  AVG 0.6s  │  FAILED 1"
+    assert lines[1] == "█ run    26   ▅ edit   14"  # two to a row at 30 columns, the top move's bar full
+    assert len(readout(100, 0.6, 1, moves, 90).plain.split("\n")) == 2  # all six in one row at 90
+    assert len(lines) == 4 and lines[3].endswith("fold    1")
+    assert readout(0, None, 0, {}, 40).plain == "ASKS 0"  # before the first ask: no time, no moves
 
 
 def test_the_mark_stands_still_when_idle_and_turns_its_lights_while_working():

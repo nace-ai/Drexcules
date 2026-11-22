@@ -57,9 +57,14 @@ accent; the two systems behind it in hairlines. */
     scrollbar-size-vertical: 1;
 }
 
+/* System 1's readout: its figures and its moves on a wash between hairlines, set apart from the stream below. */
 #s1-usage {
     height: auto;
     margin-bottom: 1;
+    padding: 0 1;
+    background: $wash;
+    border-top: solid $rule;
+    border-bottom: solid $rule;
 }
 
 /* The prompt grows with what is written in it, up to a few lines, and scrolls past them. */
