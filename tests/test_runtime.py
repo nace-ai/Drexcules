@@ -342,13 +342,20 @@ async def test_system1_does_not_wait_on_a_command_it_moved_to_the_background(mak
 
 @pytest.mark.parametrize(
     ("command", "p_kill", "first_kill_at"),
-    [("python3 -c 'while True: pass'", 0.6, 3.0), ("python3 -c 'while True: pass'", 0.9, 0.0), ("sleep 30", 0.6, 0.0)],
+    [
+        ("python3 -c 'while True: pass'", 0.6, 3.0),
+        ("python3 -c 'while True: pass'", 0.9, 0.0),
+        ("sleep 30", 0.6, 0.0),
+        ("sleep 30 | tail -5", 0.6, 3.0),
+        ("sleep 30 | tail -5", 0.9, 0.0),
+    ],
 )
 async def test_a_command_that_computes_is_stopped_early_only_on_a_clear_call(
     make_runtime, command, p_kill, first_kill_at
 ):
     """A busy command is stopped before busy_kill_after_s only when System 1 is sure; an unsure kill waits until then.
-    An idle one is stopped on the usual call."""
+    So is one whose output goes through tail, which shows nothing while it runs, and System 2 is told why nothing
+    showed. An idle one that could print is stopped on the usual call."""
     replies = iter([bash(command), say("Stopped it.")])
 
     def rule(name, state):
@@ -363,6 +370,7 @@ async def test_a_command_that_computes_is_stopped_early_only_on_a_clear_call(
     await asyncio.wait_for(runtime.wait_idle(), 20)
     job = next(iter(runtime.jobs.values()))
     assert job.status == "killed" and first_kill_at <= job.elapsed < first_kill_at + 2.5
+    assert job.result is not None and ("prints as it goes" in job.result.content) == ("tail" in command)
 
 
 async def test_guard_holds_a_risky_call(make_runtime, tmp_path):
