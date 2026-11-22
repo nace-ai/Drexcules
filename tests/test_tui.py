@@ -435,3 +435,14 @@ def test_the_name_is_set_in_its_own_letters_and_a_glint_passes_over_them():
     crossing = [g for g in glints if g != look(name)]
     assert 8 < len(crossing) < GLINT_STEPS // 2 and len(set(crossing)) == len(crossing)  # it crosses, then is away
     assert glints[-1] == look(name)
+
+
+async def test_esc_says_in_the_conversation_that_the_work_stopped(tmp_path: Path):
+    app = app_on(tmp_path, lambda m, c: bash("sleep 30"))
+    async with app.run_test(size=(180, 50)) as pilot:
+        await pilot.press(*"wait", "enter")
+        await pilot.pause(0.5)
+        await pilot.press("escape")
+        await run(app, pilot)
+        notices = [str(w.render()) for w in app.query_one("#conversation").query(".notice")]
+        assert notices[-1].startswith("Stopped.")
