@@ -10,7 +10,6 @@ import time
 
 import pytest
 
-from callosum import prompts
 from callosum.ids import new_id
 from callosum.llm.messages import REFUSED, AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from conftest import bash, check_thread, cue, say
@@ -182,62 +181,6 @@ async def test_no_status_beside_a_reply_on_its_way(make_runtime):
     assert sorted(e["kind"] for e in events if e["type"] == "agent") == ["done", "reply"]
     assert not any("[callosum · speak]" in cue(m) for m, _ in provider.requests)
     assert all("speak" not in o for kind, o in s1.options[1:] if kind == "move")
-
-
-async def test_a_step_the_user_asked_for_earlier_is_not_left(make_runtime):
-    """System 1 would end the work on its receipt, but reads an earlier message as asking for a step not taken (a
-    PR): System 2 is asked once whether anything is left, and takes it. (21 Nov 2026: "I will want a separate PR for
-    each fix", then "go ahead and fix it" ended on a receipt, with no PR.)"""
-
-    def script(messages, choice):
-        text = cue(messages)
-        if "[callosum · last]" in text:
-            return bash("gh pr create --fill")
-        if "[callosum · done]" in text:
-            return say("Fixed, and the PR is open.")
-        return bash("echo fixed")
-
-    def rule(name, state):
-        if name == "move":
-            return {"done": 0.9} if "#1 ended" in state or "echo fixed` ended" in state else {"run": 0.9}
-        return {"left": {"yes": 0.8}}.get(name, {"routine": 1.0})
-
-    runtime, provider, s1, events = make_runtime(rule, script)
-    runtime.say("go ahead and fix it")
-    await asyncio.wait_for(runtime.wait_idle(), 10)
-    cues = [cue(m) for m, _ in provider.requests]
-    assert sum("[callosum · last]" in c for c in cues) == 1  # once: the second done stands
-    assert [d for d in events if d["type"] == "decision" and d["name"] == "left"]
-    assert len([k for k, _ in s1.asked if k == "left"]) == 1
-    assert not runtime.busy and runtime.phase != "working"
-
-
-async def test_an_offer_of_the_step_left_does_not_end_the_work(make_runtime):
-    """Asked whether a step is left, System 2 offers it ("I can open the PR if you want") instead of taking it: the
-    answer is read as the others are, and the work goes on to the step. (21 Nov 2026, live: Opus answered so.)"""
-
-    def script(messages, choice):
-        text = cue(messages)
-        if "[callosum · last]" in text:
-            return (
-                bash("gh pr create --fill") if prompts.SHORT in text else say("Fixed. I can open the PR if you want.")
-            )
-        if "[callosum · done]" in text:
-            return say("Fixed, and the PR is open.")
-        return bash("echo fixed")
-
-    def rule(name, state):
-        if name == "move":
-            return {"done": 0.9} if "#1 ended" in state or "echo fixed` ended" in state else {"run": 0.9}
-        if name == "unfinished":
-            return {"yes": 0.9 if "gh pr create" not in state else 0.0}
-        return {"left": {"yes": 0.8}}.get(name, {"routine": 1.0})
-
-    runtime, _, _, events = make_runtime(rule, script)
-    runtime.say("go ahead and fix it")
-    await asyncio.wait_for(runtime.wait_idle(), 10)
-    assert any(e["type"] == "tool_start" and "gh pr create" in e["summary"] for e in events)  # the PR was opened
-    assert [d for d in events if d["type"] == "decision" and d["name"] == "unfinished"]
 
 
 async def test_system1_tells_a_waiting_user_what_takes_long(make_runtime):

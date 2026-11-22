@@ -115,26 +115,15 @@ MORE_WORK = (
 UNFINISHED = (
     "Does the agent's answer say that it has not yet done what the user asked (not yet computed, checked, changed or "
     "found it, or part of it still does not work), or that it will do more of the work before it is finished? An offer "
-    'to do a step of what the user asked ("I can open the PR next" when they asked for a PR) counts; an offer of '
-    "optional extra work after a complete answer does not."
+    "to do a step of what the user asked counts; an offer of optional extra work after a complete answer does not."
 )
 # The offer clause: "committed and pushed, but I haven't opened the PR yet... or I can run gh pr create next" got 0.75,
-# and "There isn't one yet... tell me to and I'll create it" 0.50 (the user had asked for the PR); now 0.99 and 0.82,
-# and complete answers with an offer of more stay at 0.07 or under (21 Nov 2026).
+# and "There isn't one yet... tell me to and I'll create it" 0.50 (the user had asked for the PR); now 0.90 and 0.70,
+# and "I didn't push the branch or open the PR... Tell me to and I'll" 0.55. Complete answers with an offer of more
+# stay at 0.11 or under (21 Nov 2026).
 
 UNMADE = (
     "Did the user ask for a change (to code, a document, a spreadsheet or other files) that the work has not made yet?"
-)
-
-# Asked when System 1 would end the work on its own word (System 2 has not answered): the user may have asked, now or
-# in an earlier message, for a step the work has not taken. On moments of a session (21 Nov 2026), asked as the move
-# is: 0.61-0.94 where a PR or commit asked for was left (a fix pushed with no PR, a fix not committed after "I will
-# want a PR for each fix"), 0.48 or under where none was (0.00-0.25 where the PR was open or none was asked for).
-# "Did the user ask for something the work has not done yet" without "every message" gave 0.03-0.18 to three of the
-# four left steps.
-LEFT = (
-    "Read every message of the user's, not only the latest: did any of them ask for a step that the work has not "
-    "taken yet, such as a commit, a push or a pull request? A step the user later took back does not count."
 )
 
 SPEAK_STATUS = (
