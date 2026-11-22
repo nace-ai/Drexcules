@@ -296,3 +296,14 @@ def test_the_mark_stands_still_when_idle_and_turns_its_lights_while_working():
     lit = [look(step) for step in range(STEPS)]
     assert len(set(lit)) == STEPS and look() not in lit  # a new place at each step of the turn, none of them idle
     assert look(STEPS) == lit[0]  # and round again
+
+
+async def test_esc_says_in_the_conversation_that_the_work_stopped(tmp_path: Path):
+    app = app_on(tmp_path, lambda m, c: bash("sleep 30"))
+    async with app.run_test(size=(180, 50)) as pilot:
+        await pilot.press(*"wait", "enter")
+        await pilot.pause(0.5)
+        await pilot.press("escape")
+        await run(app, pilot)
+        notices = [str(w.render()) for w in app.query_one("#conversation").query(".notice")]
+        assert notices[-1].startswith("Stopped.")

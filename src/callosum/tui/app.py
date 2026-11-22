@@ -621,6 +621,7 @@ class CallosumApp(App):
         self.system1_pick: str | None = None  # the model /system1 last set, as written (`decisions:...`)
         self.reloading: dict | None = None
         """Set by /reload: the picks the restarted process opens on. `cli.main` restarts it once the app has exited."""
+        self.stopping = False  # Esc was pressed: the work's end says so in the conversation
         self.steps: dict[str, StepView] = {}
         self.messages: dict[str, AgentMessage] = {}
         self.tools: dict[str, ToolView] = {}
@@ -937,6 +938,7 @@ class CallosumApp(App):
 
     def action_stop(self) -> None:
         if self.runtime:
+            self.stopping = self.runtime.phase != "idle"
             self.runtime.interrupt()
 
     def action_threshold(self) -> None:
@@ -1119,6 +1121,9 @@ class CallosumApp(App):
                 ),
             )
             self.mount_in("#work", Static(note, classes="finished"))
+            if e["stopped"] and self.stopping:  # only System 2's panel said so, and the conversation just went quiet
+                self.notice("Stopped. Write to go on, or what to do instead.", MUTED)
+            self.stopping = False
         elif t == "error":
             self.mount_in("#conversation", AgentMessage("error", e["text"]))
 
