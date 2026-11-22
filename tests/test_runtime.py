@@ -693,6 +693,23 @@ async def test_a_receipt_lists_no_check_from_before_a_file_was_changed_again(mak
     assert "vendors.csv" in receipt and "grep -c 45" not in receipt
 
 
+@pytest.mark.parametrize(("last", "mark"), [("3 passed in 0.01s", "✓"), ("1 failed, 2 passed in 0.01s", "✗")])
+async def test_a_receipt_marks_a_check_by_what_its_last_line_says(make_runtime, tmp_path, last, mark):
+    """`pytest | tail -3` exits as tail does: receipts read "✓ ... → 4 failed, 62 passed in 9.38s"."""
+    (tmp_path / "vendors.csv").write_text("vendor,terms\nAcme,net 30\n")
+    steps = iter([bash("sed -i.orig 's/net 30/net 45/' vendors.csv"), bash(f"echo '{last}' | tail -1")])
+
+    def rule(name, state):
+        done = "tail -1" in state.split("NOW")[-1]
+        return {"move": {"done": 0.9} if done else {"run": 0.9}, "finish": {"receipt": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("Acme moved us to net 45")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    receipt = [e for e in events if e["type"] == "agent"][-1]["text"]
+    assert f"{mark} `echo '{last}' | tail -1` → {last}" in receipt
+
+
 async def test_a_step_that_says_what_comes_next_is_not_cut_off(make_runtime):
     """System 1 finds the work done, but System 2's step said it would run the tests: it gets to."""
     steps = iter([bash("echo fixed", "Fixed. Now let me run the tests."), bash("echo 3 passed"), say("All good.")])
