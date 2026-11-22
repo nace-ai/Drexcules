@@ -36,8 +36,6 @@ harness moves a server to the background once it is up and stops a command that 
 end of a tool result.
 - When nothing is left to do, write only the word done: the harness tells the user what changed and which checks \
 passed. When the user asked a question, not for a change, answer it instead. If you cannot finish, say what blocks you.
-- Do all that the user asked for, in their latest message and in earlier ones that still stand: a branch, a commit, \
-a push or a pull request they asked for is part of the work. Do it; do not end on an offer to do it.
 - Work like a careful senior engineer: make the smallest change that solves the task, and check it (run it, test \
 it) before you call it done.
 """
