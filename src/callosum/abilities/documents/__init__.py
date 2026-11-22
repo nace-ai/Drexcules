@@ -143,10 +143,14 @@ class Documents(Ability):
         job = IndexJob(folder, [t.text for t in terms(text)][:12])
         self.index_job = job
         await job.start(on_line=lambda line: self._on_line(job, line), on_end=self._on_end)
-        self.emit({"type": "index_start", "folder": str(folder)})
         self._watch_in(job, job.next_watch_s)
 
     def _on_line(self, job: IndexJob, line: str) -> None:
+        if line.startswith("listed") and not line.endswith(" 0 to read"):
+            # said once there is reading to do: a build that only finds the index up to date is not news (21 Nov
+            # 2026: "indexing the documents in ..." after every message of a session)
+            job.reads = True
+            self.emit({"type": "index_start", "folder": str(job.root)})
         if line.startswith("glimpsed"):
             job.glimpsed = True
             self.rt.queue.put_nowait(IndexMore(job, "the first page of every PDF is read"))
@@ -156,7 +160,10 @@ class Documents(Ability):
 
     def _on_end(self, job: IndexJob) -> None:
         line = job.lines[-1] if job.lines else ""
-        self.emit({"type": "index_done", "seconds": round(job.elapsed, 2), "killed": job.killed, "line": line[:200]})
+        if job.reads or job.killed or (job.proc is not None and job.proc.returncode):
+            self.emit(
+                {"type": "index_done", "seconds": round(job.elapsed, 2), "killed": job.killed, "line": line[:200]}
+            )
         self.rt.queue.put_nowait(IndexMore(job, "the index stopped" if job.killed else "every document is read"))
 
     async def more(self, job: IndexJob, why: str) -> None:
@@ -164,7 +171,7 @@ class Documents(Ability):
         and System 1 decides whether to search once more. A wait on the index ends here."""
         if job is not self.index_job or self.request is None or self.rt.phase not in ("working", "waiting"):
             return
-        if not job.killed:
+        if not job.killed and job.reads:  # an index that read nothing has nothing new to search (21 Nov 2026, live)
             self.fresh = why
         if self.rt.phase == "waiting" and not self.rt.busy:
             await self.rt.step(f"more of the documents are read: {why}")

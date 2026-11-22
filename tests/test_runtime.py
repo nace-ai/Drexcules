@@ -10,6 +10,7 @@ import time
 
 import pytest
 
+from callosum import prompts
 from callosum.ids import new_id
 from callosum.llm.messages import REFUSED, AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from conftest import bash, check_thread, cue, say
@@ -142,6 +143,103 @@ async def test_system1_answers_how_it_is_going_itself(make_runtime):
     assert "System 1 showed them" in cue(provider.requests[-1][0])
 
 
+async def test_no_status_beside_a_reply_on_its_way(make_runtime):
+    """The user asks mid-work and the answer is written on the side: neither the work's next move nor the watch of
+    the running command tells them where things stand as well. (21 Nov 2026: "any idea on the docs yet?" got a reply
+    and a speak; live, a side question got a reply and an update.)"""
+
+    def script(messages, choice):
+        text = cue(messages)
+        if "[callosum · reply]" in text:
+            return say("Not yet: still on the tests.")
+        if "[callosum · speak]" in text:
+            return say("Where things stand: the tests.")
+        if "[callosum · done]" in text:
+            return say("Finished.")
+        return bash("sleep 0.8")
+
+    def rule(name, state):
+        if name == "move":
+            return {"speak": 0.9, "done": 0.6} if "sleep 0.8` ended" in state or "#1 ended" in state else {"run": 0.9}
+        return {"floor": {"reply": 0.9}, "watch": {"update": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, provider, s1, events = make_runtime(rule, script, first_watch_s=0.4)
+    real = provider.stream
+
+    async def slow_replies(request):  # the reply is still being written when the command ends
+        if "[callosum · reply]" in cue(request.messages):
+            await asyncio.sleep(1.0)
+        async for chunk in real(request):
+            yield chunk
+
+    provider.stream = slow_replies
+    runtime.say("run it")
+    await asyncio.sleep(0.1)
+    runtime.say("any idea on the docs yet?")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    await asyncio.sleep(1.2)  # the reply lands
+    assert [e for e in events if e["type"] == "decision" and e["name"] == "watch"]  # it was watched, with no update
+    assert sorted(e["kind"] for e in events if e["type"] == "agent") == ["done", "reply"]
+    assert not any("[callosum · speak]" in cue(m) for m, _ in provider.requests)
+    assert all("speak" not in o for kind, o in s1.options[1:] if kind == "move")
+
+
+async def test_a_step_the_user_asked_for_earlier_is_not_left(make_runtime):
+    """System 1 would end the work on its receipt, but reads an earlier message as asking for a step not taken (a
+    PR): System 2 is asked once whether anything is left, and takes it. (21 Nov 2026: "I will want a separate PR for
+    each fix", then "go ahead and fix it" ended on a receipt, with no PR.)"""
+
+    def script(messages, choice):
+        text = cue(messages)
+        if "[callosum · last]" in text:
+            return bash("gh pr create --fill")
+        if "[callosum · done]" in text:
+            return say("Fixed, and the PR is open.")
+        return bash("echo fixed")
+
+    def rule(name, state):
+        if name == "move":
+            return {"done": 0.9} if "#1 ended" in state or "echo fixed` ended" in state else {"run": 0.9}
+        return {"left": {"yes": 0.8}}.get(name, {"routine": 1.0})
+
+    runtime, provider, s1, events = make_runtime(rule, script)
+    runtime.say("go ahead and fix it")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    cues = [cue(m) for m, _ in provider.requests]
+    assert sum("[callosum · last]" in c for c in cues) == 1  # once: the second done stands
+    assert [d for d in events if d["type"] == "decision" and d["name"] == "left"]
+    assert len([k for k, _ in s1.asked if k == "left"]) == 1
+    assert not runtime.busy and runtime.phase != "working"
+
+
+async def test_an_offer_of_the_step_left_does_not_end_the_work(make_runtime):
+    """Asked whether a step is left, System 2 offers it ("I can open the PR if you want") instead of taking it: the
+    answer is read as the others are, and the work goes on to the step. (21 Nov 2026, live: Opus answered so.)"""
+
+    def script(messages, choice):
+        text = cue(messages)
+        if "[callosum · last]" in text:
+            return (
+                bash("gh pr create --fill") if prompts.SHORT in text else say("Fixed. I can open the PR if you want.")
+            )
+        if "[callosum · done]" in text:
+            return say("Fixed, and the PR is open.")
+        return bash("echo fixed")
+
+    def rule(name, state):
+        if name == "move":
+            return {"done": 0.9} if "#1 ended" in state or "echo fixed` ended" in state else {"run": 0.9}
+        if name == "unfinished":
+            return {"yes": 0.9 if "gh pr create" not in state else 0.0}
+        return {"left": {"yes": 0.8}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, script)
+    runtime.say("go ahead and fix it")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert any(e["type"] == "tool_start" and "gh pr create" in e["summary"] for e in events)  # the PR was opened
+    assert [d for d in events if d["type"] == "decision" and d["name"] == "unfinished"]
+
+
 async def test_system1_tells_a_waiting_user_what_takes_long(make_runtime):
     def script(messages, choice):
         if "[callosum · done]" in cue(messages):
@@ -159,6 +257,25 @@ async def test_system1_tells_a_waiting_user_what_takes_long(make_runtime):
     updates = [e for e in events if e["type"] == "agent" and e["kind"] == "update"]
     assert len(updates) == 1 and updates[0].get("status") and "sleep 1" in updates[0]["text"]
     assert len(provider.requests) == 2  # the step and the final answer: no generation for the update
+
+
+async def test_the_watch_goes_on_after_the_user_has_just_heard(make_runtime):
+    """A check made while the user has just heard from the agent (no update then) still sets the next one: the
+    command stays watched, and a hang can still be stopped."""
+
+    def script(messages, choice):
+        return say("Finished.") if "[callosum · done]" in cue(messages) else bash("sleep 1")
+
+    def rule(name, state):
+        if name == "move":
+            return {"done": 0.9} if "#1 ended" in state or "sleep 1` ended" in state else {"run": 0.9}
+        return {"watch": {"wait": 1.0}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, script, first_watch_s=0.2, max_watch_s=0.2)
+    runtime.say("run it")
+    runtime.status.last_said = time.monotonic() + 5  # as if the user had just been told something, all along
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert len([e for e in events if e["type"] == "decision" and e["name"] == "watch"]) >= 3
 
 
 async def test_system1_keeps_the_user_posted_without_stopping_the_work(make_runtime):

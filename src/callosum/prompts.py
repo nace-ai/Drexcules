@@ -49,8 +49,8 @@ CUES = {
     "answer": "[callosum · answer] Answer the user now, in words. If what you have been shown does not hold the "
     "answer, call look for it first.",
     "last": "[callosum · last] The work looks done. If something the request needs is still not done or not checked "
-    "(a case it names, the whole test suite, the program run end to end), do it now. If nothing is left, write only "
-    "the word done.",
+    "(a case it names, a commit, push or pull request the user asked for, the whole test suite, the program run end "
+    "to end), do it now. If nothing is left, write only the word done.",
     "speak": "[callosum · speak] Tell the user where the work stands in two or three sentences, with no tool calls; "
     "the work goes on after.",
     "ask": "[callosum · ask] Ask the user the one question you need answered to go on, with the options if there are "

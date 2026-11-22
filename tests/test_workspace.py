@@ -340,6 +340,17 @@ async def test_the_documents_are_searched_only_when_system1_chooses_the_move(mak
     runtime.say("What does the handbook say about parking?")
     await asyncio.wait_for(runtime.wait_idle(), 15)
     assert [e for e in events if e["type"] == "index_start"] and [e for e in events if e["type"] == "doc_scout"]
+    await asyncio.wait_for(runtime.documents.index_job.task, 15)
+    runtime.say("What does the handbook say about lunch?")
+    await asyncio.wait_for(runtime.wait_idle(), 15)
+    await asyncio.wait_for(runtime.documents.index_job.task, 15)
+    # searched again, and the index brought up to date with nothing to read: no word of an index being built
+    assert len([e for e in events if e["type"] == "doc_scout"]) == 2
+    assert len([e for e in events if e["type"] == "index_start"]) == 1
+    # nor is the move offered again for it, were the request still in progress
+    runtime.documents.request, runtime.phase = "lunch", "working"
+    await runtime.documents.more(runtime.documents.index_job, "every document is read")
+    assert not runtime.documents.fresh
 
 
 def test_git_ignored_and_noindex_folders_are_not_the_folders_documents(tmp_path):

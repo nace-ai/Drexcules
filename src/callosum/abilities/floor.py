@@ -52,6 +52,7 @@ class Floor(Ability):
                 enough = decision.extra.get("status")
                 if isinstance(enough, float) and enough >= self.settings.threshold:
                     rt.status.show(status, "reply", text)  # "how is it going?": System 1 knows, System 2 need not stop
+                    rt.nothing_new = True  # the user has just heard where the work stands: no speak to say it again
                 else:
                     self.reply("reply", text)
             case "steer":
@@ -135,5 +136,5 @@ class Floor(Ability):
             return
         self.emit({"type": "agent", "kind": event.kind, "text": msg.text})
         self.timeline.add("say", msg.text, event.kind)
-        self.rt.status.last_said = time.monotonic()
+        self.rt.status.last_said, self.rt.nothing_new = time.monotonic(), True
         self.inbox.append(prompts.REPLIED_NOTE.format(text=event.text, reply=msg.text.strip(), context=event.context))

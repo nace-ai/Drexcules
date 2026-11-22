@@ -42,7 +42,17 @@ from callosum.abilities.look import Look
 from callosum.abilities.search import Search
 from callosum.abilities.status import Status
 from callosum.abilities.watch import Watch
-from callosum.decisions import PROMISE, SPEAK_STATUS, UNFINISHED, UNMADE, WORK, Decision, question, threshold_choice
+from callosum.decisions import (
+    LEFT,
+    PROMISE,
+    SPEAK_STATUS,
+    UNFINISHED,
+    UNMADE,
+    WORK,
+    Decision,
+    question,
+    threshold_choice,
+)
 from callosum.events import GenDone, IndexMore, IndexWatch, SideDone, Stop, ToolDone, UserSaid, WatchDue
 from callosum.ids import new_id
 from callosum.llm.messages import (
@@ -143,6 +153,7 @@ class Runtime:
         self.nothing_new = True  # no work since the agent last talked to the user (or since the request)
         self.reopened = False  # an answer that was to end the work said it was not done, and no step has run since
         self.short = 0  # answers of this request that said they lacked what it asks for, and were asked for again
+        self.left = False  # this request has asked System 2 once whether a step the user asked for is left
         self.refused = 0  # replies in a row that System 2's provider refused
         self.pushed = False  # this request has sent a bare "done" back once: its latest call had failed
         self.shadowed = False  # end == "s2": System 1 would have ended the work before the step now being written
@@ -405,7 +416,7 @@ class Runtime:
                 await self.documents.aim(folder)  # where System 1's `documents` move searches, if it chooses it
                 self.wrote, self.trigger, self.request = False, None, text
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
-                self.reopened, self.short, self.pushed = False, 0, False
+                self.reopened, self.short, self.pushed, self.left = False, 0, False, False
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
@@ -479,7 +490,8 @@ class Runtime:
         soon = (job := self.documents.indexing()) is not None and not job.glimpsed
         if soon:  # not for a command System 1 moved to the background: a server never ends (Terminal-Bench, 5 stalls)
             allowed.insert(allowed.index("done"), "wait")
-        if (self.nothing_new or self.unseen) and "speak" in allowed:
+        if (self.nothing_new or self.unseen or self.floor.sides) and "speak" in allowed:
+            # a reply on the side is on its way to the user: a status beside it says the same twice (21 Nov 2026)
             allowed.remove("speak")
         if self.unseen or news or not self.steps:
             # Before System 2's first step there is nothing to end: an answer from what System 1 found is one round
@@ -545,7 +557,11 @@ class Runtime:
                 extra["promise"] = NoulQuestion(instructions=PROMISE)
             if self.text_only is None and not changed:
                 extra["unmade"] = NoulQuestion(instructions=UNMADE)
-            if self.text_only in WORK and not self.bare and self.short < SHORT_ANSWERS:
+            if self.text_only is None and not self.left:
+                extra["left"] = NoulQuestion(instructions=LEFT)
+            # and the answer to the `last` cue a step that looked left was asked with: it may only offer the step
+            asked = self.text_only in WORK or (self.text_only == "last" and self.left)
+            if asked and not self.bare and self.short < SHORT_ANSWERS:
                 extra["unfinished"] = NoulQuestion(instructions=UNFINISHED)
         status = await self.status.text(changed) if "speak" in allowed else ""
         if status:
@@ -600,6 +616,15 @@ class Runtime:
             kind = carry_on()
             self.timeline.add("note", "The work looked done, but the change asked for has not been made")
             self.emit(Decision("unmade", moment, kind, probabilities={"unmade": unmade, "made": 1 - unmade}).event())
+        left = decision.extra.get("left")
+        if kind == "done" and isinstance(left, float) and left >= self.settings.threshold:
+            # System 1 would end the work on its own word, and reads a message of the user's as asking for a step the
+            # work has not taken: System 2, who knows the request, is asked once whether anything is left. (21 Nov
+            # 2026: "I will want a separate PR for each fix", then "ok, go ahead and fix it": the fix ended on System
+            # 1's receipt, with no branch, commit or PR; in a session, a fix pushed with no PR asked for earlier.)
+            self.left, kind = True, "last"
+            self.timeline.add("note", "The work looked done, but a step the user asked for may be left")
+            self.emit(Decision("left", moment, kind, probabilities={"left": left, "none": 1 - left}).event())
         unfinished = decision.extra.get("unfinished")
         if kind == "done" and isinstance(unfinished, float) and unfinished >= self.settings.threshold:
             # System 2's answer says it has not found or done what was asked: with no looking of its own it can
