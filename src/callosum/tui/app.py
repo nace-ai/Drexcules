@@ -1119,7 +1119,7 @@ class CallosumApp(App):
                 ),
             )
             self.mount_in("#work", Static(note, classes="finished"))
-        elif t == "error":
+        elif t in ("error", "s1_error"):
             self.mount_in("#conversation", AgentMessage("error", e["text"]))
 
     def search_traced(self, trace: SearchTrace) -> None:

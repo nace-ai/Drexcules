@@ -158,6 +158,8 @@ class Runtime:
         # System 1 would end the work (end == "next"): the step System 2 was asked for first, and System 1's decision
         self.ending: tuple[str, Decision] | None = None
         self.decisions: list[Decision] = []
+        self.s1_missed = 0  # decisions in a row System 1 did not answer
+        self.s1_errors: set[str] = set()  # why it did not, each said to the user once
         self.counts: dict[str, int] = {}
         self._reported: set[str] = set()
         self._task: asyncio.Task | None = None
@@ -362,6 +364,13 @@ class Runtime:
             # the watch is about the running command, not the whole work: a brief state (a third of the tokens)
             state = self.timeline.render(now, recent=BRIEF if name == "watch" else None)
             asked = await self.s1.ask(state, {name: question(name, allowed), **(extra or {})})
+            self.s1_missed = self.s1_missed + 1 if asked.error else 0
+            if self.s1_missed >= 2 and (why := (asked.error or "").splitlines()[0][:300]) not in self.s1_errors:
+                # A key the console refuses (401) left only "no answer" on each decision: the agent went on by
+                # defaults, and nothing told the user why. Twice in a row, as one refused or slow ask is no news.
+                self.s1_errors.add(why)
+                text = f"System 1 did not answer twice in a row ({why}). Until it does, its moves are the defaults."
+                self.emit({"type": "s1_error", "text": text})
             bar = self.settings.threshold if threshold is None else threshold
             choice, probs = threshold_choice(asked.answers.get(name), bar)
             if choice is not None and choice not in allowed:

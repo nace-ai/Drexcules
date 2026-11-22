@@ -251,6 +251,37 @@ async def test_system1_keeps_the_user_posted_without_stopping_the_work(make_runt
     assert not any("[callosum · speak]" in cue(m) for m, _ in provider.requests)
 
 
+@pytest.mark.parametrize("down", [True, False])
+async def test_the_user_is_told_once_why_system1_does_not_answer(make_runtime, down):
+    """A key the console refuses (401) left only "no answer" on each decision: the agent went on by defaults, and the
+    user was not told why. They are told, once for each reason, when it does not answer twice in a row; one ask the
+    console refused (a 429) is no news."""
+    replies = iter([bash("echo hi"), say("It is a shop.")])
+    asked: list[str] = []
+
+    def rule(name, state):
+        asked.append(name)
+        if down or asked.count("move") == 1:
+            return None
+        if name == "move":
+            return {"done": 0.9} if "It is a shop." in state else {"answer": 0.9}
+        return {"compose": 0.9, "routine": 1.0}
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: next(replies, say("It is a shop.")))
+    runtime.say("what is this folder about?")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert sum(e["type"] == "decision" and e["error"] is not None for e in events) >= (2 if down else 1)
+    told = [e["text"] for e in events if e["type"] == "s1_error"]
+    assert told == (
+        [
+            "System 1 did not answer twice in a row (RuntimeError: System 1 is down). "
+            "Until it does, its moves are the defaults."
+        ]
+        if down
+        else []
+    )
+
+
 async def test_an_empty_answer_does_not_end_the_work(make_runtime):
     """System 2 asked for its final answer may write nothing (its tool calls dropped): it then carries on, with its
     tools, instead of the user getting an empty answer."""
