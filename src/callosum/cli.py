@@ -278,12 +278,17 @@ class Printer:
             out = self.c(YELLOW, "  S2 generation cancelled")
         elif t == "error":
             out = self.c(RED, f"error: {e['text']}")
+        elif t == "s1_error":
+            out = self.c(RED, f"  {e['text']}")
         elif t == "finished":
-            s1 = f"S1 {e['s1_asks']} asks {e['s1_ms'] / 1000:.1f}s"
+            r = e.get("this_request", e)
+            # asks run side by side (a walk is 60-280 of them): their sum read "S1 149 asks 187.3s" in a 16 s run
+            each = f", {r['s1_ms'] / r['s1_asks'] / 1000:.1f}s each" if r["s1_asks"] else ""
+            s1 = f"S1 {r['s1_asks']} asks{each}"
             out = self.c(
                 DIM,
                 f"── {'stopped' if e['stopped'] else 'finished'} in {e['elapsed']:.1f}s: {e['steps']} "
-                f"steps, S2 {e['s2_calls']} calls ${e['s2_cost_usd']:.4f}, {s1}, moves {e['moves']}",
+                f"steps, S2 {r['s2_calls']} calls ${r['s2_cost_usd']:.4f}, {s1}, moves {r['moves']}",
             )
         if out:
             print(out, flush=True)
@@ -315,8 +320,11 @@ def with_piped(task: str, stdin: TextIO | None = None, wait_s: float = 3.0) -> s
 async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> int:
     show = (lambda e: print(json.dumps(e, default=str), flush=True)) if args.json else Printer(sys.stdout.isatty())
     unread = asyncio.Event()
+    failed = False
 
     def emit(event: dict) -> None:
+        nonlocal failed  # System 2 or the session failed: a script running `callosum -p` should know (exit 1)
+        failed = failed or event.get("type") == "error" or (event.get("type"), event.get("kind")) == ("agent", "error")
         # `callosum --json -p ... | head -1`: the reader closes the pipe and the next print raises. Raised inside the
         # runtime's loop it ended the loop, and the run waited for good. Nobody reads the run any more: it stops.
         if not unread.is_set():
@@ -345,7 +353,7 @@ async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> i
     await runtime.close()
     if not unread.is_set():
         run.result()  # an error in the run is raised here, as before
-        return 0
+        return 1 if failed else 0
     run.cancel()
     devnull = os.open(os.devnull, os.O_WRONLY)  # Python flushes stdout as it exits, and would report the pipe again
     os.dup2(devnull, sys.stdout.fileno())
@@ -394,6 +402,8 @@ def main() -> None:
     if app.reloading is not None:
         # The same interpreter and command line, so an editable install or a reinstall runs its new code.
         os.execve(sys.executable, sys.orig_argv, {**os.environ, RELOAD_ENV: json.dumps(app.reloading)})
+    for job in app.left:  # a server the user asked to leave running: it does not outlive the session
+        print(f"Stopped what still ran in the background: {job}")
     # as intern does on quit: how to come back to this session
     if (journal := app.rt.journal_path) is not None and sessions.state_path(journal).is_file():
         print(f"Resume this session with: callosum --session {journal.stem}")

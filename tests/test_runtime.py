@@ -63,6 +63,25 @@ async def test_fallback_when_system1_is_down(make_runtime):
     assert events[-1]["moves"]["off_cue"] == 1  # asked for a change, System 2 wrote a command: it ran, and is counted
 
 
+async def test_a_requests_finish_says_what_that_request_took(make_runtime):
+    """The finish's figures were the session's: a second request's read "S2 11 calls $0.1361" for its 1 call."""
+
+    def rule(name, state):
+        if name == "move":
+            return {"done": 0.9} if "has just written to the user" in state else {"answer": 0.9}
+        return {"routine": 1.0, "yes": 0.0}
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: say("Hi."))
+    for text in ("hi?", "and again?"):
+        runtime.say(text)
+        await asyncio.wait_for(runtime.wait_idle(), 10)
+    first, second = (e for e in events if e["type"] == "finished")
+    assert first["this_request"]["s2_calls"] == 1 and first["this_request"]["moves"] == first["moves"]
+    assert second["s2_calls"] == 2 and second["this_request"]["s2_calls"] == 1  # the session's, then the request's
+    assert second["this_request"]["s1_asks"] == second["s1_asks"] - first["s1_asks"] > 0
+    assert second["this_request"]["moves"] == {"answer": 1}
+
+
 async def test_steer_stops_a_running_command_and_keeps_the_thread_valid(make_runtime):
     def script(messages, choice):
         if "interrupted" in str(messages):
@@ -249,6 +268,37 @@ async def test_system1_keeps_the_user_posted_without_stopping_the_work(make_runt
     assert [e["kind"] for e in told] == ["speak", "done"] and told[0].get("status")
     assert "echo step0" in told[0]["text"] or "step 1" in told[0]["text"]
     assert not any("[callosum · speak]" in cue(m) for m, _ in provider.requests)
+
+
+@pytest.mark.parametrize("down", [True, False])
+async def test_the_user_is_told_once_why_system1_does_not_answer(make_runtime, down):
+    """A key the console refuses (401) left only "no answer" on each decision: the agent went on by defaults, and the
+    user was not told why. They are told, once for each reason, when it does not answer twice in a row; one ask the
+    console refused (a 429) is no news."""
+    replies = iter([bash("echo hi"), say("It is a shop.")])
+    asked: list[str] = []
+
+    def rule(name, state):
+        asked.append(name)
+        if down or asked.count("move") == 1:
+            return None
+        if name == "move":
+            return {"done": 0.9} if "It is a shop." in state else {"answer": 0.9}
+        return {"compose": 0.9, "routine": 1.0}
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: next(replies, say("It is a shop.")))
+    runtime.say("what is this folder about?")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert sum(e["type"] == "decision" and e["error"] is not None for e in events) >= (2 if down else 1)
+    told = [e["text"] for e in events if e["type"] == "s1_error"]
+    assert told == (
+        [
+            "System 1 did not answer twice in a row (RuntimeError: System 1 is down). "
+            "Until it does, its moves are the defaults."
+        ]
+        if down
+        else []
+    )
 
 
 async def test_an_empty_answer_does_not_end_the_work(make_runtime):
@@ -953,6 +1003,27 @@ async def test_a_headless_run_stops_when_nobody_reads_its_output(tmp_path, monke
     assert leaving.done() and code == 141  # as a shell reports a process a closed pipe ended
     left = subprocess.run(["pgrep", "-f", "tick-61735"], capture_output=True)  # noqa: ASYNC221 - the run has ended
     assert left.stdout == b""
+
+
+@pytest.mark.parametrize(("reply", "code"), [(say("Done."), 0), (AssistantMessage(stop="error", error="HTTP 404"), 1)])
+async def test_a_headless_run_exits_1_when_system2_fails(tmp_path, monkeypatch, reply, code):
+    """`callosum -p` with a model the provider does not know printed "System 2 failed: HTTP 404" and exited 0."""
+    import argparse
+
+    from callosum import cli
+    from callosum.runtime import Runtime, Settings
+    from callosum.system1.client import System1
+    from callosum.system2 import System2
+    from conftest import FakeProvider, FakeS1
+
+    def build(args, emit, journal=None):
+        s1 = System1(FakeS1(moves(move={"answer": 1.0})), timeout_s=2, attempts=1)
+        s2 = System2(provider=FakeProvider(lambda messages, choice: reply), ref="fake/s2", model="s2")
+        return Runtime(s1, s2, tmp_path, Settings(scout_budget=0, user_present=False), emit=emit)
+
+    monkeypatch.setattr(cli, "build", build)
+    args = argparse.Namespace(json=True, headless="what is this?", say=[])
+    assert await asyncio.wait_for(cli.headless(args), 10) == code
 
 
 async def test_a_reply_the_provider_refused_is_asked_for_again(make_runtime):

@@ -55,6 +55,7 @@ from callosum.runtime import Runtime
 from callosum.state import clock
 from callosum.system1.client import DEFAULT_MODEL as SYSTEM1_DEFAULT
 from callosum.system1.client import System1Usage
+from callosum.tools import summary
 from callosum.tui.masthead import GLINT_STEPS, Masthead, chip, phase_row, pips, row
 from callosum.tui.prompt import Prompt
 from callosum.tui.search_view import SearchPanel, SearchState
@@ -484,10 +485,11 @@ class ToolView(Static):
 def finished_view(e: dict) -> Static:
     """A request's end, a rule across System 2's thread: how it ended, its steps and time, and what it cost."""
     done = (RED, "■ stopped") if e["stopped"] else (GREEN, "✓ finished")
+    r = e.get("this_request", e)  # the masthead has the session's
     note = Static(classes="finished")
     note.border_title = Content.assemble(
         (f" {done[1]}", f"bold {done[0]}"),
-        (f" · {e['steps']} steps · {e['elapsed']:.0f}s · ${e['s2_cost_usd']:.4f} · {e['s1_asks']} asks ", MUTED),
+        (f" · {e['steps']} steps · {e['elapsed']:.0f}s · ${r['s2_cost_usd']:.4f} · {r['s1_asks']} asks ", MUTED),
     )
     return note
 
@@ -828,6 +830,8 @@ class CallosumApp(App):
         self.system1_pick: str | None = None  # the model /system1 last set, as written (`decisions:...`)
         self.reloading: dict | None = None
         """Set by /reload: the picks the restarted process opens on. `cli.main` restarts it once the app has exited."""
+        self.stopping = False  # Esc was pressed: the work's end says so in the conversation
+        self.left: list[str] = []  # what still ran in the background when the app closed, and closing stopped
         self.steps: dict[str, StepView] = {}
         self.messages: dict[str, AgentMessage] = {}
         self.tools: dict[str, ToolView] = {}
@@ -1177,6 +1181,7 @@ class CallosumApp(App):
 
     def action_stop(self) -> None:
         if self.runtime:
+            self.stopping = self.runtime.phase != "idle"
             self.runtime.interrupt()
 
     def action_threshold(self) -> None:
@@ -1431,7 +1436,10 @@ class CallosumApp(App):
         elif t == "finished":
             self.writing.clear()
             self.mount_in("#work", finished_view(e))
-        elif t == "error":
+            if e["stopped"] and self.stopping:  # only System 2's panel said so, and the conversation just went quiet
+                self.notice("Stopped. Write to go on, or what to do instead.", MUTED)
+            self.stopping = False
+        elif t in ("error", "s1_error"):
             self.mount_in("#conversation", AgentMessage("error", e["text"], e.get("t")))
 
     def search_traced(self, trace: SearchTrace) -> None:
@@ -1465,4 +1473,6 @@ class CallosumApp(App):
             self.listing.cancel()
         if self.runtime:
             self.runtime._emit = None  # what closing reports has no screen left to go to
+            running = [j for j in self.runtime.jobs.values() if j.status == "running" and not j.attached]
+            self.left = [f"#{j.number} {summary(j.call)[:120]}" for j in running]
             await self.runtime.close()
