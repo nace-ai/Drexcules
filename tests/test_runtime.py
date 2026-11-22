@@ -921,6 +921,27 @@ async def test_a_headless_run_stops_when_nobody_reads_its_output(tmp_path, monke
     assert left.stdout == b""
 
 
+@pytest.mark.parametrize(("reply", "code"), [(say("Done."), 0), (AssistantMessage(stop="error", error="HTTP 404"), 1)])
+async def test_a_headless_run_exits_1_when_system2_fails(tmp_path, monkeypatch, reply, code):
+    """`callosum -p` with a model the provider does not know printed "System 2 failed: HTTP 404" and exited 0."""
+    import argparse
+
+    from callosum import cli
+    from callosum.runtime import Runtime, Settings
+    from callosum.system1.client import System1
+    from callosum.system2 import System2
+    from conftest import FakeProvider, FakeS1
+
+    def build(args, emit, journal=None):
+        s1 = System1(FakeS1(moves(move={"answer": 1.0})), timeout_s=2, attempts=1)
+        s2 = System2(provider=FakeProvider(lambda messages, choice: reply), ref="fake/s2", model="s2")
+        return Runtime(s1, s2, tmp_path, Settings(scout_budget=0, user_present=False), emit=emit)
+
+    monkeypatch.setattr(cli, "build", build)
+    args = argparse.Namespace(json=True, headless="what is this?", say=[])
+    assert await asyncio.wait_for(cli.headless(args), 10) == code
+
+
 async def test_a_reply_the_provider_refused_is_asked_for_again(make_runtime):
     """A refusal is the provider's judgment of one reply: the same request goes out again, and the work goes on.
     (Terminal-Bench, 19 Nov 2026: Sonnet's tenth step on a cipher task came back refused and the run ended there.)"""

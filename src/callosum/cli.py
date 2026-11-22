@@ -290,8 +290,11 @@ class Printer:
 async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> int:
     show = (lambda e: print(json.dumps(e, default=str), flush=True)) if args.json else Printer(sys.stdout.isatty())
     unread = asyncio.Event()
+    failed = False
 
     def emit(event: dict) -> None:
+        nonlocal failed  # System 2 or the session failed: a script running `callosum -p` should know (exit 1)
+        failed = failed or event.get("type") == "error" or (event.get("type"), event.get("kind")) == ("agent", "error")
         # `callosum --json -p ... | head -1`: the reader closes the pipe and the next print raises. Raised inside the
         # runtime's loop it ended the loop, and the run waited for good. Nobody reads the run any more: it stops.
         if not unread.is_set():
@@ -320,7 +323,7 @@ async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> i
     await runtime.close()
     if not unread.is_set():
         run.result()  # an error in the run is raised here, as before
-        return 0
+        return 1 if failed else 0
     run.cancel()
     devnull = os.open(os.devnull, os.O_WRONLY)  # Python flushes stdout as it exits, and would report the pipe again
     os.dup2(devnull, sys.stdout.fileno())
