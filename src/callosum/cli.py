@@ -278,7 +278,9 @@ class Printer:
             out = self.c(RED, f"error: {e['text']}")
         elif t == "finished":
             r = e.get("this_request", e)
-            s1 = f"S1 {r['s1_asks']} asks {r['s1_ms'] / 1000:.1f}s"
+            # asks run side by side (a walk is 60-280 of them): their sum read "S1 149 asks 187.3s" in a 16 s run
+            each = f", {r['s1_ms'] / r['s1_asks'] / 1000:.1f}s each" if r["s1_asks"] else ""
+            s1 = f"S1 {r['s1_asks']} asks{each}"
             out = self.c(
                 DIM,
                 f"── {'stopped' if e['stopped'] else 'finished'} in {e['elapsed']:.1f}s: {e['steps']} "
