@@ -51,7 +51,8 @@ class Watch(Ability):
             seen = "It has printed nothing so far."
         else:
             seen = f"Its latest output, the last of it {ago(time.monotonic() - job.last_output)} ago:\n{tail}"
-        if "| tail" in summary(job.call) or "| head" in summary(job.call):
+        blind = "| tail" in summary(job.call) or "| head" in summary(job.call)
+        if blind:
             seen += "\n(Its output goes through tail or head, so it shows only once the command ends.)"
         # Silence alone does not tell a hang from a long computation: processor time does (Terminal-Bench, 14 Nov
         # 2026: System 1 stopped silent searches after 6-54 s, at kill 0.50-0.64; a real hang waits, using none).
@@ -80,9 +81,10 @@ class Watch(Ability):
         if job.status != "running":
             return
         action = d.action
-        if action == "kill" and busy and job.elapsed < self.settings.busy_kill_after_s:
+        if action == "kill" and (busy or blind) and job.elapsed < self.settings.busy_kill_after_s:
             # Stopping a command is final, and System 1 stopped computing ones at a coin flip: one that computes is
-            # stopped in its first two minutes only on a clear call
+            # stopped in its first two minutes only on a clear call. So is one whose output tail or head holds back:
+            # its silence says nothing (15-21 Nov 2026: 136 of System 1's 137 stops, test suites among them at 5 s)
             action = "kill" if d.probabilities.get("kill", 0.0) >= self.settings.busy_kill_p else "wait"
         match action:
             case "wait" | "update":
@@ -97,6 +99,9 @@ class Watch(Ability):
                 self.emit({"type": "tool_detached", "id": job.call.id, "number": job.number})
                 await self.rt.flush(step=True)
             case "kill":
-                await job.kill("System 1 stopped it: it looked stuck or wrong")
+                why = "System 1 stopped it: it looked stuck or wrong"
+                if blind:  # else System 2 runs it the same way again, and it is stopped again (21 Nov 2026, live)
+                    why += "; its output went through tail or head, so none showed while it ran: run it so it prints as it goes"
+                await job.kill(why)
                 self.rt.tool_done_event(job)
                 await self.rt.flush(step=True)
