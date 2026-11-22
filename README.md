@@ -201,11 +201,13 @@ every call and the harness waits for it. Every number below is Callosum beside p
 - **A run with a failed System 1 ask is run again.** The Nace console refuses requests when several sessions ask
   at once. A Callosum run in which that happened is replaced by a rerun at lower concurrency, and each section
   says how many were.
-- **Two builds.** The everyday tasks and the document suites ran on build 49 (`2bfc114`, 18 Nov 2026). SWE-bench
-  and Terminal-Bench ran on build 50 (`b580971`, 19 Nov 2026), which is the loop this page describes. Between the
-  two, the walk of the project's tree became a capability that is off: where System 1's keyword search is not
-  sure, build 49 walked the tree and build 50 lets System 2 search for itself. The local suites were not run again
-  on build 50, so their code-search rows show build 49's walks.
+- **Which build ran what.** The everyday tasks and the document suites ran on build 49 (`2bfc114`, 18 Nov 2026).
+  SWE-bench ran on build 50 (`b580971`, 19 Nov) and again on build 51 (`69c7167`, 21 Nov), and Terminal-Bench on build
+  51. Builds 50 and 51 are one loop: the two rules that separate them fired in no SWE-bench run. Between build 49 and
+  those two, the walk of the project's tree became a capability that was off: where System 1's keyword search is not
+  sure, build 49 walked the tree and builds 50 and 51 let System 2 search for itself. Code search is on by default
+  again since 21 Nov (`--no-walk` switches it off). So the SWE-bench and Terminal-Bench numbers below were measured
+  with it off, and the local suites with build 49's walks; neither has been run again the other way.
 
 ### Everyday tasks
 
@@ -244,8 +246,8 @@ Time and cost are one pass over the suite: each task's mean over its runs, summe
   question against pi's 6.5 with DeepSeek, and 1.1 against 3.9 with Sonnet. On the 10 of the 15 questions where
   the keyword search was sure, Callosum's median was 7.0 s against pi's 9.1 s (DeepSeek) and 5.1 s against 7.8 s
   (Sonnet). On the other 5 build 49 walked the tree: 26.6 s against 14.9 s and 19.7 s against 8.8 s, and the walks
-  are most of System 1's $0.060 of the $0.090 with DeepSeek. Those 5 are the questions build 50 hands to System
-  2's own search; this suite has not run on it.
+  are most of System 1's $0.060 of the $0.090 with DeepSeek. With code search off, those 5 go to System 2's own
+  search; this suite has not run that way.
 - **Reruns.** 30 of the 498 Callosum runs in these suites and the document suites below had a failed System 1 ask
   (20 of DeepSeek's 249, 10 of Sonnet's; 29 of them had passed anyway). They were run again two at a time, and the 5
   spoiled again one at a time. 25 of the 30 are code-location runs, and a rerun has a quieter console: before
@@ -265,55 +267,117 @@ Time and cost are one pass over the suite: each task's mean over its runs, summe
 
 36 tasks of SWE-bench Verified in [harness_eval](https://github.com/nace-ai/harness_eval): each run is a fresh
 checkout with a real GitHub issue as the request, graded by the official harness on the project's hidden tests. 24
-tasks run once and 12 more run twice, so 48 runs a side; Claude Sonnet 5.5 at medium effort, build 50 (`b580971`),
-19 Nov 2026, two tasks at a time with a task's two arms side by side. No Callosum run had a failed System 1 ask.
+tasks run once and 12 more run twice, so 48 runs a side; Claude Sonnet 5.5 at medium effort, two tasks at a time with
+a task's two arms side by side, code search off. The whole set ran twice: on 19 Nov 2026 (build 50, `b580971`) and on
+21 Nov (build 51, `69c7167`). No Callosum run in either had a failed System 1 ask.
 
-| tasks | harness | passed | total $ a run | wall time a run | against pi: cost | time |
+| run | harness | passed | total $ a run | wall time a run | against pi: cost | time |
 |---|---|---|---|---|---|---|
-| 24, one run each | **Callosum** | 21/24 | **0.0215** | 17.0 s | **−12% (−22 to −1)** | −2% (−29 to +30) |
-| | pi | 21/24 | 0.0243 | 17.3 s | | |
-| 12 more, two runs each | **Callosum** | 18/24 | **0.0276** | 25.1 s | −13% (−31 to +0) | +6% (−17 to +38) |
-| | pi | 19/24 | 0.0317 | 23.6 s | | |
-| all 36 | **Callosum** | 39/48 | **0.0246** | 21.1 s | **−12% (−22 to −3)** | +2% (−20 to +24) |
+| 21 Nov, build 51 | **Callosum** | 39/48 | 0.0255 | 23.9 s | −3% (−12 to +6) | +28% (+14 to +44) |
+| | pi | 39/48 | 0.0262 | 18.8 s | | |
+| 19 Nov, build 50 | **Callosum** | 39/48 | **0.0246** | 21.1 s | **−12% (−22 to −3)** | +2% (−20 to +24) |
 | | pi | 40/48 | 0.0280 | 20.5 s | | |
+| both | **Callosum** | 78/96 | 0.0250 | 22.5 s | −8% (−16 to +0) | +14% (−3 to +32) |
+| | pi | 79/96 | 0.0271 | 19.6 s | | |
 
-- **An eighth cheaper than pi, as fast, with the same passes.** System 2's bill is 17% lower (−26% to −8%):
-  3.3 requests a run against pi's 4.9 and 950 tokens of output against 1,290. System 1's 8 asks a run cost
-  $0.0013 and take over a quarter of that back. It is cheaper on 20 of the 36 tasks and slower on 28 of them, by
-  a few seconds: the time evens out on the few where pi searched for long.
-- **The saving is where System 1's search was sure.** It was sure of what it found in 30 of the 48 runs. There
-  System 2 started from the code, ran no search of its own, and a run cost 18% less than pi's on the same tasks. In
-  the other 18 it was told so and searched for itself (23 search commands in all), and a run cost what pi's did
-  (−2%). Time was level with pi's in both (+4% and +1%).
-- **The passes differ by one run.** Five tasks failed on both arms in every run. On a sixth
-  (`django__django-15916`) pi passed one run of two and Callosum neither: System 1's search was sure, System 2
-  made the change in one step, its own choice of tests passed, and System 1's receipt ended the work. pi took nine
-  steps and got the hidden test once.
-- **The before: build 49 walked the tree, and lost.** On the same tasks a day earlier (`2bfc114`), with the walk
-  as the second tier of the search, Callosum passed 39/48 against pi's 40/48, cost 28% more (+4% to +54%) and took
-  92% longer (+54% to +140%). A walk of Django or sympy is 150 to 280 asks, about $0.015 and 20 to 60 s, and pi's
-  whole run on such a task costs $0.02 to $0.03. Runs that walked cost twice what pi's did; runs that did not cost
-  16% less. That is why the walk is now a capability that is off.
-- **DeepSeek is not in this table, because it looks the answer up.** With the task's name in its working
-  directory and an open network, DeepSeek V4.1 Flash fetched the upstream fix from GitHub (`curl` of the pull
-  request's patch): under pi in 22 of 32 runs on build 49's queue, 18 of which got the patch and all of those
-  passed; under Callosum in 12 of 32, 4 of which got it (in the run opened, System 1's guard had held the call).
-  Sonnet tried it in no run on either arm, here or on build 49's queue: every run's log is searched for it. A
-  DeepSeek comparison on this benchmark needs a closed network, and has not been run.
-- **These tasks are not held out any more.** They had never been run before 15 Nov 2026; since then earlier
-  builds have run them, build 49's cost on them is why the search changed, and its failed runs were opened. No
-  threshold was set on them: the bar of the search was set on 32 plain questions and 40 other SWE-bench issues,
-  and the change was tried on 13 further issues before it was merged, where it came out level with pi (+0%, −18%
-  to +30%). Those 13 are the issues the keyword search is not sure of.
-- **One grading was redone.** With two queues side by side, the official harness's grader crashed once listing
-  Docker images while the other queue removed one, and that Callosum run was recorded as failed. Its patch, the
-  same bytes as pi's passing one, was graded again by the same harness and passed.
+- **The same passes as pi, at pi's cost or a little under, and a few seconds slower.** The two runs are one loop, and
+  they read 12% and 3% cheaper than pi, and 2% and 28% slower. Between them pi's own bill moved from $0.0280 to
+  $0.0262 a run and Callosum's from $0.0246 to $0.0255: that much is the day. Over both, Callosum cost 8% less (−16%
+  to +0%) and took 14% longer (−3% to +32%), about 3 s a task. In the second run the 24 tasks run once read −2% (−10
+  to +6) in cost and +32% (+14 to +54) in time at 21 passes each, and the 12 run twice −4% (−24 to +14) and +24% (+1
+  to +52) at 18 each.
+- **Where it goes.** In the second run System 2's bill is 8% lower (−16% to +1%): 3.4 requests a run against pi's 4.6,
+  and 1,000 tokens of output against 1,210. System 1's 8.7 asks a run cost $0.0013 and take back nearly two thirds of
+  the $0.0021 that saves (over a quarter in the first run, where it saved $0.0047). The asks are the time as well:
+  about 4 s of a 24 s run, of which the move after each step is 1.9 s, the first search 1.5 s and watching commands
+  0.6 s. It was cheaper on 23 of the 36 tasks and slower on 28.
+- **The saving is not only where System 1's search was sure.** In the first run it was: the search was sure in 30 of
+  the 48 runs, which cost 18% less than pi's on the same tasks, and the other 18 cost what pi's did (−2%). In the
+  second it was sure in 33, and both groups cost 3% less than pi's. Where it was not sure System 2 was told so and
+  searched for itself (23 search commands in the first run, 14 in the second).
+- **The passes differ by one run, either way.** Five tasks failed on both arms in every run of both sets. On
+  `django__django-15916` pi passed one run of two each time and Callosum none: System 1's search was sure, System 2
+  made the change in one step, its own choice of tests passed, and System 1's receipt ended the work. In the first run
+  pi took nine steps and got the hidden test once. In the second run `matplotlib__matplotlib-24177` went the other
+  way: Callosum passed both runs and pi one.
+- **The before: build 49 walked the tree, and lost.** On the same tasks on 18 Nov (`2bfc114`), with the walk as the
+  second tier of the search, Callosum passed 39/48 against pi's 40/48, cost 28% more (+4% to +54%) and took 92% longer
+  (+54% to +140%). A walk of Django or sympy is 150 to 280 asks, about $0.015 and 20 to 60 s, and pi's whole run on
+  such a task costs $0.02 to $0.03. Runs that walked cost twice what pi's did; runs that did not cost 16% less. That
+  is why the two runs above have code search off. It is on by default again since, and that default has not been run
+  here.
+- **DeepSeek is not in this table, because it looks the answer up.** With the task's name in its working directory and
+  an open network, DeepSeek V4.1 Flash fetched the upstream fix from GitHub (`curl` of the pull request's patch):
+  under pi in 22 of 32 runs on build 49's queue, 18 of which got the patch and all of those passed; under Callosum in
+  12 of 32, 4 of which got it (in the run opened, System 1's guard had held the call). Sonnet tried it in no run on
+  either arm, in any of the three sets: every run's log is searched for it. A DeepSeek comparison on this benchmark
+  needs a closed network, and has not been run.
+- **These tasks are not held out any more.** They had never been run before 15 Nov 2026; since then earlier builds
+  have run them, build 49's cost on them is why the search changed, and its failed runs were opened. No threshold was
+  set on them: the bar of the search was set on 32 plain questions and 40 other SWE-bench issues, and the change was
+  tried on 13 further issues before it was merged, where it came out level with pi (+0%, −18% to +30%). Those 13 are
+  the issues the keyword search is not sure of. Run twice more on 22 Nov, on main as it stood (`ef5f723`, code search
+  off), they read 30% dearer than pi (+1% to +69%) at 21 passes of 26 against 20. pi's bill there was 17% lower than
+  on 18 Nov and Callosum's 8% higher, and two issues carry most of the gap: after the fix an existing test fails
+  because it describes the old behaviour, System 1 takes the failure for work that is left, and System 2 rewrites the
+  test over several steps where pi stops.
+- **One grading was redone.** In the first run, with two queues side by side, the official harness's grader crashed
+  once listing Docker images while the other queue removed one, and that Callosum run was recorded as failed. Its
+  patch, the same bytes as pi's passing one, was graded again by the same harness and passed.
 
 ### Terminal-Bench 4.1
 
-> **Being measured as this is written (19 Nov 2026).** 16 tasks of Terminal-Bench 4.1 (tag `v4.1.0`) with both
-> harnesses installed in the task's container, build 50 (`b580971`) beside pi 1.5.2, DeepSeek V4.1 Flash and Sonnet
-> 5.5: 8 tasks run twice and 8 more once. The table goes here when the queue ends.
+16 tasks of Terminal-Bench 4.1 (tag `v4.1.0`), each graded by its hidden tests, with both harnesses installed in the
+task's container: build 51 (`69c7167`) beside pi 1.5.2, 21 Nov 2026, code search off. 8 tasks run twice and 8 once, so
+24 runs a side for each System 2; four runs at a time, a task's two arms side by side, and a run is stopped at 60
+minutes. No Callosum run had a failed System 1 ask.
+
+| System 2 | harness | passed | share of tests passed | total $ a run | wall time a run | against pi: cost | time |
+|---|---|---|---|---|---|---|---|
+| Claude Sonnet 5.5 | **Callosum** | 5/24 | 0.74 | 0.327 | 308 s | +40% (+13 to +67) | +100% (+14 to +178) |
+| | pi | 7/24 | 0.77 | 0.246 | 176 s | | |
+| DeepSeek V4.1 Flash | **Callosum** | 5/24 | 0.75 | 0.246 | 884 s | +12% (−33 to +46) | −12% (−32 to −2) |
+| | pi | 7/24 | 0.73 | 0.214 | 1,036 s | | |
+
+- **Callosum does worse here: two passes fewer with each model, and 40% more cost with Sonnet.** A task passes only
+  when every hidden test does, and most runs of both harnesses miss a few; the share of tests passed is level (0.74
+  against 0.77, and 0.75 against 0.73). The difference in passes is within what 24 runs can show (−9 points, −25 to
+  +0, with Sonnet; −6, −22 to +9, with DeepSeek). The cost with Sonnet is not. On the 8 tasks run twice Sonnet read
+  5/16 against 6/16 at +18% cost (−16 to +32), and on the 8 run once 0/8 against 1/8 at +58% (+18 to +110); DeepSeek
+  5/16 against 7/16 at +21% (−39 to +51), and 0/8 against 0/8 at +4% (−45 to +59).
+- **A request costs the same in both; the difference is how many, and where a run stops.** With Sonnet a request
+  carried 32,700 tokens in and 1,090 out under Callosum, and 33,000 and 1,120 under pi. Callosum made 376 requests
+  where pi made 300; with DeepSeek 1,157 where pi made 1,401. System 1's asks are about 5% of a run's time. All 96
+  runs were opened to see where the requests went.
+- **Sonnet: five tasks carry the loss.** On the other eleven (18 runs a side) the two are level: 4 passes against 5,
+  0.81 of the tests against 0.78, cost −6%, time −1%. Of the five:
+  - two start from a picture (a part's drawing, a page of music), which build 51 could not show System 2: 28 requests
+    against pi's 8 on one, and none of the tests against 0.85 on the other. `look` and `read` show an image as an
+    image since. On main a day later (`ef5f723`, 3 runs each) the first cost $0.07 a run, which is pi's cost, against
+    build 51's $0.16; the second cost what it had;
+  - one ran to the 60-minute limit and failed, where pi passed in 18 minutes: System 2 tried the layouts of a
+    checkpoint by brute force, 19 commands of one to ten minutes each, and never opened two of the five source files
+    in full, where pi's read all five in its second step. That run is 2,507 s of the 3,170 s by which Callosum's 24
+    runs were longer than pi's;
+  - one is the spread of a long task from run to run (each harness passed one run of two, and pi's own two took 29 and
+    55 requests), and one is not explained.
+- **DeepSeek: cheaper where it stops sooner, and that is where the passes go.** System 1's receipt ended 17 of the 24
+  runs, at a median of two thirds of pi's requests on the same task: 4 of those passed where pi passed 7, and the four
+  it lost ended at 76 requests where pi made 126. Outside two long tasks Callosum cost 25% less, took 25% less time
+  and made 34% fewer requests, for 4 passes against 7. On those two it cost 77% more and passed 0.89 of the tests
+  against pi's 0.40.
+- **Tried since, and left: not ending the work.** On four of those tasks with DeepSeek (main at `ef5f723`, 22 Nov, 3
+  runs each), 4 of 12 passed as it is; 8 of 12 when System 1 never ends work System 2 has not ended, at 21% more cost;
+  7 of 12 when it ends it only at 0.9 or more; and 4 of 12 when System 2 is asked once whether anything is left,
+  because it says no. On 13 SWE-bench issues with Sonnet the later ending cost 9% more (−4% to +25%) for the same
+  passes. The ending stays as it is: System 1 ends the work when the agent's own checks agree.
+- **How it was run.** Callosum's install in the container was the bare package, without `callosum[workspace]`: `read`
+  of a PDF or a workbook failed there in 5 calls, on two tasks. Four Callosum runs (1 with Sonnet, 3 with DeepSeek)
+  and four of pi's (all DeepSeek) were stopped at the limit. A stopped run never writes the event that carries System
+  1's cost, so in those four it is estimated from their decisions at what a decision cost in the other runs. No run
+  fetched a solution from the network: one DeepSeek run under Callosum tried, and got nothing.
+- **These tasks are not held out any more.** The 8 run twice had been run and opened on earlier builds; the 8 run once
+  had been kept unopened until this run. After it all 96 runs were opened for the reading above.
 
 ## Folders of documents and data
 
@@ -373,11 +437,14 @@ answers sit deep inside still waits for the whole index, or for System 2's own r
 
 ## Limits
 
-- It is not faster than a plain loop at plain coding tasks. On SWE-bench it takes pi's time, a few seconds more
-  on most tasks: a move is ~0.4 s on the critical path, and what it saves is System 2's rounds and dollars. What
-  it is faster at is you: an answer mid-work, a change of course, a command that hangs.
-- The everyday and document suites ran on build 49, a day before the loop as it is. Their code-search rows show
-  walks of the tree that build 50 does not make, and those suites have not run on it.
+- It is not faster than a plain loop at plain coding tasks. On SWE-bench it took pi's time in one run and 28% longer
+  in the other, a few seconds a task: a move is ~0.4 s on the critical path, and what it saves is System 2's rounds
+  and dollars. What it is faster at is you: an answer mid-work, a change of course, a command that hangs.
+- On long tasks graded by hidden tests it does worse than a plain loop. On Terminal-Bench 4.1 it passed 5 of 24 runs
+  against pi's 7 with each model, and with Sonnet cost 40% more. [Above](#terminal-bench-41).
+- No evaluation here ran the defaults as they are today. The everyday and document suites ran on build 49, with its
+  walks of the tree; SWE-bench and Terminal-Bench ran on builds 50 and 51 with code search off, the default then. It
+  is on by default since 21 Nov, and neither set has been run again.
 - Where System 1's search is sure and wrong, System 2 starts from code that is not the place and has to ask
   again: with an issue as the request that was 2 of the 27 it was sure of.
 - With code search on (the default), a walk is 60 to 280 System 1 asks in a few waves. An endpoint that limits an
@@ -396,25 +463,31 @@ answers sit deep inside still waits for the whole index, or for System 2's own r
 - Tested on macOS with Claude (Anthropic) and DeepSeek V4.1 Flash (Fireworks); the OpenAI providers are wired but
   not evaluated.
 - Forgetting (past 80k prompt tokens System 2's old reasoning is not replayed and System 1 puts spent tool output
-  away; [design](docs/design.md#forgetting)) is measured on 147 recorded long runs replayed, where it halves the
-  prompt, and not yet in live long runs.
+  away; [design](docs/design.md#forgetting)) halves the prompt on 147 recorded long runs replayed. In the live long
+  runs of Terminal-Bench it cost about what it saved: with Sonnet 4 forgets cost $0.63 in prompt written to the cache
+  again and saved $0.58 in prompt read from it, and with DeepSeek 46 cost $0.69 and saved $0.56.
 - System 1's asks are billed too: $0.06 per million input tokens on OpenRouter. With Sonnet that is $0.0013 a
-  SWE-bench run, over a quarter of what System 1 saves there. With a System 2 as cheap as DeepSeek V4.1 Flash the
-  asks are a third of a code task's cost and take back more than half of the saving.
+  SWE-bench run, between a quarter and two thirds of what System 1 saves there. With a System 2 as cheap as DeepSeek
+  V4.1 Flash the asks are a third of a code task's cost and take back more than half of the saving.
   [Above](#everyday-tasks).
 - The Nace console refuses requests when several sessions ask at once. At four sessions at a time, 30 of 498 local
   runs had an ask that failed; the step is then the fixed one, and 29 of them passed anyway. At two at a time, none
-  of the 48 SWE-bench runs did.
+  of the 96 SWE-bench runs did, nor any of the 48 on Terminal-Bench.
 - The guard is a check, not a sandbox. Commands that only read, test or build in the project run directly;
   everything else is judged by System 1 and held only when it is ≥ 0.7 sure the call is risky.
 - The SWE-bench sample is 36 tasks and 48 runs a side, with one System 2: a difference of one or two passes is
   within noise, and DeepSeek is not measured there ([why](#swe-bench-verified)).
-- On tasks graded by hidden tests, System 1 ends the work once the agent's own checks agree and its next step only
-  repeats them. When the checks agree and are wrong, a loop that goes on longer can do better: on SWE-bench's
-  `django__django-15916` pi took nine steps and passed one run of two, where Callosum stopped after one step and
-  passed neither. [Above](#swe-bench-verified).
-- Wall-time differences of about 10% between two builds are noise on these suites: two builds that behaved
-  identically (the one check between them never fired) came out 9% apart (+1.5% to +17%).
+- On tasks graded by hidden tests, System 1 ends the work once the agent's own checks agree. When the checks agree and
+  are wrong, a loop that goes on longer does better: on SWE-bench's `django__django-15916` pi took nine steps and
+  passed one run of two, where Callosum stopped after one step and passed neither, and on Terminal-Bench System 1
+  ended 17 of DeepSeek's 24 runs at a median of two thirds of pi's requests, 4 of which passed where pi passed 7.
+  Never ending the work for System 2 won passes back there (8 of 12 against 4 of 12 on four tasks) and cost 9% more on
+  SWE-bench; it is a hidden flag (`--done-sure 1.01`), not the default. [Above](#terminal-bench-41).
+- System 1 can also keep the work going past its end. Where a fix makes an existing test fail because the test
+  describes the old behaviour, it takes the failure for work that is left: on two of 13 SWE-bench issues System 2 then
+  rewrote the test over several steps, at about three times pi's cost on those issues.
+- Two runs of one loop two days apart read 12% and 3% cheaper than pi on SWE-bench, and 2% and 28% slower. A
+  difference of that size between two builds is noise on 36 tasks.
 - Indexing writes `.callosum_workspace/` into the folder (ignored by git and by the receipt). PyMuPDF, in
   `callosum[workspace]`, is AGPL.
 - System 1 may accept an answer that says it found nothing while a big folder's index is still reading (once in 32
