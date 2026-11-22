@@ -171,7 +171,7 @@ class Documents(Ability):
         and System 1 decides whether to search once more. A wait on the index ends here."""
         if job is not self.index_job or self.request is None or self.rt.phase not in ("working", "waiting"):
             return
-        if not job.killed:
+        if not job.killed and job.reads:  # an index that read nothing has nothing new to search (21 Nov 2026, live)
             self.fresh = why
         if self.rt.phase == "waiting" and not self.rt.busy:
             await self.rt.step(f"more of the documents are read: {why}")

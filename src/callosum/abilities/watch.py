@@ -68,8 +68,12 @@ class Watch(Ability):
             f"Command #{job.number} `{summary(job.call)[:600]}` has been running for {ago(job.elapsed)}; the "
             f"agent is waiting for it. {seen}\n{self.rt.status.heard()}"
         )
-        quiet = self.rt.status.last_said is not None and time.monotonic() - self.rt.status.last_said <= 30
-        allowed = list(WATCH) if self.settings.user_present and not quiet else ["wait", "background", "kill"]
+        # A reply on the side is on its way to the user: an update beside it says twice that the work goes on (21 Nov
+        # 2026, live: "side question..." got a reply and an update 1 s apart)
+        heard = bool(self.rt.floor.sides) or (
+            self.rt.status.last_said is not None and time.monotonic() - self.rt.status.last_said <= 30
+        )
+        allowed = list(WATCH) if self.settings.user_present and not heard else ["wait", "background", "kill"]
         d = await self.rt.decide(
             "watch", allowed, "wait", now, moment=f"#{job.number} running {ago(job.elapsed)}", subject=job.call.id
         )

@@ -36,6 +36,8 @@ harness moves a server to the background once it is up and stops a command that 
 end of a tool result.
 - When nothing is left to do, write only the word done: the harness tells the user what changed and which checks \
 passed. When the user asked a question, not for a change, answer it instead. If you cannot finish, say what blocks you.
+- Do all that the user asked for, in their latest message and in earlier ones that still stand: a branch, a commit, \
+a push or a pull request they asked for is part of the work. Do it; do not end on an offer to do it.
 - Work like a careful senior engineer: make the smallest change that solves the task, and check it (run it, test \
 it) before you call it done.
 """
@@ -49,8 +51,8 @@ CUES = {
     "answer": "[callosum · answer] Answer the user now, in words. If what you have been shown does not hold the "
     "answer, call look for it first.",
     "last": "[callosum · last] The work looks done. If something the request needs is still not done or not checked "
-    "(a case it names, the whole test suite, the program run end to end), do it now. If nothing is left, write only "
-    "the word done.",
+    "(a case it names, a commit, push or pull request the user asked for, the whole test suite, the program run end "
+    "to end), do it now. If nothing is left, write only the word done.",
     "speak": "[callosum · speak] Tell the user where the work stands in two or three sentences, with no tool calls; "
     "the work goes on after.",
     "ask": "[callosum · ask] Ask the user the one question you need answered to go on, with the options if there are "

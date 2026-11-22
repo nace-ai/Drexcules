@@ -347,6 +347,10 @@ async def test_the_documents_are_searched_only_when_system1_chooses_the_move(mak
     # searched again, and the index brought up to date with nothing to read: no word of an index being built
     assert len([e for e in events if e["type"] == "doc_scout"]) == 2
     assert len([e for e in events if e["type"] == "index_start"]) == 1
+    # nor is the move offered again for it, were the request still in progress
+    runtime.documents.request, runtime.phase = "lunch", "working"
+    await runtime.documents.more(runtime.documents.index_job, "every document is read")
+    assert not runtime.documents.fresh
 
 
 def test_git_ignored_and_noindex_folders_are_not_the_folders_documents(tmp_path):
