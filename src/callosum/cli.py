@@ -279,11 +279,12 @@ class Printer:
         elif t == "s1_error":
             out = self.c(RED, f"  {e['text']}")
         elif t == "finished":
-            s1 = f"S1 {e['s1_asks']} asks {e['s1_ms'] / 1000:.1f}s"
+            r = e.get("this_request", e)
+            s1 = f"S1 {r['s1_asks']} asks {r['s1_ms'] / 1000:.1f}s"
             out = self.c(
                 DIM,
                 f"── {'stopped' if e['stopped'] else 'finished'} in {e['elapsed']:.1f}s: {e['steps']} "
-                f"steps, S2 {e['s2_calls']} calls ${e['s2_cost_usd']:.4f}, {s1}, moves {e['moves']}",
+                f"steps, S2 {r['s2_calls']} calls ${r['s2_cost_usd']:.4f}, {s1}, moves {r['moves']}",
             )
         if out:
             print(out, flush=True)

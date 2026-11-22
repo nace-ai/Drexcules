@@ -63,6 +63,25 @@ async def test_fallback_when_system1_is_down(make_runtime):
     assert events[-1]["moves"]["off_cue"] == 1  # asked for a change, System 2 wrote a command: it ran, and is counted
 
 
+async def test_a_requests_finish_says_what_that_request_took(make_runtime):
+    """The finish's figures were the session's: a second request's read "S2 11 calls $0.1361" for its 1 call."""
+
+    def rule(name, state):
+        if name == "move":
+            return {"done": 0.9} if "has just written to the user" in state else {"answer": 0.9}
+        return {"routine": 1.0, "yes": 0.0}
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: say("Hi."))
+    for text in ("hi?", "and again?"):
+        runtime.say(text)
+        await asyncio.wait_for(runtime.wait_idle(), 10)
+    first, second = (e for e in events if e["type"] == "finished")
+    assert first["this_request"]["s2_calls"] == 1 and first["this_request"]["moves"] == first["moves"]
+    assert second["s2_calls"] == 2 and second["this_request"]["s2_calls"] == 1  # the session's, then the request's
+    assert second["this_request"]["s1_asks"] == second["s1_asks"] - first["s1_asks"] > 0
+    assert second["this_request"]["moves"] == {"answer": 1}
+
+
 async def test_steer_stops_a_running_command_and_keeps_the_thread_valid(make_runtime):
     def script(messages, choice):
         if "interrupted" in str(messages):

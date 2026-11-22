@@ -484,10 +484,11 @@ class ToolView(Static):
 def finished_view(e: dict) -> Static:
     """A request's end, a rule across System 2's thread: how it ended, its steps and time, and what it cost."""
     done = (RED, "■ stopped") if e["stopped"] else (GREEN, "✓ finished")
+    r = e.get("this_request", e)  # the masthead has the session's
     note = Static(classes="finished")
     note.border_title = Content.assemble(
         (f" {done[1]}", f"bold {done[0]}"),
-        (f" · {e['steps']} steps · {e['elapsed']:.0f}s · ${e['s2_cost_usd']:.4f} · {e['s1_asks']} asks ", MUTED),
+        (f" · {e['steps']} steps · {e['elapsed']:.0f}s · ${r['s2_cost_usd']:.4f} · {r['s1_asks']} asks ", MUTED),
     )
     return note
 
