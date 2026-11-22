@@ -10,6 +10,8 @@ Screen {
     dock: top;
     height: auto;
     padding: 0 1;
+    text-wrap: nowrap;  /* in a narrow terminal a line is cut at the edge, not wrapped under the mark */
+    text-overflow: ellipsis;
     background: $surface;
     border-bottom: solid $rule;
 }

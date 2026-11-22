@@ -6,13 +6,14 @@ import argparse
 import asyncio
 from pathlib import Path
 
+import pytest
 from textual.widgets import OptionList
 
 from callosum.runtime import Runtime, Settings
 from callosum.system1.client import System1
 from callosum.system2 import System2
 from callosum.tui.app import CallosumApp, CueView, EntryView, ToolView, UserMessage, readout
-from callosum.tui.masthead import MARK_COLUMNS, STEPS, mark
+from callosum.tui.masthead import MARK_COLUMNS, STEPS, Masthead, mark
 from callosum.tui.prompt import Prompt
 from conftest import FakeProvider, FakeS1, bash, say
 
@@ -275,6 +276,15 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
             "theme": "callosum-dark",
         }
         assert not app.is_running
+
+
+@pytest.mark.parametrize("width", [80, 180])
+async def test_the_masthead_keeps_to_the_marks_six_lines_in_a_narrow_terminal(tmp_path: Path, width: int):
+    """At 80 columns, macOS Terminal's default, the masthead's lines wrapped to column 0 under the mark."""
+    app = app_on(tmp_path, lambda m, c: say("Hi."))
+    async with app.run_test(size=(width, 24)) as pilot:
+        await pilot.pause(0.2)
+        assert app.query_one(Masthead).content_size.height == len(mark())
 
 
 def test_system1s_readout_has_its_figures_then_its_moves_as_wide_as_it_is():
