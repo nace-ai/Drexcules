@@ -143,7 +143,11 @@ class Prompt(TextArea):
             event.stop()
             event.prevent_default()
             if event.key == "enter" and not shift_held():
-                self.post_message(self.Submitted(self, self.text))
+                # Emptied here, not when the app reads the message: a second Enter before it does sent the same
+                # message twice, and the agent did the work twice
+                text = self.text
+                self.clear()
+                self.post_message(self.Submitted(self, text))
             else:
                 self.replace("\n", *self.selection)
             return
