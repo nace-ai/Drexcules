@@ -446,3 +446,31 @@ async def test_esc_says_in_the_conversation_that_the_work_stopped(tmp_path: Path
         await run(app, pilot)
         notices = [str(w.render()) for w in app.query_one("#conversation").query(".notice")]
         assert notices[-1].startswith("Stopped.")
+
+
+async def test_quitting_says_what_it_stopped_in_the_background(tmp_path: Path):
+    """ "Start a server and leave it running": quitting stopped it without a word (22 Nov 2026)."""
+
+    def script(messages, choice):
+        if "still running, in the background" in str(messages[-2:]):
+            return say("The server is up.")
+        return bash("sleep 30", "Starting the server.")
+
+    def rule(name, state):
+        if name == "watch":
+            return {"background": 0.9}
+        if name == "move":
+            return {"done": 0.9} if "The server is up" in state else {"run": 0.9}
+        return {"routine": 1.0, "yes": 0.0}
+
+    runtime = Runtime(
+        System1(FakeS1(rule), timeout_s=2, attempts=1),
+        System2(provider=FakeProvider(script), ref="fake/s2", model="s2"),
+        tmp_path,
+        Settings(scout_budget=0, first_watch_s=0.3),
+    )
+    app = CallosumApp(argparse.Namespace(prompt=None), runtime, lister=listed)
+    async with app.run_test(size=(180, 50)) as pilot:
+        app.rt.say("start the server and leave it running")
+        await run(app, pilot)
+    assert app.left == ["#1 sleep 30"]
