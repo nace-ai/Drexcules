@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from callosum import prompts
 from callosum.abilities import Ability
 from callosum.abilities.finish import gate
+from callosum.abilities.look import FAILURE
 from callosum.decisions import MORE_WORK, REVIEW, UNFINISHED, Decision
 from callosum.llm.messages import AssistantMessage
 from callosum.system1.protocol import NoulAnswer, NoulQuestion
@@ -237,7 +238,8 @@ class Finish(Ability):
             for j in checks[-3:]:
                 assert j.result is not None
                 tail = next((x.strip() for x in reversed(j.result.content.splitlines()) if x.strip()), "")
-                mark = "✓" if j.result.status == "ok" else "✗"
+                # `pytest | tail -1` exits as tail does: its last line says how the check went ("4 failed, 62 passed")
+                mark = "✓" if j.result.status == "ok" and not FAILURE.search(tail) else "✗"
                 lines.append(f"- {mark} `{command_of(j)[:120]}` → {tail[:160]}")
         else:
             lines.append("\nNo command has run since the last change.")
