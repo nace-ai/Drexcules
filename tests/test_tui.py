@@ -6,6 +6,7 @@ import argparse
 import asyncio
 from pathlib import Path
 
+from textual import events
 from textual.widgets import OptionList
 
 from callosum.runtime import Runtime, Settings
@@ -256,6 +257,18 @@ async def test_the_prompt_edits_as_a_text_box_and_ctrl_c_copies_or_clears(tmp_pa
         await pilot.press("ctrl+c", *"say", "ctrl+j", *"hi", "enter")
         await run(app, pilot)
         assert prompt.text == "" and app.rt.thread[-2].content.startswith("say\nhi\n")
+
+
+async def test_enter_pressed_twice_sends_the_message_once(tmp_path: Path):
+    """Two Enters the prompt reads before the app reads the first message: the message went out twice."""
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(180, 50)) as pilot:
+        prompt = app.query_one("#prompt", Prompt)
+        await pilot.press(*"say hi")
+        await prompt._on_key(events.Key("enter", None))
+        await prompt._on_key(events.Key("enter", None))
+        await run(app, pilot)
+        assert len(app.query_one("#conversation").query(UserMessage)) == 1
 
 
 async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: Path):

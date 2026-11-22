@@ -183,7 +183,11 @@ class Prompt(TextArea):
             elif self.completing and self.text.casefold() not in self.commands:
                 self.take_match()  # `/th` is no command yet: Enter completes it, and the next one sends it
             else:
-                self.post_message(self.Submitted(self, self.text))
+                # Emptied here, not when the app reads the message: a second Enter before it does sent the same
+                # message twice, and the agent did the work twice
+                text = self.text
+                self.clear()
+                self.post_message(self.Submitted(self, text))
             return
         await super()._on_key(event)
 
