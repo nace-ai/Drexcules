@@ -75,6 +75,7 @@ from callosum.workspace.job import folder_for
 SHORT_ANSWERS = 2  # answers a request may have sent back for lacking what it asks for; the next one stands
 REFUSALS = 2  # replies in a row a provider may refuse before the session fails: each is asked for again
 STEPS = (*WORK, "last")  # what System 2 writes with its tools on: a step of the work, or its word that none is left
+JUST_SAID = "the agent has just written to the user"  # the step right after System 2's words reached the user
 MUST_SEE = (AGAIN, prompts.CUT_OFF)  # notes System 2 must read before the work may end
 # Events for the live view alone: the journal has what they show (tool results, the walk's `search` event).
 UNJOURNALED = frozenset({"s1_entry", "search_trace"})
@@ -578,6 +579,11 @@ class Runtime:
             ranked = sorted((k for k in mine if k in probs and k in allowed), key=lambda k: -probs[k])
             return ranked[0] if ranked else self._default(check)
 
+        if kind == "answer" and self.text_only and why == JUST_SAID:
+            # Its answer is in front of the user and nothing has come in since: asked again, System 2 writes the same
+            # answer twice (21 Nov 2026, live: "I can't tell you what fails..." and "I still can't say what fails..."
+            # 3 s apart). The answer stands, unless `unfinished` says it falls short: then System 2 is told so.
+            kind = "done"
         sure = p >= self.settings.threshold or decision.fallback
         if self.text_only and not sure:
             kind = "done"  # System 2 has answered, and System 1 is not sure that more is needed: the answer stands
@@ -879,7 +885,7 @@ class Runtime:
             self.text_only, self.text_only_streak = kind, self.text_only_streak + 1
         else:
             self.text_only = None
-        await self.step("the agent has just written to the user")
+        await self.step(JUST_SAID)
 
     # ------------------------------------------------------------------ a step's calls
     def _tools(self, documents: bool) -> list:
