@@ -1431,7 +1431,7 @@ class CallosumApp(App):
         elif t == "finished":
             self.writing.clear()
             self.mount_in("#work", finished_view(e))
-        elif t == "error":
+        elif t in ("error", "s1_error"):
             self.mount_in("#conversation", AgentMessage("error", e["text"], e.get("t")))
 
     def search_traced(self, trace: SearchTrace) -> None:

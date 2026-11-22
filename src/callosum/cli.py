@@ -276,6 +276,8 @@ class Printer:
             out = self.c(YELLOW, "  S2 generation cancelled")
         elif t == "error":
             out = self.c(RED, f"error: {e['text']}")
+        elif t == "s1_error":
+            out = self.c(RED, f"  {e['text']}")
         elif t == "finished":
             s1 = f"S1 {e['s1_asks']} asks {e['s1_ms'] / 1000:.1f}s"
             out = self.c(
