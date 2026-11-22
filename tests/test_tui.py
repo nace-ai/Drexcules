@@ -74,6 +74,19 @@ async def test_the_conversation_is_left_and_the_two_systems_right(tmp_path: Path
         assert not decisions.query(".empty") and not work.query(".empty")
 
 
+async def test_a_message_that_starts_with_a_path_is_sent_and_a_mistyped_command_is_not(tmp_path: Path):
+    """`/tmp is nearly full, what could I delete?` was taken for a command: "No command /tmp"."""
+    app = app_on(tmp_path, lambda m, c: say("Some."))
+    async with app.run_test(size=(180, 50)) as pilot:
+        for text in ("/exit", "/sytem2 openai/gpt-5", "/tmp is nearly full, what could I delete?"):
+            await pilot.click("#prompt")
+            await pilot.press(*text, "enter")
+        await run(app, pilot)
+        notices = [str(w.render()) for w in app.query_one("#conversation").query(".notice")]
+        assert notices[-2:] == ["No command /exit: /help lists them.", "No command /sytem2: /help lists them."]
+        assert [m.content for m in app.rt.thread if m.role == "user"][-1].startswith("/tmp is nearly full")
+
+
 async def test_shift_tab_cycles_system2s_thinking_and_the_commands_switch_models(tmp_path: Path, monkeypatch):
     app = app_on(tmp_path, lambda m, c: say("ok"))
     runtime = app.rt

@@ -21,6 +21,7 @@ import argparse
 import asyncio
 import contextlib
 import datetime
+import difflib
 import os
 import re
 import textwrap
@@ -969,7 +970,8 @@ class CallosumApp(App):
         name, _, arg = text.partition(" ")
         if name in COMMANDS:
             self.command(name, arg.strip())
-        elif COMMAND.fullmatch(name):  # `/sytem2` is a typo; `/usr/bin/x fails` is a message
+        elif COMMAND.fullmatch(name) and (not arg or difflib.get_close_matches(name, COMMANDS, n=1, cutoff=0.75)):
+            # `/exit` and `/sytem2 x` are commands mistyped; `/tmp is full` and `/usr/bin/x fails` are messages
             self.notice(f"No command {name}: /help lists them.", AMBER)
         else:
             self.rt.say(text)
