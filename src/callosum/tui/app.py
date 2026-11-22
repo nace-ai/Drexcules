@@ -1,4 +1,4 @@
-"""The terminal UI, in intern's look (paper, ink and the Nace mint; `theme.py`).
+"""The terminal UI, in graphite, cool grays and a steel-blue accent (`theme.py`).
 
     masthead       the mark, the wordmark, and the two systems: model, setting, spend
     conversation   left: you and the agent, and a prompt that never locks: write at any time
@@ -95,8 +95,8 @@ COMMANDS = {
     "/thinking": "System 2's thinking level; /thinking <level> sets it (also Shift+Tab)",
     "/threshold": "how sure System 1 must be to decide: /threshold 0.7 (also Ctrl+T)",
     "/s1_caps": "what System 1 can do beyond its core, on or off: /s1_caps code search on",
-    "/dark": "the dark look",
-    "/light": "the light look (the default)",
+    "/dark": "the dark look (the default)",
+    "/light": "the light look",
     "/clear": "start over: the screen cleared, a new session on a fresh journal; the models and settings stay",
     "/reload": "restart on the code as it is now and resume this session, with the models and settings kept",
     "/help": "this list",
@@ -609,7 +609,7 @@ class CallosumApp(App):
         self.started = time.monotonic()
         self.register_theme(LIGHT_THEME)
         self.register_theme(DARK_THEME)
-        self.theme = LIGHT_THEME.name
+        self.theme = DARK_THEME.name
 
     def compose(self) -> ComposeResult:
         yield Masthead(id="status")

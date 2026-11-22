@@ -248,7 +248,7 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
             "system1": None,
             "threshold": 0.5,
             "walk": False,
-            "theme": "callosum-light",
+            "theme": "callosum-dark",
         }
         assert not app.is_running
 

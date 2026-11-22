@@ -1,4 +1,4 @@
-/* Paper, ink and the accent: see theme.py for the colours (intern's brand refresh). */
+/* Graphite, cool grays and the accent: see theme.py for the colours. Square corners and hairlines throughout. */
 
 Screen {
     layout: vertical;
@@ -31,10 +31,15 @@ view of it. */
     height: 1fr;
 }
 
-/* Each panel a window: a round border with its name on it as a tab. */
+/* Each panel a window: a square border with its name on it as a tab. The conversation, the main page, framed in the
+accent; the two systems behind it in hairlines. */
 #conversation, #system2, #system1 {
     padding: 0 1;
-    border: round $brand 45%;
+    border: solid $rule;
+}
+
+#conversation {
+    border: solid $brand 50%;
 }
 
 #conversation {
@@ -62,11 +67,11 @@ view of it. */
     height: auto;
     max-height: 10;
     background: $surface;
-    border: round $rule;
+    border: solid $rule;
 }
 
 #prompt:focus {
-    border: round $brand;
+    border: solid $brand;
 }
 
 #prompt .text-area--selection {
@@ -176,7 +181,7 @@ Picker {
     width: 96;
     max-width: 96%;
     height: 70%;
-    border: round $brand;
+    border: solid $brand;
     background: $surface;
     padding: 0 1;
 }

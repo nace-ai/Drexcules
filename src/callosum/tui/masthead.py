@@ -1,8 +1,9 @@
 """The masthead: the mark, the name, and a table of the two systems.
 
 The mark is two squares linked as a chain's links are, each over the other at one crossing: the session's two
-systems, each in its own tone of the mint, held together. It stands still while the session is idle; while the work
-runs, a light turns round each square, the two in opposite directions, each in the other's tone. It is drawn as
+systems, System 2 in the accent and System 1 in steel gray, held together. It stands still while the session is idle;
+while the work runs, a light turns round each square, the two in opposite directions, each in the other's colour. It
+is drawn as
 intern's marks are (`tui/widgets.py` on intern's brand refresh): whole pixels, two to a cell, one over the other.
 """
 
@@ -53,10 +54,11 @@ REACH = math.pi / 6
 TURNS = {"A": (1, 0.0), "B": (-1, math.pi)}
 """Each square's light: its direction (1 clockwise on the screen) and where it starts."""
 COLOURS = {
-    False: {"A": "#00795f", "B": "#22c7a4"},
-    True: {"A": "#0fdbb4", "B": "#079c80"},
+    False: {"A": "#1f5fd1", "B": "#7d8794"},
+    True: {"A": "#5aa2ff", "B": "#7f8a98"},
 }
-"""The squares' colours in the light and the dark, two tones of each theme's mint; each one's light is the other's."""
+"""The squares' colours in the light and the dark: each theme's accent and a steel gray; each one's light is the
+other's."""
 
 LABEL_WIDTH = 10
 PIPS = ("▰", "▱")
@@ -123,7 +125,7 @@ class Masthead(Static):
         drawn_mark = mark(signal, dark)
         table: list[Content] = [Content.assemble(*row) for row in rows]
         if table:
-            table[0] = Content.assemble(("Callosum", S_BRAND_BOLD))  # the name in type, on the table's blank first row
+            table[0] = Content.assemble(("CALLOSUM", S_BRAND_BOLD))  # the name in type, on the table's blank first row
         lines = []
         for i, art in enumerate(drawn_mark):
             line = [art, Content("   ")]
