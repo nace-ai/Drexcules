@@ -277,14 +277,18 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
         assert not app.is_running
 
 
-def test_system1s_readout_labels_its_figures_and_grids_its_moves():
+def test_system1s_readout_has_its_figures_then_its_moves_in_columns():
     moves = {"run": 26, "edit": 14, "answer": 14, "free": 6, "search": 4, "fold": 1}
-    lines = readout(100, 0.6, 1, moves, 30).plain.split("\n")
-    assert lines[0] == "ASKS 100  │  AVG 0.6s  │  FAILED 1"
-    assert lines[1] == "█ run    26   ▅ edit   14"  # two to a row at 30 columns, the top move's bar full
-    assert len(readout(100, 0.6, 1, moves, 90).plain.split("\n")) == 2  # all six in one row at 90
-    assert len(lines) == 4 and lines[3].endswith("fold    1")
-    assert readout(0, None, 0, {}, 40).plain == "ASKS 0"  # before the first ask: no time, no moves
+    lines = readout(100, 0.6, 1, moves, 40).plain.split("\n")
+    assert lines[0] == "100 asks · 0.6s each · 1 failed"
+    # two columns at 40, most decided first and down each column, the top move's meter full
+    assert lines[1:] == [
+        "run    ━━━━━━ 26    free   ━─────  6",
+        "edit   ━━━─── 14    search ━─────  4",
+        "answer ━━━─── 14    fold   ──────  1",
+    ]
+    assert len(readout(100, 0.6, 1, moves, 90).plain.split("\n")) == 3  # three columns at 90
+    assert readout(0, None, 0, {}, 40).plain == "0 asks"  # before the first ask: no time, no moves
 
 
 def test_the_mark_stands_still_when_idle_and_turns_its_lights_while_working():

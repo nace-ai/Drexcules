@@ -47,7 +47,7 @@ from callosum.system1.client import DEFAULT_MODEL as SYSTEM1_DEFAULT
 from callosum.system1.client import System1Usage
 from callosum.tui.masthead import Masthead, box, pips, row, version_row
 from callosum.tui.prompt import Prompt
-from callosum.tui.search_view import SPARK, SearchPanel, SearchState
+from callosum.tui.search_view import SearchPanel, SearchState
 from callosum.tui.theme import (
     AMBER,
     BRAND,
@@ -131,28 +131,28 @@ def meter(p: float, style: str, width: int = METER) -> list[tuple[str, str]]:
 
 
 def readout(asks: int, each_s: float | None, failed: int, decided: Mapping[str, int], width: int) -> Content:
-    """System 1's readout at the top of its panel: its asks, their average time and its failures as labelled figures,
-    then the moves it decided in a grid as wide as `width` allows, most decided first, each with a bar scaled to the
-    top one's count."""
-    stats = [("ASKS", str(asks), S_HEAD)]
+    """System 1's readout at the top of its panel: its asks, their average time and its failures, then the moves it
+    decided in as many columns as `width` holds, most decided first and down each column, each with a meter scaled
+    to the top one's count."""
+    stats = [(str(asks), " asks", S_HEAD)]
     if each_s is not None:
-        stats.append(("AVG", f"{each_s:.1f}s", S_HEAD))
+        stats.append((f"{each_s:.1f}s", " each", S_HEAD))
     if failed:
-        stats.append(("FAILED", str(failed), f"bold {RED}"))
+        stats.append((str(failed), " failed", f"bold {RED}"))
     parts: list[tuple[str, str]] = []
-    for i, (label, value, style) in enumerate(stats):
-        parts += [("  │  ", RULE)] if i else []
-        parts += [(f"{label} ", MUTED), (value, style)]
+    for i, (value, label, style) in enumerate(stats):
+        parts += [(" · ", MUTED)] if i else []
+        parts += [(value, style), (label, MUTED)]
     ranked = sorted(decided.items(), key=lambda kv: -kv[1])
     if ranked:
         top = ranked[0][1]
-        name_w, count_w = max(len(move) for move, _ in ranked), len(str(top))
-        gap = 3
-        columns = max(1, (width + gap) // (2 + name_w + 1 + count_w + gap))
-        for i, (move, n) in enumerate(ranked):
-            parts.append(("\n" if i % columns == 0 else " " * gap, ""))
-            bar = SPARK[max(0, round(n / top * (len(SPARK) - 1)))] if top else SPARK[0]
-            parts += [(f"{bar} ", BRAND), (move.ljust(name_w + 1), INK_SOFT), (str(n).rjust(count_w), S_HEAD)]
+        name_w, count_w, bar_w, gap = max(len(move) for move, _ in ranked), len(str(top)), 6, 4
+        columns = max(1, (width + gap) // (name_w + 1 + bar_w + 1 + count_w + gap))
+        rows = -(-len(ranked) // columns)
+        for r in range(rows):
+            for c, (move, n) in enumerate(ranked[r::rows]):
+                parts += [("\n" if c == 0 else " " * gap, ""), (f"{move:<{name_w}} ", INK_SOFT)]
+                parts += [*meter(n / top, BRAND, bar_w), (f" {n:>{count_w}}", S_HEAD)]
     return Content.assemble(*parts)
 
 
