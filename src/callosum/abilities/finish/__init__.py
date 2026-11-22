@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import difflib
 import hashlib
 import re
 import subprocess
@@ -55,6 +56,7 @@ class Finish(Ability):
     def __init__(self, rt: Runtime) -> None:
         super().__init__(rt)
         self.before: tuple[str, dict[str, str]] = ("none", {})  # the folder as the request found it (`changes`)
+        self.kept: dict[str, str] = {}  # the files already changed when the request came, as they were then (`found`)
         self.seen: dict[str, str] = {}  # what this request had changed at the latest move that looked
         self.after = 0  # the last job that had finished when that changed: checks count from after it
         self.reviewed: tuple[str, float | None] = ("", None)  # the change System 1 last read, and what it gave it
@@ -129,6 +131,32 @@ class Finish(Ability):
             if not JUNK.search(rel):
                 out[rel] = f"{st.st_size}:{st.st_mtime_ns}"
         return "files", out
+
+    def found(self) -> tuple[str, dict[str, str]]:
+        """The folder as the request finds it (`changes`), keeping the text of the files already changed by then: what
+        this request changes in them is counted from there, not from the last commit (`counted`)."""
+        before = self.changes()
+        self.kept = {}
+        for path in list(before[1])[:50] if before[0] == "git" else []:
+            with contextlib.suppress(OSError, UnicodeDecodeError):
+                if (self.cwd / path).stat().st_size < 1_000_000:
+                    self.kept[path] = (self.cwd / path).read_text()
+        return before
+
+    def counted(self, changed: dict[str, str]) -> dict[str, str]:
+        """`changed` as the receipt says it: a file git does not track "new", not "??", where the request made it, and
+        the lines of a file already changed (or untracked) when the request came counted from then. git counts from the last commit: the second request on a
+        file read "M +47 -0" for the 21 lines it added (22 Nov 2026)."""
+        out = {path: "new" if how == "??" else how for path, how in changed.items()}
+        for path, how in changed.items():
+            if path in self.kept and (" +" in how or how == "??"):  # one git does not track, already there: changed
+                with contextlib.suppress(OSError, UnicodeDecodeError):
+                    was, now = self.kept[path].splitlines(), (self.cwd / path).read_text().splitlines()
+                    ops = difflib.SequenceMatcher(None, was, now, autojunk=False).get_opcodes()
+                    added = sum(j2 - j1 for tag, _, _, j1, j2 in ops if tag in ("replace", "insert"))
+                    removed = sum(i2 - i1 for tag, i1, i2, _, _ in ops if tag in ("replace", "delete"))
+                    out[path] = f"{'M' if how == '??' else how.split()[0]} +{added} -{removed}"
+        return out
 
     async def changed(self) -> dict[str, str]:
         """What this request changed: by git; off git, by the folder's files before and after (a command's changes
@@ -245,7 +273,7 @@ class Finish(Ability):
 
     async def receipt(self) -> str:
         """System 1's end of the work, from facts only: what changed in this request and the checks run since."""
-        changed = await self.changed()
+        changed = await asyncio.to_thread(self.counted, await self.changed())  # a diff of each file: not on the loop
         mine = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and j.result is not None]
         if not changed:
             return ""
