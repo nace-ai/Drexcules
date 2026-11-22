@@ -156,6 +156,11 @@ accent; the two systems behind it in hairlines. */
     height: auto;
 }
 
+.entry.lines {
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
 .decision {
     height: auto;
     background: $surface;

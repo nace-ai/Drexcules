@@ -78,7 +78,7 @@ THRESHOLDS = [0.5, 0.7, 0.9]
 DEFAULT_LEVELS = ("low", "medium", "high")
 """The thinking levels of a provider that names none (OpenAI-compatible chat completions)."""
 SYSTEM1_MODELS = (SYSTEM1_DEFAULT, "drex-max")
-METER = 16
+METER = 10
 CUE_LINES = 4
 OUTPUT_LINES = 3
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
@@ -360,10 +360,11 @@ class EntryView(Static):
     """One entry of System 1's timeline (`state.Entry`): the session as System 1 reads it in every ask."""
 
     def __init__(self, e: dict) -> None:
-        super().__init__(classes="entry")
         kind, text, label = e["kind"], e["text"], e["label"]
+        # a result or a note is a head and lines of output: each line cut at the panel's edge, not wrapped to column 0
+        super().__init__(classes="entry" + (" lines" if kind in ("result", "note") else ""))
         mark, style = ENTRY_MARKS.get(kind, ("·", MUTED))
-        if kind == "result" and "(ok)" not in label:
+        if kind == "result" and ("(error)" in label or "(refused)" in label):  # not System 1's look: it has no status
             mark, style = "✗", RED
         head = {
             "user": "you",
