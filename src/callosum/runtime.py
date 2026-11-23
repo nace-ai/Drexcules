@@ -1062,6 +1062,11 @@ class Runtime:
         await self.flush(step=False)
 
     def finish_work(self, stopped: bool = False) -> None:
+        if stopped and self.inbox:
+            # Record the stop in the ended turn, not as a live instruction in the next request's cue.
+            self.thread.append(UserMessage(content="\n\n".join(self.inbox)))
+            self.inbox.clear()
+            self.unseen = 0
         self.phase = "idle"
         self.text_only, self.text_only_streak = None, 0
         stats, before = self.stats(), self.spent_at
