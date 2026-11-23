@@ -42,6 +42,7 @@ from callosum.abilities.look import Look
 from callosum.abilities.search import Search
 from callosum.abilities.status import Status
 from callosum.abilities.watch import Watch
+from callosum.abilities.web import Web
 from callosum.decisions import (
     MOVE_GROUPS,
     PROMISE,
@@ -174,6 +175,7 @@ class Runtime:
         self.look = Look(self)
         self.search = Search(self)
         self.documents = Documents(self)
+        self.web = Web(self)
         self.check = Check(self)
         self.finish = Finish(self)
         self.status = Status(self)
@@ -185,6 +187,7 @@ class Runtime:
             self.look,
             self.search,
             self.documents,
+            self.web,
             self.check,
             self.finish,
             self.status,
@@ -196,6 +199,7 @@ class Runtime:
         self.toolbox = Toolbox(cwd, on_output=self._on_output)
         self.toolbox.look = self.look.asked
         self.toolbox.search = self.search.asked
+        self.toolbox.web_search = self.web.asked
 
     # ------------------------------------------------------------------ public
     def start(self) -> None:
@@ -497,6 +501,8 @@ class Runtime:
             return
         check = None if self.text_only else self.check.due()
         mine = [*WORK, *(["check"] if check is not None else [])]  # the steps that carry the work on
+        if self.web.offered and not self.text_only:
+            mine.append("web")
         if self.search.offered and not self.text_only:
             mine.append("search")  # System 1's own: a walk of the project's tree for the request, once
         if self.documents.offered and (not self.text_only or self.documents.fresh):
@@ -584,7 +590,7 @@ class Runtime:
         decision = await self.decide("move", allowed, fallback, now, moment=moment, extra=extra, threshold=0.0)
         kind, probs = decision.action, decision.probabilities
         p = probs.get(kind, 1.0)
-        own = [m for m in ("search", "documents") if m in allowed and probs.get(m, 0.0) >= self.settings.search_bar]
+        own = [m for m in ("search", "documents", "web") if m in allowed and probs.get(m, 0.0) >= self.settings.search_bar]
         if kind in WORK and own:
             # its own search first, where System 1 gives it this much: then the step it chose, with what it found
             mine_first = max(own, key=lambda m: probs[m])
@@ -683,6 +689,9 @@ class Runtime:
             return
         if kind == "check" and check is not None:
             await self.check.run(check)
+            return
+        if kind == "web":
+            await self.web.run()
             return
         if kind == "search":
             await self.search.run()
@@ -944,7 +953,7 @@ class Runtime:
             self.jobs[call.id] = job
             self.batch.append(job)
             who = " (System 1's own check)" if call.id in self.check.own else ""
-            who = " (System 1's own search)" if call.id in self.search.own else who
+            who = " (System 1's own search)" if call.id in self.search.own | self.web.own else who
             self.timeline.add(
                 "call", summary(call), f"#{job.number} {call.name}{who}" if job.number else f"held {call.name}"
             )
@@ -956,7 +965,7 @@ class Runtime:
                     "name": call.name,
                     "summary": summary(call),
                     "held": call.id in held,
-                    **({"own": True} if call.id in self.check.own or call.id in self.search.own else {}),
+                    **({"own": True} if call.id in self.check.own | self.search.own | self.web.own else {}),
                 }
             )
             if call.id in held:
@@ -1017,6 +1026,10 @@ class Runtime:
             ):  # System 1's own call is not in System 2's thread: a note, when it is asked
                 self.inbox.append(self.check.note(job))
                 continue
+            if job.call.id in self.web.own:
+                if note := self.web.note(job):
+                    self.inbox.append(note)
+                continue
             if job.call.id in self.search.own:
                 if note := self.search.note(job):
                     self.inbox.append(note)
@@ -1031,7 +1044,7 @@ class Runtime:
                     content=prompts.DETACHED_RESULT.format(number=job.number),
                 )
             self.thread.append(ToolResultMessage(result=result))
-        if not all(j.call.id in self.search.own for j in self.batch):  # a search of System 1's own checks nothing
+        if not all(j.call.id in self.search.own | self.web.own for j in self.batch):  # a search of System 1's own checks nothing
             self.check.settled(self.batch)
             self.guard.settled(self.batch)
             self.search.settled(self.batch)

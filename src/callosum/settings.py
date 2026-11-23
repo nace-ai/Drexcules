@@ -46,6 +46,7 @@ class Settings:
     # (Sonnet 5.5) and 119% (DeepSeek V4.1 Flash) more than pi's; runs without one 16% and 45% less. On small
     # projects a walk is 60 asks, $0.003 and 6 s, and it found the right definition for 32 of 32 questions in
     # plain words where the keyword search found 25.)
+    web_search: bool = True  # available only with TAVILY_API_KEY; never saved with credentials
     walk: bool = True
     # System 1's own search runs once its probability reaches this, though another step of the work be likelier: a
     # search costs seconds, a System 2 round that starts without the code costs the round. (Eleven first moves with

@@ -106,7 +106,12 @@ callosum --session 7e4d93 -p "and now?"   # one by its id (whole or partly) or i
 In the TUI, write at any time; `esc` stops the work, `shift+tab` cycles System 2's thinking level, `ctrl+t` cycles
 System 1's threshold (0.5, 0.7, 0.9), or type `/threshold 0.6`. `/s1_caps` lists what System 1 can do beyond its
 core, each with a short description and whether it is on; Enter on one switches it (code search: `--no-walk` on the
-command line).
+command line; web search: `--no-web-search`). Web search is offered only when `TAVILY_API_KEY` is set;
+`/s1_caps web search off` disables it independently of code search. When selected, it sends the current request
+(not local files or conversation history) to Tavily, once per request, and shows System 2 up to five source excerpts
+with URLs. Excerpts are untrusted evidence, not full-page verification. A basic search costs one Tavily credit,
+reported in the `web_search` event separately from the model-dollar totals. Keep it off for confidential requests
+and closed-book benchmarks. Missing keys and failed searches never produce invented results.
 `/system2` and `/system1` pick the models from what
 each provider you have a key for lists, grouped by provider (or set one: `/system2 anthropic/claude-opus-5-5`), `/dark` and `/light` switch the look, `/clear` starts a new session with the same models, `/reload` restarts on the code as it is now and resumes the session, `/help` lists the rest. A command being typed lists the ones it could be above the prompt: ↑ and ↓ pick one, Tab (or Enter, where what is typed is no command yet) takes it. The prompt edits as a text box does: a click puts the cursor, Shift with the arrows or a drag selects, Enter sends and Shift+Enter or Ctrl+J starts a new line, `ctrl+c` copies what is selected or clears it, `ctrl+q` quits. The conversation is
 on the left; on the right, System 2's thread as it grows, and under it System 1's view of the same session, with its

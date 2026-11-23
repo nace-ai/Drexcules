@@ -136,9 +136,10 @@ COMMANDS = {
     "/help": "this list",
     "/quit": "close the session and exit (also Ctrl+Q)",
 }
-# System 1's capabilities (/s1_caps): what it can do beyond its core, each on or off. One so far.
+# System 1's capabilities (/s1_caps): setting name and description, each independently on or off.
 S1_CAPS = {
-    "code search": "walks the project as a tree where its keyword search is not sure (60-280 asks a walk)",
+    "code search": ("walk", "walks the project as a tree where its keyword search is not sure (60-280 asks a walk)"),
+    "web search": ("web_search", "searches the public web with Tavily; needs TAVILY_API_KEY; one search per request"),
 }
 EMPTY_2 = "System 2's thread starts with your first message: what enters it, and what System 2 writes."
 EMPTY_1 = "What System 1 reads of the session, each decision it makes and each walk of the code, as they come."
@@ -1069,6 +1070,7 @@ class CallosumApp(App):
             "system1": self.system1_pick,
             "threshold": self.rt.settings.threshold,
             "walk": self.rt.settings.walk,
+            "web_search": self.rt.settings.web_search,
             "theme": self.theme,
         }
         self.exit()
@@ -1203,8 +1205,15 @@ class CallosumApp(App):
         with no argument, and the one picked is switched; `/s1_caps code search on` (or `off`, or neither to flip it)
         sets one."""
         if not arg.strip():
-            state = "on" if self.rt.settings.walk else "off"
-            rows = [("Enter switches it on or off", k, f"{k}  {state}", v) for k, v in S1_CAPS.items()]
+            rows = [
+                (
+                    "Enter switches it on or off",
+                    name,
+                    f"{name}  {'on' if getattr(self.rt.settings, setting) else 'off'}",
+                    description,
+                )
+                for name, (setting, description) in S1_CAPS.items()
+            ]
             picker = Picker("System 1's capabilities", rows, "", noun="capability")
             self.push_screen(picker, lambda picked: picked and self.s1_caps(picked))
             return
@@ -1214,8 +1223,14 @@ class CallosumApp(App):
         if name not in S1_CAPS:
             self.notice(f"No capability called {name!r}: /s1_caps lists them.", AMBER)
             return
-        on = (to == "on") if to else not self.rt.settings.walk
-        self.rt.search.set_walk(on)
+        setting, _ = S1_CAPS[name]
+        on = (to == "on") if to else not getattr(self.rt.settings, setting)
+        if setting == "walk":
+            self.rt.search.set_walk(on)
+        else:
+            self.rt.settings.web_search = on
+            if on and not self.rt.web.available:
+                self.notice("Web search needs TAVILY_API_KEY in the environment; it is not offered without it.", AMBER)
         self.notice(f"System 1's {name} is {'on' if on else 'off'} from its next search.", GREEN)
 
     # ------------------------------------------------------------------ drawing
@@ -1234,7 +1249,7 @@ class CallosumApp(App):
             name = "$" if view.tool_name == "bash" else view.tool_name
             what = f"{name} {clip(view.summary, 48)}"
             if view.own:
-                return Activity("s1", f"System 1 runs the check again: {what}", view.started)
+                return Activity("s1", f"System 1 runs: {what}", view.started)
             return Activity("tool", f"running {what}", view.started)
         if phase == "working":
             if any(panel.state.live for panel in self.searches.values()):

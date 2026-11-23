@@ -134,7 +134,7 @@ PY = ToolSpec(
         "required": ["code"],
     },
 )
-READ_ONLY = frozenset({"read", "sql", "look", "search"})
+READ_ONLY = frozenset({"read", "sql", "look", "search", "web_search"})
 
 JobStatus = Literal["running", "done", "killed", "refused"]
 
@@ -182,7 +182,7 @@ def summary(call: ToolCall) -> str:
         return f"{a.get('path', '')}{extra}"
     if call.name == "look":
         return " | ".join(x.strip() for x in str(a.get("what", "")).splitlines() if x.strip())
-    if call.name == "search":
+    if call.name in ("search", "web_search"):
         return " ".join(str(a.get("question", "")).split())[:300]
     if call.name == "sql":
         return str(a.get("query", ""))
@@ -310,6 +310,7 @@ class Toolbox:
         # System 1's look, set by the runtime: what System 2 asked to see -> (found anything, what it is shown)
         self.look: Callable[[str], Awaitable[tuple[bool, str]]] | None = None
         self.search: Callable[[str], Awaitable[str]] | None = None  # System 1's own call; System 2 has no such tool
+        self.web_search: Callable[[str], Awaitable[str]] | None = None
         self._sql: dict[Path, SqlSession] = {}
 
     def start(self, call: ToolCall, after: Job | None, done: Callable[[Job], None]) -> Job:
@@ -353,6 +354,8 @@ class Toolbox:
             return result
         if call.name == "search" and self.search is not None:
             return _result(call, "ok", bounded(await self.search(str(a.get("question", "")))), job.started)
+        if call.name == "web_search" and self.web_search is not None:
+            return _result(call, "ok", bounded(await self.web_search(str(a.get("question", "")))), job.started)
         if call.name == "read":
             path = self.path(unescape(str(a.get("path", ""))))
             if is_image(path) and path.is_file():

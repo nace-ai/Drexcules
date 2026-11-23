@@ -48,9 +48,9 @@ so nothing needs a lock. Generations, tool calls and timers run as tasks of thei
 
 ### The move tree
 
-The move is grouped by purpose rather than one flat contest between ten actions:
+The move is grouped by purpose rather than one flat contest between eleven actions:
 
-- **gather** → `search`, `documents`
+- **gather** → `search` (code), `documents` (local documents/data), `web` (public web)
 - **work** → `edit`, `run`, `check`
 - **communicate** → `answer`, `speak`, `ask`
 - **yield** → `wait`, `done`
@@ -64,6 +64,13 @@ a 30% `yield` branch means 27%, not 90%, at the stopping gate. Missing or invali
 fallback rather than inflating the surviving leaves; partial probability mass is not normalized upward.
 Journals retain the leaf distribution and add the chosen
 path, which the decision panel shows as, for example, `work → edit`. Older journals still render unchanged.
+
+`abilities/web.py` offers `web` only with `TAVILY_API_KEY` and the web capability enabled (`--no-web-search`
+or `/s1_caps web search off` disables it). It searches the current request once, as a cancellable read-only job;
+it neither marks a change written nor invokes the change-checking gate. A 25-second deadline and 1 MB response
+limit bound retrieval. At most five URL-bearing excerpts reach System 2 as untrusted evidence. Provider errors
+and empty results are explicit; no model-generated provider answer is requested. Tavily credits are recorded
+separately from model costs. No local files or earlier conversation are sent to the search API.
 
 Each question is a typed choice on the console (`decisions.py`). The answer is a probability per option, and a
 **threshold policy** (Jev's `ThresholdPolicy`) turns it into an action: the top option if it reaches the threshold,

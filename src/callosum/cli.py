@@ -82,6 +82,12 @@ def parser() -> argparse.ArgumentParser:
         "message (default 3000; 0: System 2 asks for what it needs with look)",
     )
     p.add_argument("--scout-min-p", type=float, default=0.5, help=argparse.SUPPRESS)  # below 0: the old cut-off
+    p.add_argument(
+        "--web-search",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="let System 1 search the public web with Tavily (requires TAVILY_API_KEY; one search per request)",
+    )
     p.add_argument("--search-sure", type=float, default=0.9, help=argparse.SUPPRESS)  # above 1: always the walk
     p.add_argument(
         "--walk",
@@ -191,6 +197,7 @@ def build(args: argparse.Namespace, emit, journal: Path | None = None) -> Runtim
         scout_pad=args.scout_pad,
         search_sure=args.search_sure,
         walk=args.walk,
+        web_search=args.web_search,
         review=args.review,
         checks=args.checks,
         big_steps=args.big_steps,
@@ -406,6 +413,7 @@ def main() -> None:
             ("system1", "system1"),
             ("threshold", "threshold"),
             ("walk", "walk"),
+            ("web_search", "web_search"),
         ):
             if picks.get(pick) is not None:
                 setattr(args, flag, picks[pick])

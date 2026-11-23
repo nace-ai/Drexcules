@@ -31,6 +31,8 @@ MOVES = {
     "search": "System 1 searches the project's code for where the request's subject lives and opens what it finds "
     "for the agent (some seconds): the request is about code, and the code it concerns has not been shown yet, or "
     "what was shown is not where its subject lives",
+    "web": "search the public web for current or external information the user requested, with source URLs; "
+    "not for local code, private files, or answers already in the conversation",
     "documents": "System 1 searches the folder's documents and data files (PDF, Word, spreadsheets, CSV: NOW says "
     "what the folder holds) for the request and shows the agent the best pages (seconds; the first time, it also "
     "starts reading them all in the background): the request needs what they say or the data in them, and that has "
@@ -56,7 +58,7 @@ MOVE_INSTRUCTIONS = (
 )
 # The root compares purposes; the children compare actions only within that purpose.
 MOVE_GROUPS = {
-    "gather": ("search", "documents"),
+    "gather": ("search", "documents", "web"),
     "work": ("edit", "run", "check"),
     "communicate": ("answer", "speak", "ask"),
     "yield": ("wait", "done"),
@@ -67,7 +69,7 @@ def move_questions(allowed: list[str]) -> dict[str, ChoiceQuestion]:
     groups = {g: [m for m in moves if m in allowed] for g, moves in MOVE_GROUPS.items()}
     groups = {g: moves for g, moves in groups.items() if moves}
     purposes = {
-        "gather": "obtain missing evidence from the project's code, documents or data before acting",
+        "gather": "obtain missing evidence from local code, documents/data, or the public web before acting",
         "work": "make progress by changing files, running a command, or checking a change",
         "communicate": "write the requested answer, report progress, or ask for information only the user has",
         "yield": "no action is needed now: wait for a background result, or finish because the request is met or blocked",
