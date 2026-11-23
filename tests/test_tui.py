@@ -6,6 +6,8 @@ import argparse
 import asyncio
 from pathlib import Path
 
+import pytest
+from textual import events
 from textual.widgets import OptionList
 
 from callosum.runtime import Runtime, Settings
@@ -73,6 +75,19 @@ async def test_the_conversation_is_left_and_the_two_systems_right(tmp_path: Path
         assert not decisions.query(".empty") and not work.query(".empty")
 
 
+async def test_a_message_that_starts_with_a_path_is_sent_and_a_mistyped_command_is_not(tmp_path: Path):
+    """`/tmp is nearly full, what could I delete?` was taken for a command: "No command /tmp"."""
+    app = app_on(tmp_path, lambda m, c: say("Some."))
+    async with app.run_test(size=(180, 50)) as pilot:
+        for text in ("/exit", "/sytem2 openai/gpt-5", "/tmp is nearly full, what could I delete?"):
+            await pilot.click("#prompt")
+            await pilot.press(*text, "enter")
+        await run(app, pilot)
+        notices = [str(w.render()) for w in app.query_one("#conversation").query(".notice")]
+        assert notices[-2:] == ["No command /exit: /help lists them.", "No command /sytem2: /help lists them."]
+        assert [m.content for m in app.rt.thread if m.role == "user"][-1].startswith("/tmp is nearly full")
+
+
 async def test_shift_tab_cycles_system2s_thinking_and_the_commands_switch_models(tmp_path: Path, monkeypatch):
     app = app_on(tmp_path, lambda m, c: say("ok"))
     runtime = app.rt
@@ -97,6 +112,17 @@ async def test_shift_tab_cycles_system2s_thinking_and_the_commands_switch_models
         app.command("/system2", "")
         await pilot.pause(0.1)
         assert app.screen.__class__.__name__ == "Picker"
+
+
+async def test_threshold_takes_a_share_or_a_percentage_and_nothing_out_of_range(tmp_path: Path):
+    """The masthead says "sure at 50%": `/threshold 70` was 7000%, and `/threshold -1` -100%."""
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(180, 50)):
+        for typed, now in [("0.7", 0.7), ("90", 0.9), ("60%", 0.6), ("200", 0.6), ("-1", 0.6), ("x", 0.6), ("1", 1.0)]:
+            app.command("/threshold", typed)
+            assert app.rt.settings.threshold == pytest.approx(now), typed
+        notices = [str(w.render()) for w in app.query_one("#conversation").query(".notice")]
+        assert notices.count("usage: /threshold 0.7 (or 70%), from 0 to 1") == 3  # 200, -1 and x
 
 
 async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_path: Path):
@@ -127,6 +153,31 @@ async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_
         await pilot.pause(0.1)
         assert "No capability called 'telepathy'" in "\n".join(str(w.render()) for w in app.query(".notice"))
         assert runtime.settings.walk is True
+
+
+async def test_up_in_an_empty_prompt_brings_back_the_messages_sent(tmp_path: Path):
+    """A message lost to a typo had to be typed again: Up and Down go through the ones sent, as in a shell."""
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(180, 50)) as pilot:
+        prompt = app.query_one("#prompt", Prompt)
+        await pilot.click("#prompt")
+        for text in ("/sytem2", "/help", "two\nlines"):
+            prompt.text = text
+            await pilot.press("enter")
+        await run(app, pilot)
+        shown = []
+        for key in ("up", "up", "up", "up", "down", "down", "down"):
+            await pilot.press(key)
+            shown.append(prompt.text)
+        # Up again is on the second line first; a command brought back goes on back, not through the commands' list
+        assert shown == ["two\nlines", "two\nlines", "/help", "/sytem2", "/help", "two\nlines", ""]
+        await pilot.press("up", "up", "up")
+        prompt.text = "/sytem2 edited"  # once edited it is a draft, as one typed is
+        await pilot.press("up")
+        assert prompt.text == "/sytem2 edited"
+        prompt.text = "a draft"
+        await pilot.press("up")
+        assert prompt.text == "a draft"
 
 
 async def test_a_search_the_keywords_answered_says_why_no_walk_followed(tmp_path: Path):
@@ -235,6 +286,19 @@ async def test_the_session_picker_lists_this_folders_sessions_and_tab_every_fold
         assert [o.id for o in listed._options if not o.disabled] == ["a.jsonl"]
 
 
+@pytest.mark.parametrize(
+    ("label", "mark"),
+    [
+        ("#1 bash (ok) after 0s, 9 chars", "✓"),
+        ("#1 bash (error) after 0s, 9 chars", "✗"),
+        ("held bash (refused)", "✗"),
+        ("System 1 opened what the request names, for the agent", "✓"),  # no status: it did not fail
+    ],
+)
+def test_system1s_view_marks_only_a_result_that_failed(label: str, mark: str):
+    assert EntryView({"kind": "result", "text": "x = 1", "label": label, "t": 0.0}).render().plain.split()[1] == mark
+
+
 async def test_the_prompt_edits_as_a_text_box_and_ctrl_c_copies_or_clears(tmp_path: Path):
     app = app_on(tmp_path, lambda m, c: say("ok"))
     async with app.run_test(size=(180, 50)) as pilot:
@@ -256,6 +320,18 @@ async def test_the_prompt_edits_as_a_text_box_and_ctrl_c_copies_or_clears(tmp_pa
         await pilot.press("ctrl+c", *"say", "ctrl+j", *"hi", "enter")
         await run(app, pilot)
         assert prompt.text == "" and app.rt.thread[-2].content.startswith("say\nhi\n")
+
+
+async def test_enter_pressed_twice_sends_the_message_once(tmp_path: Path):
+    """Two Enters the prompt reads before the app reads the first message: the message went out twice."""
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(180, 50)) as pilot:
+        prompt = app.query_one("#prompt", Prompt)
+        await pilot.press(*"say hi")
+        await prompt._on_key(events.Key("enter", None))
+        await prompt._on_key(events.Key("enter", None))
+        await run(app, pilot)
+        assert len(app.query_one("#conversation").query(UserMessage)) == 1
 
 
 async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: Path):

@@ -21,6 +21,7 @@ import argparse
 import asyncio
 import contextlib
 import datetime
+import difflib
 import os
 import re
 import textwrap
@@ -126,7 +127,7 @@ COMMANDS = {
     "/system2": "pick System 2, the model that writes; /system2 <provider/model> sets it directly",
     "/system1": "pick System 1, the model that decides; /system1 <model> sets it directly",
     "/thinking": "System 2's thinking level; /thinking <level> sets it (also Shift+Tab)",
-    "/threshold": "how sure System 1 must be to decide: /threshold 0.7 (also Ctrl+T)",
+    "/threshold": "how sure System 1 must be to decide: /threshold 0.7 or 70% (also Ctrl+T)",
     "/s1_caps": "what System 1 can do beyond its core: Enter on one switches it on or off",
     "/dark": "the dark look (the default)",
     "/light": "the light look",
@@ -524,7 +525,7 @@ class EntryView(Static):
         e = self.e
         kind, text, label = e["kind"], e["text"], e["label"]
         mark, style = ENTRY_MARKS.get(kind, ("·", MUTED))
-        if kind == "result" and "(ok)" not in label:
+        if kind == "result" and ("(error)" in label or "(refused)" in label):  # not System 1's look: it has no status
             mark, style = "✗", RED
         head = {
             "user": "you",
@@ -970,10 +971,12 @@ class CallosumApp(App):
         event.prompt.clear()
         if not text:
             return
+        event.prompt.remember(text)
         name, _, arg = text.partition(" ")
         if name in COMMANDS:
             self.command(name, arg.strip())
-        elif COMMAND.fullmatch(name):  # `/sytem2` is a typo; `/usr/bin/x fails` is a message
+        elif COMMAND.fullmatch(name) and (not arg or difflib.get_close_matches(name, COMMANDS, n=1, cutoff=0.75)):
+            # `/exit` and `/sytem2 x` are commands mistyped; `/tmp is full` and `/usr/bin/x fails` are messages
             self.notice(f"No command {name}: /help lists them.", AMBER)
         else:
             self.rt.say(text)
@@ -993,10 +996,12 @@ class CallosumApp(App):
             case "/thinking":
                 self.set_thinking(arg or None)
             case "/threshold":
+                from callosum.cli import sure_at
+
                 try:
-                    self.set_threshold(float(arg))
-                except ValueError:
-                    self.notice("usage: /threshold 0.7", AMBER)
+                    self.set_threshold(sure_at(arg))
+                except (ValueError, argparse.ArgumentTypeError):
+                    self.notice("usage: /threshold 0.7 (or 70%), from 0 to 1", AMBER)
             case "/s1_caps":
                 self.s1_caps(arg)
             case "/dark" | "/light":
