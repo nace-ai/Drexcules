@@ -155,6 +155,22 @@ async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_
         assert runtime.settings.walk is True
 
 
+async def test_web_capability_switches_independently_and_explains_a_missing_key(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(180, 50)) as pilot:
+        app.command("/s1_caps", "web search off")
+        assert not app.rt.settings.web_search and app.rt.settings.walk
+        app.command("/s1_caps", "web search on")
+        assert app.rt.settings.web_search and not app.rt.web.available
+        await pilot.pause(0.1)
+        assert "TAVILY_API_KEY" in "\n".join(str(w.render()) for w in app.query(".notice"))
+        monkeypatch.setenv("TAVILY_API_KEY", "test")
+        assert app.rt.web.offered
+        app.command("/s1_caps", "code search off")
+        assert app.rt.settings.web_search and not app.rt.settings.walk
+
+
 async def test_up_in_an_empty_prompt_brings_back_the_messages_sent(tmp_path: Path):
     """A message lost to a typo had to be typed again: Up and Down go through the ones sent, as in a shell."""
     app = app_on(tmp_path, lambda m, c: say("ok"))
@@ -359,6 +375,7 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
             "system1": None,
             "threshold": 0.5,
             "walk": True,
+            "web_search": True,
             "theme": "callosum-dark",
         }
         assert not app.is_running
