@@ -442,7 +442,8 @@ async def test_guard_holds_a_risky_call(make_runtime, tmp_path):
     check_thread(provider.requests[-1][0])
 
 
-async def test_user_stop_ends_the_work(make_runtime):
+@pytest.mark.parametrize("stop", ["message", "interrupt"])
+async def test_user_stop_ends_the_work(make_runtime, stop):
     runtime, provider, _, events = make_runtime(
         lambda name, state: {"move": {"run": 0.9}, "floor": {"stop": 0.95}}.get(name, {"routine": 1.0}),
         lambda m, c: bash("sleep 30"),
@@ -450,16 +451,23 @@ async def test_user_stop_ends_the_work(make_runtime):
     )
     runtime.say("go")
     await asyncio.sleep(0.4)
-    runtime.say("stop, stop!")
+    if stop == "message":
+        runtime.say("stop, stop!")
+    else:
+        runtime.interrupt()
     await asyncio.wait_for(runtime.wait_idle(), 5)
     assert events[-1]["type"] == "finished" and events[-1]["stopped"]
     assert all(j.status != "running" for j in runtime.jobs.values())
-    # the next request carries the stop, and the thread is valid
+    assert not runtime.inbox
+    assert "stopped you" in str(runtime.thread[-1])
+    # Keep the stop as history, separate from the next request's active cue.
     runtime.say("ok, now just print hi")
     await asyncio.sleep(0.3)
     messages, _ = provider.requests[-1]
     check_thread(messages)
-    assert "stopped you" in str(messages[-1])
+    assert "stopped you" in str(messages[-2])
+    assert "stopped you" not in cue(messages)
+    assert "ok, now just print hi" in cue(messages)
 
 
 async def test_a_message_written_during_the_last_step_is_not_dropped(make_runtime):
