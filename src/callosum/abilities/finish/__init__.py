@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import difflib
 import hashlib
 import re
 import subprocess
@@ -20,16 +21,18 @@ from typing import TYPE_CHECKING
 from callosum import prompts
 from callosum.abilities import Ability
 from callosum.abilities.finish import gate
+from callosum.abilities.look import FAILURE
 from callosum.decisions import MORE_WORK, REVIEW, UNFINISHED, Decision
 from callosum.llm.messages import AssistantMessage
 from callosum.system1.protocol import NoulAnswer, NoulQuestion
-from callosum.tools import command_of, summary, writes
+from callosum.tools import check_part, command_of, summary, writes
 from callosum.workspace.index import walk
 
 if TYPE_CHECKING:
     from callosum.runtime import Runtime
 
 # Files a run leaves behind that no one means as a change: caches and build output, when no .gitignore hides them.
+SEEN = "\t"  # in a git snapshot, between what git says of a file and its content (`changes`)
 JUNK = re.compile(r"(^|/)(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|node_modules|\.DS_Store)(/|$)|\.py[co]$")
 
 
@@ -53,11 +56,13 @@ class Finish(Ability):
     def __init__(self, rt: Runtime) -> None:
         super().__init__(rt)
         self.before: tuple[str, dict[str, str]] = ("none", {})  # the folder as the request found it (`changes`)
+        self.kept: dict[str, str] = {}  # the files already changed when the request came, as they were then (`found`)
         self.seen: dict[str, str] = {}  # what this request had changed at the latest move that looked
         self.after = 0  # the last job that had finished when that changed: checks count from after it
         self.reviewed: tuple[str, float | None] = ("", None)  # the change System 1 last read, and what it gave it
         self.sent_back = False  # this request's change has gone back to System 2 on System 1's doubt once
         self.gated = False  # this request's end has gone back to System 2 on the finish gate once
+        self.hashes: dict[tuple[str, int, int], str] = {}  # a changed file's content by its path, size and mtime
 
     def new_request(self) -> None:
         self.sent_back = self.gated = False
@@ -83,7 +88,24 @@ class Finish(Ability):
                     out[line[3:]] = line[:2].strip()
                 elif len(bits := line.split("\t")) == 3:
                     out[bits[2]] = f"{out.get(bits[2], 'M')} +{bits[0]} -{bits[1]}"
-        return "git", out
+        # with each file's content: changed again, a file can keep its counts (0.05 to 0.10 is +1 -1 either way), and
+        # a file git does not track reads "??" however often it changes
+        return "git", {p: f"{v}{SEEN}{self.content(p)}" for p, v in out.items()}
+
+    def content(self, path: str) -> str:
+        """A file's content as a short hash, read again only when its size or mtime moves; past 8 MB, those alone."""
+        if path[:1] == '"' == path[-1:] and "\\" not in path:
+            path = path[1:-1]  # git quotes a path with a space
+        try:
+            st = (self.cwd / path).stat()
+            if st.st_size > 8_000_000:
+                return f"{st.st_size}:{st.st_mtime_ns}"
+            key = (path, st.st_size, st.st_mtime_ns)
+            if key not in self.hashes:
+                self.hashes[key] = hashlib.sha1((self.cwd / path).read_bytes()).hexdigest()[:12]
+            return self.hashes[key]
+        except OSError:
+            return ""
 
     def fingerprint(self) -> str:
         """The change so far, as a hash: git's diff, or off git the changed files' sizes and times."""
@@ -110,13 +132,39 @@ class Finish(Ability):
                 out[rel] = f"{st.st_size}:{st.st_mtime_ns}"
         return "files", out
 
+    def found(self) -> tuple[str, dict[str, str]]:
+        """The folder as the request finds it (`changes`), keeping the text of the files already changed by then: what
+        this request changes in them is counted from there, not from the last commit (`counted`)."""
+        before = self.changes()
+        self.kept = {}
+        for path in list(before[1])[:50] if before[0] == "git" else []:
+            with contextlib.suppress(OSError, UnicodeDecodeError):
+                if (self.cwd / path).stat().st_size < 1_000_000:
+                    self.kept[path] = (self.cwd / path).read_text()
+        return before
+
+    def counted(self, changed: dict[str, str]) -> dict[str, str]:
+        """`changed` as the receipt says it: a file git does not track "new", not "??", where the request made it, and
+        the lines of a file already changed (or untracked) when the request came counted from then. git counts from the last commit: the second request on a
+        file read "M +47 -0" for the 21 lines it added (22 Nov 2026)."""
+        out = {path: "new" if how == "??" else how for path, how in changed.items()}
+        for path, how in changed.items():
+            if path in self.kept and (" +" in how or how == "??"):  # one git does not track, already there: changed
+                with contextlib.suppress(OSError, UnicodeDecodeError):
+                    was, now = self.kept[path].splitlines(), (self.cwd / path).read_text().splitlines()
+                    ops = difflib.SequenceMatcher(None, was, now, autojunk=False).get_opcodes()
+                    added = sum(j2 - j1 for tag, _, _, j1, j2 in ops if tag in ("replace", "insert"))
+                    removed = sum(i2 - i1 for tag, i1, i2, _, _ in ops if tag in ("replace", "delete"))
+                    out[path] = f"{'M' if how == '??' else how.split()[0]} +{added} -{removed}"
+        return out
+
     async def changed(self) -> dict[str, str]:
         """What this request changed: by git; off git, by the folder's files before and after (a command's changes
         too, and moves); else the files the agent wrote or edited."""
         kind, now = await asyncio.to_thread(self.changes)  # git status takes ~0.3 s on a large tree: not on the loop
         before_kind, before = self.before
         if kind == "git":
-            return {p: v for p, v in now.items() if before.get(p) != v}
+            return {p: v.split(SEEN)[0] for p, v in now.items() if before.get(p) != v}
         if kind == "files" and before_kind == "files":
             return moved(before, now)
         mine = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and j.result is not None]
@@ -225,20 +273,26 @@ class Finish(Ability):
 
     async def receipt(self) -> str:
         """System 1's end of the work, from facts only: what changed in this request and the checks run since."""
-        changed = await self.changed()
+        changed = await asyncio.to_thread(self.counted, await self.changed())  # a diff of each file: not on the loop
         mine = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and j.result is not None]
         if not changed:
             return ""
         last_edit = max([j.number for j in mine if j.call.name in ("edit", "write")] + [self.after])
-        checks = [j for j in sorted(mine, key=lambda j: j.number) if j.call.name == "bash" and j.number > last_edit]
+        checks = [
+            j
+            for j in sorted(mine, key=lambda j: j.number)
+            if j.call.name == "bash" and (j.number > last_edit or (j.number == last_edit and check_part(j.call)))
+        ]
         lines = ["Done. Changed: " + ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:12]) + "."]
         if checks:
             lines.append("\nChecks after the last change:")
             for j in checks[-3:]:
                 assert j.result is not None
                 tail = next((x.strip() for x in reversed(j.result.content.splitlines()) if x.strip()), "")
-                mark = "✓" if j.result.status == "ok" else "✗"
-                lines.append(f"- {mark} `{command_of(j)[:120]}` → {tail[:160]}")
+                # `pytest | tail -1` exits as tail does: its last line says how the check went ("4 failed, 62 passed")
+                mark = "✓" if j.result.status == "ok" and not FAILURE.search(tail) else "✗"
+                command = check_part(j.call) if j.number == last_edit else command_of(j)
+                lines.append(f"- {mark} `{command[:120]}` → {tail[:160]}")
         else:
             lines.append("\nNo command has run since the last change.")
         if self.reviewed[1] is not None:

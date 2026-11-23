@@ -411,7 +411,7 @@ class Runtime:
         self.guard.user_wrote()
         if self.phase in ("idle", "asking"):
             new = self.phase == "idle"  # a new request, not the answer to the agent's question
-            before = asyncio.ensure_future(asyncio.to_thread(self.finish.changes)) if new else None
+            before = asyncio.ensure_future(asyncio.to_thread(self.finish.found)) if new else None
             folder = folder_for(text, self.cwd) if new or self.specs is None else None
             documents = await self.documents.holds(folder) > 0  # what the folder holds, not what the request asks
             if self.specs is None:

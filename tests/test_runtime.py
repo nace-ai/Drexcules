@@ -693,6 +693,30 @@ async def test_system1_ends_a_change_with_a_receipt_and_no_system2_round(make_ru
     assert "pycache" not in final["text"]
 
 
+async def test_a_receipt_names_files_changed_again_that_git_counts_the_same(make_runtime, tmp_path):
+    """A file already changed before the request, changed again with the same counts (0.05 to 0.10 is +1 -1 either
+    way), and an untracked file changed again: the receipt left both out, and System 1 read that nothing had changed
+    (21 Nov 2026, live: "actually make it 10%" got "Changed: test_cart.py" alone)."""
+    (tmp_path / "cart.py").write_text("RATE = 0.05\n")
+    git = "git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm cart"
+    subprocess.run(git, shell=True, cwd=tmp_path, check=True)  # noqa: ASYNC221 - setup, before the loop runs
+    (tmp_path / "cart.py").write_text("RATE = 0.06\n")  # an earlier request's change, not committed
+    (tmp_path / "notes.md").write_text("rate: 6%\n")
+    edit = ToolCall(id=new_id(), name="edit", arguments={"path": "cart.py", "old_text": "0.06", "new_text": "0.10"})
+    steps = iter([AssistantMessage(text="", tool_calls=[edit]), bash("sed -i.orig 's/6%/10%/' notes.md; echo ok")])
+
+    def rule(name, state):
+        return {"move": {"done": 0.9} if "echo ok" in state else {"edit": 0.9}, "finish": {"receipt": 0.9}}.get(
+            name, {"routine": 1.0}
+        )
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("make it 10%")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    final = [e for e in events if e["type"] == "agent"][-1]
+    assert final["kind"] == "done" and "`cart.py` (M +1 -1), `notes.md` (M +1 -1)" in final["text"]
+
+
 async def test_a_receipt_lists_only_checks_that_ran_after_a_commands_change(make_runtime, tmp_path):
     """A change made by a command (a script, `sed -i`), not by edit: the receipt said "checks after the last change"
     over a look at the file taken before it (14 Nov 2026)."""
@@ -710,6 +734,24 @@ async def test_a_receipt_lists_only_checks_that_ran_after_a_commands_change(make
     await asyncio.wait_for(runtime.wait_idle(), 10)
     receipt = [e for e in events if e["type"] == "agent"][-1]["text"]
     assert "wc -c vendors.csv" in receipt and "wc -l vendors.csv" not in receipt
+
+
+async def test_a_receipt_lists_the_check_a_command_runs_after_its_own_change(make_runtime, tmp_path):
+    """A test appended with a heredoc and the tests run in the same command: the receipt said "No command has run
+    since the last change" (25 of 30 receipts that said so, 15-21 Nov 2026)."""
+    (tmp_path / "vendors.csv").write_text("vendor,terms\nAcme,net 30\n")
+    command = "cat >> vendors.csv <<'EOF'\nTern,card > cash\nEOF\ngrep -c Tern vendors.csv"
+
+    def rule(name, state):
+        done = "grep -c Tern" in state.split("NOW")[-1]
+        return {"move": {"done": 0.9} if done else {"run": 0.9}, "finish": {"receipt": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: bash(command))
+    runtime.say("add Tern on card terms")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    receipt = [e for e in events if e["type"] == "agent"][-1]["text"]
+    assert "✓ `grep -c Tern vendors.csv` → 1" in receipt and "No command has run" not in receipt
+    assert not runtime.check.unchecked
 
 
 async def test_a_receipt_lists_no_check_from_before_a_file_was_changed_again(make_runtime, tmp_path):
@@ -733,6 +775,23 @@ async def test_a_receipt_lists_no_check_from_before_a_file_was_changed_again(mak
     await asyncio.wait_for(runtime.wait_idle(), 10)
     receipt = [e for e in events if e["type"] == "agent"][-1]["text"]
     assert "vendors.csv" in receipt and "grep -c 45" not in receipt
+
+
+@pytest.mark.parametrize(("last", "mark"), [("3 passed in 0.01s", "✓"), ("1 failed, 2 passed in 0.01s", "✗")])
+async def test_a_receipt_marks_a_check_by_what_its_last_line_says(make_runtime, tmp_path, last, mark):
+    """`pytest | tail -3` exits as tail does: receipts read "✓ ... → 4 failed, 62 passed in 9.38s"."""
+    (tmp_path / "vendors.csv").write_text("vendor,terms\nAcme,net 30\n")
+    steps = iter([bash("sed -i.orig 's/net 30/net 45/' vendors.csv"), bash(f"echo '{last}' | tail -1")])
+
+    def rule(name, state):
+        done = "tail -1" in state.split("NOW")[-1]
+        return {"move": {"done": 0.9} if done else {"run": 0.9}, "finish": {"receipt": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("Acme moved us to net 45")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    receipt = [e for e in events if e["type"] == "agent"][-1]["text"]
+    assert f"{mark} `echo '{last}' | tail -1` → {last}" in receipt
 
 
 async def test_a_step_that_says_what_comes_next_is_not_cut_off(make_runtime):
@@ -1088,3 +1147,23 @@ async def test_done_alone_after_a_failed_call_does_not_end_the_work(make_runtime
         assert [e["action"] for e in events if e["type"] == "decision" and e["name"] == "move"][2] == "run"
     for messages, _ in provider.requests:
         check_thread(messages)
+
+
+async def test_a_receipt_counts_the_lines_this_request_changed(make_runtime, tmp_path):
+    """git counts from the last commit: a second request on a file left uncommitted read "M +47 -0" in its receipt for
+    the 21 lines it added (22 Nov 2026)."""
+    (tmp_path / "notes.txt").write_text("a\n")
+    git = "git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm notes"
+    subprocess.run(git, shell=True, cwd=tmp_path, check=True)  # noqa: ASYNC221 - setup, before the loop runs
+    (tmp_path / "notes.txt").write_text("a\nb\nc\nd\n")  # the last request's change, not committed
+    steps = iter([bash("sed -i.orig 's/^b$/B/' notes.txt && echo e >> notes.txt"), bash("wc -l notes.txt")])
+
+    def rule(name, state):
+        done = "wc -l" in state.split("NOW")[-1]
+        return {"move": {"done": 0.9} if done else {"run": 0.9}, "finish": {"receipt": 0.9}}.get(name, {"routine": 1.0})
+
+    runtime, _, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("capitalise b and add e")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    receipt = [e for e in events if e["type"] == "agent"][-1]["text"]
+    assert "`notes.txt` (M +2 -1), `notes.txt.orig` (new)" in receipt  # git: (M +4 -0), (??)
