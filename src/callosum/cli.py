@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import codecs
 import datetime
 import json
 import os
 import select
 import sys
+import time
 from pathlib import Path
 from typing import TextIO
 
@@ -310,22 +312,38 @@ PIPED_CHARS = 100_000  # shortcut: longer input is cut, not kept in a file Syste
 
 
 def with_piped(task: str, stdin: TextIO | None = None, wait_s: float = 3.0) -> str:
-    """The task with what is piped in after it (`git diff | callosum -p "review this"`). The input was dropped, and
-    System 2 answered "I couldn't find an error to explain" (22 Nov 2026). Nothing is read from a terminal, nor from a
-    pipe nothing comes down within `wait_s`: a parent can hold one open and never write to it."""
+    """Append piped input, bounded in both time and memory even when its writer never closes the pipe."""
     stdin = sys.stdin if stdin is None else stdin
+    text, cut = "", ""
     try:
         if stdin is None or stdin.isatty():
             return task
-        if not select.select([stdin], [], [], wait_s)[0]:
-            print(f"callosum: nothing came on stdin in {wait_s:g}s; the task goes on without it", file=sys.stderr)
-            return task
-        text = stdin.read()
-    except (OSError, ValueError):  # a closed stdin, or bytes that are not text
+        decoder = codecs.getincrementaldecoder(stdin.encoding or "utf-8")(errors="replace")
+        deadline = time.monotonic() + wait_s
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not select.select([stdin], [], [], remaining)[0]:
+                if not text:
+                    print(
+                        f"callosum: nothing came on stdin in {wait_s:g}s; the task goes on without it", file=sys.stderr
+                    )
+                    return task
+                text += decoder.decode(b"", final=True)
+                cut = f"\n[stdin cut after {wait_s:g}s before EOF]"
+                break
+            chunk = os.read(stdin.fileno(), 8192)
+            text += decoder.decode(chunk, final=not chunk)
+            if len(text) > PIPED_CHARS:
+                cut = f"\n[stdin cut at {PIPED_CHARS:,} characters]"
+                break
+            if not chunk:
+                break
+    except (OSError, ValueError):  # a closed stdin
         return task
+    if cut:
+        print(f"callosum: {cut.strip()}", file=sys.stderr)
     if not text.strip():
         return task
-    cut = f"\n[cut at {PIPED_CHARS:,} of {len(text):,} characters]" if len(text) > PIPED_CHARS else ""
     return f"{task}\n\n{text[:PIPED_CHARS].rstrip()}{cut}"
 
 
