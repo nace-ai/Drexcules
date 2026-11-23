@@ -570,7 +570,7 @@ class DecisionView(Static):
             ("◆ ", style),
             (f"{e['name']} ", INK_SOFT),
             ("→ ", MUTED),
-            (action, style),
+            ((e.get("extra") or {}).get("path", action), style),
         ]
         took = f"{e['latency_ms']:.0f}ms" if e["latency_ms"] else ""
         end = 2 + len(took) if took else 0  # the time it took, at the line's end

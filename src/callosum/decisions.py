@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from callosum.system1.protocol import ChoiceAnswer, ChoiceQuestion
+from callosum.system1.protocol import Answer, ChoiceAnswer, ChoiceQuestion
 
 MOVES = {
     "edit": "have the agent write a change now (edit or create files): the request needs a change that is not "
@@ -54,6 +54,75 @@ MOVE_INSTRUCTIONS = (
     "the code it needs is found and opened for it, and it can ask to see more within any step. What should happen "
     "next?"
 )
+# The root compares purposes; the children compare actions only within that purpose.
+MOVE_GROUPS = {
+    "gather": ("search", "documents"),
+    "work": ("edit", "run", "check"),
+    "communicate": ("answer", "speak", "ask"),
+    "yield": ("wait", "done"),
+}
+
+
+def move_questions(allowed: list[str]) -> dict[str, ChoiceQuestion]:
+    groups = {g: [m for m in moves if m in allowed] for g, moves in MOVE_GROUPS.items()}
+    groups = {g: moves for g, moves in groups.items() if moves}
+    purposes = {
+        "gather": "obtain missing evidence from the project's code, documents or data before acting",
+        "work": "make progress by changing files, running a command, or checking a change",
+        "communicate": "write the requested answer, report progress, or ask for information only the user has",
+        "yield": "no action is needed now: wait for a background result, or finish because the request is met or blocked",
+    }
+    questions = {}
+    if len(groups) > 1:
+        questions["move_group"] = ChoiceQuestion(
+            instructions=MOVE_INSTRUCTIONS + " Choose the purpose of the next step, not an individual action.",
+            criteria={g: f"{purposes[g]} (available actions: {', '.join(moves)})" for g, moves in groups.items()},
+        )
+    for group, moves in groups.items():
+        if len(moves) > 1:
+            questions[f"move_{group}"] = ChoiceQuestion(
+                instructions=MOVE_INSTRUCTIONS + f" Assuming the next step belongs to {group}, choose its action. "
+                "Judge only among these actions, even if another purpose would be better overall.",
+                criteria={m: MOVES[m] for m in moves},
+            )
+    return questions
+
+
+def move_answer(answers: dict[str, Answer], allowed: list[str]) -> ChoiceAnswer | None:
+    """Joint leaf probabilities preserve the runtime's existing confidence gates; missing branches fail closed."""
+    groups = {g: [m for m in moves if m in allowed] for g, moves in MOVE_GROUPS.items()}
+    groups = {g: moves for g, moves in groups.items() if moves}
+
+    def distribution(key: str, options: list[str]) -> dict[str, float] | None:
+        if len(options) == 1:
+            return {options[0]: 1.0}
+        answer = answers.get(key)
+        if not isinstance(answer, ChoiceAnswer):
+            return None
+        probs = answer.probabilities or {answer.choice: 1.0}
+        if any(k not in options or not 0 <= p <= 1 for k, p in probs.items()):
+            return None
+        total = sum(probs.values())
+        if not 0 < total <= 1 + 1e-6:  # allow rounding, not an invalid distribution
+            return None
+        # Missing probability mass must not turn an unsure stop into a sure one.
+        return {k: probs.get(k, 0.0) for k in options}
+
+    root = distribution("move_group", list(groups))
+    if root is None:
+        return None
+    probs = {}
+    for group, moves in groups.items():
+        if root[group] == 0:
+            probs.update({m: 0.0 for m in moves})
+            continue
+        child = distribution(f"move_{group}", moves)
+        if child is None:
+            return None
+        probs.update({m: root[group] * p for m, p in child.items()})
+    return ChoiceAnswer(choice=max(probs, key=probs.get), probabilities=probs) if probs else None
+
+
 WORK = ("edit", "run", "answer")  # what System 2 is asked to write as a step of the work
 
 FLOOR = {

@@ -419,7 +419,10 @@ async def test_the_frames_say_whose_turn_it_is(tmp_path: Path):
         assert await title() == "" and not system1.has_class("-live") and not box.has_class("-tool")
 
 
-async def test_a_decision_puts_its_runners_up_beside_it_where_there_is_room_and_under_it_where_not(tmp_path: Path):
+@pytest.mark.parametrize("path", [None, "work → edit"])
+async def test_a_decision_puts_its_runners_up_beside_it_where_there_is_room_and_under_it_where_not(
+    tmp_path: Path, path
+):
     e = {
         "t": 7.0,
         "type": "decision",
@@ -429,7 +432,7 @@ async def test_a_decision_puts_its_runners_up_beside_it_where_there_is_room_and_
         "fallback": False,
         "latency_ms": 398,
         "error": None,
-        "extra": {},
+        "extra": {"path": path} if path else {},
     }
     for columns, rows in ((220, 1), (110, 2)):
         app = app_on(tmp_path, lambda m, c: say("ok"))
@@ -439,7 +442,7 @@ async def test_a_decision_puts_its_runners_up_beside_it_where_there_is_room_and_
             view = app.query_one(DecisionView)
             drawn = view.render().plain.split("\n")
             assert len(drawn) == rows == view.size.height
-            assert drawn[0].startswith("00:07 ◆ move → edit") and drawn[0].endswith("398ms")
+            assert drawn[0].startswith(f"00:07 ◆ move → {path or 'edit'}") and drawn[0].endswith("398ms")
             assert "run 0.08 · answer 0.03" in drawn[-1]
             assert all(len(line) <= view.size.width for line in drawn)
 

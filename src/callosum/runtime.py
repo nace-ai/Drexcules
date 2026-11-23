@@ -43,12 +43,15 @@ from callosum.abilities.search import Search
 from callosum.abilities.status import Status
 from callosum.abilities.watch import Watch
 from callosum.decisions import (
+    MOVE_GROUPS,
     PROMISE,
     SPEAK_STATUS,
     UNFINISHED,
     UNMADE,
     WORK,
     Decision,
+    move_answer,
+    move_questions,
     question,
     threshold_choice,
 )
@@ -365,7 +368,8 @@ class Runtime:
         else:
             # the watch is about the running command, not the whole work: a brief state (a third of the tokens)
             state = self.timeline.render(now, recent=BRIEF if name == "watch" else None)
-            asked = await self.s1.ask(state, {name: question(name, allowed), **(extra or {})})
+            questions = move_questions(allowed) if name == "move" else {name: question(name, allowed)}
+            asked = await self.s1.ask(state, {**questions, **(extra or {})})
             self.s1_missed = self.s1_missed + 1 if asked.error else 0
             if self.s1_missed >= 2 and (why := (asked.error or "").splitlines()[0][:300]) not in self.s1_errors:
                 # A key the console refuses (401) left only "no answer" on each decision: the agent went on by
@@ -374,7 +378,8 @@ class Runtime:
                 text = f"System 1 did not answer twice in a row ({why}). Until it does, its moves are the defaults."
                 self.emit({"type": "s1_error", "text": text})
             bar = self.settings.threshold if threshold is None else threshold
-            choice, probs = threshold_choice(asked.answers.get(name), bar)
+            answer = move_answer(asked.answers, allowed) if name == "move" else asked.answers.get(name)
+            choice, probs = threshold_choice(answer, bar)
             if choice is not None and choice not in allowed:
                 choice = None
             decision = Decision(
@@ -389,6 +394,9 @@ class Runtime:
                 subject=subject,
                 extra={k: _plain(asked.answers.get(k)) for k in extra or {}},
             )
+        if name == "move" and not decision.fallback:
+            group = next(g for g, moves in MOVE_GROUPS.items() if decision.action in moves)
+            decision.extra["path"] = f"{group} → {decision.action}"
         self.decisions.append(decision)
         self.emit(decision.event())
         return decision
