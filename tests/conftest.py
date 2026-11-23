@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from callosum.decisions import MOVE_GROUPS, MOVES
 from callosum.ids import new_id
 from callosum.llm.base import Completed, ProviderRequest
 from callosum.llm.messages import AssistantMessage, Message, ToolCall, ToolResultMessage
@@ -30,7 +31,35 @@ class FakeS1:
 
     async def decide(self, state, questions):
         answers = {}
+        tree = {k: q for k, q in questions.items() if k.startswith("move_")}
+        if tree:
+            # Existing scripts specify leaf probabilities; expose their equivalent conditional tree.
+            offered = set()
+            for key, q in tree.items():
+                if key == "move_group":
+                    for description in q.criteria.values():
+                        offered.update(description.split("(available actions: ")[1].removesuffix(")").split(", "))
+                else:
+                    offered.update(q.criteria)
+            allowed = [m for m in MOVES if m in offered]
+            self.asked.append(("move", state))
+            self.options.append(("move", allowed))
+            probs = self.rule("move", state)
+            if probs is None:
+                raise RuntimeError("System 1 is down")
+            probs = {k: v for k, v in probs.items() if k in allowed} or {allowed[0]: 1.0}
+            for key, q in tree.items():
+                weights = (
+                    {g: sum(probs.get(m, 0.0) for m in MOVE_GROUPS[g]) for g in q.criteria}
+                    if key == "move_group"
+                    else {m: probs.get(m, 0.0) for m in q.criteria}
+                )
+                total = sum(weights.values())
+                weights = {k: v / total for k, v in weights.items()} if total else {next(iter(weights)): 1.0}
+                answers[key] = ChoiceAnswer(choice=max(weights, key=weights.get), probabilities=weights)
         for key, q in questions.items():
+            if key in tree:
+                continue
             if q.type == "noul" and not key.isdigit():  # a question asked along with a decision (promise)
                 self.asked.append((key, state))
                 probs = self.rule(key, state)

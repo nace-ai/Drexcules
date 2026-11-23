@@ -40,7 +40,7 @@ async def test_end_s2_system1_never_ends_the_work(make_runtime):
     """System 1 would say done after each step; with end=s2 that is only noted (with a fingerprint of the change so
     far), and System 2's own answer ends the work."""
     replies = iter([bash("echo one > a.txt"), bash("echo two"), bash("echo three"), say("Both ran.")])
-    rule = lambda name, state: {"done": 0.99, "routine": 1.0, "yes": 0.0}  # noqa: E731
+    rule = lambda name, state: {"done": 0.99, "run": 0.01, "routine": 1.0, "yes": 0.0}  # noqa: E731
     runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), end="s2", user_present=False)
     runtime.say("run both")
     await asyncio.wait_for(runtime.wait_idle(), 10)

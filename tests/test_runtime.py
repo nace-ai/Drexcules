@@ -565,7 +565,13 @@ async def test_an_unsure_system1_still_decides_the_step(make_runtime):
     def rule(name, state):
         if name != "move":
             return {"routine": 1.0}
-        return {"run": 0.4, "done": 0.35, "ask": 0.25} if "echo one" not in state else {"ask": 0.4, "run": 0.35}
+        if "Done: printed both." in state:
+            return {"run": 0.4, "done": 0.35, "edit": 0.25}
+        return (
+            {"run": 0.4, "done": 0.35, "ask": 0.25}
+            if "echo one" not in state
+            else {"ask": 0.4, "run": 0.35, "edit": 0.25}
+        )
 
     runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies))
     runtime.say("print one, then two")
@@ -620,21 +626,16 @@ async def test_an_answer_is_not_asked_for_again_right_after_one(make_runtime, sh
 async def test_with_nobody_there_system1_is_not_offered_ask_or_speak(make_runtime):
     """A headless run nobody watches: an update or a question would cost a generation and reach no one."""
     replies = iter([bash("echo one > one.txt"), bash("echo two"), say("Done.")])
-    offered: list[set[str]] = []
 
     def rule(name, state):
-        return {"speak": 0.6, "ask": 0.3, "run": 0.1} if name == "move" else {"routine": 1.0}
+        if name != "move":
+            return {"routine": 1.0}
+        return {"done": 0.9, "run": 0.1} if "Done." in state else {"speak": 0.6, "ask": 0.3, "run": 0.1}
 
     runtime, _, s1, events = make_runtime(rule, lambda m, c: next(replies), user_present=False)
-    real = s1.decide
-
-    async def spy(state, questions):
-        offered.extend(set(q.criteria) for k, q in questions.items() if k == "move")
-        return await real(state, questions)
-
-    s1.decide = spy
     runtime.say("go")
     await asyncio.wait_for(runtime.wait_idle(), 10)
+    offered = [set(options) for name, options in s1.options if name == "move"]
     assert offered and all(not ({"speak", "ask"} & o) for o in offered)
     assert [e["kind"] for e in events if e["type"] == "agent"] in (["auto"], ["done"])
 

@@ -46,6 +46,25 @@ so nothing needs a lock. Generations, tool calls and timers run as tasks of thei
 | a command has run 5 s, 15 s, 35 s, ... (backoff to 60 s), or printed and then went quiet for 1.5 s (a server that is up) | **watch** | `wait` · `background` (detach it; the work goes on) · `kill` · `update` (tell the user what is taking long) |
 | System 2 asked for a call that is not plainly harmless (`abilities/guard/shell.py` parses the command, quotes, heredocs and substitutions included: reading, testing, building, writing where the write tool may (the project, the temp dir), curl to localhost and programs in `$CALLOSUM_ALLOW` skip it; arbitrary code such as `python -c`, deleting outside the temp dir, writing elsewhere, pushing or reaching the network is asked) | **guard** | `routine` · `risky` (held if P ≥ 0.7) |
 
+### The move tree
+
+The move is grouped by purpose rather than one flat contest between ten actions:
+
+- **gather** → `search`, `documents`
+- **work** → `edit`, `run`, `check`
+- **communicate** → `answer`, `speak`, `ask`
+- **yield** → `wait`, `done`
+
+The root and each conditional child question are batched in the same ask, alongside the finishing questions.
+Existing runtime gates prune unavailable leaves before the questions are built; empty branches disappear and
+singletons need no question. A child's probabilities are conditional on its purpose. Multiplying them by the
+root probability gives the leaf probabilities used by the existing policy (the highest joint-probability leaf
+wins, not necessarily a leaf of the highest-probability branch). In particular, 90% confidence in `done` within
+a 30% `yield` branch means 27%, not 90%, at the stopping gate. Missing or invalid branches use the existing
+fallback rather than inflating the surviving leaves; partial probability mass is not normalized upward.
+Journals retain the leaf distribution and add the chosen
+path, which the decision panel shows as, for example, `work → edit`. Older journals still render unchanged.
+
 Each question is a typed choice on the console (`decisions.py`). The answer is a probability per option, and a
 **threshold policy** (Jev's `ThresholdPolicy`) turns it into an action: the top option if it reaches the threshold,
 otherwise the fallback (`fold` for floor, `wait` for watch). The move has no fallback that hands the loop back:
