@@ -243,7 +243,7 @@ async def test_where_system1_is_sure_of_what_it_found_the_looking_stays_its_own(
 
 async def test_where_the_search_finds_nothing_system2_is_told_to_search_for_itself(make_runtime, tmp_path: Path):
     shop(tmp_path)
-    replies = steps(call("bash", command="ls shop"), say("In apply_coupon."))
+    replies = steps(call("bash", command="find shop -name '*.py'"), say("In apply_coupon."))
     runtime, provider, _, events = make_runtime(judged(0.0), replies)
     runtime.say("where is the coupon applied?")
     await asyncio.wait_for(runtime.wait_idle(), 20)

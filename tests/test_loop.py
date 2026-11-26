@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from callosum.abilities.guard.shell import only_looks
-from callosum.abilities.look.engine import Seen, follow, look, orient, pointers
+from callosum.abilities.guard.shell import only_looks, only_reads
+from callosum.abilities.look.engine import Seen, follow, look, orient, pointers, searched
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall, ToolResultMessage
 from callosum.tools import CODE_SPECS, check_part
@@ -98,6 +98,50 @@ def test_a_command_that_runs_measures_or_writes_is_not_a_look(command):
 
 
 @pytest.mark.parametrize(
+    ("command", "reads"),
+    [
+        ("cat a.py b.py", True),
+        ("sed -n 10,40p a.py", True),
+        ("head -n 40 a.py; tail -5 b.py", True),
+        ("cd lib && cat c.py | head -100", True),
+        ('cd lib; cat c.py; grep -n "def \\|class " c.py', True),  # a grep of files it names: a read of them
+        ("grep -A 3 foo a.py 2>/dev/null", True),
+        ("grep -n foo lib/*.py", True),
+        ("ls lib", True),
+        ("cat missing.py", True),  # what it says is the agent's to read
+        ("grep -rn foo lib | head -20", False),  # the project's: System 1's to search
+        ("grep -n foo lib", False),  # a folder
+        ("grep -R foo a.py", False),
+        ("rg foo", False),
+        ("find . -name '*.py' | xargs grep -n foo", False),
+        ("tree", False),
+        ("git grep -n foo", False),
+        ("sed -n 5p", False),
+        ("cat a.py | wc -l", False),  # not a look at all: it measures
+    ],
+)
+def test_a_command_that_reads_files_it_names_is_told_apart_from_a_search(tmp_path, command, reads):
+    (tmp_path / "lib").mkdir()
+    for name in ("a.py", "b.py", "lib/c.py"):
+        (tmp_path / name).write_text("x = 1\n")
+    assert only_reads(command, tmp_path) is reads
+
+
+@pytest.mark.parametrize(
+    ("command", "what"),
+    [
+        ('grep -rn "def apply_coupon" shop', "apply_coupon in shop"),
+        ("grep -rn 'total\\|Cart' .", "total\nCart"),
+        ("rg -n -e retry_delay -e backoff src | head", "retry_delay in src\nbackoff in src"),
+        ("find . -name '*coupon*'", "coupon"),
+        ("ls -R", ""),
+    ],
+)
+def test_what_a_search_command_looks_for_is_read_from_it(command, what):
+    assert searched(command) == what
+
+
+@pytest.mark.parametrize(
     ("command", "check"),
     [
         (
@@ -135,9 +179,9 @@ async def test_look_opens_places_names_files_and_folders(tmp_path):
     assert "Nothing found" in (await look(tmp_path, "no_such_name_anywhere", None, seen)).text()
     assert seen.covers("shop/cart.py", 17, 20)
 
-    (tmp_path / "long.py").write_text("\n".join(f"def f{i}():\n    return {i}\n" for i in range(200)))
-    outline = (await look(tmp_path, "long.py", None, seen)).text()
-    assert "long.py has 599 lines" in outline and "def f199" not in outline.split("Its parts:")[0]
+    (tmp_path / "long.py").write_text("\n".join(f"def f{i}():\n    return {i}\n" for i in range(2000)))
+    outline = (await look(tmp_path, "long.py", None, seen)).text()  # past what one result shows: its outline
+    assert "long.py has 5999 lines" in outline and "def f199" not in outline.split("Its parts:")[0]
 
 
 async def test_follow_opens_what_a_failure_points_at_once(tmp_path):
@@ -191,10 +235,10 @@ async def test_system2_names_what_it_needs_and_system1_finds_it(make_runtime, tm
         check_thread(messages)
 
 
-async def test_a_command_of_system2s_that_only_looks_is_not_run(make_runtime, tmp_path):
-    """The old loop cannot come back through bash: grep and cat are held, and the result says how to ask."""
+async def test_a_command_of_system2s_that_searches_the_project_is_not_run(make_runtime, tmp_path):
+    """The old loop cannot come back through bash: a grep of the project is held, and its result says how to ask."""
     (tmp_path / "notes.txt").write_text("one\n")
-    steps = iter([bash("cat notes.txt | head -5"), call("look", what="notes.txt"), say("It says one.")])
+    steps = iter([bash("grep -rn one . | head -5"), call("look", what="notes.txt"), say("It says one.")])
     rule = lambda name, state: {  # noqa: E731
         "move": {"done": 0.9} if "It says one" in state else {"answer": 0.9}
     }.get(name, {"routine": 1.0})
@@ -202,10 +246,63 @@ async def test_a_command_of_system2s_that_only_looks_is_not_run(make_runtime, tm
     runtime.say("what do the notes say?")
     await asyncio.wait_for(runtime.wait_idle(), 10)
     held = next(m.result for m in provider.requests[1][0] if isinstance(m, ToolResultMessage))
-    assert held.status == "refused" and "Call look" in held.content and "one" not in held.content
+    assert held.status == "refused" and "Call look" in held.content and "notes.txt:1" not in held.content
     assert [e["held"] for e in events if e["type"] == "tool_start"] == [True, False]
     assert events[-1]["moves"]["look_held"] == 1
     assert [e["text"] for e in events if e["type"] == "agent"] == ["It says one."]
+
+
+async def test_a_command_of_system2s_that_reads_a_file_it_names_runs(make_runtime, tmp_path):
+    """A read of a file System 2 knows by its path gives System 1 nothing to find: it runs, the thread shows the file
+    whole, and System 1 does not open it again on its own."""
+    (tmp_path / "notes.txt").write_text("one\n")
+    steps = iter([bash("cat notes.txt"), say("It says one.")])
+    rule = lambda name, state: {  # noqa: E731
+        "move": {"done": 0.9} if "It says one" in state else {"answer": 0.9}
+    }.get(name, {"routine": 1.0})
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("what do the notes say?")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    ran = next(m.result for m in provider.requests[1][0] if isinstance(m, ToolResultMessage))
+    assert ran.status == "ok" and "one" in ran.content
+    assert [e["held"] for e in events if e["type"] == "tool_start"] == [False]
+    assert events[-1]["moves"]["look_read"] == 1 and "look_held" not in events[-1]["moves"]
+    assert runtime.look.seen.covers("notes.txt", 1, 1)
+
+
+async def test_a_held_search_is_answered_with_system1s_search_for_what_it_greps(make_runtime, tmp_path):
+    """A grep of the project does not run, and the round is not lost: System 1 looks for its pattern, and the
+    result holds what it found, so System 2's next step can be the work."""
+    shop(tmp_path)
+    fix = call("edit", path="shop/cart.py", old_text="cart.total() / 3", new_text="cart.total() / 2.0")
+    steps = iter([bash('grep -rn "def apply_coupon" shop'), fix, say("done")])
+    rule = lambda name, state: {  # noqa: E731
+        "move": {"done": 0.9} if "edited" in state else {"edit": 0.9},
+        "finish": {"receipt": 0.9},
+    }.get(name, {"routine": 1.0})
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(steps))
+    runtime.say("the HALF coupon takes off too little")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    held = next(m.result for m in provider.requests[1][0] if isinstance(m, ToolResultMessage))
+    assert held.status == "refused" and "It was searched for apply_coupon in shop" in held.content
+    assert "shop/cart.py lines 17-20 (def apply_coupon)" in held.content and "cart.total() / 3" in held.content
+    assert events[-1]["moves"]["look_held"] == 1
+    assert "cart.total() / 2.0" in (tmp_path / "shop" / "cart.py").read_text()
+    for messages, _ in provider.requests:
+        check_thread(messages)
+
+
+async def test_look_shows_a_file_it_is_asked_for_whole_up_to_what_a_command_shows(tmp_path):
+    """A 414-line file of 16k characters came back as an outline, and System 2 read it with cat (Terminal-Bench
+    4.1, 21 Nov 2026). Asked for by its path, a file is shown whole up to what one command's result shows."""
+    (tmp_path / "config.py").write_text("\n".join(f"KEY_{i} = {i}" for i in range(414)))
+    whole = await look(tmp_path, "config.py", None, Seen())
+    assert [(p.path, p.start, p.end, p.name) for p in whole.parts] == [("config.py", 1, 414, "the whole file")]
+    (tmp_path / "huge.py").write_text("\n".join(f"def f{i}():\n    return {i}\n" for i in range(2000)))
+    outline = (await look(tmp_path, "huge.py", None, Seen())).text()
+    assert "huge.py has 5999 lines. Its parts:" in outline
+    both = await look(tmp_path, "config.py\nconfig.py:1-5\nhuge.py", None, Seen())  # one result holds what fits
+    assert [p.name for p in both.parts][:1] == ["the whole file"]
 
 
 async def test_system1_opens_what_a_failure_points_at_and_runs_the_check_again(make_runtime, tmp_path):

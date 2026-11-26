@@ -47,6 +47,7 @@ class Check(Ability):
             and j.status == "done"
             and j.result is not None
             and not writes(j.call)
+            and j.call.id not in self.rt.look.ran  # a read of a file is no check of a change
         ]
         latest = max(ran, key=lambda j: j.number, default=None)
         return latest if latest is not None and latest.elapsed <= self.settings.recheck_max_s else None
@@ -100,6 +101,7 @@ class Check(Ability):
             for i, j in enumerate(self.rt.batch)
             if j.call.name in ("bash", "py")
             and (not writes(j.call) or check_part(j.call))  # a command that runs the tests after its own change too
+            and j.call.id not in self.rt.look.ran  # `cat` of the file it changed checks nothing
             and j.result is not None
             and j.result.status == "ok"
         ]

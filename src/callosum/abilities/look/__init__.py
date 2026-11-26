@@ -10,7 +10,9 @@ command a round. Here System 2 has no tool that searches or reads. System 1 does
 - when System 2 says what it needs to see (the `look` tool), it finds and opens it (`engine.py`): a path, a place
   or a name directly, words by a walk of the project's tree (`abilities/search`), or by keywords where none can run;
 - when a command fails, it opens the code the failure points at before System 2 is asked for the fix;
-- a command of System 2's that only searches or prints files is not run: its result says to call `look`.
+- a command of System 2's that searches the project (`grep -r`, `rg`, `find`) is not run: System 1 searches for what
+  it greps and the result is what that found. A command that only reads files it names (`cat a.py`, `sed -n 1,80p
+  a.py`, `grep -n x a.py`) runs: there is nothing for System 1 to find, and holding it only cost System 2 a round.
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ from typing import TYPE_CHECKING
 
 from callosum import prompts
 from callosum.abilities import Ability
-from callosum.abilities.guard.shell import only_looks
+from callosum.abilities.guard.shell import only_looks, only_reads
 from callosum.abilities.look import engine, scout
 from callosum.decisions import Decision
 from callosum.llm.messages import AssistantMessage, ToolResultMessage
@@ -65,12 +67,17 @@ class Look(Ability):
             self.counts["look_free"] = self.counts.get("look_free", 0) + 1
             self.emit(Decision("look", why, "free").event())
 
-    def screen(self, msg: AssistantMessage, held: dict[str, str]) -> None:
-        """Before a step's calls run. A file about to change is no longer what the thread shows of it. And looking
-        is System 1's: a command of System 2's that only searches or reads files does not run, and its result says
-        how to ask (`look`). Held, the old loop cannot come back through bash.
+    async def screen(self, msg: AssistantMessage, held: dict[str, str]) -> None:
+        """Before a step's calls run. A file about to change is no longer what the thread shows of it. And searching
+        is System 1's: a command of System 2's that searches the project does not run, and its result is what System
+        1's search found for the same thing (`instead`). Held, the old loop cannot come back through bash.
 
-        Except where System 1's search could not do it (`free`): then such commands run, as a plain agent's do,
+        A command that only reads files it names runs (`only_reads`): System 2 knows what it wants to see, and a hold
+        cost it a round for nothing (Terminal-Bench 4.1, 21 Nov 2026: 34 holds over 54 runs; on the task that ran to
+        its limit, look showed the 414-line file System 2 asked for as an outline, and it read it with `cat`). The
+        thread then shows what it printed, so System 1 opens none of it again (`seen`).
+
+        And where System 1's search could not do it (`free`), its search commands run too, as a plain agent's do,
         until a step of System 2's does more than search. That bounds what a weak search costs at what a plain
         loop spends finding the code, where a walk of a large project cost as much as the plain loop's whole run
         (SWE-bench Verified against pi, 18 Nov 2026)."""
@@ -81,13 +88,21 @@ class Look(Ability):
                 self.seen.forget(path)
             if c.id in own:
                 continue
-            if c.name == "bash" and only_looks(str(c.arguments.get("command", ""))):
+            command = str(c.arguments.get("command", ""))
+            if c.name == "bash" and only_looks(command):
+                if only_reads(command, self.cwd):
+                    self.ran.add(c.id)
+                    self.counts["look_read"] = self.counts.get("look_read", 0) + 1
+                    self.emit(Decision("look", f"bash: {summary(c)[:60]}", "read", subject=c.id).event())
+                    for path in engine.read_whole(self.cwd, command):
+                        self.seen.add(*path)
+                    continue
                 if self.free:
                     self.ran.add(c.id)
                     self.counts["look_own"] = self.counts.get("look_own", 0) + 1
                     self.emit(Decision("look", f"bash: {summary(c)[:60]}", "run", subject=c.id).event())
                     continue
-                held[c.id] = prompts.LOOK_HELD
+                held[c.id] = await self.instead(command)
                 self.held.add(c.id)
                 self.counts["look_held"] = self.counts.get("look_held", 0) + 1
                 self.emit(Decision("look", f"bash: {summary(c)[:60]}", "hold", subject=c.id).event())
@@ -95,6 +110,28 @@ class Look(Ability):
                 more = True
         if more:
             self.free = False  # it has what it needs and went on with the work
+
+    async def instead(self, command: str) -> str:
+        """The result of a search command of System 2's that does not run: System 1's look for what it searches
+        (its patterns, as names or words), in the same result, so the round a hold cost goes to the work. Where that
+        finds nothing, or nothing can be read of the command, the result says how to ask."""
+        what = engine.searched(command)
+        if not what:
+            return prompts.LOOK_HELD
+        try:
+            # names only (`engine.look` with no walk and no System 1): what the grep names is found by its definition
+            # in milliseconds, with no ask. Words that name nothing are left to a look: they need System 1's search,
+            # and whether that is sure decides whose the search is (`asked`), which a held grep should not.
+            found = await asyncio.wait_for(
+                engine.look(self.cwd, what, None, self.seen, self.settings.look_budget, names_only=True),
+                self.settings.scout_timeout_s,
+            )
+        except Exception:  # the look only saves a round: without it, System 2 asks with look
+            return prompts.LOOK_HELD
+        if not found.parts:
+            return prompts.LOOK_HELD
+        self.report("s1", f"held: {what}", found)
+        return prompts.LOOK_HELD_FOUND.format(what=what.replace("\n", "; "), found=found.text())
 
     def same_again(self) -> bool:
         """System 2's latest step only asked to see more, which changes nothing about what comes next: it is asked

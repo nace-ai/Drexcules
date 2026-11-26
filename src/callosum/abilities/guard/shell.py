@@ -9,6 +9,7 @@ trusts its own sandbox runner (an eval's `swe-exec`, which runs in a throwaway c
 
 from __future__ import annotations
 
+import glob
 import os
 import re
 import shlex
@@ -188,9 +189,21 @@ def plainly_safe(command: str, cwd: Path) -> bool:
 
 
 # Programs that only search or print files: looking, which is System 1's (abilities/look). A command made of nothing else is
-# not run for System 2.
+# not run for System 2, unless it only reads files it names (`only_reads`).
 LOOKERS = {"cat", "head", "tail", "less", "more", "nl", "grep", "egrep", "fgrep", "rg", "ag", "ack", "ls", "tree", "fd"}
 TRIMMERS = {"head", "tail", "sort", "uniq", "cut", "tr", "column", "nl", "cat", "less", "more"}  # of what is shown
+# What prints files it is given: reading, not searching. `ls` of a folder it names is a listing of it.
+READS = {"cat", "head", "tail", "less", "more", "nl", "ls"}
+GREPS = {"grep", "egrep", "fgrep", "rg"}  # a search: a read only of files it names, never of a folder
+# Options that take a value, by program (`head -n 40 a.py`, `grep -A 3 -e x a.py`); grep's and sed's -n takes none
+VALUED = {
+    "head": {"-n", "-c", "--lines", "--bytes"},
+    "tail": {"-n", "-c", "--lines", "--bytes"},
+    "grep": {"-e", "-f", "-A", "-B", "-C", "-m", "--regexp", "--file", "--max-count"},
+    "rg": {"-e", "-f", "-A", "-B", "-C", "-m", "-g", "-t", "--regexp", "--file", "--max-count", "--glob", "--type"},
+    "sed": {"-e", "-f", "--expression", "--file"},
+}
+VALUED["egrep"] = VALUED["fgrep"] = VALUED["grep"]
 
 
 def only_looks(command: str) -> bool:
@@ -231,6 +244,78 @@ def only_looks(command: str) -> bool:
         elif prog not in TRIMMERS and prog != "cd":
             return False
     return looks
+
+
+def only_reads(command: str, cwd: Path) -> bool:
+    """Whether a command that only looks (`only_looks`) reads files it names, and nothing else: `cat a.py b.py`,
+    `sed -n 40,190p config.py`, `head -50 a.py; tail -5 b.py`, `ls src`, `cd src && cat a.py | head`, and a grep of
+    named files (`grep -n "def " a.py b.py`). Not a search of the project: `grep -r`, a grep or `rg` of a folder,
+    `find`, `tree`, or a reader of what a search found (`find . | xargs cat`). A read of a file System 2 knows by its
+    path gives System 1 nothing to find, so holding it only costs a round (Terminal-Bench 4.1, 21 Nov 2026: pi's
+    second step on a task was `cat` of the five files of a framework, which Callosum's look showed as outlines)."""
+    if not only_looks(command):
+        return False
+    segments = _segments(command)
+    if not segments:
+        return False
+    base, named = cwd, False
+    for at, words in enumerate(segments):
+        kept: list[str] = []
+        for i, w in enumerate(words):  # redirections out (`2>/dev/null`); a number stays unless it is their fd
+            ahead = words[i + 1] if i + 1 < len(words) else ""
+            if w in REDIRECTS | {">&", "<&", "/dev/null"} or (w.isdigit() and ahead in REDIRECTS | {">&", "<&"}):
+                continue
+            if kept and kept[-1] in (">&", "<&"):
+                continue
+            kept.append(w)
+        words = kept
+        while words and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
+            words = words[1:]
+        if not words:
+            continue
+        prog, args = os.path.basename(words[0]), words[1:]
+        if prog == "cd":
+            base = base / os.path.expanduser(args[0]) if args else Path.home()
+            continue
+        flags = [a for a in args if a.startswith("-")]
+        valued = VALUED.get(prog, set())
+        positional, skip = [], False
+        for a in args:
+            if skip:
+                skip = False
+            elif a in valued:
+                skip = True
+            elif not a.startswith("-"):
+                positional.append(a)
+        if prog == "sed":  # `sed -n 10,40p a.py`: its script, then the files; alone after a pipe, it cuts
+            given = any(f in ("-e", "-f", "--expression", "--file") for f in flags)
+            files = positional if given else positional[1:]
+        elif prog in GREPS:  # the pattern first, unless -e gives it; every other word a file, none a folder
+            recursive = any(f in ("--recursive", "-d") or (f[1:2] != "-" and set(f[1:]) & {"r", "R"}) for f in flags)
+            given = any(f in ("-e", "-f", "--regexp", "--file") for f in flags)
+            files = positional if given else positional[1:]
+            if recursive or (prog == "rg" and not files) or not all(_files(base, f) for f in files):
+                return False
+        elif prog in READS:
+            files = positional
+        elif prog in TRIMMERS and at:  # cutting down what an earlier part printed: `cat a.py | head -40`
+            continue
+        else:
+            return False
+        if files or prog == "ls":
+            named = True
+        elif not at:  # a reader with nothing to read: of a pipe, or of what it waits for
+            return False
+    return named
+
+
+def _files(base: Path, arg: str) -> bool:
+    """Whether a word of a grep names files only (a glob too), and no folder it would search through."""
+    try:
+        found = glob.glob(str(base / os.path.expanduser(arg)))
+    except (OSError, ValueError):
+        return False
+    return bool(found) and all(os.path.isfile(f) for f in found)
 
 
 def _segments(text: str) -> list[list[str]] | None:

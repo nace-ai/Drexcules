@@ -70,7 +70,7 @@ def parser() -> argparse.ArgumentParser:
         help="past this prompt size System 2's old reasoning and the outputs System 1 judges spent leave its "
         "context (default 80000; 0: never)",
     )
-    p.add_argument("--end", choices=["s1", "next", "s2"], default="s1", help=argparse.SUPPRESS)  # experiments
+    p.add_argument("--end", choices=["named", "s1", "next", "s2"], default="named", help=argparse.SUPPRESS)
     p.add_argument("--big-steps", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--done-sure", type=float, default=0.5, help=argparse.SUPPRESS)
     p.add_argument(

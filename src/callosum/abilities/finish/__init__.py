@@ -31,6 +31,12 @@ from callosum.workspace.index import walk
 if TYPE_CHECKING:
     from callosum.runtime import Runtime
 
+# What names a check in a request: a test or script file (`check.py`, tests/test_cart.py, test.sh), or a command in
+# backticks (`pytest -q`, `make test`, `npm test`)
+NAMED = re.compile(
+    r"`([^`\n]*(?:test|check|pytest|make|cargo|npm|go |\.py|\.sh)[^`\n]*)`|([\w./-]*(?:test|check)[\w-]*\.(?:py|sh|js|ts))",
+    re.I,
+)
 # Files a run leaves behind that no one means as a change: caches and build output, when no .gitignore hides them.
 SEEN = "\t"  # in a git snapshot, between what git says of a file and its content (`changes`)
 JUNK = re.compile(r"(^|/)(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|node_modules|\.DS_Store)(/|$)|\.py[co]$")
@@ -281,7 +287,9 @@ class Finish(Ability):
         checks = [
             j
             for j in sorted(mine, key=lambda j: j.number)
-            if j.call.name == "bash" and (j.number > last_edit or (j.number == last_edit and check_part(j.call)))
+            if j.call.name == "bash"
+            and j.call.id not in self.rt.look.ran  # System 2 reading a file is no check
+            and (j.number > last_edit or (j.number == last_edit and check_part(j.call)))
         ]
         lines = ["Done. Changed: " + ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:12]) + "."]
         if checks:
@@ -322,6 +330,29 @@ class Finish(Ability):
         self.inbox.append(prompts.RECEIPT_NOTE.format(receipt=receipt))
         self.emit({"type": "agent", "kind": "done", "text": receipt, "receipt": True})
         self.rt.finish_work()
+
+    def named_check(self) -> str:
+        """The check the request names, when one ran after the latest change and passed: then success is a fact, and
+        System 1 may end headless work on its receipt (`end` "named"). "" otherwise. A check is named by its command
+        or file ("check.py fails, fix it", "make `pytest tests/test_cart.py` pass") and matched in the commands run
+        since the change; a check's last line that reads as a failure (`pytest | tail -1`: "2 failed") is no pass."""
+        names = [(quoted or path).removeprefix("./") for quoted, path in NAMED.findall(self.rt.request)]
+        if not names:
+            return ""
+        mine = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and j.result is not None]
+        last_edit = max([j.number for j in mine if writes(j.call)] + [self.after])
+        for j in sorted(mine, key=lambda j: -j.number):
+            if j.call.name != "bash" or j.call.id in self.rt.look.ran:  # `cat check.py` names it and checks nothing
+                continue
+            if j.number < last_edit or (j.number == last_edit and not check_part(j.call)):
+                continue
+            command = check_part(j.call) if j.number == last_edit else command_of(j)
+            if not any(n in command for n in names):
+                continue
+            assert j.result is not None
+            tail = next((x.strip() for x in reversed(j.result.content.splitlines()) if x.strip()), "")
+            return command if j.result.status == "ok" and not FAILURE.search(tail) else ""
+        return ""
 
     async def more_work(self, msg: AssistantMessage) -> bool:
         """System 1's word on the step System 2 wrote after the work looked done: does it find out something new?"""

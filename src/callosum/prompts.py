@@ -20,10 +20,11 @@ from pathlib import Path
 SYSTEM = """\
 You are an agent running inside Callosum, an agent harness. Help users inspect files, run commands, and make changes.
 
-- You do not search or read files yourself: the code and text you need are found and opened for you, and reach you \
+- You do not search the project yourself: the code and text you need are found and opened for you, and reach you \
 in look results and in notes starting with [callosum], as the files are now. To see more, call look and say what you \
-need (a path, a place such as path:line, names, or a few words); ask for everything you need in one call. Where \
-a search was not sure of what it found you are told so: then search and read for yourself with commands.
+need (a path, a place such as path:line, names, or a few words); ask for everything you need in one call. A file you \
+know by its path you may also read with a command (cat, sed -n, head, grep of that file). Where a search was not sure \
+of what it found you are told so: then search for yourself with commands too.
 - Each step asks you for one thing, in a line starting with [callosum · ...]: a change (edit; write only for new \
 files or full rewrites), a command (bash), or words to the user. Give that, through the tool, not a description of \
 it. If you cannot yet, call look for what is missing, or say in a line what blocks you.
@@ -92,9 +93,15 @@ DOUBTED = (
 # The run cue after a change no command has run since
 UNCHECKED = "[callosum · run] Your change has not been checked yet: run its check now."
 LOOK_HELD = (
-    "[callosum] Not run: this command only searches or reads files, and looking is not a step of yours. Call look "
-    "with what you need to see (a path, a place such as path:line, names, or a few words): it is found and opened "
-    "for you."
+    "[callosum] Not run: this command searches the project, and searching is not a step of yours. Call look with "
+    "what you need to see (a path, a place such as path:line, names, or a few words): it is found and opened for "
+    "you. Reading a file you name (cat, sed -n, head, grep of that file) runs."
+)
+# A search command that did not run, answered by System 1's look for what it searched (abilities/look, `instead`)
+LOOK_HELD_FOUND = (
+    "[callosum] Not run as a command: searching the project is done for you. It was searched for {what}, and this is "
+    "what was found, as the files are now:\n\n{found}\n\nCall look for anything else; reading a file you name (cat, "
+    "sed -n, head, grep of that file) runs."
 )
 CHECKED_NOTE = "[callosum] After your change the harness ran `{command}` again ({how} after {elapsed}):\n{content}"
 FOLDER_NOTE = (

@@ -81,6 +81,8 @@ REFUSALS = 2  # replies in a row a provider may refuse before the session fails:
 STEPS = (*WORK, "last")  # what System 2 writes with its tools on: a step of the work, or its word that none is left
 JUST_SAID = "the agent has just written to the user"  # the step right after System 2's words reached the user
 MUST_SEE = (AGAIN, prompts.CUT_OFF)  # notes System 2 must read before the work may end
+CUE_WORDS = {"edit": "a change", "run": "a command", "answer": "an answer in words"}  # what each work cue asks for
+NEVER = 1.01  # a bar no probability reaches: `--done-sure 1.01`, as measured
 # Events for the live view alone: the journal has what they show (tool results, the walk's `search` event).
 UNJOURNALED = frozenset({"s1_entry", "search_trace"})
 
@@ -590,7 +592,9 @@ class Runtime:
         decision = await self.decide("move", allowed, fallback, now, moment=moment, extra=extra, threshold=0.0)
         kind, probs = decision.action, decision.probabilities
         p = probs.get(kind, 1.0)
-        own = [m for m in ("search", "documents", "web") if m in allowed and probs.get(m, 0.0) >= self.settings.search_bar]
+        own = [
+            m for m in ("search", "documents", "web") if m in allowed and probs.get(m, 0.0) >= self.settings.search_bar
+        ]
         if kind in WORK and own:
             # its own search first, where System 1 gives it this much: then the step it chose, with what it found
             mine_first = max(own, key=lambda m: probs[m])
@@ -619,10 +623,8 @@ class Runtime:
                 Decision("sure", moment, carry_on(), probabilities={kind: p, "bar": self.settings.threshold}).event()
             )
             kind = carry_on()
-        elif kind == "done" and not self.text_only and not decision.fallback and p < self.settings.done_sure:
-            self.emit(
-                Decision("sure", moment, carry_on(), probabilities={"done": p, "bar": self.settings.done_sure}).event()
-            )
+        elif kind == "done" and not self.text_only and not decision.fallback and p < (bar := self.done_bar()):
+            self.emit(Decision("sure", moment, carry_on(), probabilities={"done": p, "bar": bar}).event())
             kind = carry_on()
         enough = decision.extra.get("status")
         if kind == "speak" and isinstance(enough, float) and enough >= self.settings.threshold:
@@ -706,6 +708,31 @@ class Runtime:
             await self.finish.end(decision)
             return
         self.launch(kind)
+
+    def done_bar(self) -> float:
+        """How sure System 1 must be to end work System 2 has not ended itself (once System 2 has answered in words,
+        the threshold). Headless with the default ending (`end` "named"), it does not: System 2's own answer ends the
+        work, as a plain loop's does. Unless the request names a check and it passed after the latest change: success
+        is then a fact, and System 1's receipt ends the work with no System 2 round ("check.py fails, fix it").
+        System 1 cannot tell a right change from a wrong one by reading it (AUC 0.47 on 24 fresh SWE-bench tasks), and
+        never ending unfinished work won Terminal-Bench passes back: 8 of 12 against 4 of 12 on four tasks with
+        DeepSeek (`--done-sure 1.01`, 22 Nov 2026), at 21% more cost; on 13 SWE-bench issues 9% more for the same
+        passes."""
+        if self.settings.end == "named" and not self.settings.user_present and not self.finish.named_check():
+            return NEVER
+        return self.settings.done_sure
+
+    @staticmethod
+    def off_cue(kind: str, msg: AssistantMessage) -> list[str]:
+        """The calls of a step System 2 took instead of the one asked for, as names (`bash`); [] for a step on cue.
+        A change asked for and made by a command (`cat > x.py <<EOF`, `sed -i`) is on cue."""
+        wanted = {"edit": {"edit", "write"}, "run": {"bash", "py", "sql"}, "answer": set()}[kind]
+        calls = [c for c in msg.tool_calls if c.name not in ("look", "read")]
+        if not calls or any(c.name in wanted for c in calls):
+            return []
+        if kind == "edit" and any(writes(c) for c in calls):
+            return []
+        return sorted({c.name for c in calls})
 
     def _default(self, check: Job | None) -> str:
         """The step when System 1 does not answer, from the facts: a known check after a change, else a command where
@@ -824,15 +851,17 @@ class Runtime:
         self.thread.append(msg)
         self.steps += 1
         self.refused = 0
-        if kind in WORK and msg.tool_calls:
-            # What System 2 wrote against what System 1 asked for. Its calls run all the same; the count shows how
-            # often System 1 composed it wrong. A step that holds what was asked for is on cue whatever comes with it
-            # (a change and its check in one step: 13 of the 18 steps counted before this, 17 Nov 2026).
-            wanted = {"edit": {"edit", "write"}, "run": {"bash", "py", "sql"}, "answer": set()}[kind]
-            wrote = {c.name for c in msg.tool_calls} - {"look", "read"}
-            if other := sorted(wrote) if wrote and not wrote & wanted else []:
-                self.counts["off_cue"] = self.counts.get("off_cue", 0) + 1
-                self.emit(Decision("cue", f"step {self.steps}: {kind}", "off", extra={"wrote": other}).event())
+        # What System 2 wrote against what System 1 asked for. Its calls run all the same; the count shows how often
+        # System 1 composed it wrong. A step that holds what was asked for is on cue whatever comes with it (a change
+        # and its check in one step: 13 of the 18 steps counted before this, 17 Nov 2026). A change made by a command
+        # is a change (`writes`: a heredoc, `sed -i`, a script's `.write(`): on Terminal-Bench 4.1 about 90 of the
+        # 205 edit cues counted off were the change itself, written through bash.
+        if kind in WORK and msg.tool_calls and (other := self.off_cue(kind, msg)):
+            self.counts["off_cue"] = self.counts.get("off_cue", 0) + 1
+            self.emit(Decision("cue", f"step {self.steps}: {kind}", "off", extra={"wrote": other}).event())
+            # In System 1's view of the next moment: the agent took another step than the one asked for (most
+            # often a probe before a change it was not ready to make), so the same cue is no reflex.
+            self.timeline.add("note", f"Asked for {CUE_WORDS[kind]}, the agent took another step: {', '.join(other)}")
         if self.shadowed and msg.tool_calls:  # System 1's word on the step it would have cut, for the record
             self.spawn(self.finish.more_work(msg))
         self.shadowed = False
@@ -929,7 +958,7 @@ class Runtime:
             self.wrote = True
             self.check.rechecked = False  # a new change: the check that ran before it may run again
         held: dict[str, str] = {}  # call id -> the result it gets instead of running
-        self.look.screen(msg, held)
+        await self.look.screen(msg, held)
         await self.guard.screen(msg, held)
         previous: Job | None = None
         for call in msg.tool_calls:
@@ -1044,7 +1073,9 @@ class Runtime:
                     content=prompts.DETACHED_RESULT.format(number=job.number),
                 )
             self.thread.append(ToolResultMessage(result=result))
-        if not all(j.call.id in self.search.own | self.web.own for j in self.batch):  # a search of System 1's own checks nothing
+        if not all(
+            j.call.id in self.search.own | self.web.own for j in self.batch
+        ):  # a search of System 1's own checks nothing
             self.check.settled(self.batch)
             self.guard.settled(self.batch)
             self.search.settled(self.batch)

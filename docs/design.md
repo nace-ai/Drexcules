@@ -21,8 +21,9 @@ Callosum splits those two jobs:
 | **System 1** (Nace console `drex`) | *the loop*: which step comes next (a change, a command, an answer; speak, ask, wait, finish), and every step that needs no writing: finding and opening code, running a check again, the receipt, the status. Also: keep, background or stop a running command; how to take a message the user wrote mid-work; whether a call is safe | ~0.3 s per decision | a readable rendering of the whole session (`state.py`) |
 | **System 2** (Claude, GPT, ...) | *what only it can write*: an edit, a command, words to the user | seconds | its own append-only tool-calling thread |
 
-System 1 does not write. System 2 does not schedule, and it does not look: it has no tool that searches or reads
-files ([below](#the-loop-is-system-1s)).
+System 1 does not write. System 2 does not schedule, and it does not search: it has no tool that searches the
+project, and its search commands are held; a file it knows by its path it may read
+([below](#the-loop-is-system-1s)).
 
 While designing we called the levels L1 to L3. L1 (System 1 owns only the clock: timers, background jobs) is the
 plumbing, and other agents have it. L2 (System 1 owns the move) is what Callosum was until 17 Nov 2026, and it had a
@@ -101,9 +102,12 @@ becomes the *cue that closes the next request*. Every request ends on one: Syste
 The tools stay on for a step of the work so that System 2 can say what it needs to see first (`look`), and because
 `tool_choice: any` is not an option: Anthropic rejects it while thinking is on, and a forced call when nothing is
 left to do produces a pointless one. So the cue asks and does not force. A step without the thing asked for (a
-command alone on an `edit` cue) runs like any step and is counted (`off_cue` in a run's moves: 5 of 40 `edit` cues
-in the local runs of 17 Nov 2026; a change with its check in one step is on cue); a reply of the single word `done`
-says nothing is left, and the ending is System 1's.
+probe or a read on an `edit` cue) runs like any step and is counted (`off_cue` in a run's moves: 5 of 40 `edit` cues
+in the local runs of 17 Nov 2026, 205 of 304 on Terminal-Bench 4.1; a change with its check in one step is on cue,
+and so is a change made by a command, a heredoc or `sed -i`: about 90 of those 205 were), and System 1's view of the
+next moment says so ("Asked for a change, the agent took another step"), so the same cue is no reflex. On a long task
+an off-cue step is most often System 2 deciding it is not ready to make the change. A reply of the single word
+`done` says nothing is left, and the ending is System 1's (headless, [System 2's](#the-loop-is-system-1s)).
 
 Invariants the runtime keeps (tested in `tests/test_runtime.py` and `tests/test_loop.py`):
 
@@ -149,7 +153,7 @@ step of work is taken (one more step costs seconds; work cut short costs the tas
 all, the step is a fixed one: its own `check` if one is due, `run` after a change no command has run since, else
 what System 2 was last asked for, else `edit`.
 
-**System 2 cannot look.** In a plain loop most of the early rounds are greps and file reads the model writes one
+**System 2 does not search.** In a plain loop most of the early rounds are greps and file reads the model writes one
 command at a time. Here System 2 has four tools for code: `bash`, `look`, `write`, `edit` (`read` exists only for
 documents: pages and tabs).
 
@@ -158,12 +162,19 @@ documents: pages and tabs).
   finding (`abilities/look/engine.py`): a place is opened at the definition it lies in; a name is searched in one ripgrep pass and
   shown by its definition, with its other places listed; words are searched by keywords and BM25 with System
   1's judgment of the candidates ([below](#what-system-1-does-itself)), and where it is not sure of them System
-  2's own search commands run (or, with code search on, System 1 walks the project's tree); a long file comes
-  back as its outline; a folder as its listing. It keeps a ledger of what the
-  thread already shows.
-- A `bash` command that only searches or prints files (`grep`, `rg`, `cat`, `sed -n`, `head`, `find`, `ls`, `git
-  grep`, in any pipe of them: `guard.only_looks`) is not run: its result says to call `look`. `pytest | tail` is
+  2's own search commands run (or, with code search on, System 1 walks the project's tree); a file asked for by its
+  path comes back whole up to 20,000 characters, what one command's result shows, and as its outline past that; a
+  folder as its listing. It keeps a ledger of what the thread already shows.
+- A `bash` command that searches the project (`grep -r`, `rg`, `find`, `tree`, `git grep`, or a grep of a folder:
+  `guard.only_looks` and not `guard.only_reads`) is not run. Its result is what System 1 finds for the names it
+  greps, by their definitions and with no ask, or where it names none, how to ask with `look`. `pytest | tail` is
   not such a command, nor is `wc` or anything that writes.
+- A command that only reads files it names (`cat a.py b.py`, `sed -n 40,190p config.py`, `head -50 a.py`, `ls src`,
+  a grep of named files: `guard.only_reads`) runs. A file System 2 knows by its path gives System 1 nothing to find,
+  and a hold only cost it a round: on Terminal-Bench 4.1 (build 51, 21 Nov 2026) 34 commands were held over 54 runs,
+  and on the run that hit its limit, `look` showed a 414-line file System 2 had named as its outline and it read it
+  with `cat`. What a `cat` prints whole goes in the ledger, so System 1 opens none of it again on its own, and a read
+  is no check of a change: it neither counts in the receipt nor is run again as one.
 - A step that only looked changes nothing about what comes next, so System 2 gets the same cue again with what it
   asked for now in view, and System 1 is not asked (a fact, [a rule](#rules-in-code)). After three such steps in a
   row it is.
@@ -185,10 +196,22 @@ you › check.py fails, fix it                       (tests/test_loop.py, with a
 agent (done, System 1) › Done. Changed: `shop/cart.py` (M +1 -1). Checks after the last change: ✓ `python3 check.py`
 ```
 
-**The end is System 1's too.** Its `done` ends the work, with its receipt or with System 2's final answer. Headless,
-until System 2 has answered in words, `done` is not offered before a change is written, a command has passed since,
-and the change is checked. Two other
-endings are kept as experiments (`--end`). With `next`, a headless `done` first gives System 2 one `last` cue (the
+**The end is System 1's with a user there; headless, it is System 2's** (`--end named`, the default since 24 Nov
+2026). With a user in the session, System 1's `done` ends the work, with its receipt or with System 2's final answer:
+the user can always ask for more. In a headless run nobody can, so System 2's own answer ends the work, as a plain
+loop's does, and System 1's `done` does not stand (`done_sure` above 1). Except where success is a fact: the request
+names its check (`check.py fails, fix it`, a test file, a command in backticks) and that check passed after the latest
+change. Then System 1's receipt ends the work with no System 2 round, as before. The facts still hold an ending back
+in every mode: the finish gate, a call that just failed, a change asked for and not made, a step that says more is
+coming. Why: System 1 does not tell a right change from a wrong one by reading it (AUC 0.47 on 24 fresh SWE-bench
+tasks, [below](#what-a-run-costs)), and on Terminal-Bench 4.1 its receipt ended 17 of DeepSeek's 24 runs at a median
+of two thirds of pi's requests, 4 of which passed where pi passed 7. On four of those tasks (3 runs each, 22 Nov
+2026), never ending work System 2 had not ended passed 8 of 12 against 4 of 12, at 21% more cost; on 13 SWE-bench
+issues with Sonnet it cost 9% more for the same passes.
+
+Until 24 Nov 2026 System 1's `done` ended headless work too (`--end s1`): headless, until System 2 has answered in
+words, `done` is not offered before a change is written, a command has passed since, and the change is checked. Two
+other endings are kept as experiments (`--end`). With `next`, a headless `done` first gives System 2 one `last` cue (the
 work looks done; if something the request needs is not done or not checked, do it now; else write only `done`): an
 answer ends the work, and tool calls go to System 1 with one question, whether this is a new check or new work
 (other inputs or edge cases, a fuzz run, the whole test suite, a part of the request) or a repeat of a check that

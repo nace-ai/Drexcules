@@ -53,12 +53,69 @@ async def test_end_s2_system1_never_ends_the_work(make_runtime):
     assert any(e["type"] == "decision" and e["name"] == "next" for e in events)  # its word on the step it would cut
 
 
+async def test_headless_by_default_system2s_own_answer_ends_the_work(make_runtime):
+    """The default ending, headless: System 1 says done at 0.99 after each step, and the work goes on until System 2
+    answers in words, as a plain loop's does. System 1 cannot tell a right change from a wrong one by reading it."""
+    replies = iter([bash("echo one > a.txt"), bash("cat a.txt"), bash("wc -c a.txt"), say("Wrote and checked a.txt.")])
+    rule = lambda name, state: {"done": 0.99, "run": 0.01, "receipt": 1.0, "routine": 1.0, "yes": 0.0}  # noqa: E731
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), user_present=False)
+    assert runtime.settings.end == "named"
+    runtime.say("write one into a.txt")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert [c for _, c in provider.requests] == ["auto", "auto", "auto", "auto"]
+    assert [e["text"] for e in events if e["type"] == "agent"] == ["Wrote and checked a.txt."]
+    bars = [e["probabilities"]["bar"] for e in events if e["type"] == "decision" and e["name"] == "sure"]
+    assert bars and set(bars) == {1.01}
+
+
+async def test_headless_a_check_the_request_names_that_passed_ends_the_work_on_system1s_receipt(make_runtime):
+    """Where the request names its check and it passed after the change, success is a fact: System 1's receipt ends
+    the work with no System 2 round to say so. A `cat` of the check's file names it and checks nothing."""
+    replies = iter(
+        [
+            bash("python3 check.py"),
+            bash("echo 'print(\"ok\")' > check.py"),
+            bash("cat check.py"),
+            bash("python3 check.py"),
+            say("unused"),
+        ]
+    )
+    rule = lambda name, state: {"done": 0.9, "run": 0.1, "receipt": 1.0, "routine": 1.0, "yes": 0.0}  # noqa: E731
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), user_present=False)
+    (runtime.cwd / "check.py").write_text("raise SystemExit(1)\n")
+    runtime.say("check.py fails, fix it")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    said = [e for e in events if e["type"] == "agent"]
+    assert len(said) == 1 and said[0].get("receipt") and "`python3 check.py`" in said[0]["text"]
+    assert "`cat check.py`" not in said[0]["text"]
+    assert len(provider.requests) == 4  # the work ended on the receipt after the check that passed
+
+
+async def test_a_change_made_through_bash_is_on_cue_and_a_probe_is_not(make_runtime):
+    """Asked for a change, System 2 writes it with a command: that is the change, on cue. A probe instead is off cue,
+    and System 1's view of the next moment says so."""
+    replies = iter([bash("cat > a.py <<'EOF'\nx = 1\nEOF"), bash("python3 -c 'print(2)'"), say("Made a.py.")])
+    rule = lambda name, state: {  # noqa: E731
+        "move": {"done": 0.9} if "Made a.py." in state else {"edit": 0.9},
+    }.get(name, {"routine": 1.0, "compose": 1.0, "yes": 0.0})
+    runtime, _, s1, events = make_runtime(rule, lambda m, c: next(replies))
+    runtime.say("make a.py")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    off = [e for e in events if e["type"] == "decision" and e["name"] == "cue"]
+    assert [e["moment"] for e in off] == ["step 2: edit"] and off[0]["extra"] == {"wrote": ["bash"]}
+    assert events[-1]["moves"]["off_cue"] == 1
+    asked = [state for kind, state in s1.asked if kind == "move"]
+    assert any("Asked for a change, the agent took another step: bash" in state for state in asked)
+
+
 async def test_done_sure_system1_ends_unfinished_work_only_when_sure(make_runtime):
     """System 1 says done at 0.7 after each step: with done_sure 0.9 System 2 works on until it answers itself; its
     answer then ends the work at the usual bar."""
     replies = iter([bash("echo one > one.txt"), bash("echo two"), say("Both ran.")])
     rule = lambda name, state: {"done": 0.7, "run": 0.3, "routine": 1.0, "yes": 0.0}  # noqa: E731
-    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), done_sure=0.9, user_present=False)
+    runtime, provider, _, events = make_runtime(
+        rule, lambda m, c: next(replies), done_sure=0.9, user_present=False, end="s1"
+    )
     runtime.say("run both")
     await asyncio.wait_for(runtime.wait_idle(), 10)
     assert [c for _, c in provider.requests] == ["auto", "auto", "auto"]
@@ -69,7 +126,7 @@ async def test_done_sure_system1_ends_unfinished_work_only_when_sure(make_runtim
     work = iter([bash("echo one > one.txt"), bash("echo two")])
     sure = lambda name, state: {"done": 0.95, "run": 0.05, "compose": 1.0, "routine": 1.0, "yes": 0.0}  # noqa: E731
     runtime, provider, _, events = make_runtime(
-        sure, lambda m, c: say("One ran.") if c == "none" else next(work), done_sure=0.9, user_present=False
+        sure, lambda m, c: say("One ran.") if c == "none" else next(work), done_sure=0.9, user_present=False, end="s1"
     )
     runtime.say("run both")
     await asyncio.wait_for(runtime.wait_idle(), 10)
@@ -82,7 +139,7 @@ async def test_headless_the_work_cannot_end_before_a_change_is_made_and_checked(
     replies = iter([bash("wc -c notes.txt"), bash("echo fixed > notes.txt"), bash("wc -c notes.txt")])
     rule = lambda name, state: {"done": 0.95, "run": 0.05, "compose": 1.0, "routine": 1.0, "yes": 0.0}  # noqa: E731
     runtime, provider, s1, events = make_runtime(
-        rule, lambda m, c: say("Fixed.") if c == "none" else next(replies), user_present=False
+        rule, lambda m, c: say("Fixed.") if c == "none" else next(replies), user_present=False, end="s1"
     )
     (runtime.cwd / "notes.txt").write_text("broken")
     runtime.say("fix the notes")
@@ -102,7 +159,7 @@ async def test_system2_says_only_done_and_system1_writes_the_ending(make_runtime
     def rule(name, state):
         return {"done": 1.0, "receipt": 1.0, "routine": 1.0, "yes": 0.0}
 
-    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), user_present=False)
+    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), user_present=False, end="s1")
     (runtime.cwd / "notes.txt").write_text("broken")
     runtime.say("fix the notes")
     await asyncio.wait_for(runtime.wait_idle(), 10)
@@ -126,7 +183,9 @@ async def test_system1_reads_the_change_and_ends_or_sends_it_back(make_runtime):
     doubts goes back to System 2 once, with its doubt."""
     sure = lambda name, state: {"yes": 0.95, "routine": 1.0}  # noqa: E731
     replies = iter([bash("echo fixed > notes.txt"), say("unused")])
-    runtime, provider, _, events = make_runtime(sure, lambda m, c: next(replies), user_present=False, review="gate")
+    runtime, provider, _, events = make_runtime(
+        sure, lambda m, c: next(replies), user_present=False, end="s1", review="gate"
+    )
     (runtime.cwd / "notes.txt").write_text("broken\n")
     repo(runtime)
     runtime.say("fix the notes")
@@ -143,7 +202,9 @@ async def test_system1_reads_the_change_and_ends_or_sends_it_back(make_runtime):
         return {"done": 1.0, "receipt": 1.0, "routine": 1.0, "yes": 0.0}
 
     replies = iter([bash("echo fixed > notes.txt"), bash("echo fixed for good > notes.txt"), say("unused")])
-    runtime, provider, _, events = make_runtime(doubtful, lambda m, c: next(replies), user_present=False, review="gate")
+    runtime, provider, _, events = make_runtime(
+        doubtful, lambda m, c: next(replies), user_present=False, end="s1", review="gate"
+    )
     (runtime.cwd / "notes.txt").write_text("broken\n")
     repo(runtime)
     runtime.say("fix the notes")
@@ -166,7 +227,9 @@ async def test_a_check_run_in_the_step_of_the_change_is_in_the_receipt(make_runt
         ],
     )
     replies = iter([step, say("unused")])
-    runtime, provider, _, events = make_runtime(sure, lambda m, c: next(replies), user_present=False, review="sure")
+    runtime, provider, _, events = make_runtime(
+        sure, lambda m, c: next(replies), user_present=False, end="s1", review="sure"
+    )
     (runtime.cwd / "notes.txt").write_text("broken\n")
     repo(runtime)
     runtime.say("fix the notes")
@@ -185,7 +248,9 @@ async def test_with_checks_off_a_change_alone_can_end_the_work(make_runtime):
     assert "check" not in prompts.system_prompt(Path("."), checks="off")[0].split("Work like a careful")[1]
     rule = lambda name, state: {"move": {"done": 0.9}}.get(name, {"routine": 1.0, "receipt": 1.0, "yes": 0.0})  # noqa: E731
     replies = iter([bash("echo fixed > notes.txt"), say("unused")])
-    runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), user_present=False, checks="off")
+    runtime, provider, _, events = make_runtime(
+        rule, lambda m, c: next(replies), user_present=False, end="s1", checks="off"
+    )
     (runtime.cwd / "notes.txt").write_text("broken\n")
     repo(runtime)
     runtime.say("fix the notes")

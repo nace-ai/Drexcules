@@ -16,6 +16,7 @@ import builtins
 import keyword
 import os
 import re
+import shlex
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -28,7 +29,11 @@ from callosum.system1.protocol import NoulAnswer, NoulQuestion, Question
 from callosum.workspace.extract import DOCUMENTS
 
 BUDGET = 6_000  # characters of code one look shows
-WHOLE_LINES = 300  # a file this short is shown whole when asked for by path
+WHOLE_LINES = 300  # a file this short is shown whole when asked for by path, or found by a search
+# A file asked for by its path alone is shown whole up to this many characters, what one bash result shows
+# (`tools.bounded`): System 2 named it, so `cat` would show it the same. Its outline came back for a 414-line config
+# of 16k characters, and System 2 read it with `cat` (Terminal-Bench 4.1, 21 Nov 2026).
+WHOLE_CHARS = 20_000
 RANGE_LINES = 600  # a range asked for outright: at most this many lines
 AROUND = 30  # lines before and after a line that lies in no definition
 FOLLOWED = 8  # places of one output System 1 considers
@@ -240,8 +245,9 @@ def _document(root: Path, path: str, pages: str | None = None, tab: str | None =
     return f"{path}\n{text}"
 
 
-def _file(root: Path, path: str, budget: int) -> tuple[Part | None, str]:
-    """A file asked for by its path alone: whole when short, else its outline; a document as its text."""
+def _file(root: Path, path: str, budget: int, asked: bool = False) -> tuple[Part | None, str]:
+    """A file asked for by its path alone: whole when short, else its outline; a document as its text. `asked`:
+    System 2 named it, so whole up to what a command's result shows (WHOLE_CHARS), whatever its length in lines."""
     if Path(path).suffix.lower() in DOCUMENTS:
         return None, _document(root, path)
     if is_image(Path(path)):  # the tool result carries the image itself (`callosum.images`)
@@ -250,7 +256,7 @@ def _file(root: Path, path: str, budget: int) -> tuple[Part | None, str]:
     if lines is None or "\x00" in "".join(lines[:20]):
         return None, f"{path}: not a text file that can be shown"
     body = "\n".join(lines)
-    if len(lines) <= WHOLE_LINES and len(body) <= max(budget, 2_000) * 2:
+    if (asked and len(body) <= WHOLE_CHARS) or (len(lines) <= WHOLE_LINES and len(body) <= max(budget, 2_000) * 2):
         return Part(path, 1, max(len(lines), 1), "the whole file", body), ""
     defs = [c for c in chunks_of(path, body) if c.name != "module code" and not c.name.endswith("(cont.)")]
     if not defs:
@@ -393,15 +399,26 @@ def _show(root: Path, path: str, budget: int, out: Looked) -> None:
     if (root / path).is_dir():
         out.notes.append(_listing(root, path))
         return
-    part, note = _file(root, path, budget)
+    shown = sum(len(p.text) for p in out.parts)  # one look's whole files fit in one result, as one `cat` of them would
+    part, note = _file(root, path, budget, asked=shown < WHOLE_CHARS)
+    if part is not None and part.name == "the whole file" and shown + len(part.text) > WHOLE_CHARS and out.parts:
+        part, note = _file(root, path, budget)  # past what one result shows: its outline, to ask for parts of it
     if part:
         out.parts.append(part)
     if note:
         out.notes.append(note)
 
 
-async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Looked, find: Find | None = None) -> None:
-    """One line of a look call."""
+async def _one(
+    root: Path,
+    line: str,
+    s1: System1 | None,
+    budget: int,
+    out: Looked,
+    find: Find | None = None,
+    names_only: bool = False,
+) -> None:
+    """One line of a look call. `names_only`: names are opened by their definitions, and words are not searched."""
     if of := OF_DOCUMENT.search(line):  # report.pdf pages 3-5, book.xlsx tab Q1
         path = _whole(root, line[: of.start()]) or resolve(root, line[: of.start()])
         if path and Path(path).suffix.lower() in DOCUMENTS:
@@ -431,9 +448,11 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
     if words and len(words) <= 4 and not phrase and all(WORD.fullmatch(w) for w in words):
         # a few words that could each be a name: an ordinary word (total, retry) counts as one when a path comes
         # with it, or when the code defines it
-        strict = not (files or folders) and not any(_codelike(w) for w in words)
+        strict = names_only or (not (files or folders) and not any(_codelike(w) for w in words))
         if await _named(root, words, files + folders, budget, out, strict):
             return
+    if words and names_only:
+        return
     if words:  # words, or names no file holds: System 1 judges what the search finds
         # in the folder the line names, when that lies outside the project: the search is of one tree
         where = next((f for f in folders if f.startswith("/")), None)
@@ -474,20 +493,105 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
         out.notes.append(f'Nothing found for "{line[:200]}": no such file here.')
 
 
+def searched(command: str) -> str:
+    """What a search command of System 2's looks for, as lines of a look: the patterns of its greps (`grep -rn
+    "def total\\|class Cart" src` -> total, Cart in src), the names `find` matches. "" when it says nothing to look
+    for (`ls -R`, `tree`)."""
+    try:
+        words = shlex.split(command, comments=True)
+    except ValueError:
+        return ""
+    lines: list[str] = []
+    prog, args = "", []
+    for w in [*words, "|"]:
+        if w in ("|", "||", "&&", ";", "&"):
+            lines += _searched(prog, args)
+            prog, args = "", []
+        elif not prog:
+            prog = os.path.basename(w)
+        else:
+            args.append(w)
+    return "\n".join(dict.fromkeys(line for line in lines if line))[:600]
+
+
+def _searched(prog: str, args: list[str]) -> list[str]:
+    if prog == "xargs":  # `find ... | xargs grep -n x`
+        rest = [a for a in args if not a.startswith("-")]
+        return _searched(os.path.basename(rest[0]), rest[1:]) if rest else []
+    if prog == "git" and args[:1] == ["grep"]:
+        prog, args = "grep", args[1:]
+    if prog in ("grep", "egrep", "fgrep", "rg", "ag", "ack"):
+        patterns, rest, skip = [], [], ""
+        for a in args:
+            if skip:
+                (patterns if skip == "-e" else []).append(a)
+                skip = ""
+            elif a in ("-e", "--regexp"):
+                skip = "-e"
+            elif a in ("-A", "-B", "-C", "-m", "-g", "-t", "--glob", "--type", "--include", "--exclude", "-f"):
+                skip = a
+            elif not a.startswith("-"):
+                rest.append(a)
+        if not patterns and rest:
+            patterns, rest = [rest[0]], rest[1:]
+        scope = " ".join(r for r in rest if r not in (".", "./"))
+        out = []
+        for pattern in patterns:
+            # `def total\|class Cart`, `(foo|bar)`, `\bname\b`: the words of an alternation, its regex syntax dropped
+            for alt in re.split(r"\\\||\|", pattern):
+                names = [w for w in re.findall(r"[A-Za-z_][A-Za-z0-9_.]*", alt) if w not in GREP_NOISE and len(w) > 2]
+                if names:
+                    out.append(" ".join(names[:4]) + (f" in {scope}" if scope else ""))
+        return out
+    if prog == "find":
+        names = [args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-name", "-iname", "-path")]
+        return [n.strip("*").removeprefix(".") for n in names if n.strip("*.")]
+    return []
+
+
+# Words of a grep's pattern that are its syntax, not what it looks for
+GREP_NOISE = {"def", "class", "function", "func", "import", "from", "return", "self", "async", "const", "let", "var"}
+
+
+def read_whole(root: Path, command: str) -> list[tuple[str, int, int]]:
+    """The files a reading command prints whole (`cat a.py b.py`, with nothing after it that cuts), as places the
+    thread now shows: System 1 does not open them again on its own."""
+    try:
+        words = shlex.split(command, comments=True)
+    except ValueError:
+        return []
+    if not words or os.path.basename(words[0]) != "cat" or any(w in ("|", ";", "&&", "||", ">", ">>") for w in words):
+        return []
+    out = []
+    for raw in words[1:]:
+        if raw.startswith("-") or (path := resolve(root, raw)) is None:
+            continue
+        if (lines := _lines(root, path)) is not None:
+            out.append((path, 1, max(len(lines), 1)))
+    return out
+
+
 def _codelike(word: str) -> bool:
     """A name of the code rather than a word of the language: snake_case, CamelCase, dotted, or with digits."""
     return bool(re.search(r"[_.\d]|[a-z][A-Z]", word)) or (word[:1].isupper() and not word.isupper())
 
 
 async def look(
-    root: Path, what: str, s1: System1 | None, seen: Seen, budget: int = BUDGET, find: Find | None = None
+    root: Path,
+    what: str,
+    s1: System1 | None,
+    seen: Seen,
+    budget: int = BUDGET,
+    find: Find | None = None,
+    names_only: bool = False,
 ) -> Looked:
     """What System 2 asked to see, found and opened. `find`: the walk of the project's tree, for a line of words
-    (question, scope, budget); it answers None when no walk can run, and the search by keywords runs instead."""
+    (question, scope, budget); it answers None when no walk can run, and the search by keywords runs instead.
+    `names_only`: what names a definition is opened, and nothing is searched (a held grep's patterns)."""
     started = time.monotonic()
     out = Looked()
     for line in [x.strip() for x in what.splitlines() if x.strip()][:REQUESTS]:
-        await _one(root, line, s1, budget, out, find)
+        await _one(root, line, s1, budget, out, find, names_only)
     kept: list[Part] = []
     for part in out.parts:  # one place asked for twice, or found by two lines
         if not any(k.path == part.path and k.start <= part.start and part.end <= k.end for k in kept):

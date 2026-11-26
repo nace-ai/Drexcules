@@ -19,8 +19,9 @@ Callosum splits the two jobs, the way a full-duplex voice agent separates *when 
   finish? Steer, fold in, reply on the side, or stop? Keep waiting on this command, background it, or kill it? Is
   this call safe?*
 - **System 2** (Claude, GPT, ...) writes the one thing System 1 asks for: an edit, a command, a reply to the user.
-  It does not search or read files where System 1 can: it says what it needs to see and System 1 finds and opens
-  it. Where System 1 is not sure of what it found, System 2 is told so and searches for itself. It keeps an
+  It does not search the project where System 1 can: it says what it needs to see and System 1 finds and opens
+  it, and a file it knows by its path it may read itself. Where System 1 is not sure of what it found, System 2 is
+  told so and searches for itself. It keeps an
   ordinary, valid, append-only tool-calling thread, so it works in the format it was trained on and its prompt
   cache keeps working.
 
@@ -36,9 +37,10 @@ System 1's own, so System 2 spends no round on them:
   finds goes into System 2's first message. A file the request names by its path is opened outright. After that
   System 2 calls `look` with what it needs (a path, `path:line`, names, or a few words) and System 1 finds it:
   definitions for names, the same search for words. While System 1 is sure of what it found, a shell command of
-  System 2's that only searches or prints files is not run. Where it is not sure, System 2 is shown what was
-  found, told so, and its own `grep` and `sed -n` run until its next step of the work: there it works as a plain
-  agent does, and costs what one costs.
+  System 2's that searches the project (`grep -r`, `rg`, `find`) is not run: its result is what System 1 finds for
+  the names it greps. A command that reads files System 2 names (`cat`, `sed -n`, `head`) runs. Where System 1 is
+  not sure, System 2 is shown what was found, told so, and its own searches run until its next step of the work:
+  there it works as a plain agent does, and costs what one costs.
 - **It opens what a failure points at.** A test fails: System 1 reads the traceback, opens the frames in your
   project and what the failing line calls, and hands them over with the cue for the fix.
 - **It runs the check again.** After a change, the command that failed before it is run again by System 1, with no
@@ -376,7 +378,9 @@ minutes. No Callosum run had a failed System 1 ask.
   runs each), 4 of 12 passed as it is; 8 of 12 when System 1 never ends work System 2 has not ended, at 21% more cost;
   7 of 12 when it ends it only at 0.9 or more; and 4 of 12 when System 2 is asked once whether anything is left,
   because it says no. On 13 SWE-bench issues with Sonnet the later ending cost 9% more (−4% to +25%) for the same
-  passes. The ending stays as it is: System 1 ends the work when the agent's own checks agree.
+  passes. Since 24 Nov 2026 a headless run ends on System 2's own answer, except where the request names its
+  check and it passed after the change: there System 1's receipt still ends it (`--end named`; `--end s1` is the
+  ending these runs measured). That default has not been run on Terminal-Bench or SWE-bench.
 - **How it was run.** Callosum's install in the container was the bare package, without `callosum[workspace]`: `read`
   of a PDF or a workbook failed there in 5 calls, on two tasks. Four Callosum runs (1 with Sonnet, 3 with DeepSeek)
   and four of pi's (all DeepSeek) were stopped at the limit. A stopped run never writes the event that carries System
@@ -463,8 +467,9 @@ answers sit deep inside still waits for the whole index, or for System 2's own r
   (`notes/.callosum_code/` in a folder of documents). A tool that compares the folder before and after sees added
   files there. (It was `.callosum/` until 18 Nov 2026; a folder left under that name is not used and can be
   deleted.) The packages it is built with (numpy, scipy, networkx, the tree-sitter grammars) are in every install.
-- A cue asks and does not force: System 2 can answer an `edit` cue with a command alone, and the call runs (counted
-  as `off_cue`: 5 of 40 `edit` cues in the local runs). `look` cuts Python into its definitions with `ast`; a file in any other language is cut into windows
+- A cue asks and does not force: System 2 can answer an `edit` cue with a probe instead of the change, and the call
+  runs (counted as `off_cue`: 5 of 40 `edit` cues in the local runs, and on Terminal-Bench 4.1 115 of 304, not
+  counting changes written through bash). `look` cuts Python into its definitions with `ast`; a file in any other language is cut into windows
   of lines, so a name is shown by the window that defines it, not by the whole definition.
 - Tested on macOS with Claude (Anthropic) and DeepSeek V4.1 Flash (Fireworks); the OpenAI providers are wired but
   not evaluated.
@@ -483,12 +488,13 @@ answers sit deep inside still waits for the whole index, or for System 2's own r
   everything else is judged by System 1 and held only when it is ≥ 0.7 sure the call is risky.
 - The SWE-bench sample is 36 tasks and 48 runs a side, with one System 2: a difference of one or two passes is
   within noise, and DeepSeek is not measured there ([why](#swe-bench-verified)).
-- On tasks graded by hidden tests, System 1 ends the work once the agent's own checks agree. When the checks agree and
-  are wrong, a loop that goes on longer does better: on SWE-bench's `django__django-15916` pi took nine steps and
-  passed one run of two, where Callosum stopped after one step and passed neither, and on Terminal-Bench System 1
-  ended 17 of DeepSeek's 24 runs at a median of two thirds of pi's requests, 4 of which passed where pi passed 7.
-  Never ending the work for System 2 won passes back there (8 of 12 against 4 of 12 on four tasks) and cost 9% more on
-  SWE-bench; it is a hidden flag (`--done-sure 1.01`), not the default. [Above](#terminal-bench-41).
+- On tasks graded by hidden tests, a headless run now ends on System 2's own answer (since 24 Nov 2026), because
+  System 1 ending it once the agent's own checks agreed lost passes: on SWE-bench's `django__django-15916` pi took
+  nine steps and passed one run of two, where Callosum stopped after one step and passed neither, and on
+  Terminal-Bench System 1 ended 17 of DeepSeek's 24 runs at a median of two thirds of pi's requests, 4 of which
+  passed where pi passed 7. Never ending the work for System 2 won passes back there (8 of 12 against 4 of 12 on four
+  tasks) and cost 9% more on SWE-bench. Where the request names its check and it passed, System 1's receipt still
+  ends the work. Not yet measured as the default on either benchmark. [Above](#terminal-bench-41).
 - System 1 can also keep the work going past its end. Where a fix makes an existing test fail because the test
   describes the old behaviour, it takes the failure for work that is left: on two of 13 SWE-bench issues System 2 then
   rewrote the test over several steps, at about three times pi's cost on those issues.

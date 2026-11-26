@@ -78,11 +78,17 @@ class Settings:
     # A prompt of this many tokens starts forgetting (abilities/forget.py); 0: never. Under 100k, where Haiku's price is five
     # times lower and DeepSeek's first token comes in 1-2 s (at 300k+: 13 s; Terminal-Bench, 14 Nov 2026).
     forget_above: int = 80_000
-    # Who ends the work. "s1": System 1's done ends it. "next": headless, System 1's done first has System 2 asked
-    # whether anything is left (the `last` cue), and ends the work unless that step is new work. "s2": System 1 never
-    # ends it; System 2's answer to that cue does. In "s2" System 1's done is noted with a fingerprint of the change
-    # so far, so a run shows what ending there would have saved and whether the change was final.
-    end: str = "s1"
+    # Who ends the work. "named", the default: with a user there, as "s1"; headless, System 2's own answer ends it, as
+    # a plain loop's does, and System 1's done stands only where the request names a check (`check.py`, `pytest
+    # tests/x.py`) and it passed after the latest change: then its receipt ends the work. The facts still hold an end
+    # back (the finish gate, a call that just failed, a change asked for and not made, a step that promises more).
+    # "s1": System 1's done ends it, headless too (the default until 24 Nov 2026). "next": headless, System 1's done
+    # first has System 2 asked whether anything is left (the `last` cue), and ends the work unless that step is new
+    # work. "s2": System 1 never ends it; System 2's answer to that cue does. In "s2" System 1's done is noted with a
+    # fingerprint of the change so far, so a run shows what ending there would have saved and whether the change
+    # was final. (Terminal-Bench 4.1 with DeepSeek, four tasks, 22 Nov 2026: 4 of 12 passed with "s1", 8 of 12 when
+    # System 1 never ended unfinished work, 4 of 12 with "next"; docs/design.md, "The end is System 1's too".)
+    end: str = "named"
     # How sure System 1 must be to end work System 2 has not ended itself (once System 2 has answered, `threshold`).
     # One more step costs seconds; a change cut short costs the task.
     done_sure: float = 0.5

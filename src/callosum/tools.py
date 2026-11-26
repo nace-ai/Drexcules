@@ -103,13 +103,13 @@ SPECS.append(SQL)
 LOOK = ToolSpec(
     name="look",
     description="Say what you need to see, and it is found and opened for you, as the files are now. `what` takes, "
-    "one per line: a path, in the project or anywhere on this machine (a short file is shown whole, a long one as "
-    "an outline, a folder as a listing, a PDF, Word file or workbook as its text: add `pages 3-5` or `tab Name` for "
+    "one per line: a path, in the project or anywhere on this machine (a file is shown whole up to 20,000 "
+    "characters, a longer one as an outline, a folder as a listing, a PDF, Word file or workbook as its text: add `pages 3-5` or `tab Name` for "
     "more of it, an image such as a screenshot as the image), a place (src/app.py:120 or src/app.py:100-180), names (apply_coupon, or Cart.total in "
     "shop/cart.py), or a few words on what you are looking for (where the retry delay is computed; revenue in "
     "/data/reports), in the project or in a repository the words name. This is how you search and read files: ask "
-    "for everything you need in one call. Where a result says the search was not sure, your own commands that "
-    "search or read files run.",
+    "for everything you need in one call. Commands that read files you name (cat, sed -n, head, grep of those files) "
+    "run as well; where a result says the search was not sure, your own commands that search the project run too.",
     parameters={
         "type": "object",
         "properties": {"what": {"type": "string", "description": "What to find or open, one request per line."}},
