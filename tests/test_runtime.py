@@ -161,9 +161,10 @@ async def test_system1_answers_how_it_is_going_itself(make_runtime):
     assert "System 1 showed them" in cue(provider.requests[-1][0])
 
 
-async def test_asked_again_after_a_status_the_agent_answers(make_runtime):
-    """The status says "ask again for the agent's own words": asking again gets them, not the same status. (1 Dec
-    2026: "why is it taking so long? i want agent to answer me" got System 1's status five times running.)"""
+async def test_system1_is_told_the_user_asks_again_after_a_status(make_runtime):
+    """Writing again after System 1's status is a sign it was not enough: System 1 is told so, and its judgment sends
+    the question to the agent. (1 Dec 2026: "why is it taking so long? i want agent to answer me" got System 1's
+    status five times running.)"""
 
     def script(messages, choice):
         text = cue(messages)
@@ -176,9 +177,11 @@ async def test_asked_again_after_a_status_the_agent_answers(make_runtime):
     def rule(name, state):
         if name == "move":
             return {"done": 0.9} if "#1 ended" in state or "sleep 1.5` ended" in state else {"run": 0.9}
-        return {"floor": {"reply": 0.9}, "status": {"yes": 0.9}, "watch": {"wait": 1.0}}.get(name, {"routine": 1.0})
+        if name == "status":
+            return {"yes": 0.2 if "written again" in state else 0.9}
+        return {"floor": {"reply": 0.9}, "watch": {"wait": 1.0}}.get(name, {"routine": 1.0})
 
-    runtime, provider, _, events = make_runtime(rule, script, first_watch_s=60)
+    runtime, provider, s1, events = make_runtime(rule, script, first_watch_s=60)
     runtime.say("run it")
     await asyncio.sleep(0.3)
     runtime.say("why is it taking so long?")
@@ -188,6 +191,8 @@ async def test_asked_again_after_a_status_the_agent_answers(make_runtime):
     said = [(e["kind"], bool(e.get("status"))) for e in events if e["type"] == "agent"]
     assert said[:2] == [("reply", True), ("reply", False)]  # System 1's status, then System 2's own words
     assert sum("[callosum · reply]" in cue(m) for m, _ in provider.requests) == 1
+    first, second = [state for kind, state in s1.asked if kind == "status"][:2]
+    assert "written again" not in first and "answered 1 earlier message(s)" in second
 
 
 async def test_no_status_beside_a_reply_on_its_way(make_runtime):

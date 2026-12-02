@@ -213,8 +213,8 @@ SPEAK_STATUS = (
 )
 STATUS = (
     "Does the user's message only ask how the work is going (progress, what the agent is doing or has done so far), "
-    "so that this status, written from the facts, answers it fully? Not if it asks why, or asks for the agent's own "
-    "answer.\n\n{status}"
+    "so that this status, written from the facts, answers it fully? Not if it asks why or wants the agent itself to "
+    "answer, or the user writes again after System 1's status answered them: it was not enough.\n\n{status}"
 )
 
 GUARD = {
