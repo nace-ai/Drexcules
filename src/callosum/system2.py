@@ -29,6 +29,7 @@ from callosum.llm.registry import resolve_endpoint
 DEFAULT_MODEL = "anthropic/claude-sonnet-5-5"
 
 RETRY_PAUSE_S = 2.0  # before a request whose stream broke goes again
+LOWER = {"max": "xhigh", "xhigh": "high", "high": "medium", "medium": "low"}
 
 
 class Provider(Protocol):
@@ -55,6 +56,7 @@ class System2:
     usage: Usage = field(default_factory=Usage)  # everything billed, cancelled generations included
     cancelled: Usage = field(default_factory=Usage)  # the part spent on generations cancelled before they ended
     calls: int = 0
+    thought_out: int = 0  # replies in a row that thought to the output limit and showed nothing
     session_id: str = field(default_factory=new_id)  # prompt-cache affinity where a provider routes on it (Fireworks)
 
     def _extra(self, tool_choice: str) -> dict:
@@ -72,12 +74,17 @@ class System2:
         on_reasoning: Callable[[str], None] | None = None,
         retries: int = 2,
     ) -> AssistantMessage:
+        effort = self.effort
+        for _ in range(self.thought_out):
+            # The thinking is not kept, so the same request at the same effort thinks itself out again (Gemini 4
+            # Neon, Terminal-Bench, 1 Dec 2026: 14 steps in a row of 32,000 tokens and 4 minutes each, to the limit).
+            effort = LOWER.get(effort or "", effort)
         request = ProviderRequest(
             model=self.model,
             messages=messages,
             tools=tools,
             max_output_tokens=self.max_output_tokens,
-            reasoning_effort=self.effort,
+            reasoning_effort=effort,
             reasoning_replay=True,
             compat=Compat(extra_body=self._extra(tool_choice)),
             session_id=self.session_id,
@@ -110,6 +117,8 @@ class System2:
             message = AssistantMessage(stop="error", error=str(e), model=self.ref)
         message = message or AssistantMessage(stop="error", error="the stream ended without a reply", model=self.ref)
         self.usage = self.usage + message.usage
+        shown = message.tool_calls or message.invalid_tool_calls or message.text.strip()
+        self.thought_out = self.thought_out + 1 if message.stop == "length" and not shown else 0
         if (
             tool_choice == "none"
             and not message.tool_calls

@@ -68,12 +68,15 @@ def reply_usage(raw: dict[str, Any] | None, ref: str) -> Usage:
         return Usage()
     prompt_details = raw.get("prompt_tokens_details") or {}
     completion_details = raw.get("completion_tokens_details") or {}
+    prompt, completion = raw.get("prompt_tokens") or 0, raw.get("completion_tokens") or 0
+    # Google leaves the thinking out of completion_tokens but not out of total_tokens, and bills it as output.
+    hidden = max((raw.get("total_tokens") or 0) - prompt - completion, 0)
     usage = Usage(
-        input_tokens=raw.get("prompt_tokens") or 0,
-        output_tokens=raw.get("completion_tokens") or 0,
+        input_tokens=prompt,
+        output_tokens=completion + hidden,
         cache_read_tokens=prompt_details.get("cached_tokens") or 0,
         cache_write_tokens=prompt_details.get("cache_write_tokens") or 0,
-        reasoning_tokens=completion_details.get("reasoning_tokens") or 0,
+        reasoning_tokens=completion_details.get("reasoning_tokens") or hidden,
         cost_usd=float(raw.get("cost") or 0.0),
     )
     # OpenRouter reports each call's cost; Fireworks and the rest report tokens only.

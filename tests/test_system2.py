@@ -190,3 +190,36 @@ async def test_a_gemini_call_goes_back_with_its_thought_signature():
         _ = [item async for item in provider.stream(ProviderRequest(model="m", messages=thread, max_output_tokens=99))]
     back, foreign = sent[1]["messages"][1]["tool_calls"][0], sent[2]["messages"][1]["tool_calls"][0]
     assert back["extra_content"] == {"google": {"thought_signature": "sig-1"}} and "extra_content" not in foreign
+
+
+def test_gemini_thinking_is_billed_as_output():
+    """Google's usage leaves the thinking out of completion_tokens, so a step that thought for 4 minutes read as its
+    input alone (Terminal-Bench, 1 Dec 2026: 0 output tokens, $0.02 a step)."""
+    import pytest
+
+    from callosum.llm.openai_compat import reply_usage
+
+    usage = reply_usage({"prompt_tokens": 49, "completion_tokens": 4, "total_tokens": 163}, "google/gemini-4-neon")
+    assert (usage.output_tokens, usage.reasoning_tokens) == (114, 110)
+    assert usage.cost_usd == pytest.approx((49 * 3.0 + 114 * 15.0) / 1e6)
+
+
+class ThinksOut:
+    """A provider whose first replies think to the output limit and show nothing."""
+
+    def __init__(self, bare: int):
+        self.bare, self.efforts = bare, []
+
+    async def stream(self, request):
+        self.efforts.append(request.reasoning_effort)
+        shown = len(self.efforts) > self.bare
+        yield Completed(message=AssistantMessage(text="ok" if shown else "", stop="stop" if shown else "length"))
+
+
+async def test_a_step_that_thinks_itself_out_goes_again_with_less_thinking():
+    """The thinking of a cut-off reply is lost, so at the same effort the next request thinks itself out again."""
+    provider = ThinksOut(bare=2)
+    s2 = System2(provider=provider, ref="fake/s2", model="s2", effort="high")
+    for _ in range(4):
+        await s2.generate([], [], "auto")
+    assert provider.efforts == ["high", "medium", "low", "high"]
