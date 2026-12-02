@@ -31,6 +31,7 @@ class Floor(Ability):
     def __init__(self, rt: Runtime) -> None:
         super().__init__(rt)
         self.sides: dict[str, asyncio.Task] = {}  # replies being written on the side
+        self.statused = False  # the user's latest question got System 1's status: asked again, the agent answers
 
     async def take(self, text: str) -> None:
         """The user wrote while a step was being written or a command ran: System 1 says how it is taken."""
@@ -50,10 +51,12 @@ class Floor(Ability):
                 rt.unseen += 1
             case "reply":
                 enough = decision.extra.get("status")
-                if isinstance(enough, float) and enough >= self.settings.threshold:
+                if not self.statused and isinstance(enough, float) and enough >= self.settings.threshold:
                     rt.status.show(status, "reply", text)  # "how is it going?": System 1 knows, System 2 need not stop
                     rt.nothing_new = True  # the user has just heard where the work stands: no speak to say it again
+                    self.statused = True
                 else:
+                    self.statused = False
                     self.reply("reply", text)
             case "steer":
                 self.inbox.append(prompts.STEER_NOTE.format(text=text))
