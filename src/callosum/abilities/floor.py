@@ -31,6 +31,7 @@ class Floor(Ability):
     def __init__(self, rt: Runtime) -> None:
         super().__init__(rt)
         self.sides: dict[str, asyncio.Task] = {}  # replies being written on the side
+        self.statused: list[float] = []  # when System 1's status answered the user since the agent last did
 
     async def take(self, text: str) -> None:
         """The user wrote while a step was being written or a command ran: System 1 says how it is taken."""
@@ -39,7 +40,7 @@ class Floor(Ability):
         running = [j for j in rt.batch if j.status == "running" and j.attached]
         if running:
             doing = "was running " + ", ".join(f"`{summary(j.call)[:120]}` ({ago(j.elapsed)})" for j in running)
-        now = f'While the agent {doing}, the user wrote: "{text}"\n{rt.status.heard()}'
+        now = f'While the agent {doing}, the user wrote: "{text}"\n{rt.status.heard()}{self.asked_again()}'
         status = await rt.status.text()
         extra: dict[str, Question] = {"status": NoulQuestion(instructions=STATUS.format(status=status))}
         decision = await rt.decide("floor", list(FLOOR), "fold", now, moment=f'user: "{text[:60]}"', extra=extra)
@@ -53,6 +54,7 @@ class Floor(Ability):
                 if isinstance(enough, float) and enough >= self.settings.threshold:
                     rt.status.show(status, "reply", text)  # "how is it going?": System 1 knows, System 2 need not stop
                     rt.nothing_new = True  # the user has just heard where the work stands: no speak to say it again
+                    self.statused.append(time.monotonic())
                 else:
                     self.reply("reply", text)
             case "steer":
@@ -64,6 +66,17 @@ class Floor(Ability):
                 self.inbox.append(prompts.STOP_NOTE.format(text=text))
                 await rt.halt("the user stopped the work", everything=True)
                 rt.finish_work(stopped=True)
+
+    def asked_again(self) -> str:
+        """Writing again after System 1's status is a sign it was not enough: System 1 is told, and judges."""
+        said = [t for t in self.statused if t >= self.rt.request_at]
+        if not said:
+            return ""
+        return (
+            f"\nSystem 1's status, not the agent's own words, has answered {len(said)} earlier message(s) of the "
+            f"user's since the agent last answered them itself (the latest {ago(time.monotonic() - said[-1])} ago); "
+            "now they have written again."
+        )
 
     async def asks(self) -> bool:
         """System 1's word on the agent's reply to an ask: does it ask the user anything?"""
@@ -102,6 +115,7 @@ class Floor(Ability):
         return messages
 
     def reply(self, kind: str, text: str) -> None:
+        self.statused.clear()  # the agent itself answers
         cue = prompts.REPLY_CUE.format(text=text)
         messages = [*self.fork(), UserMessage(content="\n\n".join([*self.inbox, cue]))]  # an answer: its own turn
         side_id = new_id()
