@@ -15,6 +15,8 @@ import shlex
 import tempfile
 from pathlib import Path
 
+from callosum.secret_files import touched
+
 OPERATORS = {"&&", "||", ";", "|", "&", "|&"}
 REDIRECTS = {">", ">>", ">|", "&>", "&>>"}
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
@@ -60,8 +62,6 @@ READERS = {
     "awk",
     "xargs",
     "tee",
-    "env",
-    "printenv",
     "id",
     "whoami",
     "hostname",
@@ -174,6 +174,8 @@ def _substitution(text: str) -> tuple[int, int, str, bool] | None:
 
 
 def plainly_safe(command: str, cwd: Path) -> bool:
+    if touched(command):
+        return False  # a .env, a key, $API_KEY: whether it is printed into the session is System 1's to judge
     text = _strip_heredocs(command)
     if text is None:
         return False

@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from callosum.secret_files import secret
 from callosum.system1.client import System1
 from callosum.system1.protocol import NoulAnswer, NoulQuestion, Question
 
@@ -513,7 +514,7 @@ async def scout(
                 named[path] = t.weight
     for path in list(files):
         files[path] *= _kind(path)
-    best = [p for p in sorted(files, key=lambda p: -files[p]) if files[p] > 0][:MAX_FILES]
+    best = [p for p in sorted(files, key=lambda p: -files[p]) if files[p] > 0 and not secret(p)][:MAX_FILES]
     result.ranked_files = best
     result.files = len(best)
     pool: list[Chunk] = []

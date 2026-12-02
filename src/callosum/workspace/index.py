@@ -34,6 +34,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from callosum.secret_files import secret
 from callosum.workspace.extract import DOCUMENTS, INDEXED, Table, extract
 
 HOME = ".callosum_workspace"
@@ -92,7 +93,7 @@ def walk(root: Path) -> Iterator[tuple[str, os.stat_result]]:
             dirs[:] = []
             continue
         for name in sorted(files):
-            if name.startswith(".") or under + name in skip:
+            if name.startswith(".") or under + name in skip or secret(name):
                 continue
             path = os.path.join(folder, name)
             with contextlib.suppress(OSError):

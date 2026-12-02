@@ -317,6 +317,21 @@ async def test_an_answer_that_says_it_has_not_found_it_does_not_end_the_work(mak
         check_thread(messages)
 
 
+async def test_a_request_that_names_a_env_shows_its_names_not_its_values(make_runtime, tmp_path):
+    """System 1 opens what a request names, and a .env is not shown as it is: the names it sets reach System 2, no
+    value reaches a model, the journal or the screen. (1 Dec 2026: "i added the openrouter key at .../.env" put
+    every key of the file in System 2's cue.)"""
+    (tmp_path / ".env").write_text("# the old key: sk-old-123\nOPENROUTER_API_KEY=sk-or-456\nHF_TOKEN=hf_789\n")
+    rule = lambda name, state: {"move": {"answer": 0.9}}.get(name, {"routine": 1.0, "yes": 0.0})  # noqa: E731
+    runtime, provider, s1, events = make_runtime(rule, lambda m, c: say("It is there."), scout_budget=3000)
+    runtime.say(f"i added the openrouter key at {tmp_path}/.env OPENROUTER_API_KEY")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    first = cue(provider.requests[0][0])
+    assert "OPENROUTER_API_KEY=<hidden>" in first and "HF_TOKEN=<hidden>" in first and "set -a" in first
+    seen = str(events) + str(s1.asked) + str(provider.requests)
+    assert not any(secret in seen for secret in ("sk-old-123", "sk-or-456", "hf_789"))
+
+
 async def test_a_request_that_names_nothing_gets_the_folder(make_runtime, tmp_path):
     """System 2 has no `ls`: where the search finds nothing for the request, System 1 shows the folder, and its files
     where they are few and short, to System 2 and in its own state (what it judges a hanging command against)."""
