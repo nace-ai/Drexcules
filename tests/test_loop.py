@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from callosum.abilities.guard.shell import only_looks
-from callosum.abilities.look.engine import Seen, follow, look, orient, pointers
+from callosum.abilities.look.engine import Looked, Seen, follow, look, orient, pointers
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall, ToolResultMessage
 from callosum.tools import CODE_SPECS, check_part
@@ -138,6 +138,25 @@ async def test_look_opens_places_names_files_and_folders(tmp_path):
     (tmp_path / "long.py").write_text("\n".join(f"def f{i}():\n    return {i}\n" for i in range(200)))
     outline = (await look(tmp_path, "long.py", None, seen)).text()
     assert "long.py has 599 lines" in outline and "def f199" not in outline.split("Its parts:")[0]
+
+
+async def test_a_look_walks_the_project_only_for_words(tmp_path):
+    """A walk is 60 to 300 asks of System 1. Looks of a missing path, a parent folder, a command or a name no file
+    holds walked the whole project for nothing: a third of what System 2's looks cost in walks (SWE-bench, 2 Dec
+    2026)."""
+    shop(tmp_path)
+    walked = []
+
+    async def walk(line, scope, budget):
+        walked.append(line)
+        return Looked()
+
+    for line in ["../..", "/tmp/elsewhere/shop/nothing.py", "tests/no_such_test.py", "q_pochhammer"]:
+        assert "Nothing found" in (await look(tmp_path, line, None, Seen(), find=walk)).text()
+    assert "run it with bash" in (await look(tmp_path, "git log --oneline -5", None, Seen(), find=walk)).text()
+    assert walked == []
+    await look(tmp_path, "where the discount is applied", None, Seen(), find=walk)
+    assert walked == ["where the discount is applied"]
 
 
 async def test_follow_opens_what_a_failure_points_at_once(tmp_path):
