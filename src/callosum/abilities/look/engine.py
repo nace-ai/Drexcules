@@ -23,6 +23,7 @@ from pathlib import Path
 
 from callosum.abilities.look.scout import CHUNK_LINES, RG, SOURCE, _kind, _run, chunks_of, scout
 from callosum.images import is_image, unescape
+from callosum.secret_files import LOADED, names_only, secret
 from callosum.system1.client import System1
 from callosum.system1.protocol import NoulAnswer, NoulQuestion, Question
 from callosum.workspace.extract import DOCUMENTS
@@ -208,7 +209,8 @@ def _lines(root: Path, path: str) -> list[str] | None:
         full = root / path
         if full.stat().st_size > 2_000_000:
             return None
-        return full.read_text(errors="replace").splitlines()
+        text = full.read_text(errors="replace")
+        return names_only(text) if secret(path) else text.splitlines()
     except OSError:
         return None
 
@@ -250,6 +252,8 @@ def _file(root: Path, path: str, budget: int) -> tuple[Part | None, str]:
     if lines is None or "\x00" in "".join(lines[:20]):
         return None, f"{path}: not a text file that can be shown"
     body = "\n".join(lines)
+    if secret(path):
+        return Part(path, 1, max(len(lines), 1), "the names it sets", body), LOADED.format(path=path)
     if len(lines) <= WHOLE_LINES and len(body) <= max(budget, 2_000) * 2:
         return Part(path, 1, max(len(lines), 1), "the whole file", body), ""
     defs = [c for c in chunks_of(path, body) if c.name != "module code" and not c.name.endswith("(cont.)")]

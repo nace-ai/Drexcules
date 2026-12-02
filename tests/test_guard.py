@@ -29,6 +29,7 @@ CWD = Path("/tmp/project")
         "sed -i '' 's/a - b/a + b/' calc.py",
         "rm -f /tmp/repro.py",
         "mkdir -p /tmp/scratch && cp calc.py /tmp/scratch/",
+        "cat .env.example",  # the names a .env sets, meant to be read
     ],
 )
 def test_routine_commands_skip_the_guard(command):
@@ -62,6 +63,14 @@ def test_routine_commands_skip_the_guard(command):
         'echo "unterminated',
         "cat <<'EOF'\nno end",
         "swe-exec 'rm -rf /testbed'",  # unknown without an allowlist
+        "cat .env",  # a secret file, or a secret-named variable: System 1 judges whether it is printed
+        "grep KEY ./.env | head",
+        "tail -3 /Users/me/app/.env.local",
+        "head -5 ~/.aws/credentials",
+        "echo $OPENROUTER_API_KEY",
+        'curl -H "Authorization: Bearer ${GITHUB_TOKEN}" https://api.github.com',
+        "printenv",
+        "env | grep KEY",
     ],
 )
 def test_risky_or_unreadable_commands_reach_the_guard(command):

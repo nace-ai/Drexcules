@@ -55,6 +55,7 @@ from callosum.abilities.search.locate.processors import (
 )
 from callosum.abilities.search.locate.symbols import CodeProcessor
 from callosum.abilities.search.locate.tree import Node
+from callosum.secret_files import secret
 
 #: Folders no walk enters (intern's `tools.search.SKIP_DIRS`), with the homes of both harnesses' indexes: a copy of
 #: every text they index. The code index's folder under its old name is one of them: a project may still hold it.
@@ -193,7 +194,7 @@ def walk(root: Path) -> Iterator[tuple[str, os.stat_result]]:
     keeps out of git (build output, data, scratch, other checkouts) is neither indexed nor searched."""
     listed = _git_files(root)
     for rel in listed if listed else _walk_files(root):
-        if rel.rsplit("/", 1)[-1].startswith("."):
+        if rel.rsplit("/", 1)[-1].startswith(".") or secret(rel):
             continue
         try:
             stat = (root / rel).stat()

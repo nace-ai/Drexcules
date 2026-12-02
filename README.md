@@ -478,7 +478,9 @@ answers sit deep inside still waits for the whole index, or for System 2's own r
   runs had an ask that failed; the step is then the fixed one, and 29 of them passed anyway. At two at a time, none
   of the 96 SWE-bench runs did, nor any of the 48 on Terminal-Bench.
 - The guard is a check, not a sandbox. Commands that only read, test or build in the project run directly;
-  everything else is judged by System 1 and held only when it is ≥ 0.7 sure the call is risky.
+  everything else is judged by System 1 and held only when it is ≥ 0.7 sure the call is risky. A command that names a
+  secret file (`.env`, a key, credentials) or a secret-named variable is always judged; what the harness opens itself
+  shows a `.env` as the names it sets, and never indexes or searches such files.
 - The SWE-bench sample is 36 tasks and 48 runs a side, with one System 2: a difference of one or two passes is
   within noise, and DeepSeek is not measured there ([why](#swe-bench-verified)).
 - On tasks graded by hidden tests, System 1 ends the work once the agent's own checks agree. When the checks agree and
