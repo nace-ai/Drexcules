@@ -24,12 +24,11 @@ import time
 from pathlib import Path
 
 from PIL import Image
-from textual.widgets import Input
-
 from callosum.cli import parser
 from callosum.tui.app import CallosumApp
+from callosum.tui.prompt import Prompt
 
-OUT = Path(__file__).resolve().parents[2] / "docs" / "img" / "duplex.gif"
+OUT = Path(__file__).resolve().parents[2] / "assets" / "duplex.gif"
 SIZE = (180, 48)
 FRAME_S = 0.2
 HOLD_S = 6.0  # how long the finished session stays before the GIF starts over
@@ -101,9 +100,10 @@ async def record(app: CallosumApp, frames: list[tuple[str, float]], stop: asynci
 
 
 async def write(app: CallosumApp, pilot, text: str) -> None:
-    box = app.query_one("#input", Input)
+    box = app.query_one("#prompt", Prompt)
     for i in range(1, len(text) + 1):
-        box.value, box.cursor_position = text[:i], i
+        box.text = text[:i]
+        box.move_cursor(box.document.end)
         await pilot.pause(KEY_S)
     await pilot.pause(0.3)
     await pilot.press("enter")
