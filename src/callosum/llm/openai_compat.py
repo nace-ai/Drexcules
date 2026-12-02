@@ -80,11 +80,23 @@ def reply_usage(raw: dict[str, Any] | None, ref: str) -> Usage:
     return usage if usage.cost_usd else priced(usage, ref)
 
 
+def _wire_call(call: ToolCall, own: bool) -> dict[str, Any]:
+    wire: dict[str, Any] = {
+        "id": call.id,
+        "type": "function",
+        "function": {"name": call.name, "arguments": json.dumps(call.arguments)},
+    }
+    if call.signature and own:  # another model's signature means nothing to this one
+        wire["extra_content"] = {"google": {"thought_signature": call.signature}}
+    return wire
+
+
 @dataclass
 class _PendingCall:
     id: str = ""
     name: str = ""
     arguments: str = ""
+    signature: str = ""
 
 
 @dataclass
@@ -107,6 +119,8 @@ class _Reply:
         function = delta.get("function") or {}
         pending.name = function.get("name") or pending.name
         pending.arguments += function.get("arguments") or ""
+        google = (delta.get("extra_content") or {}).get("google") or {}
+        pending.signature = google.get("thought_signature") or pending.signature
 
 
 def _image_message(images: list[ImagePart]) -> dict[str, Any]:
@@ -184,12 +198,7 @@ class OpenAICompatProvider:
                     if message.tool_calls:
                         item["content"] = message.text or None
                         item["tool_calls"] = [
-                            {
-                                "id": call.id,
-                                "type": "function",
-                                "function": {"name": call.name, "arguments": json.dumps(call.arguments)},
-                            }
-                            for call in message.tool_calls
+                            _wire_call(call, message.model == self.endpoint.ref) for call in message.tool_calls
                         ]
                     if request.reasoning_replay and message.reasoning and message.model == self.endpoint.ref:
                         item[self.endpoint.reasoning_field] = message.reasoning
@@ -337,7 +346,9 @@ class OpenAICompatProvider:
                     InvalidToolCall(id=call_id, name=pending.name, raw_arguments=pending.arguments, error=error or "")
                 )
             else:
-                calls.append(ToolCall(id=call_id, name=pending.name, arguments=arguments))
+                calls.append(
+                    ToolCall(id=call_id, name=pending.name, arguments=arguments, signature=pending.signature or None)
+                )
 
         if not reply.calls and request.compat.text_tool_calls:
             text, found = extract_text_tool_calls(text)

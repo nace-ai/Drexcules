@@ -65,6 +65,7 @@ class ToolCall(BaseModel):
     id: str
     name: str
     arguments: JsonObject = Field(default_factory=dict)
+    signature: str | None = None  # Gemini's thought signature: Google refuses a later request that leaves it out
 
 
 class InvalidToolCall(BaseModel):

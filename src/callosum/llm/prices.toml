@@ -1,5 +1,5 @@
 # What a model costs, in US dollars per million tokens, for the providers whose replies give only token
-# counts: Anthropic's and OpenAI's own APIs, and Fireworks. OpenRouter and the Decisions API report each call's cost
+# counts: Anthropic's, OpenAI's and Google's own APIs, and Fireworks. OpenRouter and the Decisions API report each call's cost
 # themselves, so their models are not here.
 #
 # `cache_write` is the price of a token written to the prompt cache, `cache_read` of one read from it; a
@@ -267,6 +267,12 @@ output = 22.5
 input = 0.3
 cache_read = 0.006
 output = 1.2
+
+# Google's Gemini API (standard tier): Gemini 4 Neon as OpenRouter lists Google's price, read 2026-12-01.
+["google/gemini-4-neon"]
+input = 3.0
+cache_read = 0.15
+output = 15.0
 
 ["fireworks/accounts/fireworks/models/deepseek-v4p1-flash-1017"]
 input = 0.3

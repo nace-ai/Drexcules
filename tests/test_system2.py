@@ -144,3 +144,49 @@ def test_the_catalog_keeps_models_that_work_through_tools_and_drops_retired_deci
     }
     assert catalog._console(console) == [("drex-latest", "= drex-max-v1.1")]
     assert catalog._decisions({"data": [{"id": "liquid/d1.2", "name": "d1.2"}]}) == [("decisions:liquid/d1.2", "")]
+
+
+async def test_a_gemini_call_goes_back_with_its_thought_signature():
+    """Google refuses a request whose earlier tool call has lost its thought signature (HTTP 400, "Function call is
+    missing a thought_signature", 1 Dec 2026), so the run could not take a second step."""
+    import json
+
+    import httpx
+
+    from callosum.llm.base import ProviderRequest
+    from callosum.llm.openai_compat import OpenAICompatProvider
+    from callosum.llm.registry import resolve_endpoint
+
+    call = {
+        "index": 0,
+        "id": "c1",
+        "type": "function",
+        "function": {"name": "bash", "arguments": '{"command": "date"}'},
+    }
+    call["extra_content"] = {"google": {"thought_signature": "sig-1"}}
+    chunks = [
+        {"choices": [{"delta": {"tool_calls": [call]}}]},
+        {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+    ]
+    stream = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
+    sent = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, text=stream, headers={"content-type": "text/event-stream"})
+
+    endpoint = resolve_endpoint("google/gemini-4-neon", {"GOOGLE_API_KEY": "k"})
+    provider = OpenAICompatProvider(endpoint, transport=httpx.MockTransport(answer))
+    ask = [UserMessage(content="what year is it?")]
+    reply = [item async for item in provider.stream(ProviderRequest(model="m", messages=ask, max_output_tokens=99))]
+    message = reply[-1].message
+    assert message.tool_calls[0].signature == "sig-1"
+    result = ToolResultMessage(
+        result=ToolResult(call_id="c1", tool_name="bash", status="ok", content="Tue Dec  1 2026")
+    )
+    other = message.model_copy(update={"model": "openrouter/some/model"})
+    for said in (message, other):
+        thread = [*ask, said, result]
+        _ = [item async for item in provider.stream(ProviderRequest(model="m", messages=thread, max_output_tokens=99))]
+    back, foreign = sent[1]["messages"][1]["tool_calls"][0], sent[2]["messages"][1]["tool_calls"][0]
+    assert back["extra_content"] == {"google": {"thought_signature": "sig-1"}} and "extra_content" not in foreign
