@@ -2,9 +2,7 @@
 
 **A full-duplex coding agent. A small, fast decision model runs the loop; the frontier model only writes.**
 
-![Callosum: the conversation on the left, System 2's work top right, System 1's decisions bottom right](docs/img/demo2.png)
-
-![A real session, in real time: the user asks "how is it going?" while the tests run and adds a wish mid-work](docs/img/duplex.gif)
+![A real session, in real time: the conversation on the left, System 2's work top right, System 1's decisions bottom right. The user asks "how is it going?" while the tests run and adds a wish mid-work](assets/duplex.gif)
 
 In every coding agent today, the model that writes the code also runs the loop: it decides when to call a tool,
 when to answer and when it is done, and the harness is a `while` loop that waits for it. While it works, you wait.
