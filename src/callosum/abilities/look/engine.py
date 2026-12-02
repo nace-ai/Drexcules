@@ -423,7 +423,9 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
     words: list[str] = []
     for token in rest.replace(",", " ").split():
         bare = token.strip("`'\"()[]:;")
-        if ("/" in bare or "." in bare) and (path := resolve(root, bare)):
+        # a file named without a dot (Makefile, Dockerfile) is a file too: it was searched for as a word, and found
+        # nothing (Terminal-Bench 4.1, 21 Nov 2026)
+        if ("/" in bare or "." in bare or _is_file(root / bare)) and (path := resolve(root, bare)):
             files.append(path)
         elif (("/" in bare) or bare in (".", "..") or (root / bare).is_dir()) and (folder := resolve(root, bare, True)):
             folders.append(folder)
@@ -476,6 +478,13 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
         _show(root, path, budget, out)
     if not (files or folders or pointers(line, root)):
         out.notes.append(f'Nothing found for "{line[:200]}": no such file here.')
+
+
+def _is_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except OSError:  # a name too long for the file system
+        return False
 
 
 def _codelike(word: str) -> bool:

@@ -144,7 +144,7 @@ Three things keep the loop from sliding back to System 2.
 **No move hands it over.** The moves that carry the work on are typed: `edit`, `run`, `answer`, and `check` and
 `search`, which are System 1's own. There is no `act` and no `auto`. System 1 is asked the move at threshold 0, so its likeliest
 option stands even when it is unsure: an unsure System 1 still decides. *Stopping* the work takes a sure one: `ask`,
-`speak`, `wait` and `done` need the threshold (0.5), `done` needs `done_sure` besides, and below that the likeliest
+`speak`, `wait` and `done` need the threshold (0.5), `done` needs `done_sure` (0.9) besides, and below that the likeliest
 step of work is taken (one more step costs seconds; work cut short costs the task). When System 1 does not answer at
 all, the step is a fixed one: its own `check` if one is due, `run` after a change no command has run since, else
 what System 2 was last asked for, else `edit`.

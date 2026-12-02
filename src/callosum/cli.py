@@ -72,7 +72,7 @@ def parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--end", choices=["s1", "next", "s2"], default="s1", help=argparse.SUPPRESS)  # experiments
     p.add_argument("--big-steps", action="store_true", help=argparse.SUPPRESS)
-    p.add_argument("--done-sure", type=float, default=0.5, help=argparse.SUPPRESS)
+    p.add_argument("--done-sure", type=float, default=0.9, help=argparse.SUPPRESS)
     p.add_argument(
         "--scout-budget",
         type=int,
