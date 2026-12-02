@@ -187,7 +187,10 @@ agent (done, System 1) › Done. Changed: `shop/cart.py` (M +1 -1). Checks after
 
 **The end is System 1's too.** Its `done` ends the work, with its receipt or with System 2's final answer. Headless,
 until System 2 has answered in words, `done` is not offered before a change is written, a command has passed since,
-and the change is checked. Two other
+and the change is checked, and it ends the work only at 0.9 or more (`done_sure`; 0.5 until 2 Dec 2026). System 1
+cannot tell a right change from a wrong one by reading it, and a work cut short costs the task: with DeepSeek the
+later ending passed 7 of 12 Terminal-Bench runs on four tasks where 0.5 passed 4, and 21 of 26 SWE-bench runs
+offline where 0.5 passed 19, for 1.8 and 1.25 times the requests. Two other
 endings are kept as experiments (`--end`). With `next`, a headless `done` first gives System 2 one `last` cue (the
 work looks done; if something the request needs is not done or not checked, do it now; else write only `done`): an
 answer ends the work, and tool calls go to System 1 with one question, whether this is a new check or new work

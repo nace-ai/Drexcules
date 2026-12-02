@@ -84,9 +84,9 @@ class Settings:
     # so far, so a run shows what ending there would have saved and whether the change was final.
     end: str = "s1"
     # How sure System 1 must be to end work System 2 has not ended itself (once System 2 has answered, `threshold`).
-    # One more step costs seconds; a change cut short costs the task. At 0.9 rather than 0.5 (build 52, 22 Nov 2026):
-    # 7 of 12 Terminal-Bench runs passed with DeepSeek against 4, and 23 of 26 SWE-bench runs with Sonnet against 21,
-    # for 11% more cost there.
+    # One more step costs seconds; a change cut short costs the task. At 0.9 rather than 0.5, with DeepSeek: 7 of 12
+    # Terminal-Bench runs passed on four tasks against 4 (22 Nov and again 2 Dec 2026, at 1.8 times the requests), and
+    # 21 of 26 SWE-bench runs offline against 19 (2 Dec, 15% more cost); with Sonnet 23 of 26 against 21 (22 Nov).
     done_sure: float = 0.9
     # System 1 reads the change (git's diff) against the request. "back": before it ends the work; a change it doubts
     # (under review_lo) goes back to System 2 once. "sure": after every step that changed files; one it is sure of

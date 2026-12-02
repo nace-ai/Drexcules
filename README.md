@@ -315,7 +315,7 @@ a task's two arms side by side, code search off. The whole set ran twice: on 19 
   under pi in 22 of 32 runs on build 49's queue, 18 of which got the patch and all of those passed; under Callosum in
   12 of 32, 4 of which got it (in the run opened, System 1's guard had held the call). Sonnet tried it in no run on
   either arm, in any of the three sets: every run's log is searched for it. A DeepSeek comparison on this benchmark
-  needs a closed network, and has not been run.
+  needs a closed network: that run is [below](#swe-bench-verified-deepseek-offline).
 - **These tasks are not held out any more.** They had never been run before 15 Nov 2026; since then earlier builds
   have run them, build 49's cost on them is why the search changed, and its failed runs were opened. No threshold was
   set on them: the bar of the search was set on 32 plain questions and 40 other SWE-bench issues, and the change was
@@ -328,6 +328,30 @@ a task's two arms side by side, code search off. The whole set ran twice: on 19 
 - **One grading was redone.** In the first run, with two queues side by side, the official harness's grader crashed
   once listing Docker images while the other queue removed one, and that Callosum run was recorded as failed. Its
   patch, the same bytes as pi's passing one, was graded again by the same harness and passed.
+
+### SWE-bench Verified, DeepSeek, offline
+
+The 13 issues above that the keyword search is not sure of (`dev/light13.txt`), twice each, with DeepSeek V4.1 Flash
+(the 1017 build through OpenRouter, high effort) and the network closed: the agent's commands reach only the model's
+API, through a proxy that allows nothing else; the sandbox refuses every other connection, and the task's container
+has none. Main (`4454c0b`) against System 1 ending unfinished work only at 0.9 (`a84a424`), 2 Dec 2026.
+
+| harness | passed | total $ a run | wall time a run | requests | against pi: cost | time |
+|---|---|---|---|---|---|---|
+| **Callosum**, ending at 0.9 | **21/26** | 0.0403 | 149 s | 22.2 | +98% (+41 to +200) | +9% (−13 to +37) |
+| Callosum, main | 19/26 | 0.0350 | 116 s | 17.7 | +73% (+10 to +183) | −16% (−38 to +15) |
+| pi | 20/26 | 0.0203 | 138 s | 35.2 | | |
+
+- **No run got a fix from upstream.** 49 of the 78 runs tried, on every arm, and got nothing; with the network open
+  the night before, DeepSeek under pi got the pull request's patch in 17 of 26 runs.
+- **The later ending passed two more than main, at 15% more cost (−12 to +51) and 29% more time (+4 to +61).**
+  It made 25% more requests. The two are `django__django-11477` and `sympy__sympy-13798`, one run each, where pi
+  passed neither.
+- **Callosum's cost here is System 1's.** DeepSeek through OpenRouter costs $0.02 a million input tokens, a third of
+  what System 1's asks are priced at, so System 1 is three quarters of Callosum's bill. System 2's own cost is half of
+  pi's (−49%, −63 to −26).
+- **How it was run.** 3 runs at a time, a task's arms side by side. 15 of the 52 Callosum runs had a System 1 ask
+  refused (the console refuses requests when several sessions ask at once), most of them one ask; 1 of those failed.
 
 ### Terminal-Bench 4.1
 
@@ -370,11 +394,14 @@ minutes. No Callosum run had a failed System 1 ask.
   it lost ended at 76 requests where pi made 126. Outside two long tasks Callosum cost 25% less, took 25% less time
   and made 34% fewer requests, for 4 passes against 7. On those two it cost 77% more and passed 0.89 of the tests
   against pi's 0.40.
-- **Tried since, and left: not ending the work.** On four of those tasks with DeepSeek (main at `ef5f723`, 22 Nov, 3
-  runs each), 4 of 12 passed as it is; 8 of 12 when System 1 never ends work System 2 has not ended, at 21% more cost;
-  7 of 12 when it ends it only at 0.9 or more; and 4 of 12 when System 2 is asked once whether anything is left,
-  because it says no. On 13 SWE-bench issues with Sonnet the later ending cost 9% more (−4% to +25%) for the same
-  passes. The ending stays as it is: System 1 ends the work when the agent's own checks agree.
+- **Since 2 Dec 2026, System 1 ends work System 2 has not ended only when it is 0.9 sure** (it was 0.5). On four of
+  those tasks with DeepSeek, 3 runs each, main passed 4 of 12 and the later ending 7 of 12, where pi passed 8; it
+  was 7 of 12 when first tried on 22 Nov too. Those runs made 1.8 times main's requests and cost 87% more (+27 to
+  +127), still 12% under pi's cost (−41 to +6) and 22% faster. Four harder tasks passed in none of 8 runs either
+  way. On 13 SWE-bench issues with the network closed ([below](#swe-bench-verified-deepseek-offline)) it passed 21
+  of 26 where main passed 19 and pi 20, at 15% more cost than main (−12 to +51). Never ending such work (`--done-sure
+  1.01`) passed 8 of 12 on 22 Nov at 21% more cost than main; asking System 2 once whether anything is left
+  (`--end next`) passed 4, because it says no.
 - **How it was run.** Callosum's install in the container was the bare package, without `callosum[workspace]`: `read`
   of a PDF or a workbook failed there in 5 calls, on two tasks. Four Callosum runs (1 with Sonnet, 3 with DeepSeek)
   and four of pi's (all DeepSeek) were stopped at the limit. A stopped run never writes the event that carries System
@@ -487,8 +514,8 @@ answers sit deep inside still waits for the whole index, or for System 2's own r
   are wrong, a loop that goes on longer does better: on SWE-bench's `django__django-15916` pi took nine steps and
   passed one run of two, where Callosum stopped after one step and passed neither, and on Terminal-Bench System 1
   ended 17 of DeepSeek's 24 runs at a median of two thirds of pi's requests, 4 of which passed where pi passed 7.
-  Never ending the work for System 2 won passes back there (8 of 12 against 4 of 12 on four tasks) and cost 9% more on
-  SWE-bench; it is a hidden flag (`--done-sure 1.01`), not the default. [Above](#terminal-bench-41).
+  System 1 now ends such work only when it is 0.9 sure, which won passes back (7 of 12 against 4 of 12 on four
+  tasks) at 1.8 times the requests there. [Above](#terminal-bench-41).
 - System 1 can also keep the work going past its end. Where a fix makes an existing test fail because the test
   describes the old behaviour, it takes the failure for work that is left: on two of 13 SWE-bench issues System 2 then
   rewrote the test over several steps, at about three times pi's cost on those issues.
