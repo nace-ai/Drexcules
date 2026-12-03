@@ -144,7 +144,7 @@ Three things keep the loop from sliding back to System 2.
 **No move hands it over.** The moves that carry the work on are typed: `edit`, `run`, `answer`, and `check` and
 `search`, which are System 1's own. There is no `act` and no `auto`. System 1 is asked the move at threshold 0, so its likeliest
 option stands even when it is unsure: an unsure System 1 still decides. *Stopping* the work takes a sure one: `ask`,
-`speak`, `wait` and `done` need the threshold (0.5), `done` needs `done_sure` besides, and below that the likeliest
+`speak`, `wait` and `done` need the threshold (0.5), `done` needs `done_sure` (0.9) besides, and below that the likeliest
 step of work is taken (one more step costs seconds; work cut short costs the task). When System 1 does not answer at
 all, the step is a fixed one: its own `check` if one is due, `run` after a change no command has run since, else
 what System 2 was last asked for, else `edit`.
@@ -187,7 +187,10 @@ agent (done, System 1) › Done. Changed: `shop/cart.py` (M +1 -1). Checks after
 
 **The end is System 1's too.** Its `done` ends the work, with its receipt or with System 2's final answer. Headless,
 until System 2 has answered in words, `done` is not offered before a change is written, a command has passed since,
-and the change is checked. Two other
+and the change is checked, and it ends the work only at 0.9 or more (`done_sure`; 0.5 until 2 Dec 2026). System 1
+cannot tell a right change from a wrong one by reading it, and a work cut short costs the task: with DeepSeek the
+later ending passed 7 of 12 Terminal-Bench runs on four tasks where 0.5 passed 4, and 21 of 26 SWE-bench runs
+offline where 0.5 passed 19, for 1.8 and 1.25 times the requests. Two other
 endings are kept as experiments (`--end`). With `next`, a headless `done` first gives System 2 one `last` cue (the
 work looks done; if something the request needs is not done or not checked, do it now; else write only `done`): an
 answer ends the work, and tool calls go to System 1 with one question, whether this is a new check or new work

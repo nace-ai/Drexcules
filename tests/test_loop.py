@@ -130,6 +130,8 @@ async def test_look_opens_places_names_files_and_folders(tmp_path):
     assert await places("shop/cart.py:11") == [("shop/cart.py", 6, 14)]  # a line: the definition it lies in
     assert await places("shop/cart.py:1-4") == [("shop/cart.py", 1, 4)]  # a range: as asked
     assert await places("check.py") == [("check.py", 1, 9)]  # a short file: whole
+    (tmp_path / "Makefile").write_text("test:\n\tpython check.py\n")
+    assert await places("Makefile") == [("Makefile", 1, 2)]  # a file whose name has no dot is a file too
     assert await places("total in shop/cart.py\ncheck.py:1-2") == [("shop/cart.py", 6, 14), ("check.py", 1, 2)]
     assert "shop/ holds: cart.py" in (await look(tmp_path, "shop", None, seen)).text()
     assert "Nothing found" in (await look(tmp_path, "no_such_name_anywhere", None, seen)).text()
