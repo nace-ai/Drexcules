@@ -180,6 +180,28 @@ async def test_a_look_in_words_walks_the_tree_and_one_by_name_does_not(make_walk
     assert "def total(self):" in cue(provider.requests[2][0])  # a name is opened directly
 
 
+async def test_the_whole_tree_is_walked_once_a_request(make_walking, tmp_path: Path):
+    """System 1 walked the project for the request. A look in words that names no folder walks it no more: the
+    keyword search answers it, and System 2 may search for itself. One that names a folder walks that folder.
+    (SWE-bench with DeepSeek, 2 Dec 2026: looks walking the whole project again were 30% of what walks cost.)"""
+    shop(tmp_path)
+    looks = ["where the discount is taken off", "where the discount is taken off in shop"]
+    replies = iter([call("look", what=w) for w in looks])
+    runtime, _, _, events = make_walking(loop("apply_coupon"), lambda m, c: next(replies, say("ok")))
+    runtime.say("where do we take the discount off?")
+    await asyncio.wait_for(runtime.wait_idle(), 20)
+    searches = [e for e in events if e["type"] == "search"]
+    assert [(e["question"], e["scope"], e.get("walk") is not None) for e in searches] == [
+        ("where do we take the discount off?", None, True),
+        (looks[0], None, False),
+        (looks[1], "shop", True),
+    ]
+    assert searches[1]["tier"] == "keywords" and "walked" in searches[1]
+    runtime.say("and where is the total worked out?")  # a new request: the tree may be walked again
+    await asyncio.wait_for(runtime.wait_idle(), 20)
+    assert [e for e in events if e["type"] == "search"][-1].get("walk") is not None
+
+
 def results(messages) -> list:
     return [m.result for m in messages if isinstance(m, ToolResultMessage)]
 
@@ -399,7 +421,7 @@ async def test_the_index_follows_a_change_before_the_next_search(make_walking, t
         [
             call("look", what="where the discount is taken off"),
             call("bash", command=f"printf '{added.replace(chr(10), chr(92) + 'n')}' >> shop/cart.py"),
-            call("look", what="where the bonus for loyal customers is worked out"),
+            call("look", what="where the bonus for loyal customers is worked out in shop"),  # (the tree once a request)
             say("ok"),
         ]
     )

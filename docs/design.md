@@ -256,7 +256,14 @@ takes it and System 2 is not asked:
     (`answer` 0.94), "thanks" (`answer` 0.98), a rename in a file the request names (`edit` 0.95). It is also
     taken when System 1 gives it 0.35 or more though another step be likelier: a search costs seconds, a System 2
     round without the code costs the round. And a line of System 2's `look` that is words starts one, with a
-    folder or file it names as the scope. A path, a place or a name never does: those are opened directly.
+    folder or file it names as the scope. A path, a place or a name never does: those are opened directly. Nor
+    does a line with nothing to search for by meaning (since 3 Dec 2026): a path that is not there, a parent
+    folder (`..`), a command (`git log --oneline -5`), or names no file holds; System 2 is told so. On SWE-bench
+    with DeepSeek (2 Dec 2026) such lines were a third of what its looks cost in walks, `..` alone 200 to 250 asks.
+  - *The whole tree once a request* (since 3 Dec 2026). After the project has been walked for a request, a look
+    in words that names no folder or file gets the cheap search, marked unsure, so System 2 may search for itself;
+    one that names a folder or file walks that. In the same runs, looks that walked the whole project again were
+    30% of what walks cost: 57 walks in 52 runs, against 41 first walks of a request.
   - *What System 2 gets.* Code, not pointers, since it has no read of its own: the places in rank order, each as
     its lines are now, as far as the look budget goes (6,000 characters), and the rest named so that `look
     path:a-b` opens them with no further ask. System 1's own search runs as a call of its own, like its check: a
