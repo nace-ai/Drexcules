@@ -79,6 +79,12 @@ PROVIDERS: dict[str, ProviderSpec] = {
         base_url_env="ANTHROPIC_BASE_URL",
         api="anthropic",
     ),
+    # Gemini through Google's OpenAI compatibility layer, which carries each call's thought signature.
+    "google": ProviderSpec(
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        api_key_env="GOOGLE_API_KEY",
+        base_url_env="GOOGLE_BASE_URL",
+    ),
     "ollama": ProviderSpec(base_url="http://localhost:11434/v1", base_url_env="OLLAMA_BASE_URL"),
     "llamacpp": ProviderSpec(base_url="http://localhost:8080/v1", base_url_env="LLAMACPP_BASE_URL"),
     "lmstudio": ProviderSpec(base_url="http://localhost:1234/v1", base_url_env="LMSTUDIO_BASE_URL"),
