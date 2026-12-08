@@ -44,6 +44,8 @@ SKIP = re.compile(r"(^|/)(\.git|\.venv|venv|node_modules|site-packages|dist-pack
 TRACE = re.compile(r'File "([^"\n]+)", line (\d+)')
 PLACE = re.compile(r"((?:[\w.+@-]+/)*[\w.+@-]+\.\w{1,8})(?::| lines? |\(|, line )(\d+)(?:\s?[-–]\s?(\d+))?")
 WORD = re.compile(r"[A-Za-z_][\w.]*")
+#: A line that is a shell command, not something to see: a program System 2 runs, or a flag.
+COMMAND = re.compile(r"^(?:git|ls|cd|cat|grep|rg|pip|pytest|python3?)\s|(?:^|\s)--?[A-Za-z][\w-]*(?=\s|$)")
 # Words of a request that name nothing
 NOISE = set("in of the a an and or at from for to file files function method class def lines line see show me".split())  # noqa: SIM905
 CALL = re.compile(r"([A-Za-z_][\w.]*)\s*\(")
@@ -431,8 +433,16 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
             folders.append(folder)
         elif (other := elsewhere(root, bare)) is not None:
             (folders if other.is_dir() else files).append(other.as_posix())
+        elif "/" in bare or bare == ".." or bare.startswith("~"):
+            pass  # a path that is not there: no meaning to search for (below: "no such file here")
         elif bare and bare.lower() not in NOISE:
             words.append(bare.removesuffix("()"))
+    # A walk costs 60 to 300 asks of System 1. Looks of a missing path, a parent folder, a command or a name no file
+    # holds walked the whole project and found nothing System 2 used: a third of what its looks' walks cost
+    # (SWE-bench with DeepSeek, 2 Dec 2026).
+    if command := bool(COMMAND.search(line)):
+        out.notes.append(f'"{line[:200]}" is a command: run it with bash. A look opens files and finds code.')
+        words = []
     phrase = len(words) >= 3 and not any(_codelike(w) for w in words)  # words of the language: a question, no names
     if words and len(words) <= 4 and not phrase and all(WORD.fullmatch(w) for w in words):
         # a few words that could each be a name: an ordinary word (total, retry) counts as one when a path comes
@@ -440,7 +450,10 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
         strict = not (files or folders) and not any(_codelike(w) for w in words)
         if await _named(root, words, files + folders, budget, out, strict):
             return
-    if words:  # words, or names no file holds: System 1 judges what the search finds
+        if all(_codelike(w) for w in words):
+            out.notes.append(f'Nothing found for "{line[:200]}": no file here names {", ".join(words)}.')
+            return
+    if words:  # words of the language, or names among them: System 1 judges what the search finds
         # in the folder the line names, when that lies outside the project: the search is of one tree
         where = next((f for f in folders if f.startswith("/")), None)
         # The project is walked as a tree (`abilities/search`): words that name nothing the code names still find
@@ -476,7 +489,7 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
         return
     for path in [*files, *folders]:
         _show(root, path, budget, out)
-    if not (files or folders or pointers(line, root)):
+    if not (files or folders or pointers(line, root) or command):
         out.notes.append(f'Nothing found for "{line[:200]}": no such file here.')
 
 

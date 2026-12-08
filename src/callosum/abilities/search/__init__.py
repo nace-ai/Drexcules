@@ -21,6 +21,9 @@ Two things start a walk:
 - a line of System 2's `look` that is words, not a path or a name (`look/engine.py`). The question is the line,
   and a folder or file it names is the scope.
 
+The whole tree is walked once a request. After that a look in words that names no folder or file gets the keyword
+search, marked unsure, so System 2 may search for itself; one that names a folder or file walks that.
+
 What a walk finds reaches System 2 as code, not as pointers, since it has no read of its own: the places in rank
 order, as far as the look budget goes, and the rest named so that `look path:a-b` opens them (`opened`). System 1's
 own search goes in as a note with the next cue, and into System 1's timeline; System 2's is its `look` call's result.
@@ -185,9 +188,14 @@ class Search(Ability):
         self.unsure = False  # and System 1 was not sure of it, or it found none
         self.resting = 0.0  # until when no walk is tried, after one System 1 did not answer
         self.client: DecisionClient | None = None  # one a session: its cache answers an ask it has answered before
+        # The trees walked whole (no scope named) for the request in progress, as (root, scope): once a request. On
+        # SWE-bench with DeepSeek (2 Dec 2026), System 2's looks walking the whole project again were 30% of what
+        # walks cost, 57 walks in 52 runs.
+        self.wide: set[tuple[Path, str | None]] = set()
 
     def new_request(self) -> None:
         self.searched = False
+        self.wide.clear()
 
     # ------------------------------------------------------------------ the index
     async def open(self) -> None:
@@ -347,9 +355,11 @@ class Search(Ability):
         search, or a walk did not finish: the caller searches by keywords."""
         if time.monotonic() < self.resting or not question.strip():
             return None
+        named = scope is not None
         if (where := await asyncio.to_thread(self._where, scope)) is None:
             return None
         root, scope = where
+        again = not named and (root, scope) in self.wide  # the whole tree has been walked for this request
         usage, started = self.s1.usage, time.monotonic()
         asks, cost = usage.asks, usage.cost_usd
         event = {"type": "search", "question": question[:300], "scope": scope}
@@ -357,7 +367,7 @@ class Search(Ability):
             event["root"] = str(root)
         budget = budget or self.settings.look_budget
         out, sure = await self._near(root, scope, question, budget, asked) if near else (None, False)
-        if out is not None and (sure or not self.settings.walk):
+        if out is not None and (sure or not self.settings.walk or again):
             out.unsure = not sure
             out.judged, out.seconds = usage.asks - asks, time.monotonic() - started
             self.emit(
@@ -370,10 +380,11 @@ class Search(Ability):
                     "cost_usd": round(usage.cost_usd - cost, 6),
                     "shown": out.shown(),
                     "also": len(out.also),
+                    **({"walked": "the whole tree, earlier in this request"} if again and not sure else {}),
                 }
             )
             return out
-        if not self.settings.walk:
+        if not self.settings.walk or again:
             return None
 
         async def walk() -> tuple[Index, SearchResult]:
@@ -393,6 +404,8 @@ class Search(Ability):
             seconds = round(time.monotonic() - started, 2)
             self.emit({**event, "seconds": seconds, "error": f"{type(e).__name__}: {e}"[:300]})
             return None
+        if not named:
+            self.wide.add((root, scope))
         out = await asyncio.to_thread(opened, root, index, result, budget, usage.asks - asks, self.prefix(root))
         out.judged, out.seconds = usage.asks - asks, time.monotonic() - started
         self.emit(
