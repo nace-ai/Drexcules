@@ -293,6 +293,18 @@ takes it and System 2 is not asked:
     28; at 0.9 the cheap search stood for 27 and was right for 25, and the two tiers together showed one for 35,
     at 7.8 s and 69 asks a question: three issues the walk missed are ones the request's own words find, and one
     went the other way. `--search-sure 2` turns the first tier off.
+  - *No walk where the request names its code* (`Scouted.named`, 9 Dec 2026). Below the bar, the walk runs only
+    where the request names nothing the project holds. The keyword search's one grep already says which of the
+    request's terms of weight 2 or more (its names, paths, traceback frames and quoted messages; no plain word,
+    no dunder) are in the project; where one is, System 2 gets what was found, is told the search was not sure,
+    and searches for itself, as with code search off. On build 59 (`5fefebc`, SWE-bench Verified's 36 tasks with
+    Sonnet 5.5) the walk ran in 16 of 48 runs, a median 181 asks, 22 s and $0.018 before System 2's first step.
+    It was right (the gold file in 14 of 16) and took System 2 from 1.2 steps before its first edit to 0.4, but
+    that was $0.0017 of System 2's bill: Sonnet's own first command named the file to fix in 11 of the 13 tasks,
+    5 of them a file neither the issue nor the keyword search had named. With the walk the 36 tasks cost 27% more
+    than pi; with code search off, 4%. Every one of the 13 issues that walked, and of the 13 the keyword search
+    is not sure of (`dev/light13.txt`), names code its project holds; of the 32 plain questions, 2 name a word
+    that may be in theirs (`BENCH.KEY`, `macOS`).
   - *The walk is a capability, and System 2's own search is the second tier* (18 Nov 2026). Until then the walk
     was the second tier of System 1's own search and the whole of a `look` in words. SWE-bench Verified against pi
     on build `2bfc114` (the evaluation's 36 tasks, same model and effort, cost with System 1's asks) showed what

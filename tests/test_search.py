@@ -159,6 +159,33 @@ async def test_the_walk_runs_where_system1_is_not_sure_of_what_the_cheap_search_
     assert "def apply_coupon(cart, code):" in cue(provider.requests[0][0])
 
 
+@pytest.mark.parametrize(
+    ("words", "walks"),
+    [("apply_coupon gives a third of the total, not half", False), ("apply_voucher gives a third of the total", True)],
+)
+async def test_a_request_that_names_code_the_project_holds_is_not_walked(
+    make_walking, tmp_path: Path, words: str, walks: bool
+):
+    """System 1 is not sure of what the keyword search found (0.6). The request names apply_coupon, which the project
+    holds: System 2 is shown what was found, told the search was not sure, and greps for itself, as with code search
+    off; no walk's asks are spent. (SWE-bench with Sonnet, 9 Dec 2026: on the 13 tasks that walked, a walk cost a
+    median 181 asks and 22 s, and Sonnet's own first command named the file to fix in 11.) A name the project does
+    not hold leaves the walk to run."""
+    shop(tmp_path)
+    runtime, provider, s1, events = make_walking(tiers(0.6), lambda m, c: say("In apply_coupon."))
+    runtime.say(words)
+    await asyncio.wait_for(runtime.wait_idle(), 20)
+    searches = [e for e in events if e["type"] == "search"]
+    assert len(searches) == 1
+    if walks:
+        assert searches[0]["walk"] is not None and walk_asks(s1)
+        return
+    assert searches[0]["tier"] == "keywords" and searches[0]["named"] == ["apply_coupon"] and not walk_asks(s1)
+    first = cue(provider.requests[0][0])
+    assert "The search was not sure this is the place" in first and "def apply_coupon(cart, code):" in first
+    assert [e["action"] for e in events if e["type"] == "decision" and e["name"] == "look"] == ["free"]
+
+
 async def test_a_look_in_words_walks_the_tree_and_one_by_name_does_not(make_walking, tmp_path: Path):
     shop(tmp_path)
     replies = iter([call("look", what="where the discount is taken off"), call("look", what="Cart.total"), say("ok")])

@@ -176,7 +176,9 @@ agent (done, System 1) › Done. Changed: `shop/cart.py` (M +1 -1). Checks after
     the project as a tree instead (folders, groups of files, files, their parts), judging one card at a time:
     intern's `decision_code`, copied unchanged. It found the right definition for all 32 of the plain questions
     at 60 asks, $0.003 and 6 s each. On a large project it costs more: 150 to 280 asks, $0.015 and 20 to 60 s on
-    Django or sympy, as much as a plain loop's whole run on a SWE-bench task; switch it off there.
+    Django or sympy, as much as a plain loop's whole run on a SWE-bench task; switch it off there. It walks only
+    where the request names nothing the project holds: one that names a function, a class, a file or a traceback's
+    frame the project has is left to System 2's own search, which finds that in a step or two.
 
   ([design](docs/design.md#what-system-1-does-itself)).
 - **Side replies fork.** Your mid-work question is answered from a snapshot of the thread plus each running

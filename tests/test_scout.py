@@ -139,3 +139,16 @@ async def test_a_part_reaches_system1_by_the_words_in_its_names(tmp_path):
     found = await asyncio.wait_for(scout(tmp_path, "`ToolCall` is built twice.", None), 10)
     assert [c.name for c in found.pool] == ["def build", "def parse_tool_call"]  # keywords first, then BM25's; no more
     assert found.chunks[0].name == "def build"  # with System 1 away, the fused order stands
+
+
+async def test_the_scout_says_what_code_the_request_names_that_the_project_holds(tmp_path):
+    """Whether a walk is worth its asks (abilities/search): the names and paths of the request that the one grep
+    found. Not its plain words, a name the project does not hold, or a dunder every class has."""
+    from callosum.abilities.look.scout import scout
+
+    repo(tmp_path)
+    task = "`Invoice.total` drops the discount (billing/invoice.py); `apply_voucher` and `__init__` look right."
+    found = await asyncio.wait_for(scout(tmp_path, task, None), 10)
+    assert sorted(found.named) == ["billing/invoice.py", "total"]
+    plain = await asyncio.wait_for(scout(tmp_path, "Where is the discount taken off what an invoice costs?", None), 10)
+    assert plain.chunks and not plain.named

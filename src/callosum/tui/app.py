@@ -1479,11 +1479,12 @@ class CallosumApp(App):
                 panel.end("error" if e.get("error") else "ok", e.get("error") or "")
                 return
         if e.get("tier") == "keywords":  # the first tier stood: why no walk followed it
-            why = (
-                "System 1 was sure of what the keyword search found"
-                if e.get("sure")
-                else "code search is off, so the agent searches for itself (/s1_caps switches it on)"
-            )
+            if e.get("sure"):
+                why = "System 1 was sure of what the keyword search found"
+            elif e.get("named"):
+                why = f"the request names {', '.join(e['named'][:3])}, so the agent searches for itself"
+            else:
+                why = "code search is off, so the agent searches for itself (/s1_caps switches it on)"
             self.mount_in("#decisions", places(e, "no walk", why, []))
         elif e.get("error"):
             self.mount_in("#decisions", places(e, "search", f"did not run: {clip(e['error'], 120)}", []))

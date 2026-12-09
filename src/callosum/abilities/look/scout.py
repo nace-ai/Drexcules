@@ -146,6 +146,9 @@ class Scouted:
     judged: int = 0
     files: int = 0
     terms: list[str] = field(default_factory=list)
+    # The code the request names that the project holds: its names, paths, traceback frames and quoted messages
+    # (terms of weight 2 and more, not plain words, not dunders) that the one grep found in a file.
+    named: list[str] = field(default_factory=list)
     seconds: float = 0.0
     s1_seconds: float = 0.0
     s1_failed: bool = False
@@ -507,11 +510,18 @@ async def scout(
         for path, n in counts.items():
             files[path] = files.get(path, 0.0) + weights[t.text] * (1 + math.log(n))
     named: dict[str, float] = {}
+    paths: set[str] = set()  # the terms that name a file of the project
     for t in ts:  # a file the task names outright, maybe by a longer path (a traceback's, another checkout's)
         if not t.word and not t.plain:
             for path in _resolve(t.text, listed or list(files)):
                 files[path] = files.get(path, 0.0) + 10 * t.weight
                 named[path] = t.weight
+                paths.add(t.text)
+    result.named = [
+        t.text
+        for t, hit in zip(ts, every, strict=True)
+        if (hit or t.text in paths) and not t.plain and t.weight >= 2 and not t.text.startswith("__")
+    ]
     for path in list(files):
         files[path] *= _kind(path)
     best = [p for p in sorted(files, key=lambda p: -files[p]) if files[p] > 0 and not secret(p)][:MAX_FILES]

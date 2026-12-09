@@ -37,7 +37,9 @@ gives the scope; here System 2 gives it in a look, and for System 1's own search
 The walk replaced the search by the request's words as the way code is found (18 Nov 2026): no keyword search reads
 the project before System 1's first move any more. That search (`abilities/look/scout.py`) is the first tier of
 System 1's own search (`_near`): a walk costs 60 to 150 asks whatever the question, and where System 1 is sure of a
-part the request's words found, that part is shown and no walk runs. It is also what runs where no walk can: a
+part the request's words found, that part is shown and no walk runs. Nor does one run where the request names code
+the project holds (a name, a path, a traceback's frame): the agent is told the search was not sure and greps for it
+itself, as a plain loop does. A walk is for requests in words that name nothing in the code. It is also what runs where no walk can: a
 folder of documents, a working directory not walked whole when the request names nothing in it, a walk System 1
 did not answer in time, or code search turned off. A walk that cannot run is never an error of the session.
 """
@@ -351,7 +353,9 @@ class Search(Ability):
         """What a search in words finds for `question`, opened. `near`: the cheap search goes first (`_near`). Where
         System 1 is sure of what that found, it is the result. Where it is not, the result says so (`unsure`) and
         the agent may search for itself; with walks on (`settings.walk`) the walk runs instead, and what it finds
-        is the result (`opened`). `asked`: the question is System 2's, in a look. None when nothing here can
+        is the result (`opened`). Not where the question names code the project holds (`Scouted.named`): the
+        agent finds that with a grep of its own, for less than a walk costs (SWE-bench with Sonnet, build 59, 9 Dec
+        2026: a walk was a median 181 asks, 22 s and $0.018, and took $0.0017 off System 2's bill). `asked`: the question is System 2's, in a look. None when nothing here can
         search, or a walk did not finish: the caller searches by keywords."""
         if time.monotonic() < self.resting or not question.strip():
             return None
@@ -366,8 +370,8 @@ class Search(Ability):
         if root != self.cwd.resolve():
             event["root"] = str(root)
         budget = budget or self.settings.look_budget
-        out, sure = await self._near(root, scope, question, budget, asked) if near else (None, False)
-        if out is not None and (sure or not self.settings.walk or again):
+        out, sure, named = await self._near(root, scope, question, budget, asked) if near else (None, False, [])
+        if out is not None and (sure or not self.settings.walk or again or named):
             out.unsure = not sure
             out.judged, out.seconds = usage.asks - asks, time.monotonic() - started
             self.emit(
@@ -381,6 +385,7 @@ class Search(Ability):
                     "shown": out.shown(),
                     "also": len(out.also),
                     **({"walked": "the whole tree, earlier in this request"} if again and not sure else {}),
+                    **({"named": named[:8]} if named and not sure else {}),
                 }
             )
             return out
@@ -423,10 +428,11 @@ class Search(Ability):
 
     async def _near(
         self, root: Path, scope: str | None, question: str, budget: int, asked: bool = False
-    ) -> tuple[engine.Looked | None, bool]:
+    ) -> tuple[engine.Looked | None, bool, list[str]]:
         """The cheap search: the question's words by keywords and BM25 (`look/scout.py`), System 1 judging the 24
-        best parts in two asks, about a second. What it found, and whether System 1 is sure of its best part
-        (`settings.search_sure`). None where it could not run (System 1 down or slow; the first tier turned off).
+        best parts in two asks, about a second. What it found, whether System 1 is sure of its best part
+        (`settings.search_sure`), and the code the question names that the project holds (`Scouted.named`). None
+        where it could not run (System 1 down or slow; the first tier turned off).
 
         For a look of System 2's (`asked`) the best part is the best one the thread does not show yet: an agent
         that asks again in words has read what the words find. With walks on, a scope that is one file is the
@@ -434,19 +440,19 @@ class Search(Ability):
         where = root / scope if scope else root
         if not where.is_dir():
             if self.settings.walk:
-                return None, False
+                return None, False, []
             where, scope = root, None
         if self.settings.search_sure > 1:
-            return None, False
+            return None, False, []
         ask = {"question": engine.ASKED, "lead": "The agent asks to see"} if asked else {}
         try:
             found = await asyncio.wait_for(
                 scout(where, question, self.s1, budget, **ask), self.settings.scout_timeout_s
             )
         except Exception:  # System 1 down or slow: the caller has its own way out
-            return None, False
+            return None, False, []
         if found.s1_failed:
-            return None, False
+            return None, False, []
         prefix = self.prefix(root) + (f"{scope}/" if scope else "")
         best = found.chunks
         if asked:
@@ -454,7 +460,7 @@ class Search(Ability):
         out = engine.Looked()
         out.parts = [engine.Part(prefix + c.path, c.start, c.end, c.name, c.text, c.p) for c in found.chunks]
         out.also = [f"{prefix}{c.path}:{c.start}-{c.end} {c.name}" for c in found.also]
-        return out, bool(best) and best[0].score >= self.settings.search_sure
+        return out, bool(best) and best[0].score >= self.settings.search_sure, found.named
 
     async def run(self) -> None:
         """System 1's own step, the `search` move: a search for the request (`asked`). It runs as System 2's calls do (a job the
