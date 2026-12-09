@@ -304,7 +304,12 @@ takes it and System 2 is not asked:
     5 of them a file neither the issue nor the keyword search had named. With the walk the 36 tasks cost 27% more
     than pi; with code search off, 4%. Every one of the 13 issues that walked, and of the 13 the keyword search
     is not sure of (`dev/light13.txt`), names code its project holds; of the 32 plain questions, 2 name a word
-    that may be in theirs (`BENCH.KEY`, `macOS`).
+    that may be in theirs (`BENCH.KEY`, `macOS`). Build 60 (`0130008`, 9 Dec) against build 59, against the same pi
+    runs: the 36 tasks 4% dearer than pi, not 27%, 39 of 48 passed (41); the 13 the keyword search is not sure of
+    47% dearer, not 95%, 22 of 26 (21); offline DeepSeek V4.1 Flash on the 13, 3% dearer, not 21%, 19 of 26 (21).
+    System 1's bill a run went from $0.0074 to $0.0015, $0.0164 to $0.0018 and $0.0243 to $0.0112. The walks left
+    are System 2's own looks in words. The local code tasks and code-location questions (DeepSeek, three runs each)
+    all passed, and the walk ran in 18 of the 69 location runs, 19 before.
   - *The walk is a capability, and System 2's own search is the second tier* (18 Nov 2026). Until then the walk
     was the second tier of System 1's own search and the whole of a `look` in words. SWE-bench Verified against pi
     on build `2bfc114` (the evaluation's 36 tasks, same model and effort, cost with System 1's asks) showed what
