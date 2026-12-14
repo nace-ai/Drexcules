@@ -193,6 +193,7 @@ The measurement reports run offline with Python 3.12 or later. The replay tests 
 uv run --frozen python -m unittest discover -s benchmarks
 python benchmarks/time_search.py
 python benchmarks/report.py --check
+python benchmarks/readme.py --check
 python benchmarks/accounting.py --check
 python benchmarks/experiments.py --check
 python benchmarks/context_report.py --check
