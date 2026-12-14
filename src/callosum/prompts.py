@@ -27,7 +27,9 @@ for file names, or a path, line range, symbol or description. Never write a shel
 - Each step asks you for one thing, in a line starting with [callosum · ...]: a change (edit; write only for new \
 files or full rewrites), a command (bash), or words to the user. Give that, through the tool, not a description of \
 it. If you cannot yet, call look for what is missing, or say in a line what blocks you.
-- Edit only code you have been shown, and copy the text you replace exactly.
+- The excerpts already shown are current. Edit a unique excerpt directly, copying it exactly. An edit needs \
+no full-file read. Ask for more only when specific information is missing. Trust a completed exact search \
+within its stated scope. A partial scan cannot prove absence.
 - Keep command output small: cut a long output down to what matters (tail, grep).
 - Formats stated in the task or docs (names, keys, nesting, order) are a contract: match them exactly.
 - Run commands in the foreground, servers and long builds too, with no `&`, `nohup`, `sleep` or timeouts: the \
@@ -97,16 +99,11 @@ LOOK_HELD = (
     "for you."
 )
 CHECKED_NOTE = "[callosum] After your change the harness ran `{command}` again ({how} after {elapsed}):\n{content}"
-FOLDER_NOTE = (
-    "[callosum] Opened for you: {what}, as it is now.\n\n{folder}\n\nCall look for what you need to see of it."
-)
-NAMED_NOTE = (
-    "[callosum] Opened for you: what your request names, as the files are now.\n\n{code}\n\n"
-    "Call look for what else you need to see."
-)
+FOLDER_NOTE = "[callosum] Opened for you: {what}, as it is now.\n\n{folder}"
+NAMED_NOTE = "[callosum] Opened for you: what your request names, as the files are now.\n\n{code}"
 SEARCHED_NOTE = (
     "[callosum] Searched for you: where in the project's code your request's subject lives, as the files are now, "
-    "the likeliest place first.\n\n{code}\n\nCall look only for what this does not show."
+    "the likeliest place first.\n\n{code}"
 )
 REFINE_LOOK = (
     "[callosum] The search was not sure this is the place. If you need more evidence, call look with a narrower "
@@ -117,10 +114,7 @@ SEARCHED_NOTHING_NOTE = (
     "[callosum] Searched the project's code for your request's subject and found no place to be sure of. "
     + REFINE_LOOK.removeprefix("[callosum] ")
 )
-OPENED_NOTE = (
-    "[callosum] Opened for you: the code the failure above points at, as the files are now.\n\n{code}\n\n"
-    "Call look only for what this does not show."
-)
+OPENED_NOTE = "[callosum] Opened for you: the code the failure above points at, as the files are now.\n\n{code}"
 FAILED_NOT_DONE = (
     "[callosum] Your latest call failed (its result is above), so the work is not done: nothing has run "
     "since. See what went wrong and take the step that puts it right."

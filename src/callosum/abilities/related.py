@@ -7,8 +7,11 @@ the next one, so a short chain can be followed without a single generation.
 
 from __future__ import annotations
 
+import ast
 import asyncio
+import contextlib
 import re
+import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -45,35 +48,74 @@ class Candidate:
 
 
 def symbols(parts: list[engine.Part]) -> list[str]:
-    """Only names in code already opened. Follow calls and constants, including imports in a test."""
-    names = []
+    """Follow names the opened code uses. Prefer concrete calls and properties over general mentions."""
+    names: list[str] = []
     for part in parts:
         path = Path(part.path)
         if path.suffix.lower() not in scout.CODE or path.is_absolute():
             continue
-        names += [m.split(".")[-1] for m in engine.CALL.findall(part.text)]
-        names += CONSTANT.findall(part.text)
+        tree = None
+        if path.suffix in (".py", ".pyi"):
+            # Fall back to simple calls for partial excerpts or code being edited.
+            with contextlib.suppress(SyntaxError, ValueError, RecursionError):
+                tree = ast.parse(textwrap.dedent(part.text))
+        if tree is None:
+            names.extend(m.split(".")[-1] for m in engine.CALL.findall(part.text))
+            names.extend(CONSTANT.findall(part.text))
+            continue
+        attrs: list[str] = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                if isinstance(node.func, ast.Attribute):
+                    names.append(node.func.attr)
+                elif isinstance(node.func, ast.Name):
+                    names.append(node.func.id)
+            elif isinstance(node, ast.Attribute) and ("_" in node.attr or node.attr[:1].isupper()):
+                attrs.append(node.attr)
+            elif isinstance(node, ast.Name) and CONSTANT.fullmatch(node.id):
+                attrs.append(node.id)
+        names.extend(attrs)
     return [
         name
         for name in dict.fromkeys(names)
-        if 3 <= len(name) <= 100
-        and name not in engine.COMMON
-        and name.lower() not in scout.STOP
-        and not name.startswith(("__", "test_", "assert"))
+        if 3 <= len(name) <= 100 and name not in engine.COMMON and not name.startswith(("__", "test_", "assert"))
+    ]
+
+
+def request_names(text: str, cwd: Path) -> list[str]:
+    """Keep exact spellings. A file stem or stemmed English word is not a user-named identifier."""
+    terms = scout.terms(text, cwd)
+    bare = re.sub(r"[\w./*-]+\.\w+\b", lambda m: " " if Path(m[0]).suffix in scout.SOURCE else m[0], text)
+    words = set(re.findall(r"\b\w+\b", bare))
+    return [
+        term.text
+        for term in terms
+        if term.word
+        and term.weight >= 1.2
+        and term.text in words
+        and term.text.isidentifier()
+        and not term.text.startswith("__")
+        and len(term.text) <= 100
     ]
 
 
 def candidates(root: Path, found: matches.Matches, seen: engine.Seen, direct: set[str]) -> list[Candidate]:
     """Rank definitions, nearby tests and call sites. Send short previews, never an entire result set."""
-    by_file: dict[str, dict[int, str]] = {}
+    by_file: dict[str, list[tuple[int, str]]] = {}
+    rare = {name: 1 / sum(map(len, files.values())) for name, files in found.hits.items() if files}
     for name, files in found.hits.items():
         for path, numbers in files.items():
             if Path(path).suffix in scout.CODE:
                 for n in numbers:
                     if not seen.covers(path, n, n):
-                        by_file.setdefault(path, {})[n] = name
-    ranked: list[tuple[int, Candidate]] = []
-    paths = sorted(by_file, key=lambda p: (-len(set(by_file[p].values())), -len(by_file[p]), p))
+                        by_file.setdefault(path, []).append((n, name))
+    ranked: list[tuple[float, Candidate]] = []
+
+    def priority(path: str) -> tuple[float, str]:
+        names = {name for _, name in by_file[path]}
+        return -sum(rare[name] + (1 if name in direct else 0) for name in sorted(names)), path
+
+    paths = sorted(by_file, key=priority)
     for path in paths[:MAX_FILES]:
         if (root / path).is_symlink():
             continue
@@ -83,8 +125,10 @@ def candidates(root: Path, found: matches.Matches, seen: engine.Seen, direct: se
         text = "\n".join(lines)
         whole = len(text) <= MAX_SNIPPET and len(lines) <= 70
         chunks = [] if whole else scout.chunks_of(path, text)
-        places: dict[tuple[int, int], tuple[int, Candidate]] = {}
-        for n, name in sorted(by_file[path].items())[:40]:
+        places: dict[tuple[int, int], tuple[float, Candidate]] = {}
+        # A frequently mentioned class can occur hundreds of times before the method being called.
+        # Rank all hits in the bounded scan before limiting the number of previews.
+        for n, name in sorted(by_file[path]):
             if n > len(lines) or name not in lines[n - 1]:
                 continue
             definition = bool(
@@ -93,7 +137,7 @@ def candidates(root: Path, found: matches.Matches, seen: engine.Seen, direct: se
             )
             test = bool(TEST.search(path))
             reason = "definition" if definition else "test" if test else "reference"
-            rank = (4 if name in direct else 0) + (3 if definition else 2 if test else 1)
+            rank = (4 if name in direct else 0) + (4 if definition else 2 if test else 1) + rare[name]
             if whole:
                 start, end, label = 1, len(lines), "the whole file"
             elif part := next(
@@ -152,15 +196,7 @@ class Related(Ability):
         direct = []
         if self.first:
             self.first = False
-            direct = [
-                term.text
-                for term in scout.terms(self.rt.request, self.cwd)
-                if term.word
-                and term.weight >= 1.2
-                and term.text.isidentifier()
-                and not term.text.startswith("__")
-                and len(term.text) <= 100
-            ]
+            direct = request_names(self.rt.request, self.cwd)
         names = [n for n in dict.fromkeys([*direct, *symbols(self.pending)]) if n not in self.searched][:MAX_NAMES]
         self.pending = []
         if not names:
@@ -185,7 +221,9 @@ class Related(Ability):
                 else:
                     lines.append(f"{name} — {len(paths)} matching files. Use look with refs: {name} for details.")
             if lines:
-                note = "Exact identifiers in searchable project files (up to 2 MB each)\n" + "\n".join(lines)
+                note = "Complete exact identifier scan of searchable project files (up to 2 MB each)\n" + "\n".join(
+                    lines
+                )
                 if len(note) > 1600:
                     note = note[:1600] + "… (list truncated)"
                 self.timeline.add("result", note, "System 1 checked the names in the request")
@@ -227,7 +265,8 @@ class Related(Ability):
             return False
         text = out.text()
         self.counts["open"] = self.counts.get("open", 0) + 1
-        self.timeline.add("result", text, "System 1 opened related code for the agent")
+        places = ", ".join(f"{p.path}:{p.start}-{p.end} ({p.name})" for p in out.parts)
+        self.timeline.add("result", text, f"System 1 opened related code for the agent: {places}")
         self.inbox.append(f"[callosum] Related code opened for you from the current project.\n\n{text}")
         self.rt.look.report("s1", "related definitions, uses and tests", out)
         return True

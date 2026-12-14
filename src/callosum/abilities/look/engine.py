@@ -230,12 +230,47 @@ def pointers(text: str, root: Path) -> list[tuple[str, int, int | None]]:
     return out
 
 
+QUOTED = re.compile(r"""(?<!\w)(["'`])([^"'`\n]{1,180})\1(?!\w)""")
+GLOB = re.compile(r"(?<![\w./])(?:[\w.-]+/|\*\*/)*[\w.*-]*\*[\w.*-]*\.[A-Za-z0-9]{1,12}\b")
+
+
+def exact_requests(root: Path, text: str) -> list[str]:
+    """Exact evidence from the user's words, before a generated look. No generation or shell."""
+    requests = [m[0].strip() for m in re.finditer(r"^(?:refs|files|text):[ \t]*[^\n]{1,256}$", text, re.I | re.M)]
+    for found in GLOB.finditer(text):
+        glob = found[0]
+        if ".." not in Path(glob).parts:
+            requests.append(f"files: {glob}")
+    for found in QUOTED.finditer(text):
+        phrase = found[2].strip()
+        if len(phrase) < 6 or not any(c.isalpha() for c in phrase) or phrase.startswith(("http", "/", "~")):
+            continue
+        # User-specified output and quoted paths are not error messages to search for.
+        lead = text[max(0, found.start() - 48) : found.start()].strip()
+        if re.search(
+            r"\b(?:say|answer|output|print|respond|reply|return|write)(?:\s+(?:only|exactly|with))?$", lead, re.I
+        ):
+            continue
+        if GLOB.fullmatch(phrase) or resolve(root, phrase):
+            continue
+        if (" " in phrase and not re.search(r"[(){}=\[\]]", phrase)) or re.search(
+            r"\b(?:contain|contains|literal|message|raise|raises|mentions?|matching|search for)$", lead, re.I
+        ):
+            requests.append(f"text: {phrase}")
+    return list(dict.fromkeys(requests))[:3]
+
+
 def named(root: Path, text: str, most: int = 4) -> list[str]:
     """What a text names outright in the project, as lines of a look: its places (`shop/cart.py:120`, a traceback's
     frames) and the files it names by their paths (`README.md`, `tests/test_cart.py`), in order. No search and no
     model: a path is not a word to look for."""
     out = [f"{path}:{start}" + (f"-{end}" if end else "") for path, start, end in pointers(text, root)]
     held = {x.split(":")[0] for x in out}
+    for m in QUOTED.finditer(text):
+        raw = m[2]
+        if " " in raw and (path := resolve(root, raw)) and path not in held:
+            held.add(path)
+            out.append(path)
     for token in PLACE.sub(" ", text).split():
         bare = token.strip("`'\"()[]{}<>:;,.!?")
         if ("/" in bare or "." in bare or _is_file(root / bare)) and (path := resolve(root, bare)) and path not in held:
@@ -647,7 +682,10 @@ async def _exact(root: Path, mode: str, query: str, budget: int, out: Looked) ->
         if len(names) > budget or len(listed) > 120:
             out.notes.append("File list truncated. Give a narrower glob.")
         return
-    out.notes.append(f"{label} — {found.count} matching lines in {len(paths)} files.{caveat}")
+    out.notes.append(
+        f"{label} — {found.count} matching line{'s' if found.count != 1 else ''} "
+        f"in {len(paths)} file{'s' if len(paths) != 1 else ''}.{caveat}"
+    )
     left = budget - sum(len(p.text) for p in out.parts)
     for path in listed:
         if left <= 0 or len(out.parts) >= 40:
@@ -682,7 +720,7 @@ def ranges(numbers: list[int], size: int, pad: int = 3) -> list[tuple[int, int]]
 def focused(root: Path, text: str) -> list[str]:
     """A request naming a long file and a symbol needs the definition, even below the end of an outline."""
     asked = named(root, text)
-    result: list[str] = []
+    result: list[str] = exact_requests(root, text)
     for path in asked:
         if ":" in path or Path(path).suffix not in SOURCE or secret(path):
             result.append(path)

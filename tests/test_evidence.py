@@ -163,3 +163,63 @@ async def test_an_exact_miss_can_be_answered_without_a_tree_walk(make_runtime, t
     await asyncio.wait_for(rt.wait_idle(), 10)
     assert "deprecated_option — no exact identifier matches" in cue(provider.requests[0][0])
     assert not [e for e in events if e["type"] == "search"]
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+async def test_precise_user_requests_arrive_before_generation(make_runtime, tmp_path, monkeypatch, fallback):
+    if fallback:
+        monkeypatch.setattr(scout, "RG", None)
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib/support.py").write_text("def test_me():\n    raise LookupError('unknown catalog option')\n")
+    (tmp_path / "lib/support.spec.ts").touch()
+    (tmp_path / "my source.py").write_text("SPECIAL_CASE = 67\n")
+    for n in range(16):
+        (tmp_path / f"note-{n}.md").write_text("unrelated content\n")
+
+    def rule(name, state):
+        if name == "move":
+            return {"done" if "just written to the user" in state else "answer": 1}
+        return {"yes": 0}
+
+    rt, provider, _, events = make_runtime(rule, lambda *_: say("OK"), scout_budget=3000)
+    requests = [
+        ('Where do we raise "unknown catalog option"?', "raise LookupError("),
+        ("List files matching `*.spec.ts`.", "lib/support.spec.ts"),
+        ('Read "my source.py" and give its constant.', "SPECIAL_CASE = 67"),
+        ("List all references.\nrefs: test_me", "1 matching line"),
+        ("Where is this file?\nfiles: support.py", "lib/support.py"),
+    ]
+    for i, (request, expected) in enumerate(requests, 1):
+        rt.say(request)
+        await asyncio.wait_for(rt.wait_idle(), 4)
+        assert expected in cue(provider.requests[-1][0])
+        assert len(provider.requests) == i
+    assert not any(e["type"] in ("tool_start", "search") for e in events)
+
+
+async def test_property_and_method_definitions_outrank_dozen_of_mentions(make_runtime, tmp_path):
+    (tmp_path / "test_api.py").write_text(
+        "from library import Client\n\ndef test_value():\n    c = Client()\n"
+        "    assert c.value_count == 0\n    assert c.lookup_item(2) == 4\n"
+    )
+    repeats = "".join(f"def factory_{i}():\n    return Client()\n\n" for i in range(80))
+    (tmp_path / "library.py").write_text(
+        repeats + "class Client:\n    @property\n    def value_count(self):\n        return 0\n\n"
+        "    def lookup_item(self, n):\n        return self.add(n, n)\n\n"
+        "    def add(self, a, b):\n        return a + b\n\n" + repeats.replace("factory_", "builder_")
+    )
+
+    def rule(name, state):
+        if name == "move":
+            if "just written to the user" in state:
+                return {"done": 1}
+            return {"open" if "Candidate code" in state.split("NOW")[-1] else "answer": 1}
+        return {"yes": float(name.startswith("open_"))}
+
+    rt, provider, _, _ = make_runtime(rule, lambda *_: say("OK"), scout_budget=3000)
+    rt.say("Explain the behavior tested in test_api.py.")
+    await asyncio.wait_for(rt.wait_idle(), 4)
+    text = cue(provider.requests[0][0])
+    assert all(code in text for code in ("def value_count", "def lookup_item", "return a + b"))
+    assert "test_api — no exact" not in text
+    assert len(provider.requests) == 1

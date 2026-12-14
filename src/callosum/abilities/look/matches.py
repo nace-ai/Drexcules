@@ -74,6 +74,8 @@ def _scan(root: Path, names: list[str], word: bool, glob: str = "") -> Matches:
 async def find(root: Path, names: list[str], *, word: bool = True, files: bool = False) -> Matches:
     """Find identifiers together, one literal, or a glob of file names. The scan never follows links."""
     names = list(dict.fromkeys(n for n in names if n and "\n" not in n and "\x00" not in n and len(n) <= 256))
+    if files and names and (not Path(names[0]).parts or Path(names[0]).is_absolute() or ".." in Path(names[0]).parts):
+        return Matches(partial=True)
     if not names or too_broad(root):
         return Matches(partial=True)
     if files or not scout.RG:
@@ -90,6 +92,8 @@ async def find(root: Path, names: list[str], *, word: bool = True, files: bool =
         "--no-heading",
         "--max-filesize",
         str(MAX_BYTES),
+        "-g",
+        "!*.noindex/",
         *(["-w"] if word else []),
         *(flag for skip in sorted(SKIP_DIRS) for flag in ("-g", f"!{skip}/")),
         *(flag for n in names for flag in ("-e", n)),
