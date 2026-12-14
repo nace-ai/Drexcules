@@ -65,6 +65,8 @@ class DocScouted:
     read: int = 0
     listed: int = 0
     done: bool = False
+    failed: int = 0
+    limits: str = ""
     glimpsed: bool = False
     words: list[str] = field(default_factory=list)
     waited: float = 0.0
@@ -75,16 +77,15 @@ class DocScouted:
     def digest(self, prefix: str = "", again: str = "") -> str:
         """What System 2 reads before it starts (or, `again`, when System 1 searched once more as the index grew);
         `prefix` leads each path when the folder is not the working one."""
-        if not self.listed:
+        if not self.listed and not self.limits:
             return ""
-        state = (
-            f"all {self.listed} read"
-            if self.done
-            else f"{self.read} of {self.listed} read whole so far"
-            + (", and the first page of every PDF" if self.glimpsed else "")
-            + "; the rest are being read in the background, and System 1 can search again as they come in: a "
-            "search that finds nothing has not seen them"
-        )
+        state = f"{self.read} of {self.listed} read whole{self.limits}"
+        if not self.done:
+            if self.glimpsed:
+                state += ", first-page pass complete"
+            state += ". Indexing continues in the background. More matches may appear."
+        if self.limits:
+            state += ". The index is incomplete. Do not infer absence from these results."
         tools = (
             '`read` shows any document by page (pages="3-5"; tab= for a workbook), `sql` queries every spreadsheet '
             "tab, CSV and Parquet file as a table, and the text of each document read so far is in "
@@ -126,12 +127,14 @@ async def scout_documents(
     result = DocScouted()
     index = Index(root)
     while index_started is not None and time.monotonic() - index_started < wait_s:
-        if index.exists() and index.progress()[2]:
+        if index.exists() and (await asyncio.to_thread(index.progress))[2]:
             break
         await asyncio.sleep(0.05)
     result.waited = time.monotonic() - started
-    result.read, result.listed, result.done = await asyncio.to_thread(index.progress)
-    result.glimpsed = await asyncio.to_thread(index.glimpsed)
+    coverage = await asyncio.to_thread(index.coverage)
+    result.read, result.listed, result.done = coverage.read, coverage.listed, coverage.done
+    result.failed, result.limits = coverage.failed, coverage.limits()
+    result.glimpsed = coverage.glimpsed
     ts = terms(task, root)
     result.words = [t.text for t in ts]
     hits = await asyncio.to_thread(index.search, [t.text + ("*" if t.plain else "") for t in ts], 80)

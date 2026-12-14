@@ -363,3 +363,47 @@ def test_git_ignored_and_noindex_folders_are_not_the_folders_documents(tmp_path)
     pdf(tmp_path / "papers.noindex" / "copy.pdf", ["A copy."])
     assert sample(tmp_path) == ["app.py"] and not needs_index(tmp_path)
     assert needs_index(tmp_path / "dev" / "evals")
+
+
+async def test_partial_folder_coverage_does_not_claim_unread_documents(tmp_path, monkeypatch):
+    from callosum.abilities.documents.scout import scout_documents as scout
+
+    (tmp_path / "empty.pdf").touch()
+    (tmp_path / "working.csv").write_text("item,count\nspanner,2\n")
+    (tmp_path / "oversize.pdf").write_bytes(b"0" * 200)
+    monkeypatch.setattr(indexing, "MAX_FILE_BYTES", 100)
+    report = io.StringIO()
+    build(tmp_path, out=report)
+    assert Index(tmp_path).progress() == (1, 2, True)
+    assert "1 indexed" in report.getvalue() and "1 failed" in report.getvalue() and "1 oversized" in report.getvalue()
+    found = await scout(tmp_path, "find spanners", None)
+    assert found.failed == 1 and found.read == 1
+    assert "1 failed" in found.digest() and "1 oversized" in found.digest() and "all 2 read" not in found.digest()
+    (tmp_path / "third.csv").write_text("item,count\nbolt,3\n")
+    monkeypatch.setattr(indexing, "MAX_DOCUMENTS", 2)
+    build(tmp_path, out=io.StringIO())
+    assert "file limit" in (await scout(tmp_path, "find spanners", None)).digest()
+
+
+def test_search_and_sql_do_not_use_stale_or_redirected_content(tmp_path):
+    folder = tmp_path / "Project ? #"
+    folder.mkdir()
+    source = folder / "tools.csv"
+    source.write_text("item,count\nspanner,2\n")
+    build(folder, out=io.StringIO())
+    index = Index(folder)
+    assert index.search(["spanner"]) and index.tables()
+    source.write_text("item,count\nwrench,25\n")
+    assert not index.search(["spanner"]) and not index.tables() and not index.entry(source.name)
+    build(folder, out=io.StringIO())
+    assert index.search(["wrench"])
+    source.rename(tmp_path / "outside.csv")
+    source.symlink_to(tmp_path / "outside.csv")
+    assert not index.search(["wrench"]) and not index.tables() and not index.entry(source.name)
+
+
+def test_half_created_index_returns_no_progress(tmp_path):
+    folder = tmp_path / HOME
+    folder.mkdir()
+    (folder / "index.sqlite").touch()
+    assert Index(tmp_path).progress() == (0, 0, False)

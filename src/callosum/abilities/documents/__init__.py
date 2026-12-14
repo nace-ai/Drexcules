@@ -155,7 +155,7 @@ class Documents(Ability):
             self.emit({"type": "index_start", "folder": str(job.root)})
         if line.startswith("glimpsed"):
             job.glimpsed = True
-            self.rt.queue.put_nowait(IndexMore(job, "the first page of every PDF is read"))
+            self.rt.queue.put_nowait(IndexMore(job, "the first pages are available"))
         if line.startswith(("listed", "glimpsed", "done")) or time.monotonic() - getattr(job, "_shown", 0.0) > 0.5:
             job._shown = time.monotonic()  # type: ignore[attr-defined]
             self.emit({"type": "index", "line": line[:200]})
@@ -166,7 +166,8 @@ class Documents(Ability):
             self.emit(
                 {"type": "index_done", "seconds": round(job.elapsed, 2), "killed": job.killed, "line": line[:200]}
             )
-        self.rt.queue.put_nowait(IndexMore(job, "the index stopped" if job.killed else "every document is read"))
+        interrupted = job.killed or (job.proc is not None and job.proc.returncode)
+        self.rt.queue.put_nowait(IndexMore(job, "the index stopped" if interrupted else "the index build finished"))
 
     async def more(self, job: IndexJob, why: str) -> None:
         """More of the folder is read while a request it was searched for is in progress: the move is offered again,
@@ -220,6 +221,8 @@ class Documents(Ability):
                 "waited": round(found.waited, 2),
                 "judged": found.judged,
                 "read": found.read,
+                "failed": found.failed,
+                "limits": found.limits,
                 "listed": found.listed,
                 "done": found.done,
                 "s1_failed": found.s1_failed,

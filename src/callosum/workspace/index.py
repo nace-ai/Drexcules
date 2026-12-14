@@ -148,11 +148,22 @@ def build(root: Path, first: list[str] | None = None, out=sys.stdout) -> None:
     con = connect(root)
     home = root / HOME
     listed: dict[str, os.stat_result] = {}
+    oversized = 0
+    capped = False
     for rel, st in walk(root):
-        if Path(rel).suffix.lower() in INDEXED and st.st_size <= MAX_FILE_BYTES:
-            listed[rel] = st
-            if len(listed) >= MAX_DOCUMENTS:
-                break
+        if Path(rel).suffix.lower() not in INDEXED:
+            continue
+        if st.st_size > MAX_FILE_BYTES:
+            oversized += 1
+            continue
+        if len(listed) >= MAX_DOCUMENTS:
+            capped = True
+            break
+        listed[rel] = st
+    con.executemany(
+        "INSERT OR REPLACE INTO meta VALUES(?,?)",
+        [("oversized", str(oversized)), ("capped", str(int(capped)))],
+    )
     known = {p: (s, m, state) for p, s, m, state in con.execute("SELECT path, size, mtime_ns, state FROM files")}
     for rel in set(known) - set(listed):
         _forget(con, home, rel)
@@ -219,8 +230,11 @@ def build(root: Path, first: list[str] | None = None, out=sys.stdout) -> None:
         print(f"read {n}/{len(todo)} {rel} ({doc.note})", file=out, flush=True)
     con.execute("INSERT OR REPLACE INTO meta VALUES('done', '1')")
     con.commit()
+    coverage = _coverage(con)
     con.close()
-    print(f"done: {len(listed)} documents indexed in {time.monotonic() - started:.1f}s", file=out, flush=True)
+    print(
+        f"done: {coverage.read} indexed{coverage.limits()} in {time.monotonic() - started:.1f}s", file=out, flush=True
+    )
 
 
 def _glimpse(con: sqlite3.Connection, root: Path, home: Path, pdfs: list[str], out) -> None:
@@ -266,6 +280,41 @@ class Hit:
     rank: float  # bm25: lower is better
 
 
+@dataclass(frozen=True)
+class Coverage:
+    read: int = 0
+    listed: int = 0
+    done: bool = False
+    failed: int = 0
+    oversized: int = 0
+    capped: bool = False
+    glimpsed: bool = False
+
+    def limits(self) -> str:
+        notes = []
+        if self.failed:
+            notes.append(f"{self.failed} failed")
+        if self.oversized:
+            notes.append(f"{self.oversized} oversized")
+        if self.capped:
+            notes.append("file limit reached")
+        return "".join(f", {note}" for note in notes)
+
+
+def _coverage(con: sqlite3.Connection) -> Coverage:
+    meta = dict(con.execute("SELECT key,value FROM meta"))
+    states = dict(con.execute("SELECT state,count(*) FROM files GROUP BY state"))
+    return Coverage(
+        read=states.get("indexed", 0),
+        listed=sum(states.values()),
+        done=meta.get("done") == "1",
+        failed=states.get("failed", 0),
+        oversized=int(meta.get("oversized", "0")),
+        capped=meta.get("capped") == "1",
+        glimpsed=meta.get("glimpsed") == "1",
+    )
+
+
 class Index:
     """The reading side: what is indexed so far."""
 
@@ -277,39 +326,42 @@ class Index:
         return self.path.exists()
 
     def _con(self) -> sqlite3.Connection:
-        return sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=5)
+        return sqlite3.connect(f"{self.path.as_uri()}?mode=ro", uri=True, timeout=5)
+
+    def coverage(self) -> Coverage:
+        if self.exists():
+            with contextlib.suppress(sqlite3.OperationalError), contextlib.closing(self._con()) as con:
+                return _coverage(con)
+        return Coverage()  # the background writer may not have created the tables yet
 
     def progress(self) -> tuple[int, int, bool]:
-        """(documents read, documents listed, whether the build finished)."""
-        if not self.exists():
-            return 0, 0, False
-        with contextlib.closing(self._con()) as con:
-            read = con.execute("SELECT count(*) FROM files WHERE state IN ('indexed', 'failed')").fetchone()[0]
-            listed = con.execute("SELECT count(*) FROM files").fetchone()[0]
-            done = con.execute("SELECT value FROM meta WHERE key='done'").fetchone()
-        return read, listed, bool(done and done[0] == "1")
+        """(successfully indexed, listed, finished). A finished build can include failures."""
+        c = self.coverage()
+        return c.read, c.listed, c.done
 
     def glimpsed(self) -> bool:
-        """Whether the first page of every PDF is in (a big folder's first pass)."""
-        if not self.exists():
+        return self.coverage().glimpsed
+
+    def _current(self, rel: str, size: int, mtime: int) -> bool:
+        """The last successful index build may predate a change in this session."""
+        path = self.root / rel
+        try:
+            if not path.is_relative_to(self.root) or path.resolve() != path or secret(rel):
+                return False
+            st = path.stat()
+            return stat.S_ISREG(st.st_mode) and (size, mtime) == (st.st_size, st.st_mtime_ns)
+        except (OSError, RuntimeError, ValueError):
             return False
-        with contextlib.closing(self._con()) as con:
-            row = con.execute("SELECT value FROM meta WHERE key='glimpsed'").fetchone()
-        return bool(row and row[0] == "1")
 
     def entry(self, rel: str) -> dict | None:
         """The file's entry when it is read and unchanged since."""
         if not self.exists():
             return None
-        try:
-            st = (self.root / rel).stat()
-        except OSError:
-            return None
         with contextlib.closing(self._con()) as con:
             row = con.execute(
                 "SELECT size, mtime_ns, state, pages, note, tables, titles FROM files WHERE path=?", (rel,)
             ).fetchone()
-            if row is None or row[2] != "indexed" or (row[0], row[1]) != (st.st_size, st.st_mtime_ns):
+            if row is None or row[2] != "indexed" or not self._current(rel, row[0], row[1]):
                 return None
             pages = [
                 b for (b,) in con.execute("SELECT body FROM passages WHERE path=? AND page>0 ORDER BY page", (rel,))
@@ -325,8 +377,12 @@ class Index:
         if not self.exists():
             return []
         with contextlib.closing(self._con()) as con:
-            rows = con.execute("SELECT tables FROM files WHERE state='indexed' AND tables != '[]'").fetchall()
-        return [Table(**t) for (raw,) in rows for t in json.loads(raw)]
+            rows = con.execute(
+                "SELECT path,size,mtime_ns,tables FROM files WHERE state='indexed' AND tables != '[]'"
+            ).fetchall()
+        return [
+            Table(**t) for path, size, mtime, raw in rows if self._current(path, size, mtime) for t in json.loads(raw)
+        ]
 
     def search(self, words: list[str], limit: int = 80) -> list[Hit]:
         """Passages holding any of `words` (a word ending in * matches as a prefix), best first by BM25 (title words
@@ -343,13 +399,14 @@ class Index:
         with contextlib.closing(self._con()) as con:
             try:
                 rows = con.execute(
-                    "SELECT path, page, title, body, bm25(passages, 0, 0, 2.0, 1.0) AS r FROM passages "
-                    "WHERE passages MATCH ? ORDER BY r LIMIT ?",
+                    "SELECT passages.path, page, title, body, bm25(passages, 0, 0, 2.0, 1.0) AS r, size, mtime_ns "
+                    "FROM passages JOIN files ON files.path=passages.path "
+                    "WHERE passages MATCH ? AND files.state!='failed' ORDER BY r LIMIT ?",
                     (query, limit),
                 ).fetchall()
             except sqlite3.OperationalError:
                 return []
-        return [Hit(p, int(n), t, b, r) for p, n, t, b, r in rows]
+        return [Hit(p, int(n), t, b, r) for p, n, t, b, r, size, mtime in rows if self._current(p, size, mtime)]
 
 
 def find_home(path: Path) -> Path | None:
