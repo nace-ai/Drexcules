@@ -102,18 +102,21 @@ requests. It is off by default. [Follow a repair through the code](docs/design.m
 ## Results
 
 We compare **Callosum and pi 1.5.2** on [everyday coding and documents](benchmarks/cases.toml)
-and SWE-bench Verified. Both use the same generator, reasoning effort and OpenRouter API route
-within each row. Callosum uses its [default workflow](benchmarks/plan.toml) with Drex as System 1.
-Each attempt starts with a fresh session and workspace.
+and SWE-bench Verified. Callosum uses its [default workflow](benchmarks/plan.toml) with Drex as
+System 1. For each comparison we set both agents to the same generator, initial reasoning effort
+and OpenRouter route. Each attempt starts with a fresh session and workspace.
 
 **Passes per dollar** divides successes by the model cost of all attempts, including failures.
 Callosum’s cost includes both systems. Wall time includes startup, tools and retries. Setup and grading
 are excluded. Provider routing, cache hits and machine load can differ between runs.
 
-The 24 additional Verified issues were selected before running them, separately from the 36 original
-issues and 13 harder searches used during development. The code location tasks and two reworded
-questions use a private codebase. Scripts, fixture builders and model settings are in the
-[reproduction guide](benchmarks/reproduce.md).
+We used 36 original Verified issues and 13 harder searches during development. We reserved
+**24 additional Verified issues** for evaluation after fixing the workflow. These are small samples
+of SWE-bench Verified. Repeating an issue tests consistency on the same problem.
+
+The [reproduction guide](benchmarks/reproduce.md) covers all 73 Verified issues and 77 of the 102
+local cases. The other 25 are internal evidence. All 23 code location questions and two of the three
+prompt variants use a private codebase. The published measurements include those attempts.
 
 <!-- scores:start -->
 <!-- scores:end -->

@@ -60,7 +60,7 @@ def workloads():
 
 def render(data):
     data = headline(data)
-    yield "Each cell shows **passes/attempts** and passes per dollar, then mean cost in US cents and wall time per attempt. Failures and timeouts count. “Warm” starts with the paper index already built. Repetitions of an issue share the same tests. Compare agents within a row."
+    yield "Each cell shows **passes/attempts** and passes per dollar, then mean cost in US cents and wall time per attempt. Failures and timeouts count. “Warm” starts with the paper index already built. Compare agents within a row."
     yield ""
     for model, title in MODELS:
         yield "### " + title
