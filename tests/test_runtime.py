@@ -11,13 +11,57 @@ import time
 import pytest
 
 from callosum.ids import new_id
-from callosum.llm.messages import REFUSED, AssistantMessage, ToolCall, ToolResultMessage, UserMessage
+from callosum.llm.messages import REFUSED, AssistantMessage, ToolCall, ToolResultMessage, Usage, UserMessage
 from callosum.tools import cpu_seconds
 from conftest import bash, check_thread, cue, say
 
 
 def moves(**probs):
     return lambda name, state: probs.get(name, {"fold": 1.0, "wait": 1.0, "routine": 1.0})
+
+
+async def test_wait_idle_returns_after_closing_with_an_unhandled_message(make_runtime):
+    runtime, provider, _, _ = make_runtime(moves(), lambda *_: say("Should never run."))
+    runtime.say("Run this later")
+    await runtime.close()
+    await asyncio.wait_for(runtime.wait_idle(), 0.5)
+    assert not provider.requests
+
+
+@pytest.mark.parametrize("interrupt", [False, True])
+async def test_pending_replies_remain_interruptible_and_finish_once(make_runtime, interrupt):
+    """The CLI cannot close on the first of two replies. Esc can still stop the other one."""
+    runtime, provider, _, events = make_runtime(moves(), lambda *_: say("Answered."))
+    stream = provider.stream
+    release = asyncio.Event()
+
+    async def pause_second(request):
+        if "second question" in cue(request.messages):
+            await release.wait()
+        async for event in stream(request):
+            yield event
+
+    provider.stream = pause_second
+    runtime.specs = []
+    runtime.phase = "working"
+    runtime.idle.clear()
+    runtime.floor.reply("reply", "first question")
+    runtime.floor.reply("reply", "second question")
+    first, second = runtime.floor.sides.values()
+    runtime.finish_work()
+    await asyncio.wait_for(first, 2)
+    await asyncio.wait_for(runtime.queue.join(), 2)
+    assert not runtime.idle.is_set() and not second.done()
+    assert not any(e["type"] == "finished" for e in events)
+    if interrupt:
+        runtime.interrupt()
+    else:
+        release.set()
+    await asyncio.wait_for(runtime.wait_idle(), 2)
+    assert not runtime.floor.sides
+    assert second.cancelled() is interrupt
+    assert [e["stopped"] for e in events if e["type"] == "finished"] == [interrupt]
+    assert [e["kind"] for e in events if e["type"] == "agent"] == ["reply"] * (1 if interrupt else 2)
 
 
 async def test_system1_ends_a_run_that_system2_would_keep_verifying(make_runtime):
@@ -213,7 +257,7 @@ async def test_no_status_beside_a_reply_on_its_way(make_runtime):
     def script(messages, choice):
         text = cue(messages)
         if "[callosum · reply]" in text:
-            return say("Not yet: still on the tests.")
+            return say("Not yet: still on the tests.").model_copy(update={"usage": Usage(cost_usd=0.012)})
         if "[callosum · speak]" in text:
             return say("Where things stand: the tests.")
         if "[callosum · done]" in text:
@@ -239,7 +283,9 @@ async def test_no_status_beside_a_reply_on_its_way(make_runtime):
     await asyncio.sleep(0.1)
     runtime.say("any idea on the docs yet?")
     await asyncio.wait_for(runtime.wait_idle(), 10)
-    await asyncio.sleep(1.2)  # the reply lands
+    assert not runtime.floor.sides
+    assert next(e for e in events if e["type"] == "finished")["s2_cost_usd"] == pytest.approx(0.012)
+    assert [e["type"] for e in events if e["type"] in ("agent", "finished")] == ["agent", "agent", "finished"]
     assert [e for e in events if e["type"] == "decision" and e["name"] == "watch"]  # it was watched, with no update
     assert sorted(e["kind"] for e in events if e["type"] == "agent") == ["done", "reply"]
     assert not any("[callosum · speak]" in cue(m) for m, _ in provider.requests)
@@ -992,6 +1038,46 @@ async def test_headless_system1_ends_the_work_only_past_a_next_step_that_finds_n
     assert ran == ["echo fixed > fix.txt", "test -s fix.txt && echo fuzz ok"]
     assert "[callosum · last]" in cue(provider.requests[2][0])  # asked outright, not started on a guess
     assert [e["text"] for e in events if e["type"] == "agent"][-1] == "Done: fixed, and a fuzz run found nothing."
+
+
+async def test_a_clarification_can_arrive_before_an_earlier_reply(make_runtime):
+    """A request for clarification can be ready before an earlier reply arrives."""
+    pending, release, asked = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    def script(messages, choice):
+        if "[callosum · reply]" in cue(messages):
+            return say("No changes yet.")
+        return say("Which branch?") if choice == "none" else bash("echo branches")
+
+    rule = moves(move={"ask": 1.0, "run": 0.1}, asks={"yes": 1.0}, floor={"reply": 1.0}, status={"yes": 0.0})
+    rt, provider, _, events = make_runtime(rule, script)
+    stream = provider.stream
+
+    async def pause_reply(request):
+        if "[callosum · reply]" in cue(request.messages):
+            pending.set()
+            await release.wait()
+        else:
+            await pending.wait()
+        async for event in stream(request):
+            yield event
+
+    def record(event):
+        events.append(event)
+        if event.get("phase") == "asking":
+            asked.set()
+
+    rt._emit = record
+    provider.stream = pause_reply
+    rt.say("Check the branch")
+    await asyncio.wait_for(rt.queue.join(), 2)
+    rt.say("Any changes yet?")
+    await asyncio.wait_for(asked.wait(), 3)
+    assert not rt.idle.is_set()
+    release.set()
+    await asyncio.wait_for(rt.wait_idle(), 2)
+    assert rt.phase == "asking"
+    assert [e["kind"] for e in events if e["type"] == "agent"][-2:] == ["ask", "reply"]
 
 
 async def test_a_question_that_asks_nothing_does_not_stall_the_work(make_runtime):

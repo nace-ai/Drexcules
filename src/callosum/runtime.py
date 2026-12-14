@@ -186,6 +186,7 @@ class Runtime:
         self._handling: asyncio.Task | None = None
         self._spawned: set[asyncio.Task] = set()
         self._stopping = self._closed = False
+        self._finish_after_replies = False
         self.limit_reached = False
         self.unusable = 0
         self._opening: asyncio.Task | None = None
@@ -334,9 +335,12 @@ class Runtime:
         self.queue.put_nowait(Stop(why))
 
     async def wait_idle(self) -> None:
-        while True:
+        """Wait for the active request and any messages queued as it finished."""
+        while not self._closed:
             await self.idle.wait()
-            await asyncio.sleep(0.05)
+            if self._closed:
+                return
+            await self.queue.join()
             if self.idle.is_set() and self.queue.empty():
                 return
 
@@ -354,6 +358,10 @@ class Runtime:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        # The event consumer has exited. Release any waiter draining the queue.
+        while not self.queue.empty():
+            self.queue.get_nowait()
+            self.queue.task_done()
         self.idle.set()
         await asyncio.gather(*(s.aclose() for s in [self.s1, *self._retired]), return_exceptions=True)
         self._retired.clear()
@@ -443,6 +451,7 @@ class Runtime:
             event = await self.queue.get()
             if self._stopping and not isinstance(event, Stop):
                 # The stop handler settles the whole batch, including completed calls.
+                self.queue.task_done()
                 continue
             self._handling = asyncio.create_task(self._handle(event))
             try:
@@ -458,6 +467,7 @@ class Runtime:
                 self._handling = None
                 if isinstance(event, Stop):
                     self._stopping = False
+                self.queue.task_done()
 
     async def _handle(self, event: object) -> None:
         match event:
@@ -467,6 +477,12 @@ class Runtime:
                 await self._on_gen_done(event)
             case SideDone():
                 self.floor.side_done(event)
+                if not self.floor.sides:
+                    if self._finish_after_replies:
+                        self.finish_work()
+                    elif self.phase == "asking":
+                        self.save()
+                        self.idle.set()
             case ToolDone(job=job):
                 await self._on_tool_done(job)
             case WatchDue(job=job, quiet=quiet):
@@ -603,6 +619,7 @@ class Runtime:
             await self.look.first(text, folder if elsewhere else None)
 
     async def _on_user(self, text: str) -> None:
+        self._finish_after_replies = False  # New work can arrive before the last reply lands.
         self.emit({"type": "user", "text": text})
         self.guard.user_wrote()
         if self.phase in ("idle", "asking"):
@@ -1146,7 +1163,8 @@ class Runtime:
             self.phase = "asking"
             self.emit({"type": "phase", "phase": "asking"})
             self.save()
-            self.idle.set()
+            if not self.floor.sides:
+                self.idle.set()
             return
         if kind == "done":
             if not self.reopened and await self.finish.unfinished():
@@ -1384,6 +1402,11 @@ class Runtime:
             break
 
     def finish_work(self, stopped: bool = False) -> None:
+        # Keep receiving events while a requested answer is still on its way. In headless mode
+        # becoming idle closes the session, so publish totals only after those replies arrive.
+        self._finish_after_replies = bool(self.floor.sides) and not stopped
+        if self._finish_after_replies:
+            return
         self._pending_focus.clear()
         self._steered = False
         if stopped and self.inbox:
