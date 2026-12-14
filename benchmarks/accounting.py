@@ -12,6 +12,7 @@ from pathlib import Path
 
 from report import LABEL, SUITES, by_model, score, table
 from results import ARMS, DREX, HERE, Trial, expected, group, read
+from usage import Receipt
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,7 +173,27 @@ def rate_effects(trials):
                 yield row + [f"{a} vs {b}" for a, b in zip(*results, strict=True)]
 
 
-def audit(trials, data):
+def verify_receipts(path: Path, data):
+    requests = {(r.attempt, r.number): r for rows in data.values() for r in rows}
+    checked = {}
+    columns = fields(Receipt)
+    with path.open(encoding="utf8", newline="") as stream:
+        reader = csv.reader(stream)
+        if next(reader, None) != [c.name for c in columns]:
+            raise ValueError("Unknown receipt schema")
+        for row in reader:
+            receipt = Receipt(*(field.type(v) for field, v in zip(columns, row, strict=True)))
+            key = receipt.attempt, receipt.number
+            if key not in requests or key in checked:
+                raise ValueError(f"Unmatched or duplicate receipt {key}")
+            receipt.verify(requests[key])
+            checked[key] = receipt
+    if any(r.recovered and key not in checked for key, r in requests.items()):
+        raise ValueError("Missing receipt for an interrupted stream")
+    return checked
+
+
+def audit(trials, data, receipts=None):
     rows = [item for t in trials for item in data[t.key]]
     yield "# Model request audit"
     yield ""
@@ -204,6 +225,26 @@ def audit(trials, data):
     yield from table(
         ["Model", "Agent", "POSTs", "Configured", "Other effort", "Most frequent providers", "Rest"], routing()
     )
+    if receipts:
+        yield "## Provider receipts"
+        yield ""
+        yield "We compared a [sample of provider receipts](receipts.csv) with the ledger. Input, output and cached read counts match exactly. The charge matches within 0.0000000011 USD per request. For Sonnet, this checks the cache-aware rate card against upstream inference cost. DeepSeek uses the reported total charge. Calls recovered from receipts are counted separately because their stream data was incomplete."
+        yield ""
+
+        def checked():
+            for route in ("sonnet", "ds"):
+                matched = [p for p in rows if p.route == route and (p.attempt, p.number) in receipts]
+                independent = [p for p in matched if not p.recovered]
+                yield [
+                    LABEL[route],
+                    len(independent),
+                    len(matched) - len(independent),
+                    f"{math.fsum(p.usd for p in independent):.6f}",
+                ]
+
+        yield from table(["Route", "Cross-checked calls", "Recovered calls", "Cross-checked USD"], checked())
+        yield "The sample covers available generation IDs during periodic checks. It is a spot check. It cannot establish the billed amount of calls for which the gateway saw no response."
+        yield ""
     yield "## Usage and retries"
     yield ""
     calls = [p for p in rows if p.route == "drex"]
@@ -276,7 +317,8 @@ def main():
     args = parser.parse_args()
     trials = read()
     data = load(HERE / "requests.csv.gz", trials)
-    text = "\n".join(audit(trials, data))
+    receipts = verify_receipts(HERE / "receipts.csv", data)
+    text = "\n".join(audit(trials, data, receipts))
     out = HERE / "routing.md"
     if args.check:
         if text != out.read_text(encoding="utf8"):

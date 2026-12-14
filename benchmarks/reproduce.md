@@ -84,6 +84,18 @@ start and duration in microseconds and the HTTP status, or 0 if the gateway saw 
   when it replaces missing stream counts. Only publish numerical usage. If the generator charge is absent
   for Sonnet, use the cache-aware rate card. DeepSeek calls with tokens require a charge.
 
+[The usage normalizer](usage.py) accepts decoded JSON objects for a single POST. For example,
+`observed("sonnet", events)` returns the inclusive input, cache counts, output and reported charge
+for a Messages stream. Pass the individual data objects without SSE framing. A gateway must
+record status, effort, model or provider, times and trial identity separately. The normalizer
+rejects cache types outside the measured rate card.
+
+[Provider receipts](receipts.csv) use the same attempt and request number as the ledger. Take
+`native_tokens_prompt`, `native_tokens_completion` and `native_tokens_cached` as the input,
+output and cache read counts. The dollar column is `upstream_inference_cost` for Messages and
+`total_cost` for chat completions. A recovered call has a matching receipt and `recovered=1`
+in the ledger. A recovered call cannot independently confirm the price calculation.
+
 A small example prints trial IDs and generator charges from the bundled ledger offline.
 
 ```sh

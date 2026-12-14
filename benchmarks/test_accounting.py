@@ -7,9 +7,10 @@ import unittest
 from dataclasses import astuple, fields, replace
 from pathlib import Path
 
-from accounting import Request, active, audit, load, rate_effects, reconcile
+from accounting import Request, active, audit, load, rate_effects, reconcile, verify_receipts
 from results import expected
 from test_report import trial
+from usage import Receipt, observed
 
 
 class TestLedger(unittest.TestCase):
@@ -98,6 +99,67 @@ class TestLedger(unittest.TestCase):
             edited[index] = replace(edited[index], **change)
             with self.subTest(change=change), self.assertRaises(ValueError):
                 reconcile(self.t, edited)
+
+    def test_stream_cumulative_and_cached_counts(self):
+        start = {
+            "message": {
+                "usage": {
+                    "input_tokens": 4,
+                    "cache_read_input_tokens": 70,
+                    "cache_creation_input_tokens": 20,
+                    "output_tokens": 1,
+                }
+            }
+        }
+        end = {"usage": {"output_tokens": 33, "input_tokens": None, "cost": 0}}
+        self.assertEqual(
+            observed("sonnet", [start, end, end]),
+            {"input": 94, "output": 33, "cache_read": 70, "cache_write": 20, "reported_usd": 0},
+        )
+        ds = {
+            "usage": {
+                "prompt_tokens": 100,
+                "completion_tokens": 77,
+                "prompt_tokens_details": {"cached_tokens": 42},
+                "cost": 0.005,
+            }
+        }
+        self.assertEqual(
+            observed("ds", [ds, ds]),
+            {"input": 100, "output": 77, "cache_read": 42, "cache_write": 0, "reported_usd": 0.005},
+        )
+        self.assertEqual(observed("drex", [{"usage": {"input_tokens": 101, "output_tokens": 1}}])["input"], 101)
+        self.assertEqual(observed("ds", [{"error": {"code": 429}}])["input"], 0)
+        with self.assertRaises(ValueError):
+            observed("sonnet", [{"usage": {"cache_creation": {"ephemeral_1h_input_tokens": 1}}}])
+        with self.assertRaises(ValueError):
+            observed("ds", [{"usage": {"prompt_tokens_details": {"cache_write_tokens": 2}}}])
+
+    def test_receipt_matches_only_the_intended_call(self):
+        req = self.rows[-1]
+        receipt = Receipt(req.attempt, req.number, req.input, req.output, req.cache_read, req.usd)
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "receipts.csv"
+
+            def write(*records):
+                with path.open("w", newline="") as f:
+                    csv_writer = csv.writer(f)
+                    csv_writer.writerow(field.name for field in fields(Receipt))
+                    csv_writer.writerows(map(astuple, records))
+
+            data = {self.t.key: self.rows}
+            write(receipt)
+            self.assertEqual(verify_receipts(path, data), {(req.attempt, req.number): receipt})
+            for case in [
+                [],
+                [receipt, receipt],
+                [replace(receipt, number=1)],
+                [replace(receipt, cache_read=0)],
+                [replace(receipt, usd=0.329)],
+            ]:
+                write(*case)
+                with self.assertRaises(ValueError):
+                    verify_receipts(path, data)
 
     def test_misplaced_or_extra_requests_must_not_disappear(self):
         with tempfile.TemporaryDirectory() as d:
