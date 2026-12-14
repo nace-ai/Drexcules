@@ -161,6 +161,33 @@ class TestLedger(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify_receipts(path, data)
 
+    def test_charges_are_checked_separately_for_each_panel_and_agent(self):
+        from accounting import receipt_coverage
+
+        a = trial("revised", panel="swe-12")
+        b = replace(a, panel="swe-24")
+        c = replace(a, arm="pi")
+        excluded = replace(c, panel="tb-fast")
+        frozen = replace(a, arm="current")
+
+        def charge(i, price, recovered=0):
+            return replace(self.rows[-1], attempt=i, number=1, reported_usd=price, recovered=recovered)
+
+        ledger = {
+            a.key: [self.first, charge(1, 0.05), charge(2, 0.20), charge(3, 0.20)],
+            b.key: [charge(4, 0.50, 1), charge(5, 0.10)],
+            c.key: [charge(6, 0.30), charge(7, 0.20)],
+        }
+        # A tied maximum counts once. Recovered calls and unverified maxima count only in denominators.
+        checked = {(i, 1) for i in (2, 4, 5, 7)}
+        self.assertEqual(
+            list(receipt_coverage([a, b, c, excluded, frozen], ledger, checked)),
+            [
+                ["Callosum", "DeepSeek", "2/5", "0.300000 / 1.050000", "1/2"],
+                ["pi", "DeepSeek", "1/2", "0.200000 / 0.500000", "0/1"],
+            ],
+        )
+
     def test_misplaced_or_extra_requests_must_not_disappear(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "requests.csv.gz"

@@ -11,7 +11,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 
 from report import LEDGER_LABEL, SUITES, by_model, score, table
-from results import ALL_ARMS, ARMS, DREX, HERE, Trial, comparable, group, measured, measured_keys
+from results import ALL_ARMS, ARMS, COMPARATORS, DREX, FOLLOWUP, HERE, Trial, comparable, group, measured, measured_keys
 from usage import Receipt
 
 
@@ -195,6 +195,33 @@ def verify_receipts(path: Path, data):
     return checked
 
 
+def receipt_coverage(trials, data, receipts):
+    """Coverage of observed generator charges by panel, counting only independent receipts."""
+    for arm in COMPARATORS:
+        selected = [t for t in trials if t.arm == arm and t.panel not in FOLLOWUP["exclude"]]
+        for (model,), subset in group(selected, "model").items():
+            panels = defaultdict(list)
+            for t in subset:
+                panels[t.panel].extend(r for r in data[t.key] if r.route == model and r.usd > 0)
+            checked = []
+            peaks = 0
+            for requests in panels.values():
+                if not requests:
+                    continue
+                maximum = max(p.usd for p in requests)
+                matches = [p for p in requests if not p.recovered and (p.attempt, p.number) in receipts]
+                checked.extend(matches)
+                peaks += any(math.isclose(p.usd, maximum, rel_tol=0, abs_tol=1e-12) for p in matches)
+            all_calls = [r for requests in panels.values() for r in requests]
+            yield [
+                LEDGER_LABEL[arm],
+                LEDGER_LABEL[model],
+                f"{len(checked):,}/{len(all_calls):,}",
+                f"{math.fsum(r.usd for r in checked):.6f} / {math.fsum(r.usd for r in all_calls):.6f}",
+                f"{peaks}/{len(panels)}",
+            ]
+
+
 def audit(trials, data, receipts=None):
     rows = [item for t in trials for item in data[t.key]]
     yield "# Model request audit"
@@ -253,6 +280,17 @@ def audit(trials, data, receipts=None):
         yield from table(["Route", "Cross-checked calls", "Recovered calls", "Cross-checked USD"], checked())
         yield "The sample covers available generation IDs during periodic checks. It is a spot check. It cannot establish the billed amount of calls for which the gateway saw no response."
         yield ""
+        if any(t.arm == FOLLOWUP["arm"] for t in trials):
+            yield "For the two agents in the README we also checked large charges. Each cell below covers"
+            yield "generator calls with a positive observed cost. The first two ratios count independently"
+            yield "verified calls and their cost against the totals. The last counts panels where at least"
+            yield "one highest-cost call matched, using individual [panel IDs](plan.toml) before aggregation."
+            yield "A receipt used to recover missing usage cannot independently verify that same charge."
+            yield ""
+            yield from table(
+                ["Agent", "Generator", "Calls", "USD", "Panel maxima"],
+                receipt_coverage(trials, data, receipts),
+            )
     yield "## Usage and retries"
     yield ""
     calls = [p for p in rows if p.route == "drex"]

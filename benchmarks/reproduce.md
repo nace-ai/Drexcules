@@ -149,6 +149,13 @@ output and cache read counts. The dollar column is `upstream_inference_cost` for
 `total_cost` for chat completions. A recovered call has a matching receipt and `recovered=1`
 in the ledger. A recovered call cannot independently confirm the price calculation.
 
+For a check that reaches expensive outliers, group calls by panel, generator and agent before
+combining panels. Within each group, request a receipt for a generator call with the largest
+observed charge. Count a group once if any such receipt independently matches. The
+[receipt audit](routing.md#provider-receipts) also covers periodic samples. A matched receipt
+can verify a charge only for the request it describes. Keep the provider IDs and the full
+receipts private.
+
 To check both systems offline, print two initial attempts and two follow-up attempts. The last three
 columns give System 1 cost, System 2 cost and total cost in USD.
 
