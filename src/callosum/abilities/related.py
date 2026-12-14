@@ -18,14 +18,13 @@ from typing import TYPE_CHECKING
 
 from callosum import worktree
 from callosum.abilities import Ability
-from callosum.abilities.look import engine, matches, outline, scout
+from callosum.abilities.look import engine, matches, scout
 from callosum.decisions import Decision
 from callosum.system1.protocol import NoulQuestion, Question
 
 if TYPE_CHECKING:
     from callosum.runtime import Runtime
 
-NAMED_SYMBOL = re.compile(r"\b(?:file|path)\b.{0,40}\b(?:function|method|class|symbol|definition)\b", re.I)
 MAX_NAMES = 8
 MAX_CARDS = 6
 MAX_ROUNDS = 3
@@ -215,7 +214,6 @@ class Related(Ability):
         self.new_request()
 
     def new_request(self) -> None:
-        self.code_shown = False
         self.rounds = 0
         self.searched: set[str] = set()
         self.pending: list[engine.Part] = []
@@ -233,19 +231,7 @@ class Related(Ability):
             if 3 <= len(name) <= 100 and name not in engine.COMMON and not name.startswith(("__", "test_"))
         ][:MAX_NAMES]
 
-    def locating(self) -> bool:
-        """A short request to locate code, after opening source in this request."""
-        text = self.rt.request
-        return bool(
-            self.code_shown
-            and not self.rt.wrote
-            and len(text) <= 480
-            and (outline.LOCATE.search(text) or NAMED_SYMBOL.search(text))
-        )
-
     def read(self, parts: list[engine.Part]) -> None:
-        if not self.code_shown:
-            self.code_shown = any(Path(p.path).suffix.lower() in scout.CODE for p in parts)
         if self.rounds < MAX_ROUNDS:
             self.pending.extend(parts[:MAX_CARDS])
             self.pending = self.pending[-MAX_CARDS:]

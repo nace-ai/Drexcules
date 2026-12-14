@@ -74,11 +74,6 @@ CUES = {
     "done": "[callosum · done] Give your final answer, with no tool calls: what you did or found, how you checked it, "
     "anything left open. Brief.",
 }
-LOCATED = (
-    "[callosum · answer] Give the shortest answer that covers the question. Name the file and symbol for each "
-    "relevant step you describe, including helpers. Follow the user's requested format. "
-    "If key evidence is missing, request it together with look before answering."
-)
 TOOL_CHOICE = {
     "edit": "auto",
     "run": "auto",

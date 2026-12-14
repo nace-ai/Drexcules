@@ -472,36 +472,3 @@ async def test_held_lookup_scope_never_crosses_a_link_or_a_shell_boundary(tmp_pa
         "grep x < one.py",
     ):
         assert await evidence(root, cmd, 3000) is None, cmd
-
-
-async def test_location_cue_requires_code_and_an_unchanged_request(make_runtime):
-    rt, *_ = make_runtime(lambda *_: {"answer": 1}, lambda *_: say("ok"))
-    rt.request = "Where is the request dispatched?"
-    rt.related.read([engine.Part("notes.txt", 1, 1, "memo", "dispatch()")])
-    assert not rt.related.locating()
-    source = engine.Part("lib/a.py", 2, 2, "dispatch", "def dispatch(): pass")
-    rt.related.read([source])
-    assert rt.related.locating()
-    rt.request = "What handles delivery? Give the path and method."
-    assert rt.related.locating()
-    rt.wrote = True
-    assert not rt.related.locating()
-    rt.wrote = False
-    rt.request = "Summarize service latency."
-    assert not rt.related.locating()
-    rt.related.new_request()
-    rt.request = "Which class handles delivery?"
-    assert not rt.related.locating()
-
-
-async def test_location_answer_requests_missing_evidence_before_a_reply(make_runtime):
-    rt, provider, _, _ = make_runtime(
-        lambda name, _: {"answer": 1} if name == "move" else {"yes": 0},
-        lambda *_: say("In dispatch.py, send()."),
-        scout_budget=3000,
-    )
-    (rt.cwd / "dispatch.py").write_text("def send(): pass\n")
-    rt.say("Where is send defined in dispatch.py?")
-    await asyncio.wait_for(rt.wait_idle(), 5)
-    assert "each relevant step" in cue(provider.requests[0][0])
-    assert len(provider.requests) == 1
