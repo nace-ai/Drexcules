@@ -416,7 +416,9 @@ def _process(root: Path, home: Path, available: list[Processor], report: Report,
         if isinstance(result, ImportError):
             if result.name not in missing:
                 missing.add(result.name or "")
-                report(f"{processor.name} files skipped: {result} (install drexon[workspace] or [ocr])")
+                report(
+                    f"{processor.name} files skipped: {result} (add '.[workspace]' or '.[workspace,ocr]' from the DREXON checkout)"
+                )
         elif isinstance(result, BaseException):
             report(f"skip {rel}: {type(result).__name__}: {result}")
         else:

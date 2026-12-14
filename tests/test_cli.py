@@ -381,3 +381,48 @@ def test_setup_keeps_the_offline_commands_and_link_intact(invoke, monkeypatch, w
     assert "https://console.nace.ai/dashboard" in err and "API Keys" in err
     assert all(f"drexon --{cmd}" in err for cmd in ("doctor", "demo"))
     assert max(map(len, err.splitlines())) <= width
+
+
+def test_doctor_needs_the_pdf_reader_even_when_ocr_is_present(invoke, monkeypatch):
+    import json
+
+    from drexon.workspace import extract
+
+    monkeypatch.setattr(extract, "missing", lambda: ["pymupdf"])
+    monkeypatch.setattr(extract, "ocr_available", lambda: True)
+    _, out, _ = invoke("--doctor", "--json")
+    details = {row["name"]: row["detail"] for row in json.loads(out)["checks"]}
+    assert "optional" in details["Scanned PDFs"] and "[workspace,ocr]" in details["Scanned PDFs"]
+    assert "DREXON checkout" in details["Extras"]
+    assert "uv tool install --force '.[workspace,ocr" in details["Extras"]
+    assert "install 'drexon[" not in extract.INSTALL
+    assert "DREXON checkout" in extract.INSTALL and "'.[workspace,ocr]'" in extract.INSTALL
+
+
+@pytest.mark.parametrize(
+    "documents,ocr,tree,request_walk,expected",
+    [
+        (False, False, False, False, "workspace"),
+        (False, False, False, True, "walk"),
+        (True, False, False, True, "workspace,walk"),
+        (True, False, False, False, "workspace,ocr"),
+        (False, True, True, False, "workspace,ocr,walk"),
+        (True, True, False, False, "workspace,ocr,walk"),
+        (True, True, True, True, None),
+    ],
+)
+def test_doctor_example_keeps_installed_extras(invoke, monkeypatch, documents, ocr, tree, request_walk, expected):
+    import json
+
+    from drexon.abilities import search
+    from drexon.workspace import extract
+
+    monkeypatch.setattr(extract, "missing", lambda: [] if documents else ["pymupdf"])
+    monkeypatch.setattr(extract, "ocr_available", lambda: ocr)
+    monkeypatch.setattr(search, "walk_issue", lambda: "" if tree else "missing")
+    _, out, _ = invoke("--doctor", "--json", "--walk" if request_walk else "--no-walk")
+    details = {row["name"]: row["detail"] for row in json.loads(out)["checks"]}
+    if expected is None:
+        assert "Extras" not in details
+    else:
+        assert details["Extras"].endswith(f"uv tool install --force '.[{expected}]'")

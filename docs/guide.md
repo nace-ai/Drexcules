@@ -155,7 +155,7 @@ Use `/usage` to see both systems side by side, including batched decision questi
 
 Default code search uses local candidate generation, exact locations and bounded ranking. Installing `rg` (ripgrep) speeds up text search. There is a Python fallback. Two additional capabilities are off by default.
 
-- **Tree walk** requires `drexon[walk]`. Enable with `--walk` or `/s1_caps tree walk on`. A weak match can trigger a project-wide index in `.drexon_code/` and hundreds of extra decisions. Check the [trade-offs](../benchmarks/README.md#single-setting-comparisons) before using it across many tasks.
+- **Tree walk** requires `drexon[walk]`. From the DREXON checkout run `uv tool install --force '.[walk]'`. Include any other extras you want to keep in the same brackets. Enable with `--walk` or `/s1_caps tree walk on`. A weak match can trigger a project-wide index in `.drexon_code/` and hundreds of extra decisions. Check the [trade-offs](../benchmarks/README.md#single-setting-comparisons) before using it across many tasks.
 - **Web search** requires `TAVILY_API_KEY` and `--web-search` or `/s1_caps web search on`. If System 1 selects it, the current request, including any piped text, goes to Tavily. The built-in search accepts at most 2,000 characters, runs once per request and returns up to five excerpts with URLs. Check the underlying sources. The `web_search` event reports credits separately. Leave it off for confidential requests.
 
 ## Documents and data

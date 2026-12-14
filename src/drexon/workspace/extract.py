@@ -30,7 +30,10 @@ TABLE_FILES = frozenset({".csv", ".tsv", ".parquet"})
 #: What the index holds: documents, and plain-text tables for their columns and the `sql` tool.
 INDEXED = DOCUMENTS | TABLE_FILES
 LIBRARIES = {"duckdb": "duckdb", "pymupdf": "pymupdf", "openpyxl": "openpyxl", "docx": "python-docx"}
-INSTALL = "uv tool install 'drexon[workspace]' (and [ocr] for scanned pages)"
+INSTALL = (
+    "The user can add document support from the DREXON checkout with uv tool install --force '.[workspace]' "
+    "(use '.[workspace,ocr]' for scanned pages)."
+)
 
 OCR_MIN_CHARS = 20
 OCR_MAX_SIDE = 4096
@@ -177,7 +180,7 @@ class PageOcr:
                 raise ValueError("Incomplete OCR page")
         except (FileNotFoundError, ValueError, TypeError):
             if not ocr_available():
-                self.problem = f"{OCR_MISSING}, install drexon[workspace,ocr]"
+                self.problem = f"{OCR_MISSING}. Add '.[workspace,ocr]' from the DREXON checkout."
                 return None
             try:
                 boxes = self._recognize(page)

@@ -61,12 +61,29 @@ def inspect(cwd: Path, system1: str | None, model: str | None, web_search: bool,
     from drexon.abilities.search import walk_issue
     from drexon.workspace.extract import missing, ocr_available
 
+    needed = missing()
+    ocr = ocr_available()
+    scans = "pymupdf" not in needed and ocr
     if issue := walk_issue():
-        add("Tree walk", issue if walk else "optional · install drexon[walk]", "error" if walk else "info")
+        add("Tree walk", issue if walk else "optional · drexon[walk]", "error" if walk else "info")
     else:
         add("Tree walk", "enabled" if walk else "installed · opt in with --walk", "info")
-    add("Documents", "optional · install drexon[workspace]" if missing() else "installed", "info")
-    add("Scanned PDFs", "installed" if ocr_available() else "optional · install drexon[workspace,ocr]", "info")
+    add("Documents", "optional · drexon[workspace]" if needed else "installed", "info")
+    add("Scanned PDFs", "installed" if scans else "optional · drexon[workspace,ocr]", "info")
+    extras = {"workspace": not needed, "ocr": ocr, "walk": not issue}
+    if not all(extras.values()):
+        # Prefer a requested tree walk, otherwise suggest the first missing feature.
+        upgrade = "walk" if walk and issue else next(name for name, present in extras.items() if not present)
+        extras[upgrade] = True
+        if extras["ocr"]:
+            extras["workspace"] = True
+        options = ",".join(name for name, include in extras.items() if include)
+        add(
+            "Extras",
+            "Run from the DREXON checkout. Include all extras you want to keep. "
+            f"Example · uv tool install --force '.[{options}]'",
+            "info",
+        )
     if not web_search:
         add("Web search", "off · opt in with --web-search", "info")
     elif os.getenv("TAVILY_API_KEY", "").strip():
