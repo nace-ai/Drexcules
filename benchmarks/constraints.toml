@@ -1,0 +1,24 @@
+# Development set fixed before these reruns. Use the same tasks, prompts, model routes,
+# checks, offline environment and pricing as the main Verified comparison.
+#
+# On the original panels, at least one submission had a test-path change on four
+# issues. On the first evaluation build we also saw failed test summaries behind
+# commands with a zero exit status on four issues. Sphinx 8265 appears in both sets.
+# The issue IDs below reflect observations through 2026-12-14 17:19 UTC.
+repetitions = 2
+arms = ["control", "reminder", "summary", "hold"]
+
+[builds]
+control = "47a20152bcac35298e0e8dd18d2faee661a7684b"
+reminder = "fa7dac10df7d45ff3c456e32b80862aace409e81"
+summary = "9c48397dde121382695998c717365dd133c98ef1"
+hold = "dcf2a1d8fb5b7e80a53ceae4bcd1a2dc36b665ea"
+
+[tasks]
+"sphinx-doc__sphinx-9591" = "sonnet"
+"sphinx-doc__sphinx-8265" = "sonnet"
+"django__django-15916" = "sonnet"
+"django__django-14017" = "sonnet"
+"django__django-11815" = "sonnet"
+"django__django-11211" = "ds"
+"matplotlib__matplotlib-25960" = "sonnet"
