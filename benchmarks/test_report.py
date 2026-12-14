@@ -257,6 +257,23 @@ class TestExperiments(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unexpected additional"):
             assemble(controls, [*extras, trial()])
 
+    def test_walk_split_is_paired_within_the_same_revision(self):
+        from experiments import walk_pairs
+
+        rows = [
+            trial("walk", s1_requests=77, walks=1, passed=0),
+            trial("candidate_walk", s1_requests=8),
+            trial("candidate", passed=0),
+            trial("current", s1_requests=7),
+        ]
+        groups = list(walk_pairs(rows))
+        self.assertEqual(groups[0][:5], ["Callosum", "Yes", "1/1", 1, 7])
+        self.assertEqual(groups[1][:5], ["With walk", "Yes", "0/1", 0, 77])
+        self.assertEqual(groups[2][:4], ["Candidate", "No", "0/1", 0])
+        self.assertEqual(groups[3][:4], ["Candidate with walk", "No", "1/1", 1])
+        with self.assertRaises(ValueError):
+            list(walk_pairs(rows[1:]))
+
     def test_supplementary_tables(self):
         from unittest.mock import patch
 

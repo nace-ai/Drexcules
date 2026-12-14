@@ -69,6 +69,32 @@ def assemble(primary: Iterable[Trial], extra: Iterable[Trial]) -> list[Trial]:
     return ordered
 
 
+def walk_pairs(rows: list[Trial]):
+    """Split by recorded results in the enabled arm, matching the exact issue on the same revision."""
+    for base, enabled in (("current", "walk"), ("candidate", "candidate_walk")):
+        partitions = {True: [], False: []}
+        for issue, pair in group((r for r in rows if r.arm in (base, enabled)), "task", "model", "rep").items():
+            choices = {t.arm: t for t in pair}
+            if len(pair) != 2 or set(choices) != {base, enabled} or choices[base].walks:
+                raise ValueError(f"Invalid walk comparison for {issue}")
+            ref, alt = choices[base], choices[enabled]
+            partitions[bool(alt.walks)].append((ref, alt))
+        for used, pairs in partitions.items():
+            if not pairs:
+                continue
+            for i, subset in enumerate(zip(*pairs, strict=True)):
+                yield [
+                    NAMES[subset[0].arm],
+                    "Yes" if used else "No",
+                    f"{sum(t.passed for t in subset)}/{len(pairs)}",
+                    sum(pair[i].passed and not pair[1 - i].passed for pair in pairs),
+                    int(total(subset, "s1_requests")),
+                    int(total(subset, "rate_limited")),
+                    avg(subset, "usd", 5),
+                    avg(subset, "seconds", 1),
+                ]
+
+
 def render(data: list[Trial]) -> Iterable[str]:
     reused = sum(k is not None for k in design().values())
     yield "# Supplementary experiments"
@@ -104,6 +130,14 @@ def render(data: list[Trial]) -> Iterable[str]:
         if panel == "compaction":
             yield ""
             yield "The first five completed tasks with a live DeepSeek compaction in both Previous and Candidate were chosen before the release runs. Both settings use fresh runs. The model can take a different path and never reach the threshold. All attempts count."
+        if panel == "walk":
+            yield ""
+            yield "Was there a tree walk result on the enabled run? We group both attempts by that observation. Unique passes count successes where the other setting on that build failed. S1 requests and HTTP 429s are totals. A flag can also change indexing and the local search path. The generator and decision model can give different replies on repeats, even without a walk. These groups help locate differences but cannot isolate a causal effect."
+            yield ""
+            yield from table(
+                ["Setting", "Walk result", "Passed", "Unique passes", "S1 requests", "429s", "Mean $", "Mean s"],
+                walk_pairs(rows),
+            )
         if panel == "wording":
             pi = arms[("pi",)]
             yield ""
