@@ -83,11 +83,14 @@ def inspect(cwd: Path, system1: str | None, model: str | None, web_search: bool,
 
 def _detail(label: str, text: str) -> str:
     """Wrap long setup hints without breaking URLs or variable names."""
+    width = max(34, shutil.get_terminal_size().columns)
+    # Give links the full line in a split terminal, even if the label takes half a row.
+    indent = len(label) if width - len(label) >= len("https://console.nace.ai/dashboard") else 1
     return textwrap.fill(
         text.replace("API Keys", "API\u00a0Keys"),
-        width=max(40, shutil.get_terminal_size().columns),
+        width=width,
         initial_indent=label,
-        subsequent_indent=" " * len(label),
+        subsequent_indent=" " * indent,
         break_long_words=False,
         break_on_hyphens=False,
     ).replace("API\u00a0Keys", "API Keys")
@@ -99,10 +102,10 @@ def startup_help(error: ConfigError, cwd: Path, system1: str | None, model: str 
     issues = [c for c in checks if c["name"] in ("System 1", "System 2") and c["state"] == "error"]
     if not any(str(error) in issue["detail"] for issue in issues):
         return str(error)
-    lines = ["Connect the models to start a live session.", ""]
+    lines = ["Connect the models.", ""]
     lines.extend(_detail(f"  {issue['name']}   ", issue["detail"]) for issue in issues)
     lines.extend(_detail("  ", c["detail"]) for c in checks if c["name"] == "Other keys")
-    lines.extend(["", "Try drexon --demo for an offline repair without credentials."])
+    lines.extend(["", "Try drexon --demo offline."])
     return "\n".join(lines)
 
 

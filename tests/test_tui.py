@@ -1151,3 +1151,25 @@ async def test_usage_can_stay_open_and_escape_does_not_interrupt_work(tmp_path, 
         await pilot.press("escape")
         assert app.focused is app.query_one(Prompt)
         assert app.query(AgentMessage)
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "reserve"), [(47, 18, 13), (46, 17, 11), (68, 22, 15), (80, 24, 13), (34, 17, 15), (60, 12, 11)]
+)
+def test_first_run_protects_space_for_setup_instructions(width, height, reserve, monkeypatch):
+    from io import StringIO
+
+    from rich.console import Console
+
+    from drexon.tui.intro import introduction
+
+    monkeypatch.setenv("TERM", "xterm-256color")
+    output = StringIO()
+    introduction(
+        Console(file=output, width=width, height=height, force_terminal=True, color_system=None), reserve=reserve
+    )
+    lines = output.getvalue().splitlines()
+    assert len(lines) + reserve <= height
+    assert all(len(line) <= width for line in lines)
+    if 2 <= height - reserve < 7:
+        assert lines[0] == "D R E X O N"

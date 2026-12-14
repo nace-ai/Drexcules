@@ -371,3 +371,13 @@ def test_empty_drexon_permissions_override_older_allow_lists(monkeypatch):
     monkeypatch.setenv("DREXON_PASS_ENV", "")
     assert not allowed_programs()
     assert "DREX_API_KEY" not in process_env()
+
+
+@pytest.mark.parametrize("width", [40, 47, 64, 80])
+def test_setup_keeps_the_offline_commands_and_link_intact(invoke, monkeypatch, width):
+    monkeypatch.setenv("COLUMNS", str(width))
+    status, _, err = invoke()
+    assert status == 2
+    assert "https://console.nace.ai/dashboard" in err and "API Keys" in err
+    assert all(f"drexon --{cmd}" in err for cmd in ("doctor", "demo"))
+    assert max(map(len, err.splitlines())) <= width

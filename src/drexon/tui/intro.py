@@ -12,14 +12,20 @@ from drexon.tui.theme import DARK, LIGHT
 from drexon.tui.wordmark import SMALL, wordmark
 
 
-def introduction(console: Console) -> None:
+def introduction(console: Console, *, reserve: int = 0) -> None:
     """Use the welcome artwork without a session, alternate screen or interactive prompt."""
-    if console.is_dumb_terminal or console.width < 46 or console.height < 18:
+    room = console.height - reserve
+    if console.is_dumb_terminal or console.width < 34 or room < 2:
         return
     dark = os.environ.get("COLORFGBG", "").split(";")[-1] not in ("7", "15")
     palette = DARK if dark else LIGHT
-    wide = console.width >= SMALL + 24
-    name = wordmark(SMALL if wide else 15, dark, monochrome=bool(console.no_color) or console.color_system is None)
+    mono = bool(console.no_color) or console.color_system is None
+    if room < 7 or console.width < 46:
+        console.print(wordmark(11, dark, monochrome=mono)[0])
+        console.print()
+        return
+    wide = console.width >= SMALL + 24 and room >= 9
+    name = wordmark(SMALL if wide else 11, dark, monochrome=mono)
     copy = [
         Content.assemble(("◆ System 1  ", "bold " + palette["s1"]), "Runs the loop"),
         Content.assemble(("◇ System 2  ", "bold " + palette["s2"]), "Writes on demand"),
