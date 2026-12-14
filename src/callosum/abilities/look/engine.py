@@ -85,21 +85,56 @@ class Part:
 
 
 class Seen:
-    """The lines of each file the thread already shows."""
+    """Disjoint line intervals still in context, invalidated when the file changes.
 
-    def __init__(self) -> None:
+    An explicit request to open a location always reads it again. Only automatic
+    lookups skip material already covered by the current version of a file.
+    """
+
+    def __init__(self, root: Path | None = None) -> None:
+        self.root = root
         self.spans: dict[str, list[tuple[int, int]]] = {}
+        self.stamps: dict[str, tuple[int, ...]] = {}
+
+    def _stamp(self, path: str) -> tuple[int, ...]:
+        if self.root is not None:
+            try:
+                st = (self.root / path).stat()
+                return st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+            except (OSError, ValueError):
+                pass
+        return ()
 
     def add(self, path: str, start: int, end: int) -> None:
-        self.spans.setdefault(path, []).append((start, end))
+        if end < start:
+            return
+        stamp = self._stamp(path)
+        earlier = self.spans.get(path, []) if stamp == self.stamps.get(path, stamp) else []
+        merged: list[tuple[int, int]] = []
+        for a, b in sorted([*earlier, (start, end)]):
+            if merged and a <= merged[-1][1] + 1:
+                merged[-1] = (merged[-1][0], max(b, merged[-1][1]))
+            else:
+                merged.append((a, b))
+        self.spans[path] = merged
+        self.stamps[path] = stamp
 
     def covers(self, path: str, start: int, end: int, share: float = 0.7) -> bool:
-        lines = set(range(start, end + 1))
-        shown = {n for s, e in self.spans.get(path, []) for n in range(max(s, start), min(e, end) + 1)}
-        return len(shown) >= share * len(lines)
+        if path not in self.spans or end < start:
+            return False
+        if path in self.stamps and self._stamp(path) != self.stamps[path]:
+            self.forget(path)
+            return False
+        shown = sum(max(0, min(e, end) - max(s, start) + 1) for s, e in self.spans.get(path, []))
+        return shown >= share * (end - start + 1)
 
-    def forget(self, path: str) -> None:  # the file changed: what was shown of it is no longer what it holds
+    def forget(self, path: str) -> None:
         self.spans.pop(path, None)
+        self.stamps.pop(path, None)
+
+    def clear(self) -> None:
+        self.spans.clear()
+        self.stamps.clear()
 
 
 @dataclass

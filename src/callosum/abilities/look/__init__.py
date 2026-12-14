@@ -45,7 +45,7 @@ IN_A_ROW = 3
 class Look(Ability):
     def __init__(self, rt: Runtime) -> None:
         super().__init__(rt)
-        self.seen = engine.Seen()  # the parts of files the thread already shows
+        self.seen = engine.Seen(self.cwd)  # the parts of files the thread already shows
         self.followed: set[str] = set()  # the failed calls whose output System 1 has looked into
         self.held: set[str] = set()  # System 2's commands that only looked, and so did not run
         self.in_a_row = 0  # steps in a row in which System 2 only asked to see more
@@ -246,5 +246,5 @@ class Look(Ability):
         self.counts["look"] = self.counts.get("look", 0) + 1
         self.inbox.append(prompts.OPENED_NOTE.format(code=found.text()))
         places = "; ".join(f"{p.path}:{p.start}-{p.end} {p.name}" for p in found.parts)
-        self.timeline.add("note", f"System 1 opened the code the failure points at, for the agent: {places}")
+        self.timeline.add("result", found.text(), f"System 1 opened the code the failure points at: {places}")
         self.report("s1", "what the failure points at", found)

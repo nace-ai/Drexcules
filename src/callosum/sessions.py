@@ -17,6 +17,7 @@ import dataclasses
 import json
 import os
 import re
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,6 +40,15 @@ _CWD = re.compile(r"Working directory: (.*?)\. OS:")
 
 def folder() -> Path:
     return Path(os.environ.get("CALLOSUM_HOME") or names.HOME).expanduser() / "sessions"
+
+
+def open_journal(path: Path):
+    """New journals may contain project code. Create them private even under a permissive umask."""
+    return open(path, "a", encoding="utf-8", opener=_private_open)
+
+
+def _private_open(path: str, flags: int) -> int:
+    return os.open(path, flags | getattr(os, "O_NOFOLLOW", 0), 0o600)
 
 
 def state_path(journal: Path) -> Path:
@@ -71,6 +81,8 @@ class State:
     events: list[dict] = field(default_factory=list)  # the journal's, to draw the session as it was on the screen
     phase: str = "idle"  # "asking": the agent's question waits for the user's answer
     request: str = ""
+    inbox: list[str] = field(default_factory=list)
+    stamps: dict[str, list[int]] = field(default_factory=dict)
     documents: bool | None = None  # the session's tools had `sql` and `read`; None: not chosen yet
     s2: str | None = None
     s1: str | None = None
@@ -90,6 +102,8 @@ def save(rt: Runtime, path: Path) -> None:
         "s1": rt.s1.name,
         "phase": "asking" if rt.phase == "asking" else "idle",
         "request": rt.request,
+        "inbox": rt.inbox,
+        "stamps": rt.look.seen.stamps,
         "documents": None if rt.specs is None else any(s.name == "sql" for s in rt.specs),
         "elapsed": round(time.monotonic() - start, 3),
         "thread": [m.model_dump() for m in rt.thread],
@@ -106,9 +120,15 @@ def save(rt: Runtime, path: Path) -> None:
         },
         "counts": rt.counts,
     }
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, default=str))
-    tmp.replace(path)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+            tmp = Path(handle.name)
+            json.dump(state, handle, default=str)
+        tmp.replace(path)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
 
 
 def _events(journal: Path, only: str | None = None) -> list[dict]:
@@ -185,6 +205,8 @@ def load(journal: Path) -> State:
             events=events,
             phase=raw["phase"],
             request=raw["request"],
+            inbox=raw.get("inbox", []),
+            stamps=raw.get("stamps", {}),
             documents=raw["documents"],
             s2=raw["s2"],
             s1=raw["s1"],

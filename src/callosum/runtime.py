@@ -122,7 +122,7 @@ class Runtime:
         self.settings = settings or Settings()
         self._emit = emit
         self.journal_path = journal
-        self.journal = journal.open("a") if journal else None
+        self.journal = sessions.open_journal(journal) if journal else None
         self.thread: list[Message] = [
             SystemMessage(content=part)
             for part in prompts.system_prompt(
@@ -229,8 +229,9 @@ class Runtime:
         they were, the session's journal appended to. An answer the agent's question waits for is still one."""
         if journal is not None and journal != self.journal_path:
             self.drop()
-            self.journal_path, self.journal = journal, journal.open("a")
+            self.journal_path, self.journal = journal, sessions.open_journal(journal)
         self.thread = list(state.thread)
+        self.inbox = list(state.inbox)
         self._call_ids = {c.id for m in self.thread if isinstance(m, AssistantMessage) for c in m.tool_calls}
         now = time.monotonic()
         self.timeline.start = now - state.elapsed
@@ -243,6 +244,7 @@ class Runtime:
             self.phase, self.request = "asking", state.request
         self.look.oriented = len(self.thread) > 2  # the folder was shown in the session's first request
         self.look.seen.spans = {path: [(a, b) for a, b in spans] for path, spans in state.seen.items()}
+        self.look.seen.stamps = {path: tuple(stamp) for path, stamp in state.stamps.items()}
         self.search.target = Path(state.target) if state.target else None
         self.counts = dict(state.counts)
         spent = state.usage

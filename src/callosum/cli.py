@@ -135,7 +135,7 @@ def parser() -> argparse.ArgumentParser:
 
 def journal_path() -> Path:
     folder = sessions.folder()
-    folder.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     return folder / f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{new_id()[:6]}.jsonl"
 
 

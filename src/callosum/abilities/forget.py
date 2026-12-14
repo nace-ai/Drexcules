@@ -177,6 +177,9 @@ class Forget(Ability):
         request = "\n\n".join(e.text for e in self.timeline.entries if e.kind == "user")
         await judge(self.s1, request, self.rt.thread, cards)
         self.rt.thread, saved = put_away(self.rt.thread, cards)
+        if saved and any(c.call.name == "look" and c.p is not None and 1 - c.p >= SURE for c in cards):
+            # The lines in a compacted lookup are no longer guaranteed to be present.
+            self.rt.look.seen.clear()
         self.rt.thread, reasoning = without_old_reasoning(self.rt.thread)
         if not saved and not reasoning:  # a few huge steps and nothing old yet: look again once it has grown
             self.at = size + above // 2

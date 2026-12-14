@@ -132,3 +132,50 @@ def test_the_session_flags_are_pis(tmp_path: Path, home: Path):
         resumed(parser().parse_args(["--session", "abc123"]))
     with pytest.raises(ConfigError, match="no session to continue"):
         resumed(parser().parse_args(["-c", "--cwd", str(tmp_path)]))
+
+
+async def test_resume_keeps_pending_controller_notes_but_rechecks_changed_files(tmp_path, home):
+    project = tmp_path / "project"
+    project.mkdir()
+    source = project / "value.py"
+    source.write_text("value = 40\n")
+    journal = home / "new.jsonl"
+    first = runtime(project, journal, FakeProvider(lambda *_: say("ok")))
+    first.look.seen.add("value.py", 1, 1)
+    first.inbox.append("[callosum] Verification passed.")
+    await first.close()
+    for path in (journal, sessions.state_path(journal)):
+        assert path.stat().st_mode & 0o077 == 0
+    source.write_text("value = 42\n")
+
+    provider = FakeProvider(lambda *_: say("42"))
+    second = runtime(project, journal, provider)
+    second.resume(sessions.load(journal), journal)
+    assert not second.look.seen.covers("value.py", 1, 1)
+    second.start()
+    second.say("What changed?")
+    await asyncio.wait_for(second.wait_idle(), 3)
+    assert "Verification passed." in provider.requests[0][0][-1].content
+    await second.close()
+    assert sessions.load(journal).inbox == []
+
+
+def test_seen_merges_ranges_and_forgets_replaced_files(tmp_path):
+    from callosum.abilities.look.engine import Seen
+
+    source = tmp_path / "app.py"
+    source.write_text("value = 0\n")
+    seen = Seen(tmp_path)
+    for start, end in ((6, 8), (1, 4), (4, 6), (12, 16), (1, 1)):
+        seen.add("app.py", start, end)
+    assert seen.spans == {"app.py": [(1, 8), (12, 16)]}
+    assert seen.covers("app.py", 1, 16, 0.8) and not seen.covers("app.py", 1, 16, 0.9)
+    assert not seen.covers("app.py", 1, 100_000_000)
+    fresh = tmp_path / "fresh.py"
+    fresh.write_text("value = 1\n")
+    fresh.replace(source)
+    assert not seen.covers("app.py", 1, 8)
+    seen.add("app.py", 2, 3)
+    assert seen.spans == {"app.py": [(2, 3)]}
+    source.unlink()
+    assert not seen.covers("app.py", 2, 3)
