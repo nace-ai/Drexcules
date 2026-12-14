@@ -30,6 +30,7 @@ from callosum.abilities.checks import (
     requested_check,
     requested_example,
 )
+from callosum.abilities.guard.scope import protect_tests, reminder
 from callosum.abilities.look.scout import CODE
 from callosum.abilities.wiring import declaration_only
 from callosum.decisions import Decision
@@ -51,7 +52,7 @@ class Check(Ability):
         self.custom_project = bool(CUSTOM_RUNNER.search(project_rules) or SKIP.search(project_rules))
         self.last_ok = False  # the latest batch's calls all succeeded
         self.unchecked = False  # the latest change has had no command run after it
-        self.flagged = self.probed = False
+        self.flagged = self.probed = self.reminded = False
         self.changed = self.observation = False
         self.initial: set[str] = set()  # a project check, as distinct from a repeat
         self.tests: set[str] = set()
@@ -62,7 +63,7 @@ class Check(Ability):
 
     def new_request(self) -> None:
         self.last_ok = self.unchecked = self.rechecked = self.failed = False
-        self.flagged = self.probed = False
+        self.flagged = self.probed = self.reminded = False
         self.changed = self.observation = False
         self.tests.clear()
         self.initial.clear()
@@ -70,6 +71,7 @@ class Check(Ability):
 
     def refocus(self, *, steer: bool) -> None:
         if steer:
+            self.reminded = False
             self.since = time.monotonic()
             self.nearby = self.verified = ""
             self.tests.clear()
@@ -278,6 +280,21 @@ class Check(Ability):
                 return
             self.changed = True
         self.note_unchecked()
+        # Preserve the user's scope when a changed behavior breaks an existing
+        # assertion. Use the next scheduled generation, at most once.
+        if (
+            self.changed
+            and not self.reminded
+            and not self.last_ok
+            and any(j.result and j.result.status == "error" and checks_behavior(j) for j in batch)
+            and not SKIP.search(self.rt.request)
+            and (protected := protect_tests(self.rt.request))
+        ):
+            self.reminded = True
+            note = reminder(protected)
+            self.inbox.append("[callosum] " + note)
+            self.timeline.add("note", note)
+            self.emit(Decision("scope", "failed check after change", "remind").event())
 
     def note_unchecked(self) -> None:
         """A change no command has run after is not checked: headless, System 1 is not offered the end of the work
