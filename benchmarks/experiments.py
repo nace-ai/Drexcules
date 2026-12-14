@@ -5,6 +5,7 @@ import tomllib
 from collections.abc import Iterable
 from statistics import mean
 
+import relay
 from report import LABEL, avg, paired, score, table, total
 from results import HERE, PANELS, Trial, group, read
 
@@ -84,7 +85,7 @@ def walk_pairs(rows: list[Trial]):
                 ]
 
 
-def render(data: list[Trial]) -> Iterable[str]:
+def render(data: list[Trial], relay_counts=None) -> Iterable[str]:
     yield "# Supplementary experiments"
     yield ""
     yield (
@@ -99,7 +100,7 @@ def render(data: list[Trial]) -> Iterable[str]:
         "Test share averages reported verifier fractions and gives the sample count in parentheses. "
         "Requests count HTTP attempts. Input tokens include cache reads. The walk and stop conditions change "
         "only the indicated flags on the same build. Previous uses the earlier Callosum build with its own defaults. "
-        "pi uses the same generator with its own agent loop."
+        "Here Callosum refers to the frozen `e5003e8` build. pi uses the same generator with its own agent loop."
     )
     yield ""
     yield (
@@ -187,6 +188,19 @@ def render(data: list[Trial]) -> Iterable[str]:
                 for a, r in ordered
             ),
         )
+        if panel.startswith("before") and relay_counts is not None:
+            yield "Each column counts [attempts](relay.csv). Cue means the extra instruction appeared in"
+            yield "a generation. Edit requires a successful direct edit or write to a submitted non-test file."
+            yield "Relay counts completed bash calls mentioning `swe-exec`, including failed checks."
+            yield "Before requires a call to finish before the first edit starts. After requires a new"
+            yield "call to start after the last edit ends. Shell edits and unobserved calls can escape"
+            yield "this [audit](relay.py). Both establishes ordering only. The two commands can test"
+            yield "different things and neither need reproduce the bug."
+            yield ""
+            yield from table(
+                ["Build", "Attempts", "Cue", "Edit", "Relay", "Before", "After", "Both"],
+                ([NAMES[a], *relay.summary(group_rows, relay_counts)] for a, group_rows in ordered),
+            )
         if panel == "before_repeat":
             continue
         yield from table(
@@ -206,7 +220,8 @@ def main():
     args = parser.parse_args()
     extra = read(HERE / "experiments.csv", check_plan=False)
     target = HERE / "ablations.md"
-    rendered = "\n".join(render(assemble(extra)))
+    data = assemble(extra)
+    rendered = "\n".join(render(data, relay.load(data, HERE / "relay.csv")))
     if args.check:
         if target.read_text(encoding="utf-8") != rendered:
             raise SystemExit("Stale supplementary measurements. Run python benchmarks/experiments.py")
