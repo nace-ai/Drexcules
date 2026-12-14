@@ -28,6 +28,10 @@ Check the [provider registry](../src/callosum/llm/registry.py) for routes and UR
 
 Start `callosum` in a project, or use `callosum --cwd /path/to/project`. The starter buttons fill in a prompt that you can edit. When work is underway, you can ask for progress or redirect the task. An immediate status update can come from System 1's record of changed files and running commands. A request for an explanation may need System 2.
 
+![Callosum runs a test suite, answers a progress question and adds a test for negative prices while repairing a parser.](../assets/duplex.gif)
+
+In this [recorded session](../scripts/readme_assets/duplex_gif.py), the user messages are scripted. The models, edits and tests run live in a temporary Python project. The test suite includes a nine-second pause to give the user time to type. System 1 answers the progress question from the running command. The next generation sees both the original request and the follow-up. All seven tests pass, including the new test for negative amounts.
+
 | Goal | Control |
 |---|---|
 | Send, including while a command runs | Enter |

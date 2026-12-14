@@ -1,15 +1,14 @@
-"""The README's GIF: one real session in the TUI, in real time, with the user writing twice while the work runs.
+"""Record a live terminal session with scripted user messages and real model responses.
 
-Nothing is replayed or scripted but the user: System 1 is the console's drex, System 2 a real model, and the frames
-keep the time they took. The project is a small one made for it (two bugs, and a test suite that takes ~10 s, so
-there is work to interrupt). The user asks for the fix, asks "how is it going?" while the tests run, and adds a
-wish once the agent has seen the failures.
+Use a disposable environment with DREX_API_KEY and the generator key. This runs
+project commands and incurs model costs. Keep private files outside the worker.
 
-    set -a; . .env; set +a    # DREX_API_KEY and System 2's key
-    uv run --with playwright==1.64.1 --with pillow python scripts/readme_assets/duplex_gif.py [-m MODEL]
+    uv run python scripts/readme_assets/duplex_gif.py --frames /tmp/demo --capture-only
+    uv run --with playwright==1.66.0 python scripts/readme_assets/duplex_gif.py --frames /tmp/demo
 
-Frames are the app's own SVG screenshots, drawn by Chromium (`playwright install chromium` once). `--frames DIR`
-keeps the recorded session there, and draws the GIF from it when it is there already.
+The second command renders an existing capture. Set CHROME to a browser executable
+or install Playwright Chromium. Unset NO_COLOR before capture to show the colours.
+Review the frames before sharing the result.
 """
 
 from __future__ import annotations
@@ -22,6 +21,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from xml.etree import ElementTree
 
 from PIL import Image
 
@@ -30,10 +30,10 @@ from callosum.tui.app import CallosumApp
 from callosum.tui.prompt import Prompt
 
 OUT = Path(__file__).resolve().parents[2] / "assets" / "duplex.gif"
-SIZE = (180, 48)
-FRAME_S = 0.2
+SIZE = (120, 36)
+FRAME_S = 0.3
 HOLD_S = 6.0  # how long the finished session stays before the GIF starts over
-WIDTH = 1440
+WIDTH = 1400
 COLOURS = 128
 KEY_S = 0.035  # the user's typing, a key
 
@@ -52,6 +52,7 @@ def fmt(cents):
     return f"${cents // 100}.{cents % 100:02d}"
 ''',
     "test_money.py": """import time
+from xml.etree import ElementTree
 
 from money import fmt, parse
 
@@ -81,9 +82,9 @@ def test_round_trip_ledger():
     assert all(parse(fmt(c)) == c for c in range(0, 5000, 7))
 """,
 }
-ASK = "the tests are failing, find out why and fix it"
-HOW = "how is it going?"
-WISH = "keep the dollar sign first for negatives, like $-1.50"
+ASK = "Run the tests and fix money.py. Keep the existing tests."
+HOW = "How is it going?"
+WISH = "Also parse negative amounts like -$1.50 and add a test."
 
 
 async def record(app: CallosumApp, frames: list[tuple[str, float]], stop: asyncio.Event) -> None:
@@ -120,7 +121,7 @@ async def until(pilot, ready, limit_s: float) -> bool:
 
 
 async def session(model: str, work: Path) -> list[tuple[str, float]]:
-    app = CallosumApp(parser().parse_args(["--cwd", str(work), "-m", model]))
+    app = CallosumApp(parser().parse_args(["--cwd", str(work), "-m", model, "--no-session"]))
     frames: list[tuple[str, float]] = []
     async with app.run_test(size=SIZE) as pilot:
         stop = asyncio.Event()
@@ -129,11 +130,10 @@ async def session(model: str, work: Path) -> list[tuple[str, float]]:
         await write(app, pilot, ASK)
         rt = app.runtime
         assert rt is not None
-        # the tests are running: the question a plain agent loop answers only when they end
-        await until(pilot, lambda: any(j.status == "running" and j.elapsed > 3 for j in rt.jobs.values()), 90)
+        if not await until(pilot, lambda: any(j.status == "running" and j.elapsed > 1 for j in rt.jobs.values()), 60):
+            raise RuntimeError("No long-running check appeared in this session.")
         await write(app, pilot, HOW)
-        # the agent has seen the failures: a wish that changes the fix
-        await until(pilot, lambda: rt.steps >= 2 and not any(j.status == "running" for j in rt.jobs.values()), 90)
+        await pilot.pause(1.4)
         await write(app, pilot, WISH)
         await pilot.pause(1.0)
         await asyncio.wait_for(rt.wait_idle(), 300)
@@ -151,16 +151,24 @@ async def gif(frames: list[tuple[str, float]], folder: Path, out: Path) -> None:
 
     images: list[Image.Image] = []
     async with async_playwright() as p:
-        browser = await p.chromium.launch()
-        page = await browser.new_page(device_scale_factor=2)
+        browser = await p.chromium.launch(executable_path=os.environ.get("CHROME"))
+
+        # Use the final viewport from the first draw. Resizing between the first
+        # navigation and the screenshot can leave stale, tiled pixels in Chromium.
+        box = ElementTree.fromstring(frames[0][0]).attrib["viewBox"].split()
+        page = await browser.new_page(
+            device_scale_factor=2,
+            viewport={"width": round(float(box[2])), "height": round(float(box[3]))},
+            java_script_enabled=False,
+        )
+        allowed = {(folder / f"frame-{i:04d}.svg").as_uri() for i in range(len(frames))}
+        await page.route("**/*", lambda route: route.continue_() if route.request.url in allowed else route.abort())
         for i, (svg, _) in enumerate(frames):
             path = folder / f"frame-{i:04d}.svg"
             path.write_text(svg)
             await page.goto(path.as_uri())
-            box = await page.evaluate(
-                "[document.querySelector('svg').getBBox().width, document.querySelector('svg').getBBox().height]"
-            )
-            await page.set_viewport_size({"width": int(box[0]), "height": int(box[1])})
+            await page.evaluate("""for (const t of document.querySelectorAll('text'))
+                t.style.fontFamily = 'Menlo, Consolas, monospace'""")
             png = path.with_suffix(".png")
             await page.screenshot(path=str(png))
             image = Image.open(png).convert("RGB")
@@ -181,12 +189,17 @@ async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("-m", "--model", default="anthropic/claude-sonnet-5-5")
     ap.add_argument("-o", "--out", type=Path, default=OUT)
-    ap.add_argument("--frames", type=Path, help="keep the recorded session here; draw from it when it is there")
+    ap.add_argument("--frames", type=Path, required=True, help="folder for the recording")
+    ap.add_argument("--capture-only", action="store_true", help="record only, without launching a browser")
     args = ap.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        kept = args.frames / "frames.json" if args.frames else None
-        if kept and kept.exists():
+        kept = args.frames / "frames.json"
+        if args.capture_only and kept.exists():
+            ap.error("This recording already exists. Choose another --frames folder.")
+        if not args.capture_only:
+            if not kept.is_file():
+                ap.error("Missing frames.json. Capture a session with --capture-only first.")
             frames = [(svg, seconds) for svg, seconds in json.loads(kept.read_text())]
             (root / "frames").mkdir()
             await gif(frames, root / "frames", args.out)
@@ -204,13 +217,11 @@ async def main() -> None:
             await asyncio.to_thread(subprocess.run, ["git", "-C", str(work), *command], check=True)
         os.environ["CALLOSUM_HOME"] = str(root / "home")  # the session's journal stays out of the user's
         frames = await session(args.model, work)
-        if kept:
-            kept.parent.mkdir(parents=True, exist_ok=True)
-            kept.write_text(json.dumps(frames))
-        (root / "frames").mkdir()
-        await gif(frames, root / "frames", args.out)
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        with kept.open("x") as f:
+            json.dump(frames, f)
         total = sum(seconds for _, seconds in frames)
-        print(f"wrote {args.out} ({len(frames)} frames, {total:.0f} s, {args.out.stat().st_size / 1e6:.1f} MB)")
+        print(f"Captured {len(frames)} frames ({total:.0f} s) in {kept}")
 
 
 if __name__ == "__main__":
