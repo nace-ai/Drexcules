@@ -6,11 +6,13 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from callosum.llm.messages import JsonObject
 
 _FENCE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
+_TRAILING = re.compile(r",\s*[}\]]")
 _PY_LITERALS = {"True": "true", "False": "false", "None": "null"}
 
 
@@ -31,8 +33,7 @@ def _fix_outside_strings(text: str) -> str:
             in_string = True
             out.append(char)
         elif char == ",":
-            rest = text[i + 1 :].lstrip()
-            if not rest.startswith(("}", "]")):
+            if not _TRAILING.match(text, i):
                 out.append(char)
         else:
             literal = next((lit for lit in _PY_LITERALS if text.startswith(lit, i)), None)
@@ -46,15 +47,22 @@ def _fix_outside_strings(text: str) -> str:
     return "".join(out)
 
 
-def _candidates(text: str) -> list[str]:
+def _candidates(text: str) -> Iterator[str]:
+    # The usual case is already valid JSON, often with a large source file in it.
+    yield text
     found = [text]
     fenced = _FENCE.match(text)
     if fenced:
+        yield fenced.group(1)
         found.append(fenced.group(1))
     start, end = text.find("{"), text.rfind("}")
-    if 0 <= start < end:
-        found.append(text[start : end + 1])
-    return found + [_fix_outside_strings(candidate) for candidate in found]
+    if 0 <= start < end and (block := text[start : end + 1]) not in found:
+        yield block
+        found.append(block)
+    for candidate in found:
+        repaired = _fix_outside_strings(candidate)
+        if repaired != candidate:
+            yield repaired
 
 
 def parse_arguments(raw: str) -> tuple[JsonObject | None, str | None]:
@@ -66,11 +74,11 @@ def parse_arguments(raw: str) -> tuple[JsonObject | None, str | None]:
     for candidate in _candidates(text):
         try:
             value = json.loads(candidate)
-        except json.JSONDecodeError as e:
+        except (ValueError, RecursionError) as e:
             first_error = first_error or str(e)
             continue
         if isinstance(value, str):
-            with contextlib.suppress(json.JSONDecodeError):
+            with contextlib.suppress(ValueError, RecursionError):
                 value = json.loads(value)
         if isinstance(value, dict):
             return value, None  # pyright: ignore[reportUnknownVariableType]
@@ -86,17 +94,19 @@ class TextToolCall:
     error: str | None
 
 
-_TOOL_CALL_BLOCK = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
+_OPEN, _CLOSE = "<tool_call>", "</tool_call>"
 _XML_FUNCTION = re.compile(r"<function=([\w.\-]+)>(.*?)</function>", re.DOTALL)
 _XML_PARAMETER = re.compile(r"<parameter=([\w.\-]+)>\n?(.*?)\n?</parameter>", re.DOTALL)
 
 
 def _parse_block(block: str) -> TextToolCall | None:
-    xml = _XML_FUNCTION.search(block)
+    xml = _XML_FUNCTION.fullmatch(block)
     if xml:
         # Values stay strings; each tool's schema coerces them (e.g. "30" to an int) when it parses.
         params: JsonObject = dict(_XML_PARAMETER.findall(xml.group(2)))
         return TextToolCall(name=xml.group(1), arguments=params, raw=block, error=None)
+    if not block.startswith("{"):
+        return None
     payload, error = parse_arguments(block)
     if payload is None:
         return TextToolCall(name="", arguments=None, raw=block, error=error)
@@ -113,11 +123,23 @@ def _parse_block(block: str) -> TextToolCall | None:
 
 
 def extract_text_tool_calls(text: str) -> tuple[str, list[TextToolCall]]:
-    """Pull `<tool_call>` blocks out of reply text. Returns the remaining text and the calls found."""
-    calls = [call for block in _TOOL_CALL_BLOCK.findall(text) if (call := _parse_block(block))]
-    if not calls:
-        return text, []
-    return _TOOL_CALL_BLOCK.sub("", text).strip(), calls
+    """Recover complete, standalone envelopes only. Keep examples and mixed replies intact."""
+    body = text.strip()
+    calls: list[TextToolCall] = []
+    pos = 0
+    while body.startswith(_OPEN, pos):
+        begin = pos + len(_OPEN)
+        end = body.find(_CLOSE, begin)
+        if end < 0:
+            return text, []
+        block = body[begin:end].strip()
+        if _OPEN in block or not (call := _parse_block(block)):
+            return text, []
+        calls.append(call)
+        pos = end + len(_CLOSE)
+        while pos < len(body) and body[pos].isspace():
+            pos += 1
+    return ("", calls) if calls and pos == len(body) else (text, [])
 
 
 class ThinkSplitter:

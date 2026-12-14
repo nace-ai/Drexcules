@@ -21,7 +21,10 @@ class Compat(BaseModel):
     send_tool_choice: bool = True
     parallel_tool_calls: bool | None = None
     think_tags: bool = Field(default=True, description="Route <think>...</think> in content to reasoning.")
-    text_tool_calls: bool = Field(default=True, description="Recover <tool_call> JSON a model wrote as text.")
+    text_tool_calls: bool | None = Field(
+        default=None,
+        description="Accept standalone <tool_call> replies. By default require an explicit tool finish reason.",
+    )
     extra_body: dict[str, JsonValue] = Field(default_factory=dict)
 
 

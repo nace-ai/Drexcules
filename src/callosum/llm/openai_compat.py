@@ -327,7 +327,19 @@ class OpenAICompatProvider:
                     ToolCall(id=call_id, name=pending.name, arguments=arguments, signature=pending.signature or None)
                 )
 
-        if not reply.calls and request.compat.text_tool_calls:
+        stop = _STOP_KINDS.get(reply.finish or "stop", "stop")
+        # An answer may explain a tool protocol, including a fully formed example.
+        # Only opt a plain text reply in for a provider that needs this convention.
+        recover = request.compat.text_tool_calls
+        if recover is None:
+            recover = stop == "tool_calls"
+        if (
+            recover
+            and stop in ("tool_calls", "stop")
+            and not reply.calls
+            and request.tools
+            and request.compat.extra_body.get("tool_choice") != "none"
+        ):
             text, found = extract_text_tool_calls(text)
             for call in found:
                 call_id = f"call_{new_id()}"
@@ -338,7 +350,6 @@ class OpenAICompatProvider:
                 else:
                     calls.append(ToolCall(id=call_id, name=call.name, arguments=call.arguments))
 
-        stop = _STOP_KINDS.get(reply.finish or "stop", "stop")
         if calls and stop == "stop":
             stop = "tool_calls"
         return AssistantMessage(
