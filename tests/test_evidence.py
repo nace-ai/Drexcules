@@ -324,7 +324,9 @@ async def test_no_recovery_from_outside_credentials_or_shell_expressions(tmp_pat
 
 
 @pytest.mark.parametrize("action", ["answer", "run", "edit"])
-async def test_auxiliary_read_goes_straight_into_the_chosen_step(make_runtime, tmp_path, action):
+async def test_auxiliary_read_immediately_supports_answers_and_informs_the_next_work_decision(
+    make_runtime, tmp_path, action
+):
     (tmp_path / "entry.py").write_text("from pricing import price_for\n\ndef quote(): return price_for()\n")
     (tmp_path / "pricing.py").write_text("def price_for(): return 17\n")
 
@@ -337,9 +339,10 @@ async def test_auxiliary_read_goes_straight_into_the_chosen_step(make_runtime, t
     rt.say("What does quote in entry.py return?")
     await asyncio.wait_for(rt.wait_idle(), 5)
     assert "return 17" in cue(provider.requests[0][0])
-    assert len(provider.requests) == 1 and rt.s1.usage.asks == 2
+    revisit = action != "answer"
+    assert len(provider.requests) == 1 and rt.s1.usage.asks == 2 + revisit
     assert any(key.startswith("open_") for key, _ in s1.asked)
-    assert [e["action"] for e in events if e.get("name") == "move"] == [action, "done"]
+    assert [e["action"] for e in events if e.get("name") == "move"] == [action] * (1 + revisit) + ["done"]
     assert next(e["kind"] for e in events if e["type"] == "s2_start") == action
 
 
