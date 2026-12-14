@@ -88,7 +88,8 @@ spreadsheet cells, Parquet rows and other file contents against the evaluated dr
 ### Papers
 
 Supply the 867 versioned arXiv PDFs in [papers.sha256](papers.sha256), with exactly those filenames.
-The PDFs are external and are not distributed with Callosum. The builder checks each file. For a cold
+The PDFs are external. The manifest preserves an empty file named `2601.18832v2.pdf` from the original
+folder. Use an empty placeholder for that entry. The builder checks each file. For a cold
 trial it copies only the PDFs. For a preindexed trial, build a complete index once, then copy the same
 starting folder into each new workspace, including pi’s. The comparison used the previously built
 fixture index. A new index can differ with the extractor version. Use a dedicated copy of the PDF folder.
@@ -98,6 +99,21 @@ python benchmarks/prepare.py bigh_q1 "$runs/cold" --source /path/to/papers
 python -m callosum.workspace /path/to/papers
 python benchmarks/prepare.py bighw_q1 "$runs/warm" --source /path/to/papers
 ```
+
+To time a standalone build, install both revisions in separate environments with the workspace extra.
+Run the following command for each revision, substituting its Python executable.
+
+```sh
+python benchmarks/time_index.py /path/to/papers --python /path/to/env/bin/python
+```
+
+This script checks the source manifest, copies only the input files to a temporary folder, then times
+`python -m callosum.workspace`. The full measurement includes process startup. The first-page time
+comes from the indexer. Checking and copying the files are outside both timers. This measures a missing
+application index with a warm operating system file cache. We alternate paired runs in the order
+current/previous, previous/current, current/previous. No model call is needed. The SHA-256 covers each
+extracted passage after the preview stage, ordered by path, page and row ID. Each entry is a UTF-8 JSON
+array of path, page, title and body with compact separators, followed by a newline.
 
 ## Run and grade one local attempt
 

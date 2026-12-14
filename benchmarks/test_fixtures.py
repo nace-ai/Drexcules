@@ -39,6 +39,31 @@ class Fixtures(unittest.TestCase):
         for line in lines:
             self.assertRegex(line, r"^[0-9a-f]{64}  \d{4}\.\d{5}v\d+\.pdf$")
 
+    def test_index_hash_preserves_page_boundaries_and_ignores_previews(self):
+        import sqlite3
+        from contextlib import closing
+
+        from time_index import inspect_index, measure
+
+        home = self.root / "papers #1 ?" / ".callosum_workspace"
+        home.mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, "existing index"):
+            measure(home.parent, [])
+        with closing(sqlite3.connect(home / "index.sqlite")) as con:
+            con.executescript("""
+                CREATE TABLE files(state);
+                INSERT INTO files VALUES ('indexed'), ('failed');
+                CREATE TABLE passages(path, page, title, body);
+                INSERT INTO passages VALUES ('a', 0, 'a', 'preview'), ('a', 2, '', 'c'), ('a', 1, '', 'ab');
+            """)
+            initial = inspect_index(home.parent)
+            self.assertEqual(initial["states"], {"failed": 1, "indexed": 1})
+            self.assertEqual(initial["passages"], 2)
+            con.executescript("UPDATE passages SET body='new' WHERE page=0;")
+            self.assertEqual(initial, inspect_index(home.parent))
+            con.executescript("UPDATE passages SET body='a' WHERE page=1; UPDATE passages SET body='bc' WHERE page=2;")
+            self.assertNotEqual(initial["sha256"], inspect_index(home.parent)["sha256"])
+
     def test_small_inputs_use_separate_worktrees_and_no_grading_files(self):
         for name, spec in CASES.items():
             if spec["source"] not in MANIFEST["files"]:
