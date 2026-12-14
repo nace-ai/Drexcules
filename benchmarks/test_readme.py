@@ -55,6 +55,24 @@ class TestReadme(unittest.TestCase):
 
 
 class TaskComparison(unittest.TestCase):
+    def test_equal_weight_means_instead_of_averaging_ratios(self):
+        from comparison import equal_weight
+
+        # A succeeds twice and B fails four times. Each issue counts once.
+        rows = [trial("revised", task="a", rep=r, s2_usd=0.10, seconds=1) for r in range(1, 3)] + [
+            trial("revised", task="b", rep=r, passed=0, s2_usd=0.26, s1_input=1000000, seconds=7) for r in range(1, 5)
+        ]
+        self.assertEqual(equal_weight(rows), [1, 0, 1, "50.0%", "2.50", "0.20000", "4.0"])
+        rows.append(trial("revised", task="b", rep=5, s2_usd=0.30))
+        self.assertEqual(equal_weight(rows)[:5], [1, 1, 0, "60.0%", "3.00"])
+
+    def test_timing_includes_slow_failures_in_nearest_rank(self):
+        from comparison import tails
+
+        rows = [trial("pi", rep=i, seconds=i, passed=int(i < 9), timeout=int(i == 10)) for i in range(10, 0, -1)]
+        self.assertEqual(tails(rows), [10, "5.5", "9.0", "10.0", 1, "0.60000"])
+        self.assertEqual(tails(rows[:1]), [1, "10.0", "10.0", "10.0", 1, "0.30000"])
+
     def test_traffic_totals_include_retry_batches_and_failed_attempts(self):
         from comparison import traffic
 

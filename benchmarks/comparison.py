@@ -3,8 +3,9 @@
 import argparse
 from collections import Counter
 from dataclasses import dataclass
+from statistics import mean, median
 
-from report import SUITES, avg, by_model, paired, ratio, table, total
+from report import LEDGER_LABEL, SUITES, avg, by_model, paired, ratio, table, total
 from results import COMPARATORS, HERE, Trial, group, headline, measured
 
 
@@ -42,6 +43,36 @@ def contributions(rows):
         sum(n for diff, n in counts.items() if diff < 0),
         sum(diff * n for diff, n in counts.items() if diff > 0),
         sum(-diff * n for diff, n in counts.items() if diff < 0),
+    ]
+
+
+def equal_weight(rows):
+    """The same weight for every task, even if it has more attempts than its peers."""
+    sets = list(group(rows, "panel", "task").values())
+    rates = [mean(t.passed for t in trials) for trials in sets]
+    cost = mean(mean(t.usd for t in trials) for trials in sets)
+    seconds = mean(mean(t.seconds for t in trials) for trials in sets)
+    return [
+        rates.count(1),
+        sum(0 < rate < 1 for rate in rates),
+        rates.count(0),
+        f"{mean(rates):.1%}",
+        ratio(mean(rates), cost, 2),
+        f"{cost:.5f}",
+        f"{seconds:.1f}",
+    ]
+
+
+def tails(rows):
+    """Per-attempt distribution. Count waiting and spending even when the task failed."""
+    times = sorted(t.seconds for t in rows)
+    return [
+        len(times),
+        f"{median(times):.1f}",
+        f"{times[(9 * len(times) - 1) // 10]:.1f}",
+        f"{times[-1]:.1f}",
+        sum(t.timeout for t in rows),
+        f"{total([t for t in rows if not t.passed], 'usd'):.5f}",
     ]
 
 
@@ -123,6 +154,38 @@ def render(data):
     yield from table(
         ["Workload", "Model", "S1 USD", "S2 USD", "Callosum USD", "pi USD", "Seconds (Callosum / pi)"],
         totals(),
+    )
+
+    def per_agent():
+        for title, model, a, b in by_agent():
+            yield title, model, LEDGER_LABEL[callosum], a
+            yield title, model, LEDGER_LABEL[pi], b
+
+    yield "## How consistent were repeated attempts?"
+    yield ""
+    yield "All, Some and None count tasks by how many of their attempts passed. Only repeated panels"
+    yield "appear here. Each task contributes its own pass rate, mean cost and mean time with equal"
+    yield "weight. Passes per dollar divides the average pass rate by the average cost. The README counts"
+    yield "every attempt equally, which gives twice the weight to the 12 original Verified issues with"
+    yield "four attempts as to the 24 with two. This table gives each of the 36 issues the same weight."
+    yield ""
+    yield from table(
+        ["Workload", "Model", "Agent", "All", "Some", "None", "Pass rate", "Passes/USD", "Mean USD", "Mean s"],
+        (
+            [title, model, agent, *equal_weight(rows)]
+            for title, model, agent, rows in per_agent()
+            if all(len(trials) > 1 for trials in group(rows, "panel", "task").values())
+        ),
+    )
+    yield "## How long did the slowest attempts take?"
+    yield ""
+    yield "These times include failures and timeouts. P90 is the shortest time covering at least 90% of"
+    yield "the observed attempts, rounded for display. On small samples this may be the maximum."
+    yield "Failed USD sums spending on all unsuccessful attempts, already included in the cost totals."
+    yield ""
+    yield from table(
+        ["Workload", "Model", "Agent", "Attempts", "Median s", "P90 s", "Max s", "Timeouts", "Failed USD"],
+        ([title, model, agent, *tails(rows)] for title, model, agent, rows in per_agent()),
     )
     yield "## How much work went through each model?"
     yield ""
