@@ -1156,7 +1156,7 @@ class CallosumApp(App):
         old = self.rt.s1
         try:
             new = from_env(model)
-        except SystemExit as e:  # no key for it
+        except ConfigError as e:  # no key for it
             self.notice(f"System 1 stays {old.name}: {e}", RED)
             return
         self.rt.set_system1(new)

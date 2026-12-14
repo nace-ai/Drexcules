@@ -7,6 +7,7 @@ import asyncio
 import codecs
 import datetime
 import json
+import math
 import os
 import select
 import sys
@@ -44,7 +45,12 @@ def sure_at(text: str) -> float:
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="callosum", description="An agent harness whose loop belongs to System 1.")
+    p = argparse.ArgumentParser(
+        prog="callosum",
+        description="System 1 chooses the next action. System 2 writes code, commands and answers.",
+        epilog='Start with callosum --doctor, then run callosum in a trusted project or use -p "your task".',
+    )
+    p.add_argument("--doctor", action="store_true", help="check local setup and required keys without connecting")
     p.add_argument("prompt", nargs="?", help="a first message (the TUI sends it at start)")
     p.add_argument("-p", "--print", dest="headless", metavar="TASK", help="run TASK headless and print the session")
     p.add_argument("--json", action="store_true", help="headless: print every event as a JSON line")
@@ -60,8 +66,8 @@ def parser() -> argparse.ArgumentParser:
         default="on",
         help="System 2's hidden reasoning; off: it reasons in its visible text when a step needs it (faster)",
     )
-    p.add_argument("--cwd", type=Path, default=Path.cwd())
-    p.add_argument("--max-steps", type=int, default=120)
+    p.add_argument("--cwd", type=Path, default=Path.cwd(), help="project folder (default current directory)")
+    p.add_argument("--max-steps", type=int, default=120, help="work steps per request (default 120)")
     p.add_argument(
         "--forget-above",
         type=int,
@@ -363,7 +369,11 @@ def with_piped(task: str, stdin: TextIO | None = None, wait_s: float = 3.0) -> s
 
 
 async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> int:
-    show = (lambda e: print(json.dumps(e, default=str), flush=True)) if args.json else Printer(sys.stdout.isatty())
+    show = (
+        (lambda e: print(json.dumps(e, default=str), flush=True))
+        if args.json
+        else Printer(sys.stdout.isatty() and not os.getenv("NO_COLOR"))
+    )
     unread = asyncio.Event()
     failed = False
 
@@ -398,13 +408,16 @@ async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> i
         await runtime.wait_idle()
 
     run, left = asyncio.create_task(work()), asyncio.create_task(unread.wait())
-    await asyncio.wait({run, left}, return_when=asyncio.FIRST_COMPLETED)
-    left.cancel()
-    await runtime.close()
+    try:
+        await asyncio.wait({run, left}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        left.cancel()
+        run.cancel()
+        await asyncio.gather(run, left, return_exceptions=True)
+        await runtime.close()
     if not unread.is_set():
         run.result()  # an error in the run is raised here, as before
         return 1 if failed else 0
-    run.cancel()
     devnull = os.open(os.devnull, os.O_WRONLY)  # Python flushes stdout as it exits, and would report the pipe again
     os.dup2(devnull, sys.stdout.fileno())
     os.close(devnull)
@@ -415,9 +428,34 @@ RELOAD_ENV = "CALLOSUM_TUI_RELOAD"
 """Set for the process /reload starts: the picks to open on, as JSON. Read once, and not passed on to tools."""
 
 
+def validate(args: argparse.Namespace) -> None:
+    if args.max_steps < 1 or args.scout_budget < 0 or args.forget_above < 0:
+        raise ConfigError("--max-steps must be positive. --scout-budget and --forget-above cannot be negative.")
+    if args.headless is not None and (not args.headless.strip() or args.prompt is not None):
+        raise ConfigError("Give -p one nonempty task, without a separate prompt.")
+    if args.doctor and (args.headless or args.prompt or args.continue_ or args.resume or args.session):
+        raise ConfigError("--doctor checks configuration only. Omit the task and session options.")
+    if ((args.json and not args.doctor) or args.say) and not args.headless:
+        raise ConfigError("--json and --say need a task with -p. --doctor also accepts --json.")
+    for item in args.say:
+        delay, _, text = item.partition(":")
+        try:
+            seconds = float(delay)
+        except ValueError:
+            seconds = -1
+        if not math.isfinite(seconds) or seconds < 0 or not text.strip():
+            raise ConfigError("--say expects SECONDS:TEXT with a nonnegative delay and a message.")
+
+
 def main() -> None:
     args = parser().parse_args()
-    picks = json.loads(os.environ.pop(RELOAD_ENV, None) or "{}")
+    try:
+        picks = json.loads(os.environ.pop(RELOAD_ENV, None) or "{}")
+        if not isinstance(picks, dict):
+            raise ValueError
+    except ValueError:
+        print("callosum: ignoring invalid reload settings", file=sys.stderr)
+        picks = {}
     if picks:  # restarted by /reload: its session and the picks made before it, and no first message sent again
         args.prompt, args.continue_, args.resume, args.session = None, False, False, picks.get("session")
         for flag, pick in (
@@ -431,7 +469,14 @@ def main() -> None:
             if picks.get(pick) is not None:
                 setattr(args, flag, picks[pick])
     try:  # a missing key or unknown model is one line on the terminal, not a crash inside the TUI
+        validate(args)
+        if args.doctor:
+            from callosum.doctor import report
+
+            sys.exit(report(args.cwd, args.system1, args.model, args.web_search, as_json=args.json))
         picked = resumed(args)
+        if not args.cwd.is_dir() or not os.access(args.cwd, os.R_OK | os.X_OK):
+            raise ConfigError(f"Cannot open {args.cwd}. Use --cwd with an existing directory.")
         if args.headless:
             if args.resume:
                 raise ConfigError(
@@ -442,8 +487,11 @@ def main() -> None:
         runtime = build(args, None, picked[0] if picked else None)
         if picked:
             runtime.resume(picked[1], picked[0])
+    except KeyboardInterrupt:
+        sys.exit(130)
     except ConfigError as e:
-        sys.exit(f"callosum: {e}")
+        print(f"callosum: {e}\nRun callosum --doctor to check your setup.", file=sys.stderr)
+        sys.exit(2)
     from callosum.tui.app import CallosumApp
 
     app = CallosumApp(args, runtime, resumed=picked[1] if picked else None)

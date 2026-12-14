@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 
 from pydantic import SecretStr, TypeAdapter
 
+from callosum.llm.registry import ConfigError, checked_url
 from callosum.system1.protocol import (
     Answer,
     ChoiceAnswer,
@@ -141,16 +142,21 @@ def from_env(model: str | None = None, env: dict[str, str] | None = None) -> Sys
     model = model or env.get("CALLOSUM_SYSTEM1") or DEFAULT_MODEL
     if model.startswith("decisions:"):
         key = env.get("OPENROUTER_API_KEY")
-        if not key:
-            raise SystemExit("System 1 on OpenRouter's Decisions API needs $OPENROUTER_API_KEY")
+        if not model.removeprefix("decisions:").strip():
+            raise ConfigError("Use decisions:MODEL for the OpenRouter Decisions API.")
+        if not (key or "").strip():
+            raise ConfigError("Set OPENROUTER_API_KEY for the OpenRouter Decisions API.")
         return System1(DecisionsApiBackend("https://openrouter.ai/api/v1", SecretStr(key), [model.split(":", 1)[1]]))
-    key = env.get("DREX_API_KEY") or env.get("NACE_API_KEY")
+    key = (env.get("DREX_API_KEY") or "").strip() or (env.get("NACE_API_KEY") or "").strip()
     if not key:
-        raise SystemExit("System 1 needs a key for the Nace console in $DREX_API_KEY (or $NACE_API_KEY)")
+        raise ConfigError(
+            "Set DREX_API_KEY (or NACE_API_KEY). Sign in at https://console.nace.ai/dashboard "
+            "and create a key under API Keys."
+        )
     return System1(DecisionsApiBackend(console_url(env), SecretStr(key), [model]))
 
 
 def console_url(env: Mapping[str, str]) -> str:
     """The console's API: `$DREX_BASE_URL`'s, else the public one."""
-    base = (env.get("DREX_BASE_URL") or CONSOLE_URL).strip().rstrip("/")
+    base = checked_url(env.get("DREX_BASE_URL") or CONSOLE_URL, "DREX_BASE_URL")
     return base if base.endswith("/v1") else f"{base}/v1"
