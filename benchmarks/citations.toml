@@ -1,0 +1,12 @@
+# A fresh test of code-location answers on the two existing code snapshots.
+# One pass over all cases. Two further repeats on five previously inspected
+# cases with a missing citation or a second explanation. Keep the two sets separate.
+panels = ["locr", "loc2"]
+models = ["ds", "sonnet"]
+repeat = ["locr_q02", "locr_q06", "locr_q11", "loc2_q05", "loc2_q07"]
+extra_repetitions = 2
+
+[builds]
+control = "dcf2a1d8fb5b7e80a53ceae4bcd1a2dc36b665ea"
+cue = "f37406004bdf9b9345abcb22e06057fd0f2ce08b"
+helper = "ae661c01655c3a383ab3416c369ae77f63acf8fc"
