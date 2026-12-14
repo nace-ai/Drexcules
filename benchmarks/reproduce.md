@@ -165,6 +165,39 @@ python benchmarks/time_search.py --run /path/to/test.parquet "$snapshots" > /tmp
 python benchmarks/time_search.py --file /tmp/search-repeat.csv
 ```
 
+## Locating source with System 1
+
+[This experiment](locations.md) measures a single retrieval step. It has no generator calls.
+Run [the search driver](locate.py) with the interpreter from each installation and a Drex key.
+This sends task text and source excerpts to the decision service. Use a clean cache directory
+per build. The standalone walk can send thousands of requests across these questions.
+
+```sh
+sources=$(mktemp -d)
+mkdir "$sources/httpx_repo" "$sources/rich_repo"
+uv pip install --target "$sources/packages" --no-deps httpx==0.28.1 rich==15.0.0
+cp -R "$sources/packages/httpx" "$sources/httpx_repo/"
+cp -R "$sources/packages/rich" "$sources/rich_repo/"
+python=../measured-current/.venv/bin/python
+"$python" benchmarks/locate.py plain "$sources" > /tmp/plain.jsonl
+"$python" benchmarks/locate.py plain "$sources" --walk > /tmp/plain-walk.jsonl
+```
+
+Use [the case list](locations.toml) for the Verified panel. Prepare all 40 unpacked archives
+using the procedure above, including the 13 used in the harder-search evaluation. Then run
+
+```sh
+"$python" benchmarks/locate.py verified "$snapshots" --split /path/to/test.parquet > /tmp/verified.jsonl
+```
+
+The driver checks the returned line ranges after each search. It uses the same issue text and
+working-directory wording as the live runs and omits the test environment appendix. A walk reuses
+its index across questions about the same project. The 12 private questions remain unavailable.
+Each output row includes the logical ask count. Older builds can undercount the actual requests
+and usage from racing HTTP calls. The [published ledger](locations.csv) uses the gateway to count
+all HTTP attempts, rate limits, questions and reported tokens. Rebuild the [summary](locations.md)
+offline with `python benchmarks/source_report.py`.
+
 ## Larger benchmarks
 
 The [request builder](benchmark_request.py) produces the same `request.json` format as the local cases.

@@ -351,3 +351,47 @@ class TestSignals(unittest.TestCase):
         for wrong in [{"off_edit": 2}, {"after_input": 0}, {"pi_package": 1}, {"compactions": 0}]:
             with self.assertRaises(ValueError):
                 trial(**(got | wrong)).validate()
+
+
+class TestLocations(unittest.TestCase):
+    def test_reference_ranges_and_prompt_are_separate(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from locate import CASES, hits, prompt
+        from source_report import PLAIN, VERIFIED
+
+        self.assertEqual((len(PLAIN), len(VERIFIED)), (20, 40))
+        self.assertEqual(VERIFIED & set(PANELS["swe-light"]["tasks"]), set(PANELS["swe-light"]["tasks"]))
+        self.assertFalse(VERIFIED & set(PANELS["swe-extra"]["tasks"]))
+        task = next(iter(VERIFIED))
+        with patch(
+            "locate.issue",
+            return_value="Please fix.\n\n## Environment\nThe repository is checked out in your current folder.",
+        ):
+            self.assertEqual(prompt(task, CASES[task], Path("split.parquet")), "Please fix.")
+        with self.assertRaises(ValueError):
+            prompt(task, CASES[task], None)
+        first = SimpleNamespace(path="a.py", start=1, end=5)
+        last = SimpleNamespace(path="a.py", start=10, end=13)
+        self.assertEqual(hits([first, last], [("a.py", 6, 10)]), (1, 0))
+        self.assertEqual(hits([first, last], [("b.py", 1, 5)]), (0, 0))
+        self.assertEqual(hits([first, last], [("a.py", 5, 9)]), (1, 1))
+
+    def test_location_attempts_must_be_complete_and_rates_possible(self):
+        from source_report import Location, design, summarize, validate
+
+        rows = [
+            Location(task, method, build, 1, 0, 0.95 if method == "scout" else None, 1, 0, 2, 0, 3, 1, 1, 12, 2000, 0)
+            for task, method, build in design()
+        ]
+        self.assertEqual(len(rows), 280)
+        self.assertIn("32/32", "\n".join(summarize(rows)))
+        for cases in [
+            rows[1:],
+            [*rows, rows[0]],
+            [replace(rows[0], limited=2), *rows[1:]],
+            [replace(rows[0], confidence=float("nan")), *rows[1:]],
+        ]:
+            with self.assertRaises(ValueError):
+                validate(cases)

@@ -1,0 +1,301 @@
+# Plain questions over HTTPX 0.28.1 and Rich 15.0.0. The private set is omitted.
+
+[h01]
+repository = "httpx"
+prompt = "Where does the HTTP client decide whether a redirect should turn a POST into a GET? Name the file and the function."
+ranges = [["httpx/_client.py", 494, 515]]
+
+[h02]
+repository = "httpx"
+prompt = "Where are the login credentials dropped from a request when a redirect leads to another site? Name the file and the function."
+ranges = [["httpx/_client.py", 546, 571]]
+
+[h03]
+repository = "httpx"
+prompt = "Where does the client give up after following too many redirects? Name the file and the function."
+ranges = [["httpx/_client.py", 964, 999], ["httpx/_client.py", 1679, 1715]]
+
+[h04]
+repository = "httpx"
+prompt = "Where are proxy settings read from the environment? Name the file and the function."
+ranges = [["httpx/_utils.py", 30, 76]]
+
+[h05]
+repository = "httpx"
+prompt = "Where is a streamed response body cut into lines, including a line ending that is split across two chunks? Name the file and the class."
+ranges = [["httpx/_decoders.py", 321, 378]]
+
+[h06]
+repository = "httpx"
+prompt = "Where is the reply to a server's digest login challenge put together? Name the file and the function."
+ranges = [["httpx/_auth.py", 255, 301]]
+
+[h07]
+repository = "httpx"
+prompt = "Where is the boundary string taken out of the content type header of a file upload? Name the file and the function."
+ranges = [["httpx/_multipart.py", 56, 67]]
+
+[h08]
+repository = "httpx"
+prompt = "Where are the connection library's errors turned into the client's own exception types? Name the file and the function."
+ranges = [["httpx/_transports/default.py", 96, 118]]
+
+[h09]
+repository = "httpx"
+prompt = "Where are dot segments such as ../ removed from the path of a URL? Name the file and the function."
+ranges = [["httpx/_urlparse.py", 447, 475]]
+
+[h10]
+repository = "httpx"
+prompt = "Where does it raise an error when the server answered with a 4xx or 5xx status? Name the file and the function."
+ranges = [["httpx/_models.py", 794, 829]]
+
+[h11]
+repository = "httpx"
+prompt = "Where is a response's Link header parsed into its parts? Name the file and the function."
+ranges = [["httpx/_models.py", 93, 127]]
+
+[h12]
+repository = "httpx"
+prompt = "Where are passwords and tokens hidden when request headers are printed? Name the file and the function."
+ranges = [["httpx/_models.py", 130, 136]]
+
+[r01]
+repository = "rich"
+prompt = "Where does it decide at which offsets a line of text must be broken to fit a width? Name the file and the function."
+ranges = [["rich/_wrap.py", 26, 78]]
+
+[r02]
+repository = "rich"
+prompt = "Where is the number of terminal cells one character takes looked up? Name the file and the function."
+ranges = [["rich/cells.py", 47, 78]]
+
+[r03]
+repository = "rich"
+prompt = "Where are square brackets escaped so that text is not read as markup? Name the file and the function."
+ranges = [["rich/markup.py", 48, 70]]
+
+[r04]
+repository = "rich"
+prompt = "Where is a number of bytes turned into a readable size such as 1.2 MB? Name the file and the function."
+ranges = [["rich/filesize.py", 52, 88], ["rich/filesize.py", 18, 40]]
+
+[r05]
+repository = "rich"
+prompt = "Where is the total width divided among flexible columns according to their ratios and minimum sizes? Name the file and the function."
+ranges = [["rich/_ratio.py", 14, 72], ["rich/_ratio.py", 107, 140]]
+
+[r06]
+repository = "rich"
+prompt = "Where is a line of terminal output with escape codes turned into styled text? Name the file and the function."
+ranges = [["rich/ansi.py", 138, 211]]
+
+[r07]
+repository = "rich"
+prompt = "Where does it work out how many colours the terminal supports? Name the file and the function."
+ranges = [["rich/console.py", 789, 811]]
+
+[r08]
+repository = "rich"
+prompt = "Where is the syntax highlighter for a file in a traceback chosen from its name or first line? Name the file and the function."
+ranges = [["rich/traceback.py", 752, 765]]
+
+[sphinx-doc__sphinx-8475]
+repository = "sphinx-doc/sphinx"
+base = "3ea1ec84cc610f7a9f4f6b354e264565254923ff"
+ranges = [["sphinx/builders/linkcheck.py", 20, 27], ["sphinx/builders/linkcheck.py", 172, 179]]
+
+[sympy__sympy-23824]
+repository = "sympy/sympy"
+base = "39de9a2698ad4bb90681c0fdb70b30a78233145f"
+ranges = [["sympy/physics/hep/gamma_matrices.py", 694, 702]]
+
+[sphinx-doc__sphinx-9320]
+repository = "sphinx-doc/sphinx"
+base = "e05cef574b8f23ab1b57f57e7da6dee509a4e230"
+ranges = [["sphinx/cmd/quickstart.py", 95, 101], ["sphinx/cmd/quickstart.py", 223, 230]]
+
+[sympy__sympy-16766]
+repository = "sympy/sympy"
+base = "b8fe457a02cc24b3470ff678d0099c350b7fef43"
+ranges = [["sympy/printing/pycode.py", 357, 363]]
+
+[sympy__sympy-13798]
+repository = "sympy/sympy"
+base = "7121bdf1facdd90d05b6994b4c2e5b2865a4638a"
+ranges = [["sympy/printing/latex.py", 155, 167]]
+
+[sympy__sympy-13551]
+repository = "sympy/sympy"
+base = "9476425b9e34363c2d9ac38e9f04aa75ae54a775"
+ranges = [["sympy/concrete/products.py", 282, 290]]
+
+[django__django-14771]
+repository = "django/django"
+base = "4884a87e022056eda10534c13d74e49b8cdda632"
+ranges = [["django/utils/autoreload.py", 220, 226]]
+
+[django__django-15572]
+repository = "django/django"
+base = "0b31e024873681e187b574fe1c4afe5e48aeeecf"
+ranges = [["django/template/autoreload.py", 17, 24], ["django/template/autoreload.py", 25, 32]]
+
+[django__django-11276]
+repository = "django/django"
+base = "28d5262fa3315690395f04e3619ed554dbaf725b"
+ranges = [["django/utils/html.py", 1, 6], ["django/utils/html.py", 24, 38], ["django/utils/html.py", 43, 50], ["django/utils/html.py", 259, 274], ["django/utils/html.py", 292, 299], ["django/utils/html.py", 329, 338]]
+
+[django__django-11728]
+repository = "django/django"
+base = "05457817647368be4b019314fcc655445a5b4c0c"
+ranges = [["django/contrib/admindocs/utils.py", 155, 161], ["django/contrib/admindocs/utils.py", 167, 179], ["django/contrib/admindocs/utils.py", 180, 186], ["django/contrib/admindocs/utils.py", 192, 198], ["django/contrib/admindocs/utils.py", 201, 211], ["django/contrib/admindocs/utils.py", 213, 219]]
+
+[django__django-11211]
+repository = "django/django"
+base = "ba726067604ce5a8ca3919edf653496722b433ab"
+ranges = [["django/db/models/fields/__init__.py", 2325, 2331]]
+
+[matplotlib__matplotlib-24149]
+repository = "matplotlib/matplotlib"
+base = "af39f1edffcd828f05cfdd04f2e59506bb4a27bc"
+ranges = [["lib/matplotlib/axes/_axes.py", 2182, 2193]]
+
+[django__django-13417]
+repository = "django/django"
+base = "71ae1ab0123582cc5bfe0f7d5f4cc19a9412f396"
+ranges = [["django/db/models/query.py", 1224, 1231]]
+
+[sympy__sympy-11618]
+repository = "sympy/sympy"
+base = "360290c4c401e386db60723ddb0109ed499c9f6e"
+ranges = [["sympy/geometry/point.py", 266, 272]]
+
+[scikit-learn__scikit-learn-14629]
+repository = "scikit-learn/scikit-learn"
+base = "4aded39b5663d943f6a4809abacfa9cae3d7fb6a"
+ranges = [["sklearn/multioutput.py", 325, 331], ["sklearn/multioutput.py", 420, 427]]
+
+[django__django-16493]
+repository = "django/django"
+base = "e3a4cee081cf60650b8824f0646383b79cb110e7"
+ranges = [["django/db/models/fields/files.py", 295, 303]]
+
+[django__django-13670]
+repository = "django/django"
+base = "c448e614c60cc97c6194c62052363f4f501e0953"
+ranges = [["django/utils/dateformat.py", 325, 333]]
+
+[pydata__xarray-4966]
+repository = "pydata/xarray"
+base = "37522e991a32ee3c0ad1a5ff8afe8e3eb1885550"
+ranges = [["xarray/coding/variables.py", 316, 322]]
+
+[django__django-13786]
+repository = "django/django"
+base = "bb64b99b78a579cb2f6178011a4cf9366e634438"
+ranges = [["django/db/migrations/operations/models.py", 137, 148]]
+
+[django__django-14434]
+repository = "django/django"
+base = "5e04e84d67da8163f365e9f5fcd169e2630e2873"
+ranges = [["django/db/backends/base/schema.py", 1241, 1250], ["django/db/backends/base/schema.py", 1253, 1263]]
+
+[astropy__astropy-14539]
+repository = "astropy/astropy"
+base = "c0a24c1dc957a3b565294213f435fefb2ec99714"
+ranges = [["astropy/io/fits/diff.py", 1449, 1456]]
+
+[sympy__sympy-24066]
+repository = "sympy/sympy"
+base = "514579c655bf22e2af14f0743376ae1d7befe345"
+ranges = [["sympy/physics/units/unitsystem.py", 190, 200]]
+
+[sympy__sympy-23534]
+repository = "sympy/sympy"
+base = "832c24fec1046eaa544a4cab4c69e3af3e651759"
+ranges = [["sympy/core/symbol.py", 791, 798]]
+
+[django__django-12155]
+repository = "django/django"
+base = "e8fcdaad5c428878d0a5d6ba820d957013f75595"
+ranges = [["django/contrib/admindocs/utils.py", 3, 9], ["django/contrib/admindocs/utils.py", 24, 50], ["django/contrib/admindocs/views.py", 1, 6], ["django/contrib/admindocs/views.py", 256, 263]]
+
+[django__django-11066]
+repository = "django/django"
+base = "4b45b6c8e4d7c9701a332e80d3b1c84209dc36e2"
+ranges = [["django/contrib/contenttypes/management/__init__.py", 24, 31]]
+
+[sympy__sympy-14531]
+repository = "sympy/sympy"
+base = "205da797006360fc629110937e39a19c9561313e"
+ranges = [["sympy/printing/str.py", 86, 93], ["sympy/printing/str.py", 141, 148], ["sympy/printing/str.py", 204, 214], ["sympy/printing/str.py", 216, 225], ["sympy/printing/str.py", 237, 244], ["sympy/printing/str.py", 341, 348], ["sympy/printing/str.py", 375, 385], ["sympy/printing/str.py", 399, 406], ["sympy/printing/str.py", 412, 423], ["sympy/printing/str.py", 630, 637], ["sympy/printing/str.py", 722, 729]]
+
+[astropy__astropy-7671]
+repository = "astropy/astropy"
+base = "a7141cd90019b62688d507ae056298507678c058"
+ranges = [["astropy/utils/introspection.py", 4, 10], ["astropy/utils/introspection.py", 139, 145]]
+
+[django__django-13089]
+repository = "django/django"
+base = "27c09043da52ca1f02605bf28600bfd5ace95ae4"
+ranges = [["django/core/cache/backends/db.py", 267, 276]]
+
+[sympy__sympy-20428]
+repository = "sympy/sympy"
+base = "c0e85160406f9bf2bcaa2992138587668a1cd0bc"
+ranges = [["sympy/polys/domains/expressiondomain.py", 120, 127]]
+
+[sympy__sympy-15599]
+repository = "sympy/sympy"
+base = "5e17a90c19f7eecfa10c1ab872648ae7e2131323"
+ranges = [["sympy/core/mod.py", 1, 7], ["sympy/core/mod.py", 45, 52], ["sympy/core/mod.py", 64, 71], ["sympy/core/mod.py", 139, 145]]
+
+[django__django-14534]
+repository = "django/django"
+base = "910ecd1b8df7678f45c3d507dde6bcb1faafa243"
+ranges = [["django/forms/boundfield.py", 277, 284]]
+
+[django__django-11477]
+repository = "django/django"
+base = "e28671187903e6aca2428374fdd504fca3032aee"
+ranges = [["django/urls/resolvers.py", 153, 160]]
+
+[django__django-15973]
+repository = "django/django"
+base = "2480554dc4ada4ecf3f6a08e318735a2e50783f3"
+ranges = [["django/db/migrations/autodetector.py", 1422, 1429]]
+
+[sphinx-doc__sphinx-9591]
+repository = "sphinx-doc/sphinx"
+base = "9ed054279aeffd5b1d0642e2d24a8800389de29f"
+ranges = [["sphinx/domains/python.py", 861, 868]]
+
+[django__django-11815]
+repository = "django/django"
+base = "e02f67ef2d03d48128e7a118bf75f0418e24e8ac"
+ranges = [["django/db/migrations/serializer.py", 120, 129]]
+
+[django__django-13513]
+repository = "django/django"
+base = "6599608c4d0befdcb820ddccce55f183f247ae4f"
+ranges = [["django/views/debug.py", 394, 413], ["django/views/debug.py", 424, 430], ["django/views/debug.py", 444, 453], ["django/views/debug.py", 458, 475]]
+
+[sympy__sympy-21379]
+repository = "sympy/sympy"
+base = "624217179aaf8d094e6ff75b7493ad1ee47599b0"
+ranges = [["sympy/core/mod.py", 40, 46], ["sympy/core/mod.py", 166, 176]]
+
+[django__django-13810]
+repository = "django/django"
+base = "429d089d0a8fbd400e0c010708df4f0d16218970"
+ranges = [["django/core/handlers/base.py", 51, 62], ["django/core/handlers/base.py", 63, 69]]
+
+[scikit-learn__scikit-learn-10297]
+repository = "scikit-learn/scikit-learn"
+base = "b90661d6a46aa3619d3eec94d5281f5888add501"
+ranges = [["sklearn/linear_model/ridge.py", 1212, 1230], ["sklearn/linear_model/ridge.py", 1301, 1315], ["sklearn/linear_model/ridge.py", 1333, 1343]]
+
+[django__django-16429]
+repository = "django/django"
+base = "6c86495bcee22eac19d7fb040b2988b830707cbd"
+ranges = [["django/utils/timesince.py", 97, 103]]
