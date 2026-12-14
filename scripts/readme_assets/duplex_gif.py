@@ -14,10 +14,12 @@ Review the frames before sharing the result.
 from __future__ import annotations
 
 import argparse
+import ast
 import asyncio
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -138,6 +140,14 @@ async def session(model: str, work: Path) -> list[tuple[str, float]]:
         await pilot.pause(1.0)
         await asyncio.wait_for(rt.wait_idle(), 300)
         await pilot.pause(1.5)
+        if app.edits:
+            await pilot.press("f3")
+            await pilot.pause(2.4)
+            if len(app.edits) > 1:
+                await pilot.press("left")
+                await pilot.pause(2.4)
+            await pilot.press("escape")
+            await pilot.pause(0.7)
         stop.set()
         await recorder
     frames[-1] = (frames[-1][0], HOLD_S)
@@ -185,6 +195,29 @@ async def gif(frames: list[tuple[str, float]], folder: Path, out: Path) -> None:
     paletted[0].save(out, save_all=True, append_images=paletted[1:], duration=durations, loop=0, optimize=True)
 
 
+def check(work: Path) -> None:
+    """Keep a recording only after independently checking the example and the original test bodies."""
+
+    def tests(source: str) -> set[str]:
+        return {
+            ast.dump(node)
+            for node in ast.parse(source).body
+            if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+        }
+
+    original = tests(FILES["test_money.py"])
+    actual = tests((work / "test_money.py").read_text())
+    if not original < actual:
+        raise RuntimeError("Expected the original tests and an additional test for negative amounts.")
+    subprocess.run(["python3", "-m", "pytest", "-q"], cwd=work, check=True, timeout=60)
+    subprocess.run(
+        [sys.executable, "-c", 'import money, sys; sys.exit(money.parse("-$1.50") != -150)'],
+        cwd=work,
+        check=True,
+        timeout=10,
+    )
+
+
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("-m", "--model", default="anthropic/claude-sonnet-5-5")
@@ -217,6 +250,7 @@ async def main() -> None:
             await asyncio.to_thread(subprocess.run, ["git", "-C", str(work), *command], check=True)
         os.environ["CALLOSUM_HOME"] = str(root / "home")  # the session's journal stays out of the user's
         frames = await session(args.model, work)
+        await asyncio.to_thread(check, work)
         kept.parent.mkdir(parents=True, exist_ok=True)
         with kept.open("x") as f:
             json.dump(frames, f)

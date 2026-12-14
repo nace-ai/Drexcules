@@ -30,7 +30,7 @@ Start `callosum` in a project, or use `callosum --cwd /path/to/project`. The sta
 
 ![Callosum runs a test suite, answers a progress question and adds a test for negative prices while repairing a parser.](../assets/duplex.gif)
 
-In this [recorded session](../scripts/readme_assets/duplex_gif.py), the user messages are scripted. The models, edits and tests run live in a temporary Python project. The test suite includes a nine-second pause to give the user time to type. System 1 answers the progress question from the running command. The next generation sees both the original request and the follow-up. All seven tests pass, including the new test for negative amounts.
+In this [recorded session](../scripts/readme_assets/duplex_gif.py), the user messages are scripted. The models, edits and tests run live in a temporary Python project. The test suite includes a nine-second pause to give the user time to type. System 1 answers the progress question from the running command. The next generation sees both the original request and the follow-up. All seven tests pass, including the new test for negative amounts. F3 shows both edits. The recorder checks the original test bodies, reruns the tests and verifies the requested example in a fresh process.
 
 If you enable the optional tree walk, open **Decisions** to see the ranked files. Choose **details** on a narrow screen for the tree, comparison votes and search statistics. **Replay** redraws a completed search from memory without model calls. A batch may include several decisions and can hit the cache. The **Loop** tab counts model requests, including retries.
 
