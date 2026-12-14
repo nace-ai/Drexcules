@@ -329,7 +329,12 @@ class Related(Ability):
             left -= len(part.text)
         if not out.parts:
             if decision.action == "answer" and (links := [c.location for c in items if c.location]):
-                note = "Imported definitions matching calls in the excerpts (locations only): " + "; ".join(links[:3])
+                note = (
+                    "Imported definitions matching calls in the excerpts (locations only): "
+                    + "; ".join(links[:3])
+                    + ". When explaining a call chain, name the file and symbol for each contributing "
+                    "function you discuss. Use look to check behavior that is not shown."
+                )
                 self.timeline.add("result", note, "System 1 matched imports")
                 self.inbox.append(f"[callosum] {note}")
             return False

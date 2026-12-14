@@ -359,6 +359,7 @@ async def test_imported_helpers_outrank_same_name_decoys_without_extra_requests(
     await asyncio.wait_for(rt.wait_idle(), 5)
     prompt = cue(provider.requests[0][0])
     assert "duration in src/billing/policy.py:1" in prompt
+    assert "name the file and symbol" in prompt
     assert "return 365" not in prompt and "return 35" not in prompt
     assert "src/billing/policy.py" not in rt.look.seen.spans
     assert any("imported definition" in state for key, state in s1.asked if key == "move")
