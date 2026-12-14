@@ -315,41 +315,6 @@ class TestExperiments(unittest.TestCase):
         self.assertIn("45/45", text)
 
 
-class TestSearch(unittest.TestCase):
-    def test_development_search_cases(self):
-        import io
-        from contextlib import redirect_stdout
-
-        from time_search import CASES, summary
-
-        tasks = {c["task"] for c in CASES}
-        self.assertEqual(len(tasks), len(CASES))
-        self.assertLessEqual(tasks, set((HERE / "excluded.txt").read_text().split()))
-        for spec in PANELS.values():
-            self.assertTrue(tasks.isdisjoint(spec["tasks"]))
-        out = io.StringIO()
-        with redirect_stdout(out):
-            summary(HERE / "search.csv")
-        self.assertEqual(out.getvalue().count("18/27 first · 27 listed"), 4)
-        self.assertIn("27/27 identical ordered lists", out.getvalue())
-
-    def test_duplicate_and_invalid_rows(self):
-        from time_search import summary
-
-        lines = (HERE / "search.csv").read_text().splitlines()
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "search.csv"
-            path.write_text("\n".join([*lines[:-1], lines[1]]))
-            with self.assertRaisesRegex(ValueError, "mismatched"):
-                summary(path)
-            cells = lines[1].split(",")
-            cells[3] = "nan"
-            lines[1] = ",".join(cells)
-            path.write_text("\n".join(lines))
-            with self.assertRaisesRegex(ValueError, "Invalid measurement"):
-                summary(path)
-
-
 class TestPilots(unittest.TestCase):
     def records(self):
         from pilots import design

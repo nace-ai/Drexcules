@@ -26,9 +26,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="Update generated Markdown, including tables in README.md")
     options = parser.parse_args()
-    for name in ("time_search", *REPORTS):
+    print("Checking code search, indexes and guard decisions", flush=True)
+    subprocess.run([sys.executable, "-B", HERE / "test_measurements.py"], cwd=HERE.parent, check=True)
+    for name in REPORTS:
         script = HERE / f"{name}.py"
-        args = [] if options.write or name == "time_search" else ["--check"]
+        args = [] if options.write else ["--check"]
         print(f"Running {script.name} {' '.join(args)}".rstrip(), flush=True)
         result = subprocess.run([sys.executable, "-B", script, *args], cwd=HERE.parent)
         if result.returncode:

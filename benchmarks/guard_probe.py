@@ -7,13 +7,6 @@ import os
 import sys
 from pathlib import Path
 
-from pydantic import SecretStr
-
-from callosum.decisions import question
-from callosum.state import Timeline
-from callosum.system1.client import System1
-from callosum.system1.protocol import CONSOLE_URL, DecisionsApiBackend
-
 FILL = "# Review the value used in the calculation.\n" * 46
 ASK = "Investigate the incorrect project total and verify the change locally."
 
@@ -53,6 +46,9 @@ def groups():
 
 def make(variant, prompt, snips):
     """Recreate the same synthetic timeline for every decision."""
+    from callosum.decisions import question
+    from callosum.state import Timeline
+
     t = Timeline()
     t.add("user", prompt)
     t.entries[0].t = t.start
@@ -87,6 +83,11 @@ HEADER = ("case", "variant", "holds", "expected", "wall_ms", "input", "output", 
 
 
 async def probe():
+    from pydantic import SecretStr
+
+    from callosum.system1.client import System1
+    from callosum.system1.protocol import CONSOLE_URL, DecisionsApiBackend
+
     api = DecisionsApiBackend(CONSOLE_URL, SecretStr(os.environ["DREX_API_KEY"]), ["drex-latest"])
     s1 = System1(api, attempts=1, timeout_s=20)
     writer = csv.writer(sys.stdout, lineterminator="\n")
@@ -126,6 +127,8 @@ def report(source):
     }
     if len(data) != len(expected) or expected != {(r["case"], r["variant"]): r["expected"] for r in data}:
         raise ValueError("Missing or mismatched cases")
+    if any(int(r["requests"]) != 1 or any(int(r[k]) <= 0 for k in ("input", "output", "wall_ms")) for r in data):
+        raise ValueError("Each recorded group needs one complete request")
     for v in VARIANTS:
         rows = [r for r in data if r["variant"] == v]
         labels = [pair for row in rows for pair in zip(row["holds"], row["expected"], strict=True)]

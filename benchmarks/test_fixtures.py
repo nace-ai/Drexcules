@@ -1,7 +1,6 @@
 """Offline checks for the public fixture kit, including pi's mid-run event protocol."""
 
 import asyncio
-import csv
 import io
 import json
 import os
@@ -86,76 +85,6 @@ class Fixtures(unittest.TestCase):
         self.assertNotIn("secret", job["prompt"])
         with self.assertRaises(ValueError):
             request(dataset, sorted(VERIFIED)[1])
-
-    def test_ranking_reuses_one_fingerprint_without_changing_the_candidates(self):
-        from statistics import median
-
-        with (HERE / "related.csv").open() as source:
-            rows = list(csv.DictReader(source))
-        self.assertEqual(len(rows), 30)
-        for name, hits, checks, old, new in [
-            ("base.py", 354, 598, 135.9, 9.5),
-            ("test_models.py", 522, 661, 139.4, 9.2),
-            ("test_operations.py", 544, 779, 299.4, 20.5),
-        ]:
-            group = [r for r in rows if Path(r["path"]).name == name]
-            self.assertEqual([int(r["order"]) for r in group], list(range(1, 11)))
-            self.assertEqual({int(r["hits"]) for r in group}, {hits})
-            self.assertEqual({int(r["selected"]) for r in group}, {6})
-            self.assertEqual(len({r["sha256"] for r in group}), 1)
-            self.assertRegex(group[0]["sha256"], r"^[a-f0-9]{64}$")
-            for arm, count, millis in [("before", checks, old), ("after", 1, new)]:
-                subset = [r for r in group if r["arm"] == arm]
-                self.assertEqual(len(subset), 5)
-                self.assertEqual({int(r["checks"]) for r in subset}, {count})
-                self.assertEqual(round(median(float(r["seconds"]) * 1000 for r in subset), 1), millis)
-
-    def test_optional_tree_measurements(self):
-        from statistics import median
-
-        with (HERE / "tree.csv").open() as source:
-            rows = list(csv.DictReader(source))
-        self.assertEqual(len(rows), 12)
-        for arm, first, rebuild in [("current", 8.24, 1.92), ("baseline", 7.99, 1.83)]:
-            for stage, elapsed in [("first", first), ("unchanged", rebuild)]:
-                times = [float(row["full_s"]) for row in rows if row["arm"] == arm and row["stage"] == stage]
-                self.assertEqual(len(times), 3)
-                self.assertEqual(round(median(times), 2), elapsed)
-        for row in rows:
-            fields = ("files", "chunks", "passages", "json_bytes", "sqlite_bytes")
-            self.assertEqual([int(row[k]) for k in fields], [4588, 40972, 42490, 98856982, 24485888])
-            self.assertAlmostEqual(float(row["full_s"]), float(row["index_s"]) + float(row["lexical_s"]), delta=0.00011)
-
-    def test_index_timings(self):
-        from statistics import median
-
-        for file, arm, hashes, times in [
-            ("index.csv", "current", 2, ((4.5, 131.939), (8.6, 232.286))),
-            ("index-candidate.csv", "candidate", 1, ((3.7, 117.445), (8.6, 228.830))),
-        ]:
-            with self.subTest(file=file), (HERE / file).open() as source:
-                runs = list(csv.DictReader(source))
-                a, b = arm, "baseline"
-                self.assertEqual([r["arm"] for r in runs], [a, b, b, a, a, b])
-                self.assertEqual([int(r["order"]) for r in runs], list(range(1, 7)))
-                self.assertEqual(len({r["sha256"] for r in runs}), hashes)
-                for r in runs:
-                    self.assertRegex(r["sha256"], r"^[a-f0-9]{64}$")
-                    self.assertEqual(
-                        [int(r[k]) for k in ("first", "indexed", "failed", "passages")], [866, 866, 1, 17646]
-                    )
-                    self.assertTrue(0 < float(r["first_s"]) < float(r["full_s"]))
-                for name, (first, full) in zip((a, b), times, strict=True):
-                    sample = [r for r in runs if r["arm"] == name]
-                    self.assertEqual(len({r["sha256"] for r in sample}), 1)
-                    self.assertEqual(median(float(r["first_s"]) for r in sample), first)
-                    self.assertEqual(median(float(r["full_s"]) for r in sample), full)
-        with (HERE / "index-deltas.csv").open() as source:
-            changes = list(csv.DictReader(source))
-        self.assertEqual(len({(r["paper"], r["page"]) for r in changes}), 12)
-        self.assertEqual(len({r["paper"] for r in changes}), 2)
-        self.assertTrue(all(r["changed_title"] == "0" and r["before_sha256"] != r["after_sha256"] for r in changes))
-        self.assertEqual([sum(int(r[f"{key}_chars"]) for r in changes) for key in ("before", "after")], [45667, 48699])
 
     def test_index_deltas_require_matching_passages_and_omit_contents(self):
         import hashlib

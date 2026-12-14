@@ -162,7 +162,8 @@ Each row sums one pass over the cases. The second uses the fewest input tokens w
 entire command in one question per action. This checks truncation on deliberately constructed examples.
 It says little about real-world safety. A classifier can still miss risk and code runs with your permissions.
 
-Use `uv run python benchmarks/guard_probe.py` to read the [recorded data](guard.csv). Add `--run` to
+Use `python benchmarks/guard_probe.py` to read the [recorded data](guard.csv) offline.
+Use `uv run python benchmarks/guard_probe.py --run` to
 send the synthetic cases to Drex and write CSV to stdout. This requires a key and incurs model charges.
 The cases repeat some patterns. No generator is involved.
 
