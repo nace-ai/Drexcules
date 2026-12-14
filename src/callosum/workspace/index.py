@@ -360,6 +360,16 @@ def _coverage(con: sqlite3.Connection) -> Coverage:
     )
 
 
+def _tables(raw: str) -> list[Table]:
+    try:
+        entries = json.loads(raw)
+        for entry in entries:
+            entry.pop("select", None)  # older caches held SQL text
+        return [Table(**entry) for entry in entries]
+    except (TypeError, ValueError, AttributeError, RecursionError):
+        return []
+
+
 class Index:
     """The reading side: what is indexed so far."""
 
@@ -395,6 +405,8 @@ class Index:
 
     def _current(self, rel: str, size: int, mtime: int) -> bool:
         """The last successful index build may predate a change in this session."""
+        if not isinstance(rel, str):
+            return False
         path = self.root / rel
         try:
             if not path.is_relative_to(self.root) or path.resolve() != path or secret(rel):
@@ -421,19 +433,24 @@ class Index:
             "pages": pages,
             "titles": json.loads(row[6]),
             "note": row[4],
-            "tables": [Table(**t) for t in json.loads(row[5])],
+            "tables": _tables(row[5]),
         }
 
-    def tables(self) -> list[Table]:
+    def table_files(self) -> dict[str, list[Table]]:
+        """One metadata query for all sheets, without reading their text pages."""
         if not self.exists():
-            return []
-        with contextlib.closing(self._con()) as con:
-            rows = con.execute(
-                "SELECT path,size,mtime_ns,tables FROM files WHERE state='indexed' AND tables != '[]'"
-            ).fetchall()
-        return [
-            Table(**t) for path, size, mtime, raw in rows if self._current(path, size, mtime) for t in json.loads(raw)
-        ]
+            return {}
+        try:
+            with contextlib.closing(self._con()) as con:
+                rows = con.execute(
+                    "SELECT path,size,mtime_ns,tables FROM files WHERE state='indexed' AND tables != '[]'"
+                ).fetchall()
+        except (sqlite3.Error, OSError):
+            return {}
+        return {path: _tables(raw) for path, size, mtime, raw in rows if self._current(path, size, mtime)}
+
+    def tables(self) -> list[Table]:
+        return [t for tables in self.table_files().values() for t in tables]
 
     def search(self, words: list[str], limit: int = 80) -> list[Hit]:
         """Passages holding any of `words` (a word ending in * matches as a prefix), best first by BM25 (title words

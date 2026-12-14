@@ -75,7 +75,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "duckdb", marker = "extra == 'workspace'", specifier = ">=1.1" },
+    { name = "duckdb", marker = "extra == 'workspace'", specifier = ">=1.2.2" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "networkx", specifier = ">=3.2" },
     { name = "numpy", specifier = ">=1.26" },

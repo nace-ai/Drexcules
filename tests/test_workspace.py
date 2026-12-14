@@ -607,3 +607,75 @@ def test_stale_record_cannot_remove_a_file_outside_the_cache(tmp_path):
         con.execute("INSERT INTO files(path,size,mtime_ns,state) VALUES('../../keep',0,0,'indexed')")
     build(tmp_path, out=io.StringIO())
     assert target.read_text() == "safe"
+
+
+def test_sql_refreshes_visible_sources_and_isolates_scratch_tables(tmp_path):
+    from callosum.workspace.tools import SqlSession
+
+    project = tmp_path / "project"
+    project.mkdir()
+    first = project / "orders.csv"
+    first.write_text("id,total\n1,42\n")
+    other = tmp_path / "other.csv"
+    other.write_text("id,total\n2,73\n")
+    sql = SqlSession(project)
+    ok, text = sql.run("CREATE TABLE tmp AS SELECT * FROM orders; SELECT total FROM tmp")
+    assert ok and "42" in text
+    assert sql.run("SELECT total FROM tmp")[0]
+    assert not sql.run(f"SELECT * FROM read_csv('{other}')")[0]
+    first.unlink()
+    first.symlink_to(other)
+    assert not sql.run("SELECT total FROM orders")[0]
+    assert not sql.run(f"SELECT * FROM read_csv('{first}')")[0]
+    (project / "more.csv").write_text("id,total\n5,98\n")
+    assert "98" in sql.run("SELECT total FROM more")[1]
+
+
+def test_sql_uses_the_named_folder_and_disambiguates_normalized_names(tmp_path, monkeypatch):
+    from callosum.workspace.tools import SqlSession
+
+    folder = tmp_path / "data"
+    folder.mkdir()
+    (folder / "a b.csv").write_text("x\n10\n")
+    (folder / "a-b.csv").write_text("x\n15\n")
+    (tmp_path / "a b.csv").write_text("x\n30\n")
+    monkeypatch.chdir(tmp_path)
+    ok, text = SqlSession(folder).run("SELECT a_b.x + a_b_2.x FROM a_b, a_b_2")
+    assert ok and "25" in text
+
+
+def test_workbook_queries_reconstruct_views_and_ignore_cached_sql(tmp_path):
+    import json
+
+    from callosum.workspace.tools import SqlSession
+
+    office(tmp_path)
+    build(tmp_path, out=io.StringIO())
+    rel = "finance/plan.xlsx"
+    with sqlite3.connect(Index(tmp_path).path) as db:
+        raw = json.loads(db.execute("SELECT tables FROM files WHERE path=?", (rel,)).fetchone()[0])
+        assert "select" not in raw[0]
+        raw[0]["select"] = "SELECT 9999 AS Q2"
+        raw[0]["name"] = "different"
+        db.execute("UPDATE files SET tables=? WHERE path=?", (json.dumps(raw), rel))
+    sql = SqlSession(tmp_path)
+    query = """SELECT "Q2" FROM finance__plan__sales WHERE "Region"='North'"""
+    assert "130" in sql.run(query)[1]
+    staged = tmp_path / HOME / "tables" / f"{rel}.1.csv"
+    staged.unlink()
+    assert "130" in sql.run(query)[1]
+    assert staged.is_file()
+
+
+async def test_parallel_sql_calls_never_consume_another_result(tmp_path):
+    toolbox = Toolbox(tmp_path)
+    jobs = [run(toolbox, "sql", {"query": f"SELECT {i} AS my_result"}) for i in range(8)]
+    for i, result in enumerate(await asyncio.gather(*jobs)):
+        assert result.status == "ok" and f"| {i} |" in result.content
+
+
+def test_document_page_ranges_are_bounded_by_the_file_length():
+    from callosum.workspace.tools import _pages
+
+    assert _pages("1-999999999999", 2) == [1, 2]
+    assert _pages("9" * 5000, 1) == []
