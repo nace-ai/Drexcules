@@ -40,6 +40,22 @@ the additional sample. The task checker or verifier decides pass or fail even wh
 crashes or falls back to a local rule. We keep unsuccessful attempts and rate limits. We investigate broken
 infrastructure separately. A diagnostic rerun never replaces a scored attempt.
 
+## Single-setting comparisons
+
+The [supplementary plan](experiments.toml) isolates the following decisions.
+
+* Enable the full tree walk after uncertain searches on the original 36 issues. Each setting gets one
+  fresh attempt per issue. The previous build differs in several ways and cannot by itself isolate the walk.
+* Change the confidence required to end ongoing work from 0.90 to 0.50. On four Terminal-Bench tasks
+  also try 1.01, which disables that early exit, and `--end next`, which requests one more generated step.
+  These settings affect work the generator has yet to finish.
+* Repeat two image tasks with Sonnet and replay the original wording of 15 location questions.
+  The image comparison tests current agent behavior on those tasks. Both builds can already show images.
+
+The supplementary analysis adds 468 trials. The other 48 observations are the matching primary attempts
+on Terminal-Bench. We match on task, generator, agent and repetition and reuse only the trials specified
+in the plan. Supplementary attempts never enter the main comparisons.
+
 ## Measurement
 
 * DeepSeek V4.1 Flash (`deepseek/deepseek-v4.1-flash-1017`, high) uses chat completions. Claude Sonnet
@@ -88,6 +104,12 @@ Two problems in development runs changed the protocol before the primary compari
   was `73ce6aa`. These runs contribute no scores to the main comparison. The primary runs use ordinary
   artifact directory permissions from the start.
 
+During primary scoring the official SWE-bench grader failed to list Docker images before it started
+the tests on `matplotlib__matplotlib-24149` (first DeepSeek attempt with Callosum). We reran only the
+grader. The same patch passed. Its SHA-256 was
+`9b7907342c07d3e4f2c9ffbf5cf0c8379807a5ab8f76451c83e413dc353df7d2`.
+A missing grader report is an infrastructure error. An empty patch is a failure.
+
 ## Recompute
 
 The report and tests use only the Python standard library. Run these commands from the project root with Python 3.12 or later.
@@ -95,10 +117,11 @@ The report and tests use only the Python standard library. Run these commands fr
 ```sh
 python -m unittest discover -s benchmarks
 python benchmarks/report.py --check
+python benchmarks/experiments.py --check
 ```
 
 The reader checks the expected task × model × repetition × agent keys from the plan and rejects duplicate
-or missing attempts. Run `python benchmarks/report.py` to regenerate the tables.
+or missing attempts. Run the two report commands without `--check` to regenerate the tables.
 
 [Reproduce the workloads](reproduce.md) describes the 77 public local cases, required external data,
 pinned benchmark revisions, grader limitations and the 25 private questions.

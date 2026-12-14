@@ -164,3 +164,58 @@ class TestSupplement(unittest.TestCase):
         self.assertIn("Without interruptions or hang | Sonnet | Callosum | 30/30", document)
         self.assertIn("Verified, original 36 | Sonnet | Previous | 96/96", document)
         self.assertNotIn("None", document)
+
+
+class TestExperiments(unittest.TestCase):
+    @staticmethod
+    def records():
+        from experiments import design
+
+        def make(key):
+            panel, task, model, arm, rep = key
+            return trial(arm, panel=panel, task=task, model=model, rep=rep)
+
+        controls = [make(key) for key in expected()]
+        extras = [make(k) for k, reuse in design().items() if not reuse]
+        return controls, extras
+
+    def test_match_on_all_dimensions(self):
+        from experiments import assemble, design
+
+        controls, extras = self.records()
+        plan = design()
+        self.assertEqual(len(plan), 516)
+        self.assertEqual(len(extras), 468)
+        key = ("stop", "session-window-debug", "ds", "current", 2)
+        self.assertEqual(plan[key], ("tb-fast", *key[1:]))
+        self.assertIsNone(plan[(*key[:-1], 3)])
+        self.assertIsNone(plan[("light", PANELS["swe-light"]["tasks"][0], "ds", "current", 1)])
+        rows = assemble(controls, list(reversed(extras)))
+        self.assertEqual([r.key for r in rows], list(plan))
+        self.assertEqual(len({v for v in plan.values() if v}), 48)
+
+    def test_extra_data_cannot_replace_missing_controls(self):
+        from experiments import assemble
+
+        controls, extras = self.records()
+        with self.assertRaisesRegex(ValueError, "Missing primary"):
+            assemble([], extras)
+        with self.assertRaisesRegex(ValueError, "Missing additional"):
+            assemble(controls, extras[1:])
+        with self.assertRaisesRegex(ValueError, "Duplicate additional"):
+            assemble(controls, [*extras, extras[1]])
+        with self.assertRaisesRegex(ValueError, "Unexpected additional"):
+            assemble(controls, [*extras, trial()])
+
+    def test_supplementary_tables(self):
+        from unittest.mock import patch
+
+        from experiments import assemble, render
+
+        with patch("experiments.paired", side_effect=lambda r, a: paired(r, a, draws=50)):
+            text = "\n".join(render(assemble(*self.records())))
+        self.assertEqual(text.count("## "), 7)
+        self.assertEqual(text.count("Passes/$ Δ"), 7)
+        self.assertIn("With walk", text)
+        self.assertIn("`--done-sure 1.01`", text)
+        self.assertIn("45/45", text)
