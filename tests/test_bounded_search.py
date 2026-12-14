@@ -324,3 +324,16 @@ def test_recheck_keeps_valid_ranges_in_rank_order_and_skips_redirected_paths(tmp
     monkeypatch.setattr(related.engine, "_lines", measured)
     assert related._current(root, items) == [items[0], items[3], items[4]]
     assert calls == ["helper.py", "entry.py", "missing.py"]
+
+
+def test_long_requests_keep_the_best_distinct_search_terms_in_stable_order():
+    from itertools import islice, product
+    from string import ascii_lowercase
+
+    from callosum.abilities.look.scout import MAX_TERMS, terms
+
+    words = ["".join(letters) + "z" for letters in islice(product(ascii_lowercase, repeat=6), 4_000)]
+    request = "routers router DeferredResult " + " ".join(words) + " TLS"
+    ranked = terms(request)
+    assert len(ranked) == MAX_TERMS
+    assert [t.text for t in ranked] == ["DeferredResult", "tls", "router", *words[: MAX_TERMS - 3]]

@@ -228,15 +228,17 @@ def terms(task: str, root: Path | None = None) -> list[Term]:
         if " " in m[2] and not m[2].startswith(("http", "/")) and not re.search(r"[(){}=\[\]]", m[2]):
             add(m[2], 2.5, word=False)
     if len(found) < MAX_TERMS:  # a request in plain words: its rarer words point at the code too
+        known = {t.text.lower() for t in found.values()}
         for word in re.findall(r"\b[A-Za-z][a-z]{3,}\b|\b[A-Z]{3,}\b", task):
             low = word.lower()
-            if low in STOP or low in ENGLISH or any(low == t.text.lower() for t in found.values()):
+            if low in STOP or low in ENGLISH or low in known:
                 continue
             for suffix in ("ing", "ed", "es", "s"):  # a crude stem, as the code may say router for routers
                 if low.endswith(suffix) and len(low) - len(suffix) >= 4:
                     low = low[: -len(suffix)]
                     break
             if low not in found:
+                known.add(low)
                 found[low] = Term(low, 1.2 if word.isupper() else 0.6, word=False, plain=True)
     ranked = sorted(found.values(), key=lambda t: -t.weight)
     return [t for t in ranked if len(t.text) <= 256 and not re.search(r"[\x00\r\n]", t.text)][:MAX_TERMS]
