@@ -27,7 +27,7 @@ from callosum.abilities.look.matches import Matches
 from callosum.abilities.look.matches import find as exact_matches
 from callosum.abilities.look.scout import CHUNK_LINES, SOURCE, _kind, chunks_of, scout
 from callosum.images import is_image, unescape
-from callosum.secret_files import LOADED, names_only, secret
+from callosum.secret_files import LOADED, dotenv, names_only, secret
 from callosum.system1.client import System1
 from callosum.system1.protocol import NoulAnswer, NoulQuestion, Question
 from callosum.workspace.extract import DOCUMENTS
@@ -45,8 +45,10 @@ OF_DOCUMENT = re.compile(r"\s+(?:pages?\s+(?P<pages>\d[\d\s,-]*)|tab\s+(?P<tab>.
 FEW_FILES = 12  # a folder of at most this many files, all short, is shown whole where a request names nothing in it
 # Not the project's own code: a traceback's frames in the interpreter or an installed package
 SKIP = re.compile(r"(^|/)(\.git|\.venv|venv|node_modules|site-packages|dist-packages|__pycache__|\.tox)(/|$)|^<")
-TRACE = re.compile(r'File "([^"\n]+)", line (\d+)')
-PLACE = re.compile(r"((?:[\w.+@-]+/)*[\w.+@-]+\.\w{1,8})(?::| lines? |\(|, line )(\d+)(?:\s?[-–]\s?(\d+))?")
+TRACE = re.compile(r'File "([^"\n]+)", line (\d{1,9})(?!\d)')
+PLACE = re.compile(
+    r"(?<![\w.+@-])((?:[\w.+@-]+/)*[\w.+@-]+\.\w{1,8})(?::| lines? |\(|, line )(\d{1,9})(?!\d)(?:\s?[-–]\s?(\d{1,9})(?!\d))?"
+)
 WORD = re.compile(r"[A-Za-z_][\w.]*")
 #: A line that is a shell command, not something to see: a program System 2 runs, or a flag.
 COMMAND = re.compile(r"^(?:git|ls|cd|cat|grep|rg|pip|pytest|python3?)\s|(?:^|\s)--?[A-Za-z][\w-]*(?=\s|$)")
@@ -258,7 +260,17 @@ class Looked:
 def resolve(root: Path, raw: str, folder: bool = False) -> str | None:
     """The project's file (or folder) a path means, relative to `root`: as written, or by its longest ending that
     exists there (a traceback from another checkout or a container names the same file by another path)."""
+    try:
+        return _resolve(root, raw, folder)
+    except (OSError, RuntimeError, ValueError):
+        # Free-form text and tracebacks may include invalid names or circular links.
+        return None
+
+
+def _resolve(root: Path, raw: str, folder: bool) -> str | None:
     raw = raw.strip().strip("'\"`(),;")
+    if len(raw) > 4096 or raw.count("/") > 128 or "\x00" in raw:
+        return None
     if folder and raw in (".", "./"):
         return "."
     if not raw or SKIP.search(raw):
@@ -289,15 +301,15 @@ def elsewhere(root: Path, raw: str) -> Path | None:
     raw = raw.strip().strip("'\"`(),;")
     if not raw or raw in (".", "..", "/"):  # "/": a word of a line ("append / storage"), not the whole disk to search
         return None
-    p = Path(os.path.expanduser(raw))
     try:
+        p = Path(os.path.expanduser(raw))
         if not p.is_absolute():
             if len(p.parts) < 2 or (root / p).exists():
                 return None
             p = Path("/") / p
         p = p.resolve()
         return p if p.exists() and not p.is_relative_to(root.resolve()) else None
-    except OSError:
+    except (OSError, RuntimeError, ValueError):
         return None
 
 
@@ -361,7 +373,7 @@ def named(root: Path, text: str, most: int = 4) -> list[str]:
             held.add(path)
             out.append(path)
     for token in PLACE.sub(" ", text).split():
-        bare = token.strip("`'\"()[]{}<>:;,.!?")
+        bare = token.strip("`'\"()[]{}<>:;,!?").rstrip(".")
         if ("/" in bare or "." in bare or _is_file(root / bare)) and (path := resolve(root, bare)) and path not in held:
             held.add(path)
             out.append(path)
@@ -373,9 +385,12 @@ def _lines(root: Path, path: str) -> list[str] | None:
         full = root / path
         if not full.is_file() or full.stat().st_size > 2_000_000:
             return None
-        text = full.read_text(errors="replace")
-        return names_only(text) if secret(path) or secret(str(full.resolve())) else text.splitlines()
-    except OSError:
+        target = str(full.resolve())
+        if secret(path) or secret(target):
+            # A key's base64 padding can resemble an assignment. Only parse actual dotenv files.
+            return names_only(full.read_text(errors="replace")) if dotenv(target) else []
+        return full.read_text(errors="replace").splitlines()
+    except (OSError, RuntimeError, ValueError):
         return None
 
 
@@ -402,6 +417,8 @@ def _document(root: Path, path: str, pages: str | None = None, tab: str | None =
     from callosum.workspace.tools import read_document
 
     try:
+        if secret(path) or secret(str((root / path).resolve())):
+            return f"{path}: contents withheld (credential file)"
         _, text = read_document(root / path, root, pages=pages, tab=tab)
     except Exception as e:  # a damaged or protected file: say so, as a reader would
         text = f"could not be read ({type(e).__name__}: {e})"
@@ -410,15 +427,19 @@ def _document(root: Path, path: str, pages: str | None = None, tab: str | None =
 
 def _file(root: Path, path: str, budget: int) -> tuple[Part | None, str]:
     """A file asked for by its path alone: whole when short, else its outline; a document as its text."""
-    if Path(path).suffix.lower() in DOCUMENTS:
+    target = str((root / path).resolve())
+    protected = secret(path) or secret(target)
+    if protected and not dotenv(target):
+        return None, f"{path}: contents withheld (credential file)"
+    if not protected and Path(path).suffix.lower() in DOCUMENTS:
         return None, _document(root, path)
-    if is_image(Path(path)):  # the tool result carries the image itself (`callosum.images`)
+    if not protected and is_image(Path(path)):  # the tool result carries the image itself (`callosum.images`)
         return None, f"{path}: an image, attached to this result"
     lines = _lines(root, path)
     if lines is None or "\x00" in "".join(lines[:20]):
         return None, f"{path}: not a text file that can be shown"
     body = "\n".join(lines)
-    if secret(path) or secret(str((root / path).resolve())):
+    if protected:
         return Part(path, 1, max(len(lines), 1), "the names it sets", body), LOADED.format(path=path)
     if len(lines) == 1 or (len(lines) <= WHOLE_LINES and len(body) <= max(budget, 2_000) * 2):
         return Part(path, 1, max(len(lines), 1), "the whole file", body), ""
@@ -439,10 +460,10 @@ def _file(root: Path, path: str, budget: int) -> tuple[Part | None, str]:
 def _listing(root: Path, folder: str) -> str:
     base = root / folder
     try:
-        entries = sorted(base.iterdir(), key=lambda p: (p.is_file(), p.name))
+        entries = sorted(base.iterdir(), key=lambda p: (_is_file(p), p.name))
     except OSError:
         return f"{folder}: cannot be listed"
-    names = [p.name + ("/" if p.is_dir() else "") for p in entries if not SKIP.search(p.name)]
+    names = [p.name + ("/" if _is_dir(p) else "") for p in entries if not SKIP.search(p.name)]
     more = f" ... and {len(names) - 200} more" if len(names) > 200 else ""
     return f"{folder.rstrip('/')}/ holds: " + ", ".join(names[:200]) + more
 
@@ -539,7 +560,7 @@ def _whole(root: Path, line: str) -> str | None:
         return p.as_posix()
     try:
         return raw if " " in raw and (root / raw).exists() else None
-    except OSError:
+    except (OSError, RuntimeError, ValueError):
         return None
 
 
@@ -604,7 +625,7 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
         # nothing (Terminal-Bench 4.1, 21 Nov 2026)
         if ("/" in bare or "." in bare or _is_file(root / bare)) and (path := resolve(root, bare)):
             files.append(path)
-        elif (("/" in bare) or bare in (".", "..") or (root / bare).is_dir()) and (folder := resolve(root, bare, True)):
+        elif (("/" in bare) or bare in (".", "..") or _is_dir(root / bare)) and (folder := resolve(root, bare, True)):
             folders.append(folder)
         elif (other := elsewhere(root, bare)) is not None:
             (folders if other.is_dir() else files).append(other.as_posix())
@@ -670,10 +691,17 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
         out.notes.append(f'Nothing found for "{line[:200]}": no such file here.')
 
 
+def _is_dir(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def _is_file(path: Path) -> bool:
     try:
         return path.is_file()
-    except OSError:  # a name too long for the file system
+    except (OSError, RuntimeError, ValueError):  # an invalid name
         return False
 
 

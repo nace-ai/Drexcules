@@ -267,3 +267,13 @@ async def test_named_search_keeps_its_scope_even_with_colons_in_a_path(tmp_path,
     (inner / "file:2.py").write_text("def lookup_item(): return 2\n")
     out = await engine.look(tmp_path, "lookup_item in pkg/", None, engine.Seen())
     assert [(p.path, p.start) for p in out.parts] == [("pkg/file:2.py", 1)]
+
+
+async def test_one_unresolvable_name_does_not_lose_the_rest_of_a_lookup(tmp_path):
+    (tmp_path / "cycle.py").symlink_to(tmp_path / "cycle.py")
+    (tmp_path / "works.txt").write_text("still here")
+    for bad in ("cycle.py", "cycle.py:12", "absent/" + "z" * 300, "bad\u0000file.txt", "x" * 5000):
+        found = await engine.look(tmp_path, f"{bad}\nworks.txt", None, engine.Seen())
+        assert "still here" in found.text()
+        assert engine.resolve(tmp_path, bad) is None
+    assert engine.pointers("works.txt:" + "9" * 5000, tmp_path) == []

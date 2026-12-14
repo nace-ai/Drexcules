@@ -44,11 +44,11 @@ def named_folders(text: str, cwd: Path) -> list[Path]:
     named: list[Path] = []
     for raw in [m[1] for m in _QUOTED.finditer(text)] + [m[0] for m in _PATHLIKE.finditer(text)]:
         # os.path's: a `~word` that is no user's home (Markdown's ~~struck~~) stays as written; Path's raises
-        p = Path(os.path.expanduser(raw.strip().rstrip(".,;:!?)")))
-        if not p.is_absolute():
-            # `Users/work/reports`: an absolute path with its first slash left off, when nothing here has that name
-            p = Path("/") / p if len(p.parts) > 1 and not (cwd / p).exists() else cwd / p
-        with contextlib.suppress(OSError):
+        with contextlib.suppress(OSError, RuntimeError, ValueError):
+            p = Path(os.path.expanduser(raw.strip().rstrip(".,;:!?)")))
+            if not p.is_absolute():
+                # `Users/work/reports`: an absolute path with its first slash left off, when nothing here has that name
+                p = Path("/") / p if len(p.parts) > 1 and not (cwd / p).exists() else cwd / p
             if p.is_dir() and not too_broad(p):
                 named.append(p.resolve())
     return named
