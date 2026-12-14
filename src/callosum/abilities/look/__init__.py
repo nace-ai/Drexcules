@@ -110,7 +110,8 @@ class Look(Ability):
             await self._named(text)
         digest = found.digest() if found is not None else ""
         if digest and found is not None:
-            for c in found.chunks[: found.full] if found.full else found.chunks:
+            shown = found.chunks[: found.full] if found.full else found.chunks
+            for c in shown:
                 self.seen.add(c.path, c.start, c.end)
             self.counts["look"] = self.counts.get("look", 0) + 1
             self.inbox.append(digest)
@@ -118,9 +119,9 @@ class Look(Ability):
             # judges with the code in view that System 2 has
             self.timeline.add(
                 "result",
-                "\n\n".join(c.text for c in found.chunks),
+                "\n\n".join(c.text for c in shown),
                 "System 1 read the code first and showed the agent: "
-                + "; ".join(f"{c.path}:{c.start}-{c.end} {c.name}" for c in found.chunks),
+                + "; ".join(f"{c.path}:{c.start}-{c.end} {c.name}" for c in shown),
             )
             self.oriented = True
         elif not self.oriented or where != self.cwd:
@@ -181,15 +182,8 @@ class Look(Ability):
         asked = await asyncio.to_thread(engine.focused, self.cwd, text)
         if not asked:
             return
-        here = await engine.look(self.cwd, "\n".join(asked), None, engine.Seen(), self.settings.scout_budget)
-        kept: list[engine.Part] = []
-        for part in here.parts:
-            if kept and sum(len(p.text) for p in kept) + len(part.text) > self.settings.look_budget:
-                here.also.append(f"{part.path}:{part.start}-{part.end} {part.name}")
-            else:
-                kept.append(part)
-                self.seen.add(part.path, part.start, part.end)
-        here.parts = kept
+        limit = min(self.settings.scout_budget, self.settings.look_budget)
+        here = await engine.look(self.cwd, "\n".join(asked), None, self.seen, limit)
         if not here.text():
             return
         self.oriented = True

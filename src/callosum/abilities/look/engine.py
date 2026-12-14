@@ -19,7 +19,7 @@ import os
 import re
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from callosum import worktree
@@ -79,6 +79,44 @@ class Part:
     text: str
     p: float | None = None  # System 1's judgment, where it was asked
 
+    focus: int | None = None  # 1-based line requested by a traceback or search
+    column: int = 0  # 0-based character within the focused line
+    partial: bool = False  # an excerpt of a single long line
+
+    def excerpt(self, budget: int) -> Part:
+        """Keep whole lines around the requested place, or just the matching columns of an oversized line."""
+        if len(self.text) <= budget:
+            return self
+        rows = self.text.split("\n")
+        i = min(max(0, (self.focus or self.start) - self.start), len(rows) - 1)
+        remaining = budget - len(rows[i])
+        if remaining < 0:
+            at = min(max(0, self.column - budget // 2), -remaining)
+            label = f"excerpt, columns {at + 1}-{at + budget} of {len(rows[i])}"
+            return replace(
+                self, start=self.start + i, end=self.start + i, name=label, text=rows[i][at : at + budget], partial=True
+            )
+        first = last = i
+        while remaining > 0:
+            grew = False
+            if last + 1 < len(rows) and len(rows[last + 1]) < remaining:
+                last += 1
+                remaining -= len(rows[last]) + 1
+                grew = True
+            if first > 0 and len(rows[first - 1]) < remaining:
+                first -= 1
+                remaining -= len(rows[first]) + 1
+                grew = True
+            if not grew:
+                break
+        return replace(
+            self,
+            start=self.start + first,
+            end=self.start + last,
+            name="excerpt",
+            text="\n".join(rows[first : last + 1]),
+        )
+
     def render(self) -> str:
         hint = ""
         # A model may assume gofmt tabs even when the checked-out file uses spaces.
@@ -87,12 +125,12 @@ class Part:
             and re.search(r"^ +\S", self.text, re.M)
             and not re.search(r"^\t", self.text, re.M)
         ):
-            hint = " Indentation uses spaces, not tabs. Copy it exactly."
-        return f"{self.path} lines {self.start}-{self.end} ({self.name}){hint}\n{self.text}"
+            hint = " Indentation uses spaces. Copy it exactly."
+        return f"{self.path} lines {self.start}-{self.end} ({self.name[:240]}){hint}\n{self.text}"
 
     def card(self, lines: int = 30, chars: int = 1200) -> str:
-        head = "\n".join(self.text.splitlines()[:lines])[:chars]
-        return f"{self.path} lines {self.start}-{self.end} ({self.name}):\n{head}"
+        head = "\n".join(self.excerpt(chars).text.splitlines()[:lines])
+        return f"{self.path} lines {self.start}-{self.end} ({self.name[:240]}):\n{head}"
 
 
 class Seen:
@@ -158,10 +196,49 @@ class Looked:
     s1_failed: bool = False
     unsure: bool = False  # the search in words was inconclusive
 
+    note_budget: int = BUDGET
+    document: bool = False
+
+    def fit(self, budget: int, seen: Seen | None = None) -> None:
+        """Apply a single code budget across all queries. Never mark an omitted line as read."""
+        left = budget
+        kept: list[Part] = []
+        for part in self.parts:
+            if any(k.path == part.path and not k.partial and k.start <= part.start and part.end <= k.end for k in kept):
+                continue
+            if left <= 0 or (kept and len(part.text) > left):
+                self.also.append(f"{part.path}:{part.start}-{part.end} {part.name[:120]}")
+                continue
+            shown = part.excerpt(left)
+            if shown is not part and not shown.partial:
+                missing = []
+                if shown.start > part.start:
+                    missing.append(f"{part.path}:{part.start}-{shown.start - 1}")
+                if shown.end < part.end:
+                    missing.append(f"{part.path}:{shown.end + 1}-{part.end}")
+                if missing:
+                    self.notes.insert(0, "Excerpt only, ask for the rest by place (" + ", ".join(missing) + ").")
+            kept.append(shown)
+            left -= len(shown.text)
+            if seen is not None and not shown.partial:
+                seen.add(shown.path, shown.start, shown.end)
+        self.parts = kept
+        self.note_budget = max(512, budget)
+        if self.document:
+            from callosum.workspace.tools import READ_CHARS
+
+            self.note_budget = max(self.note_budget, READ_CHARS + 512)
+
     def text(self) -> str:
-        out = [p.render() for p in self.parts] + self.notes
+        out = [p.render() for p in self.parts]
+        notes = list(self.notes)
         if self.also:
-            out.append("Also there, not shown: " + "; ".join(self.also))
+            notes.append("Also there, not shown: " + "; ".join(self.also))
+        extra = "\n\n".join(notes)
+        if len(extra) > self.note_budget:
+            extra = extra[: self.note_budget] + "\n[Result truncated. Request a narrower range or one file.]"
+        if extra:
+            out.append(extra)
         return "\n\n".join(out)
 
     def shown(self) -> list[dict]:
@@ -170,7 +247,8 @@ class Looked:
                 "path": p.path,
                 "start": p.start,
                 "end": p.end,
-                "name": p.name,
+                "name": p.name[:240],
+                **({"partial": True} if p.partial else {}),
                 **({} if p.p is None else {"p": round(p.p, 3)}),
             }
             for p in self.parts
@@ -304,16 +382,18 @@ def _lines(root: Path, path: str) -> list[str] | None:
 def place(root: Path, path: str, start: int, end: int | None) -> Part | None:
     """A place as a part of its file: the lines asked for, or the definition a single line lies in."""
     lines = _lines(root, path)
-    if not lines or start > len(lines):
+    if not lines or not 1 <= start <= len(lines) or (end is not None and end < start):
         return None
     if end is not None:
         end = min(end, len(lines), start + RANGE_LINES - 1)
         return Part(path, start, end, "the lines asked for", "\n".join(lines[start - 1 : end]))
+    if len(lines[start - 1]) > BUDGET:
+        return Part(path, start, start, "the requested line", lines[start - 1])
     for c in chunks_of(path, "\n".join(lines)):
         if c.start <= start <= c.end and c.name != "module code":
-            return Part(path, c.start, c.end, c.name, c.text)
+            return Part(path, c.start, c.end, c.name, c.text, focus=start)
     s, e = max(1, start - AROUND), min(len(lines), start + AROUND)
-    return Part(path, s, e, f"around line {start}", "\n".join(lines[s - 1 : e]))
+    return Part(path, s, e, f"around line {start}", "\n".join(lines[s - 1 : e]), focus=start)
 
 
 def _document(root: Path, path: str, pages: str | None = None, tab: str | None = None) -> str:
@@ -340,7 +420,7 @@ def _file(root: Path, path: str, budget: int) -> tuple[Part | None, str]:
     body = "\n".join(lines)
     if secret(path) or secret(str((root / path).resolve())):
         return Part(path, 1, max(len(lines), 1), "the names it sets", body), LOADED.format(path=path)
-    if len(lines) <= WHOLE_LINES and len(body) <= max(budget, 2_000) * 2:
+    if len(lines) == 1 or (len(lines) <= WHOLE_LINES and len(body) <= max(budget, 2_000) * 2):
         return Part(path, 1, max(len(lines), 1), "the whole file", body), ""
     defs = sorted(
         (c for c in chunks_of(path, body) if c.name != "module code" and not c.name.endswith("(cont.)")),
@@ -348,7 +428,9 @@ def _file(root: Path, path: str, budget: int) -> tuple[Part | None, str]:
     )
     if not defs:
         head = min(len(lines), CHUNK_LINES)
-        note = f"{path} has {len(lines)} lines; ask for more of it by place ({path}:{head + 1}-{head + CHUNK_LINES})."
+        note = ""
+        if head < len(lines):
+            note = f"{path} has {len(lines)} lines. Ask for more by place ({path}:{head + 1}-{min(len(lines), head + CHUNK_LINES)})."
         return Part(path, 1, head, "its first lines", "\n".join(lines[:head])), note
     listed = "\n".join(f"  {c.start}-{c.end}  {c.name}" for c in defs[:150])
     return None, f"{path} has {len(lines)} lines. Its parts:\n{listed}\nAsk for one by name or by place ({path}:a-b)."
@@ -370,7 +452,7 @@ def orient(root: Path, budget: int = BUDGET, at: Path | None = None) -> Looked:
     files where they are few and short. What `ls` and `cat` at the start of a plain loop's run gave System 2.
     `at`: a folder outside the project that the request names, shown by its full path instead."""
     top, prefix = (at, f"{at}/") if at is not None else (root, "")
-    out = Looked(notes=[_listing(root, str(at) if at is not None else ".")])
+    out = Looked(notes=[_listing(root, str(at) if at is not None else ".")], note_budget=max(512, budget))
     paths: list[str] = []
     for base, dirs, names in os.walk(top):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not SKIP.search(d))
@@ -383,6 +465,7 @@ def orient(root: Path, budget: int = BUDGET, at: Path | None = None) -> Looked:
     parts = [part for path in texts if (part := _file(root, path, budget)[0]) and part.name == "the whole file"]
     if sum(len(part.text) for part in parts) <= budget:
         out.parts = parts
+    out.fit(budget)
     return out
 
 
@@ -464,6 +547,7 @@ def _show(root: Path, path: str, budget: int, out: Looked) -> None:
     if (root / path).is_dir():
         out.notes.append(_listing(root, path))
         return
+    out.document |= Path(path).suffix.lower() in DOCUMENTS
     part, note = _file(root, path, budget)
     if part:
         out.parts.append(part)
@@ -498,6 +582,7 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
     if of := OF_DOCUMENT.search(line):  # report.pdf pages 3-5, book.xlsx tab Q1
         path = _whole(root, line[: of.start()]) or resolve(root, line[: of.start()])
         if path and Path(path).suffix.lower() in DOCUMENTS:
+            out.document = True
             out.notes.append(_document(root, path, of["pages"], of["tab"]))
             return
     if path := _whole(root, line):
@@ -604,15 +689,15 @@ async def look(
     (question, scope, budget); it answers None when no walk can run, and the search by keywords runs instead."""
     started = time.monotonic()
     out = Looked()
-    for line in [x.strip() for x in what.splitlines() if x.strip()][:REQUESTS]:
+    lines = list(dict.fromkeys(x.strip() for x in what.splitlines() if x.strip()))
+    for line in lines[:REQUESTS]:
+        if len(line) > 4096 or "\x00" in line:
+            out.notes.append("Invalid lookup. Use a short symbol, phrase or location.")
+            continue
         await _one(root, line, s1, budget, out, find)
-    kept: list[Part] = []
-    for part in out.parts:  # one place asked for twice, or found by two lines
-        if not any(k.path == part.path and k.start <= part.start and part.end <= k.end for k in kept):
-            kept.append(part)
-    out.parts = kept
-    for part in out.parts:
-        seen.add(part.path, part.start, part.end)
+    if len(lines) > REQUESTS:
+        out.notes.append(f"Only the first {REQUESTS} locations were processed. Ask for the rest separately.")
+    out.fit(budget, seen)
     out.seconds = time.monotonic() - started
     return out
 
@@ -669,14 +754,8 @@ async def follow(
         out.s1_failed = all(p.p is None for p in parts)
         if not out.s1_failed:  # System 1 down: the order of the output stands
             parts = sorted((p for p in parts if (p.p or 0.0) >= MIN_P), key=lambda p: -(p.p or 0.0))
-    used = 0
-    for part in parts:
-        if used + len(part.text) > budget and out.parts:
-            out.also.append(f"{part.path}:{part.start}-{part.end} {part.name}")
-            continue
-        out.parts.append(part)
-        used += len(part.text)
-        seen.add(part.path, part.start, part.end)
+    out.parts = parts
+    out.fit(budget, seen)
     out.seconds = time.monotonic() - started
     return out
 
@@ -715,8 +794,11 @@ async def _exact(root: Path, mode: str, query: str, budget: int, out: Looked) ->
             continue
         for start, end in ranges(paths[path], len(lines)):
             text = "\n".join(lines[start - 1 : end])
-            if len(text) <= left and len(out.parts) < 40:
-                out.parts.append(Part(path, start, end, label, text))
+            if (len(text) <= left or (left > 0 and not out.parts)) and len(out.parts) < 40:
+                hit = next(n for n in paths[path] if start <= n <= end)
+                match = re.search(rf"\b{re.escape(query)}\b", lines[hit - 1]) if mode == "refs" else None
+                column = match.start() if match else max(0, lines[hit - 1].find(query))
+                out.parts.append(Part(path, start, end, label, text, focus=hit, column=column))
                 left -= len(text)
             elif len(out.also) < 30:
                 out.also.append(f"{path}:{start}-{end}")

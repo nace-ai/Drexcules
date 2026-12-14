@@ -137,7 +137,7 @@ def opened(
     alone is past the budget (a long class), its first lines are shown. `prefix`: where the walk's tree lies from
     the working directory ("" when it is the working directory), put before each path."""
     kept = survivors([(str(n), p.score) for n, p in enumerate(result.places) if p.score > 0], GAP, PLACES_SHOWN)
-    out, used = engine.Looked(), 0
+    out = engine.Looked()
     for place in [result.places[int(n)] for n, _ in kept]:
         if place.key is None or place.unit != "line":  # a file the index cut into no parts: its first lines
             part = engine.place(root, place.path, 1, None)
@@ -151,16 +151,8 @@ def opened(
         part.p = place.score
         if any(p.path == part.path and p.start <= part.end and part.start <= p.end for p in out.parts):
             continue
-        if used + len(part.text) > budget and out.parts:
-            out.also.append(f"{part.path}:{part.start}-{part.end} {part.name}")
-            continue
-        if len(part.text) > budget:
-            head = part.text[:budget].rsplit("\n", 1)[0].splitlines()
-            rest = f"{part.path}:{part.start + len(head)}-{place.end}"
-            out.notes.append(f"{part.name} goes on to line {place.end}: ask for the rest by place ({rest}).")
-            part = engine.Part(part.path, part.start, part.start + len(head) - 1, part.name, "\n".join(head), part.p)
         out.parts.append(part)
-        used += len(part.text)
+    out.fit(budget)
     if not out.parts and not out.notes:
         out.notes.append(f"Nothing in the project looks related. {_walked(result.walk, asks)}")
     elif result.walk is not None and result.walk.forced:
@@ -484,8 +476,7 @@ class Search(Ability):
             found = await engine.look(self.cwd, question, self.s1, seen, self.settings.look_budget)
         else:
             found.parts = [p for p in found.parts if not seen.covers(p.path, p.start, p.end)]
-            for part in found.parts:
-                seen.add(part.path, part.start, part.end)
+            found.fit(self.settings.look_budget, seen)
         self.rt.look.report("s1", f"search: {question}", found)
         self.shown = bool(found.parts)
         self.unsure = found.unsure or not self.shown

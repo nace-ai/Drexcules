@@ -82,8 +82,13 @@ def _scan(root: Path, names: list[str], word: bool, glob: str = "", scope: tuple
             if b"\x00" in data[:8192]:
                 continue
             for number, line in enumerate(data.decode(errors="replace").splitlines(), 1):
+                recorded = set()
                 for found in match.finditer(line):
-                    out.record(found[0], path, number)
+                    if found[0] not in recorded:
+                        recorded.add(found[0])
+                        out.record(found[0], path, number)
+                        if len(recorded) == len(names) or out.count >= MAX_HITS:
+                            break
                 if out.count >= MAX_HITS:
                     break
         if out.count >= MAX_HITS:
@@ -150,7 +155,13 @@ async def find(
     assert proc.stdout is not None
     try:
         async with asyncio.timeout(SCAN_SECONDS):
+            raw_hits = 0
             async for raw in proc.stdout:
+                # -o emits every occurrence, even millions on a single minified line.
+                raw_hits += 1
+                if raw_hits > MAX_HITS * 8:
+                    out.partial = True
+                    break
                 path, _, match = raw.decode(errors="replace").removesuffix("\n").partition("\x00")
                 number, _, name = match.partition(":")
                 path = path.removeprefix("./")

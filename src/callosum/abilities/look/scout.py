@@ -339,7 +339,7 @@ def chunks_of(path: str, text: str) -> list[Chunk]:
     if path.endswith((".py", ".pyi")):
         try:
             tree = ast.parse(text)
-        except (SyntaxError, ValueError):
+        except (SyntaxError, ValueError, RecursionError):
             tree = None
         if tree is not None:
 
@@ -478,8 +478,8 @@ def _widened(root: Path, chunks: list[Chunk], pad: int) -> list[Chunk]:
 
 
 def _card(c: Chunk) -> str:
-    lines = c.text.splitlines()[:CARD_LINES]
-    return f"{c.path} lines {c.start}-{c.end} ({c.name}):\n" + "\n".join(lines)[:CARD_CHARS]
+    lines = c.text[:CARD_CHARS].splitlines()[:CARD_LINES]
+    return f"{c.path} lines {c.start}-{c.end} ({c.name[:240]}):\n" + "\n".join(lines)[:CARD_CHARS]
 
 
 async def scout(
@@ -593,7 +593,10 @@ async def scout(
         size = len(c.text) + 80
         if used + size > budget_chars:
             if c.end - c.start > 40 and used + 2400 < budget_chars:  # a long one: its head
-                keep = c.text.splitlines()[:40]
+                limit = budget_chars - used - 80
+                keep = c.text[: limit + 1].split("\n")[:-1][:40]
+                if not keep:
+                    continue
                 c = Chunk(c.path, c.start, c.start + len(keep) - 1, c.name + " (head)", "\n".join(keep), c.lexical, c.p)
                 size = len(c.text) + 80
             else:
@@ -605,6 +608,7 @@ async def scout(
     if pad:
         whole = result.chunks[:full] if full else result.chunks
         wide = _widened(root, whole, pad)
-        result.chunks, result.full = [*wide, *result.chunks[len(whole) :]], (len(wide) if full else 0)
+        if sum(len(c.text) for c in wide) <= budget_chars:
+            result.chunks, result.full = [*wide, *result.chunks[len(whole) :]], (len(wide) if full else 0)
     result.seconds = time.monotonic() - started
     return result
