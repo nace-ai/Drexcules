@@ -97,15 +97,15 @@ class Script:
             move = "check"
         elif self.edited:
             move = "done"
-        elif any(k.startswith("open_") for k in questions):
-            move = "open"
         else:
             move = "edit"
         group = next(g for g, moves in MOVE_GROUPS.items() if move in moves)
         answers = {}
         for key, q in questions.items():
             if q.type == "noul":
-                answers[key] = NoulAnswer(noul=float(key.startswith("open_") or key.isdigit()))
+                # The first check opens the helper. The failure already shows the relevant test.
+                open_helper = key.startswith("open_") and move == "check" and not self.edited
+                answers[key] = NoulAnswer(noul=float(open_helper or key.isdigit()))
             elif q.type == "choice":
                 preferred = (group, move, "receipt", "routine")
                 choice = next((m for m in preferred if m in q.criteria), next(iter(q.criteria)))

@@ -215,8 +215,8 @@ def test_demo_is_an_offline_isolated_real_repair(invoke, tmp_path, monkeypatch):
     assert last["ok"] and "Ran 3 tests" in last["content"]
     # A check and the evidence selection in the same decision both stand.
     edit = next(i for i, e in enumerate(events) if e["type"] == "s2_start")
-    opened = {p["path"] for e in events[:edit] if e["type"] == "look" for p in e["shown"]}
-    assert opened == set(demo.FILES)
+    opened = [p["path"] for e in events[:edit] if e["type"] == "look" for p in e["shown"]]
+    assert sorted(opened) == sorted(demo.FILES)
     assert any(e.get("receipt") and "shipping.py" in e["text"] for e in events)
 
 
