@@ -21,6 +21,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from callosum.abilities.look.matches import find as exact_matches
 from callosum.abilities.look.scout import CHUNK_LINES, RG, SOURCE, _kind, _run, chunks_of, scout
 from callosum.images import is_image, unescape
 from callosum.secret_files import LOADED, names_only, secret
@@ -109,7 +110,7 @@ class Looked:
     judged: int = 0
     seconds: float = 0.0
     s1_failed: bool = False
-    unsure: bool = False  # a search in words System 1 was not sure of: the agent may search for itself
+    unsure: bool = False  # the search in words was inconclusive
 
     def text(self) -> str:
         out = [p.render() for p in self.parts] + self.notes
@@ -134,6 +135,8 @@ def resolve(root: Path, raw: str, folder: bool = False) -> str | None:
     """The project's file (or folder) a path means, relative to `root`: as written, or by its longest ending that
     exists there (a traceback from another checkout or a container names the same file by another path)."""
     raw = raw.strip().strip("'\"`(),;")
+    if folder and raw in (".", "./"):
+        return "."
     if not raw or SKIP.search(raw):
         return None
     base, p = root.resolve(), Path(os.path.expanduser(raw))  # a ~word that is no user's stays as written
@@ -200,7 +203,7 @@ def named(root: Path, text: str, most: int = 4) -> list[str]:
     held = {x.split(":")[0] for x in out}
     for token in PLACE.sub(" ", text).split():
         bare = token.strip("`'\"()[]{}<>:;,.!?")
-        if ("/" in bare or "." in bare) and (path := resolve(root, bare)) and path not in held:
+        if ("/" in bare or "." in bare or _is_file(root / bare)) and (path := resolve(root, bare)) and path not in held:
             held.add(path)
             out.append(path)
     return out[:most]
@@ -209,10 +212,10 @@ def named(root: Path, text: str, most: int = 4) -> list[str]:
 def _lines(root: Path, path: str) -> list[str] | None:
     try:
         full = root / path
-        if full.stat().st_size > 2_000_000:
+        if not full.is_file() or full.stat().st_size > 2_000_000:
             return None
         text = full.read_text(errors="replace")
-        return names_only(text) if secret(path) else text.splitlines()
+        return names_only(text) if secret(path) or secret(str(full.resolve())) else text.splitlines()
     except OSError:
         return None
 
@@ -254,11 +257,14 @@ def _file(root: Path, path: str, budget: int) -> tuple[Part | None, str]:
     if lines is None or "\x00" in "".join(lines[:20]):
         return None, f"{path}: not a text file that can be shown"
     body = "\n".join(lines)
-    if secret(path):
+    if secret(path) or secret(str((root / path).resolve())):
         return Part(path, 1, max(len(lines), 1), "the names it sets", body), LOADED.format(path=path)
     if len(lines) <= WHOLE_LINES and len(body) <= max(budget, 2_000) * 2:
         return Part(path, 1, max(len(lines), 1), "the whole file", body), ""
-    defs = [c for c in chunks_of(path, body) if c.name != "module code" and not c.name.endswith("(cont.)")]
+    defs = sorted(
+        (c for c in chunks_of(path, body) if c.name != "module code" and not c.name.endswith("(cont.)")),
+        key=lambda c: c.start,
+    )
     if not defs:
         head = min(len(lines), CHUNK_LINES)
         note = f"{path} has {len(lines)} lines; ask for more of it by place ({path}:{head + 1}-{head + CHUNK_LINES})."
@@ -290,7 +296,9 @@ def orient(root: Path, budget: int = BUDGET, at: Path | None = None) -> Looked:
         paths += [prefix + os.path.relpath(os.path.join(base, n), top) for n in sorted(names) if not n.startswith(".")]
         if len(paths) > FEW_FILES:
             return out
-    texts = [p for p in paths if Path(p).suffix.lower() not in DOCUMENTS]  # a document is opened when asked for
+    texts = [
+        p for p in paths if Path(p).suffix.lower() not in DOCUMENTS and not (root / p).is_symlink()
+    ]  # a document is opened when asked for
     parts = [part for path in texts if (part := _file(root, path, budget)[0]) and part.name == "the whole file"]
     if sum(len(part.text) for part in parts) <= budget:
         out.parts = parts
@@ -337,7 +345,9 @@ async def _scored(root: Path, names: list[str], scope: list[str]) -> list[tuple[
     tails = {n: n.split(".")[-1] for n in names}
     hits = await _grep(root, sorted(set(tails.values())), scope)
     scored: list[tuple[float, Part]] = []
-    files = sorted({p for per in hits.values() for p in per}, key=lambda p: -sum(len(hits[n].get(p, [])) for n in hits))
+    files = sorted(
+        {p for per in hits.values() for p in per}, key=lambda p: (-sum(len(hits[n].get(p, [])) for n in hits), p)
+    )
     for path in files[:30]:
         lines = _lines(root, path)
         if lines is None:
@@ -408,6 +418,9 @@ def _show(root: Path, path: str, budget: int, out: Looked) -> None:
 
 async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Looked, find: Find | None = None) -> None:
     """One line of a look call."""
+    if query := re.fullmatch(r"(refs|text|files):\s*(.+)", line, re.I):
+        await _exact(root, query[1].lower(), query[2], budget, out)
+        return
     if of := OF_DOCUMENT.search(line):  # report.pdf pages 3-5, book.xlsx tab Q1
         path = _whole(root, line[: of.start()]) or resolve(root, line[: of.start()])
         if path and Path(path).suffix.lower() in DOCUMENTS:
@@ -578,3 +591,80 @@ async def follow(root: Path, text: str, s1: System1 | None, seen: Seen, state: s
         seen.add(part.path, part.start, part.end)
     out.seconds = time.monotonic() - started
     return out
+
+
+async def _exact(root: Path, mode: str, query: str, budget: int, out: Looked) -> None:
+    """Exact references and literals show the matching lines in context, including uses and tests."""
+    if mode == "refs" and not query.isidentifier():
+        out.notes.append("refs: takes one identifier. For a literal phrase or punctuation, use text: instead.")
+        return
+    found = await exact_matches(root, [query], word=mode == "refs", files=mode == "files")
+    paths = found.hits.get(query, {})
+    label = f"{mode}: {query[:120]}"
+    caveat = " Scan incomplete. Narrow the request." if found.partial else ""
+    if not paths:
+        out.notes.append(f"{label} — {'no result before the limit' if found.partial else 'no matches'}.{caveat}")
+        return
+    listed = sorted(paths)
+    if mode == "files":
+        names = "\n".join(listed[:120])
+        out.notes.append(f"{label} — {len(listed)} files.{caveat}\n{names[:budget]}")
+        if len(names) > budget or len(listed) > 120:
+            out.notes.append("File list truncated. Give a narrower glob.")
+        return
+    out.notes.append(f"{label} — {found.count} matching lines in {len(paths)} files.{caveat}")
+    left = budget - sum(len(p.text) for p in out.parts)
+    for path in listed:
+        if left <= 0 or len(out.parts) >= 40:
+            if len(out.also) < 30:
+                out.also.append(f"{path}:{paths[path][0]}")
+            continue
+        lines = _lines(root, path)
+        if not lines:
+            continue
+        for start, end in ranges(paths[path], len(lines)):
+            text = "\n".join(lines[start - 1 : end])
+            if len(text) <= left and len(out.parts) < 40:
+                out.parts.append(Part(path, start, end, label, text))
+                left -= len(text)
+            elif len(out.also) < 30:
+                out.also.append(f"{path}:{start}-{end}")
+
+
+def ranges(numbers: list[int], size: int, pad: int = 3) -> list[tuple[int, int]]:
+    """Merge nearby hits into a single window. Never claim a line beyond the current file."""
+    spans: list[tuple[int, int]] = []
+    for n in sorted(numbers):
+        if not 1 <= n <= size:
+            continue
+        start, end = max(1, n - pad), min(size, n + pad)
+        if spans and start <= spans[-1][1] + 1 and end - spans[-1][0] < 50:
+            start, _ = spans.pop()
+        spans.append((start, end))
+    return spans
+
+
+def focused(root: Path, text: str) -> list[str]:
+    """A request naming a long file and a symbol needs the definition, even below the end of an outline."""
+    asked = named(root, text)
+    result: list[str] = []
+    for path in asked:
+        if ":" in path or Path(path).suffix not in SOURCE or secret(path):
+            result.append(path)
+            continue
+        lines = _lines(root, path)
+        if not lines or (len(lines) <= WHOLE_LINES and sum(map(len, lines)) <= BUDGET):
+            result.append(path)
+            continue
+        identifiers = {w.rstrip(".") for w in WORD.findall(text.replace(path, " "))}
+        identifiers.update(w.rsplit(".", 1)[-1] for w in list(identifiers) if "." in w)
+        matches = []
+        for chunk in chunks_of(path, "\n".join(lines)):
+            if chunk.name == "module code" or chunk.name.endswith("(cont.)"):
+                continue
+            name = chunk.name.partition(" ")[2]
+            tail = name.rsplit(".", 1)[-1]
+            if name in identifiers or (tail in identifiers and tail.lower() not in NOISE):
+                matches.append(f"{path}:{chunk.start}-{chunk.end}")
+        result.extend(matches[:3] or [path])
+    return result[:REQUESTS]

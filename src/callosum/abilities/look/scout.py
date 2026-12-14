@@ -205,7 +205,7 @@ def terms(task: str, root: Path | None = None) -> list[Term]:
             for b in bits[:-1]:
                 add(b, 1.0)
             add(bits[-1], 2.0)
-    for word in set(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]{2,}\b", task)):
+    for word in dict.fromkeys(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]{2,}\b", task)):
         inside = word in code
         camel = re.search(r"[a-z][A-Z]|[A-Z]{2}[a-z]", word) and not word.isupper()
         if camel or "_" in word.strip("_") or word.startswith("__"):
@@ -331,7 +331,7 @@ def _kind(path: str) -> float:
 
 
 def chunks_of(path: str, text: str) -> list[Chunk]:
-    """A file cut into its definitions (Python), or into windows (anything else)."""
+    """Split a snapshot by definition, keeping windows over gaps and unrecognized languages."""
     lines = text.splitlines()
     spans: list[tuple[int, int, str]] = []
     if path.endswith((".py", ".pyi")):
@@ -359,6 +359,15 @@ def chunks_of(path: str, text: str) -> list[Chunk]:
                             spans.append((start, end, f"def {name}"))
 
             visit(tree.body, "")
+    else:
+        # Keep imports, constants and other gaps in our own windows. Smallest scope first so a
+        # lookup by line or name inside a class returns its method instead of the enclosing class.
+        from callosum.abilities.search.locate.symbols import definitions
+
+        for c in definitions(Path(path).suffix.lower(), text, lines):
+            if c.kind != "window":
+                spans.append((c.start, c.end, f"{c.kind} {c.key}"))
+        spans.sort(key=lambda item: (item[1] - item[0], item[0]))
     covered = set()
     for s, e, _ in spans:
         covered.update(range(s, e + 1))
@@ -514,13 +523,16 @@ async def scout(
                 named[path] = t.weight
     for path in list(files):
         files[path] *= _kind(path)
-    best = [p for p in sorted(files, key=lambda p: -files[p]) if files[p] > 0 and not secret(p)][:MAX_FILES]
+    best = [p for p in sorted(files, key=lambda p: (-files[p], p)) if files[p] > 0 and not secret(p)][:MAX_FILES]
     result.ranked_files = best
     result.files = len(best)
     pool: list[Chunk] = []
     for path in best:
         try:
-            text = (root / path).read_text(errors="replace")
+            file = root / path
+            if file.is_symlink() or not file.is_file() or file.stat().st_size > 2_000_000:
+                continue
+            text = file.read_text(errors="replace")
         except OSError:
             continue
         if len(text) > 2_000_000:

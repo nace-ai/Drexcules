@@ -22,7 +22,7 @@ Two things start a walk:
   and a folder or file it names is the scope.
 
 The whole tree is walked once a request. After that a look in words that names no folder or file gets the keyword
-search, marked unsure, so System 2 may search for itself; one that names a folder or file walks that.
+search and can be narrowed by name, literal or path. A look scoped to a folder or file walks that.
 
 What a walk finds reaches System 2 as code, not as pointers, since it has no read of its own: the places in rank
 order, as far as the look budget goes, and the rest named so that `look path:a-b` opens them (`opened`). System 1's
@@ -350,7 +350,7 @@ class Search(Ability):
     ) -> engine.Looked | None:
         """What a search in words finds for `question`, opened. `near`: the cheap search goes first (`_near`). Where
         System 1 is sure of what that found, it is the result. Where it is not, the result says so (`unsure`) and
-        the agent may search for itself; with walks on (`settings.walk`) the walk runs instead, and what it finds
+        the agent can request more specific evidence. With walks on (`settings.walk`) the walk runs, and what it finds
         is the result (`opened`). `asked`: the question is System 2's, in a look. None when nothing here can
         search, or a walk did not finish: the caller searches by keywords."""
         if time.monotonic() < self.resting or not question.strip():
@@ -489,13 +489,10 @@ class Search(Ability):
         self.unsure = found.unsure or not self.shown
         if self.shown:
             self.rt.look.oriented = True
-        if self.unsure:
-            self.rt.look.free_up("System 1's search was not sure of what it found")
         return found.text() or "The search found only code the agent has already been shown."
 
     def note(self, job: Job) -> str | None:
-        """What System 2 is told of System 1's own search: the code it found, and where System 1 was not sure of it
-        or found none, that the agent's own search commands run."""
+        """Share evidence and any uncertainty without handing file search over to command generation."""
         r = job.result
         if not job.attached or r is None or job.status != "done":
             return None

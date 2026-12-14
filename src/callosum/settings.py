@@ -40,8 +40,8 @@ class Settings:
     search: bool = True
     # The walk of the project's tree (intern's decision_code) is a capability, on unless switched off (`--no-walk`,
     # or `/s1_caps` in the terminal UI; off by default from 18 to 21 Nov 2026, for the cost below). On, it is the search's second tier: it runs where System 1 is not sure of what
-    # the keyword search found, and its index is built (`.callosum_code/`). Off, the second tier is System 2's own
-    # search commands. (SWE-bench Verified against pi, 18 Nov 2026, build 2bfc114, walks on: a walk of Django or
+    # the keyword search found, and its index is built (`.callosum_code/`). Off, direct lookups remain available.
+    # Historical results: (SWE-bench Verified against pi, 18 Nov 2026, build 2bfc114, walks on: a walk of Django or
     # sympy was 150-280 asks, $0.015 and 20-60 s, as much as pi's whole run on the task. Runs with a walk cost 108%
     # (Sonnet 5.5) and 119% (DeepSeek V4.1 Flash) more than pi's; runs without one 16% and 45% less. On small
     # projects a walk is 60 asks, $0.003 and 6 s, and it found the right definition for 32 of 32 questions in
@@ -55,8 +55,8 @@ class Settings:
     # was not the place: 0.39 and 0.49.)
     search_bar: float = 0.35
     # A search in words is two tiers, System 1's own and a look's alike: the keyword and BM25 search first (two asks,
-    # about a second), and where System 1 gives the best part that showed less than this, the second: System 2's
-    # own search commands run (abilities/look, `free`), or with walks on, the walk. Above 1: with walks on, the
+    # about a second), then a walk when enabled and System 1 scores the best match below this threshold.
+    # Above 1: with walks on, the
     # walk always runs. A bar that is too high costs what a plain loop spends finding the code; one that is too
     # low leaves System 2 with code that is not the place. (18 Nov 2026, dev/scout_bench/tiers.py, on questions
     # that are no evaluation's. 32 in plain words over httpx, rich and harness_eval: at 0.9 the first tier stood

@@ -206,24 +206,34 @@ class CodeProcessor:
     suffixes: ClassVar[frozenset[str]] = _installed()
 
     def process(self, path: Path, workspace: Path) -> Derivative:
-        from tree_sitter import Parser, QueryCursor
-
         text = path.read_text(errors="replace")
         lines = text.splitlines()
         plain = windows(lines)
-        # The parser counts lines by "\n" alone; where `splitlines` counts another way (a form feed, a lone "\r"),
-        # the lines of a definition would be off, so the file keeps its windows.
-        if len(text) > MAX_CHARS or len(lines) != text.count("\n") + (not text.endswith("\n") and bool(text)):
-            return plain
-        try:
-            language, query = _grammar(path.suffix.lower())
-        except (ImportError, ValueError):  # a grammar this tree-sitter cannot load: the file is still indexed
-            return plain
-        root = Parser(language).parse(text.encode()).root_node
-        chunks = _chunks(QueryCursor(query).matches(root), lines)
-        if not any(c.kind != "window" for c in chunks) or len(chunks) > MAX_CHUNKS:
+        chunks = definitions(path.suffix.lower(), text, lines)
+        if not chunks:
             return plain
         return Derivative(unit="line", units=lines, chunks=chunks, summary=plain.summary)
+
+
+def definitions(suffix: str, text: str, lines: list[str]) -> list[Chunk]:
+    """One parser for the index, exact lookups and the keyword scout. Never reopen a snapshot by path."""
+    if suffix not in CodeProcessor.suffixes:
+        return []
+    from tree_sitter import Parser, QueryCursor
+
+    # The parser counts lines by "\n" alone; where `splitlines` counts another way (a form feed, a lone "\r"),
+    # the lines of a definition would be off, so the file keeps its windows.
+    if len(text) > MAX_CHARS or len(lines) != text.count("\n") + (not text.endswith("\n") and bool(text)):
+        return []
+    try:
+        language, query = _grammar(suffix)
+    except (ImportError, ValueError):
+        return []
+    root = Parser(language).parse(text.encode()).root_node
+    chunks = _chunks(QueryCursor(query).matches(root), lines)
+    if not any(c.kind != "window" for c in chunks) or len(chunks) > MAX_CHUNKS:
+        return []
+    return chunks
 
 
 def _chunks(matches: list[tuple[int, dict[str, list[Node]]]], lines: list[str]) -> list[Chunk]:

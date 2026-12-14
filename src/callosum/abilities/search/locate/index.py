@@ -197,7 +197,7 @@ def walk(root: Path) -> Iterator[tuple[str, os.stat_result]]:
         if rel.rsplit("/", 1)[-1].startswith(".") or secret(rel):
             continue
         try:
-            stat = (root / rel).stat()
+            stat = (root / rel).lstat()
         except OSError:
             continue
         # An empty file has nothing to index (placeholders by the hundred); a pipe or device is not a file to read.

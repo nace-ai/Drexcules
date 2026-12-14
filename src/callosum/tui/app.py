@@ -1482,7 +1482,7 @@ class CallosumApp(App):
             why = (
                 "System 1 was sure of what the keyword search found"
                 if e.get("sure")
-                else "code search is off, so the agent searches for itself (/s1_caps switches it on)"
+                else "tree walk off · keyword and exact search available (/s1_caps)"
             )
             self.mount_in("#decisions", places(e, "no walk", why, []))
         elif e.get("error"):

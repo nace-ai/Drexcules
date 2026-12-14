@@ -27,6 +27,7 @@ import json
 import os
 import re
 import sqlite3
+import stat
 import subprocess
 import sys
 import time
@@ -97,7 +98,9 @@ def walk(root: Path) -> Iterator[tuple[str, os.stat_result]]:
                 continue
             path = os.path.join(folder, name)
             with contextlib.suppress(OSError):
-                st = os.stat(path)
+                st = os.lstat(path)
+                if not stat.S_ISREG(st.st_mode):
+                    continue
                 yield os.path.relpath(path, root).replace(os.sep, "/"), st
 
 

@@ -230,7 +230,7 @@ def only_looks(command: str) -> bool:
             looks = True
         elif prog in LOOKERS:
             looks = True
-        elif prog not in TRIMMERS and prog != "cd":
+        elif prog not in TRIMMERS and prog not in {"cd", "echo", "printf", "pwd", "true", ":"}:
             return False
     return looks
 
