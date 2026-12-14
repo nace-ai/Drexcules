@@ -945,8 +945,6 @@ class Runtime:
             if self.trigger is None and kind in ("edit", "run") and not self.settings.inspect:
                 self.check.first_step()
             self.trigger = kind
-            if not self.settings.inspect:
-                self.guard.checkpoint()
         self.look.in_a_row, self.check.failed = 0, False
         cue = prompts.UNCHECKED if kind == "run" and self.check.unchecked else prompts.CUES[kind]
         choice = prompts.TOOL_CHOICE[kind]

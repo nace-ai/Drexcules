@@ -81,39 +81,6 @@ class Guard(Ability):
         self.rt.launch("edit")
         return True
 
-    def checkpoint(self) -> None:
-        """Make a long string of experiments and the remaining work budget visible on an existing cue."""
-        used = self.rt.steps
-        left = self.settings.max_steps - used
-        elapsed = used - self.last_input
-        near_limit = left == 5 and elapsed >= 6
-        if not near_limit and (elapsed not in (20, 48) or left < 10):
-            return
-        if (
-            self.rt.unseen
-            or not self.settings.repeat_block
-            or (self.redirected and used - self.redirected < 6)
-            or REPETITION_REQUESTED.search(self.rt.request)
-            or any(j.status == "running" for j in self.rt.jobs.values())
-        ):
-            return
-        recent = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and not j.owner][-8:]
-        commands = sum(j.call.name in ("bash", "py") and j.status == "done" for j in recent)
-        if not near_limit and commands < 6:
-            return
-        note = f"{left} work steps remain including this one."
-        if commands >= 6:
-            note += f" You ran {commands} commands in the last {len(recent)} calls."
-        note += (
-            " Use the evidence so far to complete the requested output and check it against the requirements."
-            " Limit further experiments to specific unresolved questions. Explain any remaining gaps honestly."
-        )
-        self.timeline.add("note", note)
-        self.inbox.append(f"[callosum] {note}")
-        self.emit(
-            Decision("progress", f"step {used}", "remind", extra={"remaining": left, "commands": commands}).event()
-        )
-
     def reset_progress(self) -> None:
         self.recent.clear()
         self.previous = None
