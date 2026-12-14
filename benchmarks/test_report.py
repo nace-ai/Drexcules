@@ -219,3 +219,40 @@ class TestExperiments(unittest.TestCase):
         self.assertIn("With walk", text)
         self.assertIn("`--done-sure 1.01`", text)
         self.assertIn("45/45", text)
+
+
+class TestPilots(unittest.TestCase):
+    def records(self):
+        from pilots import design
+
+        return [
+            trial(arm=arm, panel=panel, task=task, model=model, rep=rep, s2_usd=0.3 if model == "ds" else 2.0)
+            for panel, task, model, arm, rep in design()
+        ]
+
+    def test_pilot_matrix_and_diagnostic_labels(self):
+        from pilots import BUILDS, PILOTS, render, validate
+
+        rows = self.records()
+        self.assertEqual(len(rows), 806)
+        self.assertEqual({a for p in PILOTS.values() for a in p["arms"]}, BUILDS.keys())
+        self.assertEqual(BUILDS["v3"], BUILDS["spelling"])
+        self.assertNotEqual(BUILDS["v3"]["sha256"], BUILDS["exactcase"]["sha256"])
+        self.assertEqual(validate(reversed(rows)), rows)
+        text = "\n".join(render(rows))
+        self.assertEqual(text.count("## "), len(PILOTS))
+        self.assertEqual(text.count("Grading uncertain"), 3)
+        self.assertIn("did not apply", text)
+        self.assertIn("27/27", text)
+
+    def test_fail_closed_on_partial_usage_or_panel(self):
+        from pilots import validate
+
+        rows = self.records()
+        for msg, sample in (
+            ("Missing pilot", rows[1:]),
+            ("duplicate pilot", [*rows, rows[0]]),
+            ("Missing usage", [replace(rows[0], missing=1), *rows[1:]]),
+        ):
+            with self.subTest(msg=msg), self.assertRaisesRegex(ValueError, msg):
+                validate(sample)

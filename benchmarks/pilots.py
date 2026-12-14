@@ -1,0 +1,127 @@
+"""Validate and describe development experiments separately from the matched comparisons."""
+
+import argparse
+import tomllib
+from collections.abc import Iterable
+
+from report import LABEL, avg, score, table
+from results import HERE, PANELS, Trial, group, read
+from variants.restore import BUILDS
+
+PILOTS = tomllib.loads((HERE / "pilots.toml").read_text(encoding="utf-8"))
+
+NOTES = {
+    "doc": "These questions include two edits. Both touch spreadsheets and were investigated again below.",
+    "cells": "The four builds were run in stages. The first adds an exact cell editor, the next suggests it when relevant and the last uses sheet labels to disambiguate repeated values.",
+    "wire": "All repetitions concern **one** Python task. A correct solution must connect the argument parser to the existing behavior.",
+    "case": "An overlay did not apply. Both labels have the same source digest and flags. This is a repeatability check. The next experiment applies and verifies the change.",
+    "exact": "Six issue texts contain unquoted words that match a different filename on a case-insensitive filesystem.",
+    "runner": "These were the first four cases in the uncertain search panel. The extra reminder applies when a custom test runner is named in the request.",
+    "view": "Both builds ran on the same 26 code questions. Only `inspect` disables writing files and running commands.",
+    "short": "Both use `--inspect`. The second build asks for a concise answer and a specific description of any evidence still needed.",
+}
+UNRELIABLE = {"folder", "proof", "confirm"}
+
+
+def design():
+    tasks = {task for name, spec in PANELS.items() if name != "swe-extra" for task in spec["tasks"]}
+    keys = {}
+    for panel, spec in PILOTS.items():
+        for task in spec["tasks"]:
+            if task not in tasks:
+                raise ValueError(f"Unknown pilot task {task}")
+            for model in spec["models"]:
+                for rep in range(1, spec["repetitions"] + 1):
+                    for arm in spec["arms"]:
+                        if arm not in BUILDS:
+                            raise ValueError(f"Unknown pilot configuration {arm}")
+                        key = (panel, task, model, arm, rep)
+                        if key in keys:
+                            raise ValueError(f"Duplicate pilot key {key}")
+                        keys[key] = None
+    return keys
+
+
+def validate(rows: Iterable[Trial]) -> list[Trial]:
+    expected = design()
+    for row in rows:
+        row.validate()
+        if row.missing:
+            raise ValueError(f"Missing usage for {row.key}")
+        if row.key not in expected or expected[row.key] is not None:
+            raise ValueError(f"Unexpected or duplicate pilot attempt {row.key}")
+        expected[row.key] = row
+    for key, row in expected.items():
+        if row is None:
+            raise ValueError(f"Missing pilot attempt {key}")
+    return list(expected.values())
+
+
+def render(rows: list[Trial]):
+    yield "# Development experiments"
+    yield ""
+    yield f"These {len(rows):,} attempts were used to debug behavior or compare alternatives. They are excluded from the primary results. Tasks were chosen as problems surfaced. Repeated attempts at one task share the same instructions and tests. The sets overlap, so adding the wins across experiments would overstate the evidence."
+    yield ""
+    yield "The [retrospective task list](pilots.toml) and [trial data](pilots.csv) include failures and discarded variants. See the [builds](variants/builds.toml) for each revision, patch and command flag. Cost in USD, latency in seconds, physical requests and tokens are per-attempt means except for the median column. Cost includes both systems. Provider load and cache state varied between runs. Small differences can occur even when running the same code twice."
+    yield ""
+    yield "To check all package hashes from a full Git clone run `python benchmarks/variants/restore.py`. To recreate one source tree run `python benchmarks/variants/restore.py labels /tmp/callosum-labels` with a new destination. Use the additional flags printed for that build. See the [reproduction guide](reproduce.md) for runner details and data availability."
+    yield ""
+    yield "Early Terminal-Bench pilots ran before a submitted-directory permissions problem was found. One verifier also timed out. Their raw scores appear for audit only. Use the fresh [main runs](measurements.md) for task performance."
+    yield ""
+    for (panel,), subset in group(rows, "panel").items():
+        spec = PILOTS[panel]
+        yield f"## {spec['title']}"
+        yield ""
+        if panel in UNRELIABLE:
+            yield "**Grading uncertain.** Do not use these outcomes to infer an effect on success."
+            yield ""
+        if panel in NOTES:
+            yield NOTES[panel]
+            yield ""
+        yield from table(
+            [
+                "Generator",
+                "Build",
+                "Passed",
+                "Passes/$",
+                "$",
+                "Mean s",
+                "Median s",
+                "S1 requests",
+                "S2 requests",
+                "S1 in",
+                "S1 out",
+                "S2 in",
+                "S2 out",
+            ],
+            (
+                [
+                    LABEL[model],
+                    f"`{arm}`",
+                    *score(r),
+                    avg(r, "s1_requests", 1),
+                    avg(r, "s2_requests", 1),
+                    *(avg(r, k, 0) for k in ("s1_input", "s1_output", "s2_input", "s2_output")),
+                ]
+                for (model, arm), r in group(subset, "model", "arm").items()
+            ),
+        )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    rows = validate(read(HERE / "pilots.csv", check_plan=False))
+    target = HERE / "development.md"
+    report = "\n".join(render(rows))
+    if args.check:
+        if target.read_text(encoding="utf-8") != report:
+            raise SystemExit("Stale measurements. Run python benchmarks/pilots.py")
+    else:
+        target.write_text(report, encoding="utf-8")
+    print(f"{len(rows)} pilot attempts across {len(PILOTS)} development experiments")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,120 @@
+# Retrospective record of development trials. Revisions and flags are in variants/builds.toml.
+
+[check]
+title = "Using the requested verification environment"
+arms = ["v1", "envfix"]
+models = ["sonnet"]
+repetitions = 2
+tasks = ["django__django-11999", "django__django-12713", "django__django-12774"]
+
+[folder]
+title = "Opening a small named directory"
+arms = ["v1", "folder"]
+models = ["ds", "sonnet"]
+repetitions = 2
+tasks = ["session-window-debug"]
+
+[uv]
+title = "Running checks in projects with a lockfile"
+arms = ["scope", "uvcheck"]
+models = ["ds", "sonnet"]
+repetitions = 2
+tasks = ["add_flag", "fix_guard", "write_test"]
+
+[focus]
+title = "Prompting for a complete edit and behavior check"
+arms = ["focus", "cues"]
+models = ["ds"]
+repetitions = 4
+tasks = ["add_flag", "fix_guard", "write_test"]
+
+[wire]
+title = "Following a new flag to its consumer"
+arms = ["brief", "wire"]
+models = ["ds"]
+repetitions = 6
+tasks = ["add_flag"]
+
+[doc]
+title = "Comparing matching page windows in one decision"
+arms = ["longdoc", "excerpts"]
+models = ["ds", "sonnet"]
+repetitions = 1
+tasks = ["doc2_add_vendor", "doc2_cobalt_open", "doc2_deposit", "doc2_edit_rent", "doc2_eng_payroll", "doc2_insurance", "doc2_largest", "doc2_legal_q2", "doc2_ops_rent", "doc2_parental", "doc2_renewal", "doc2_runway_max", "doc2_sow_fee", "doc2_tern_march", "doc_budget", "doc_edit_budget", "doc_edit_notes", "doc_edit_vendor", "doc_invoices", "doc_lease", "doc_move_paid", "doc_msa_cap", "doc_msa_notice", "doc_northwind", "doc_pto", "doc_salary", "doc_stipend"]
+
+[proof]
+title = "Asking for a check across changed modules"
+arms = ["wire", "proof"]
+models = ["sonnet"]
+repetitions = 3
+tasks = ["bun-sourcemap-leak", "embedding-drift-monitor", "session-window-debug"]
+
+[confirm]
+title = "Asking for interaction evidence on an uncertain stop"
+arms = ["highev", "anyev"]
+models = ["sonnet"]
+repetitions = 3
+tasks = ["embedding-drift-monitor", "session-window-debug"]
+
+[nav]
+title = "Reading definitions behind called imports"
+arms = ["aux", "nav"]
+models = ["ds"]
+repetitions = 2
+tasks = ["locr_q01", "locr_q02", "locr_q03", "locr_q04", "locr_q05", "locr_q06", "locr_q07", "locr_q08", "locr_q09", "locr_q10", "locr_q11", "locr_q12", "locr_q13", "locr_q14", "locr_q15"]
+
+[search]
+title = "Focusing the query and bounding definition reads"
+arms = ["nav", "guided"]
+models = ["sonnet"]
+repetitions = 2
+tasks = ["django__django-11740", "django__django-15499", "pydata__xarray-6938", "sphinx-doc__sphinx-8265"]
+
+[cells]
+title = "Editing one spreadsheet cell with a receipt, hints and row labels"
+arms = ["metered", "cells", "cellcue", "labels"]
+models = ["ds", "sonnet"]
+repetitions = 2
+tasks = ["doc2_edit_rent", "doc3_owner", "doc3_rename", "doc3_utilities", "doc4_brand_owner", "doc4_insurance_q1", "doc5_hardware_owner", "doc5_utilities_q4", "doc_edit_budget"]
+
+[cite]
+title = "Requesting file and symbol citations for imported helpers"
+arms = ["v2", "cite"]
+models = ["ds", "sonnet"]
+repetitions = 2
+tasks = ["loc2_q03", "loc2_q04", "loc2_q05", "loc2_q06", "locr_q01", "locr_q03", "locr_q07", "locr_q09", "locr_q10", "locr_q11", "locr_q12", "locr_q15"]
+
+[case]
+title = "Two runs of the same build"
+arms = ["v3", "spelling"]
+models = ["sonnet"]
+repetitions = 2
+tasks = ["django__django-13925", "django__django-16502", "sphinx-doc__sphinx-7462", "sphinx-doc__sphinx-7910", "sphinx-doc__sphinx-8265", "sphinx-doc__sphinx-9591"]
+
+[exact]
+title = "Matching bare filenames with exact case"
+arms = ["v3", "exactcase"]
+models = ["sonnet"]
+repetitions = 2
+tasks = ["django__django-13925", "django__django-16502", "sphinx-doc__sphinx-7462", "sphinx-doc__sphinx-7910", "sphinx-doc__sphinx-8265", "sphinx-doc__sphinx-9591"]
+
+[runner]
+title = "Reminding the generator about a required test runner"
+arms = ["v3", "runner"]
+models = ["ds"]
+repetitions = 2
+tasks = ["matplotlib__matplotlib-24149", "scikit-learn__scikit-learn-14629", "sympy__sympy-13551", "sympy__sympy-13798"]
+
+[view]
+title = "Restricting the loop to inspection"
+arms = ["viewing", "inspect"]
+models = ["ds", "sonnet"]
+repetitions = 1
+tasks = ["loc2_q01", "loc2_q02", "loc2_q03", "loc2_q04", "loc2_q05", "loc2_q06", "loc2_q07", "loc2_q08", "locr_q01", "locr_q02", "locr_q03", "locr_q04", "locr_q05", "locr_q06", "locr_q07", "locr_q08", "locr_q09", "locr_q10", "locr_q11", "locr_q12", "locr_q13", "locr_q14", "locr_q15", "qa_csrf", "qa_router", "qa_watch"]
+
+[short]
+title = "Narrowing the answer prompt in inspection mode"
+arms = ["inspect", "succinct"]
+models = ["ds", "sonnet"]
+repetitions = 1
+tasks = ["loc2_q01", "loc2_q02", "loc2_q03", "loc2_q04", "loc2_q05", "loc2_q06", "loc2_q07", "loc2_q08", "locr_q01", "locr_q02", "locr_q03", "locr_q04", "locr_q05", "locr_q06", "locr_q07", "locr_q08", "locr_q09", "locr_q10", "locr_q11", "locr_q12", "locr_q13", "locr_q14", "locr_q15", "qa_csrf", "qa_router", "qa_watch"]
