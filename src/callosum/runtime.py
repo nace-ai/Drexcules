@@ -555,6 +555,14 @@ class Runtime:
         return False
 
     # ------------------------------------------------------------------ the user
+    @property
+    def pending_request(self) -> str:
+        """Apply a correction to tool screening even if it arrived during generation."""
+        if not self._pending_focus:
+            return self.request
+        parts = [] if self._steered else [self.request]
+        return "\n".join([*parts, *self._pending_focus])
+
     def refocus(self, text: str, *, steer: bool = False) -> None:
         """Revisit the evidence after the current batch has settled, never halfway through a change."""
         if steer:

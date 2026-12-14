@@ -30,7 +30,7 @@ from callosum.abilities.checks import (
     requested_check,
     requested_example,
 )
-from callosum.abilities.guard.scope import protect_tests, reminder
+from callosum.abilities.guard.scope import reminder
 from callosum.abilities.look.scout import CODE
 from callosum.abilities.wiring import declaration_only
 from callosum.decisions import Decision
@@ -287,8 +287,8 @@ class Check(Ability):
             and not self.reminded
             and not self.last_ok
             and any(j.result and j.result.status == "error" and checks_behavior(j) for j in batch)
-            and not SKIP.search(self.rt.request)
-            and (protected := protect_tests(self.rt.request))
+            and not SKIP.search(self.rt.pending_request)
+            and (protected := self.rt.guard.protected_tests)
         ):
             self.reminded = True
             note = reminder(protected)

@@ -14,7 +14,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from callosum.commands import REDIRECTS, allowed_programs, split_commands, strip_heredocs
+from callosum.commands import REDIRECTS, allowed_programs, sed_targets, split_commands, strip_heredocs
 from callosum.secret_files import touched
 
 READERS = {
@@ -388,13 +388,5 @@ def _segment_safe(words: list[str], cwd: Path) -> bool:
 
 def _sed_targets_inside(args: list[str], cwd: Path) -> bool:
     """`sed -i` edits files in place: fine inside the project, as the edit tool does."""
-    words, scripted, skip = [], False, False
-    for a in args:
-        if skip:
-            skip = False
-        elif a in ("-e", "-f", "--expression", "--file"):
-            scripted, skip = True, True
-        elif a and not a.startswith("-"):
-            words.append(a)
-    files = words if scripted else words[1:]  # without -e the first word is the script
+    files = sed_targets(args)
     return bool(files) and all(_inside(f, cwd) for f in files)

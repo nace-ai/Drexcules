@@ -89,3 +89,123 @@ async def test_first_failed_check_after_change_rides_with_next_generation(make_r
         len([e for e in events if e["type"] == "decision" and e["name"] == "scope" and e["action"] == "remind"])
         == expected
     )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sed -i '' 's/42/0/' tests/test_math.py; python -m pytest",
+        "sed -i -e 's/x/y/g' src/test_one.py",
+        "printf x > tests/fixture.txt",
+        "echo x | tee -a __tests__/user.js",
+        "rm -f math_test.go",
+        "mv tests/example.yml scratch.yml",
+        "cp values.txt tests/expected.txt",
+        "cd tests && cat > expectations <<'EOF'\nHello\nEOF",
+        "cat > app.js <<'END'\nhello\nEND\ncat > lib/user.spec.tsx <<'END'\nx\nEND",
+        'python3 -c \'from pathlib import Path; Path("app.test.js").write_text("ok")\'',
+        "python3 - <<'E'\np='tests/test_parser.py'\nopen(p,'w').write('')\nE\npython3 -m pytest",
+        "cd tests && python3 - <<'E'\nwith open('data.csv',mode='w') as f:\n f.write('')\nE",
+        "cat > doc <<'E'\nopen('a','w')\nE\npython - <<'E'\nopen('test_x.py','a').write('')\nE",
+    ],
+)
+def test_known_shell_mutations(command, tmp_path):
+    from callosum.abilities.guard.scope import protects
+
+    assert protects(bash(command).tool_calls[0], tmp_path, "all")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "python3 -m pytest -q tests/test_math.py",
+        "cat tests/expected.txt > result.txt",
+        "cp tests/example.yml scratch.yml",
+        "sed -n 1,4p test_one.py",
+        "sed -i 's/tests/test/' utils.py",
+        "cat > docs.md <<'NOTE'\nrm test_x.py\nNOTE",
+        "python3 - <<'PY'\np='tests/test_x.py'\ns=open(p).read()\nopen('calc.py','w').write(s)\nPY",
+        "echo 'do not delete test_calc.py'",
+        "cd tests && cat ../source.py > ../backup",
+    ],
+)
+def test_reading_tests_and_writing_elsewhere_remains_possible(command, tmp_path):
+    from callosum.abilities.guard.scope import protects
+
+    assert not protects(bash(command).tool_calls[0], tmp_path, "all")
+
+
+def test_existing_files_and_aliases_are_project_relative(tmp_path):
+    from callosum.abilities.guard.scope import protects
+
+    root = tmp_path / "tests" / "example"
+    root.mkdir(parents=True)
+    file = root / "test_values.py"
+    file.write_text("assert True\n")
+    (root / "alias").symlink_to(file)
+    for name in ["alias", str(file), "a/../test_values.py"]:
+        assert protects(write(name), root, "existing")
+    assert not protects(write("test_new.py"), root, "existing")
+    assert not protects(write("main.py"), root, "all")
+    assert not protects(write(str(tmp_path / "test_external.py")), root, "all")
+    assert protects(ToolCall(id="py", name="py", arguments={"code": "open('alias',mode='w')"}), root, "all")
+
+
+async def test_folded_constraint_applies_before_a_generated_batch_runs(make_runtime):
+    rt, _, _, events = make_runtime(lambda *_: {"routine": 1}, None)
+    rt.request = "Fix the bug"
+    rt.refocus("Please keep the tests unchanged.")
+    first, second = write("tests/test_math.py"), write("math.py")
+    message = AssistantMessage(tool_calls=[first, second])
+    held = {}
+    await rt.guard.screen(message, held)
+    assert set(held) == {first.id} and "leave the tests unchanged" in held[first.id]
+    assert any(e["type"] == "decision" and e["name"] == "scope" and e["action"] == "hold" for e in events)
+    assert not rt.s1.usage.requests
+    rt.refocus("Now update the tests.")
+    allowed = {}
+    await rt.guard.screen(message, allowed)
+    assert not allowed
+    rt.refocus("Fix test_math.py", steer=True)
+    assert rt.pending_request == "Fix test_math.py"
+
+
+async def test_protected_edit_does_not_run_or_hide_a_sibling_change(tmp_path, make_runtime):
+    target = tmp_path / "test_calc.py"
+    target.write_text("assert False\n")
+
+    def decide(name, state):
+        if name == "move":
+            return {"done": 1} if "has just written to the user" in state else {"edit": 1}
+        return {"routine": 1}
+
+    def generate(messages, choice):
+        check_thread(messages)
+        if len(provider.requests) == 1:
+            return AssistantMessage(tool_calls=[write("test_calc.py"), write("calc.py")])
+        return say("Updated calc.py only.")
+
+    rt, provider, _, _ = make_runtime(decide, generate, checks="off")
+    rt.say("Fix calc.py. Do not edit tests.")
+    await rt.wait_idle()
+    assert target.read_text() == "assert False\n" and (tmp_path / "calc.py").read_text() == "x = 1\n"
+    assert [j.status for j in rt.jobs.values()] == ["refused", "done"]
+
+
+async def test_screening_reuses_request_scope_and_still_notices_new_input(make_runtime, monkeypatch):
+    from callosum.abilities import guard
+
+    reads = []
+
+    def record(text):
+        reads.append(text)
+        return protect_tests(text)
+
+    monkeypatch.setattr(guard, "protect_tests", record)
+    rt, *_ = make_runtime(lambda *_: {"routine": 1}, None)
+    rt.request = "Do not edit tests."
+    for _ in range(4):
+        assert rt.guard.protected_tests == "all"
+    rt.refocus("Actually, edit the tests.")
+    assert rt.guard.protected_tests is None
+    assert reads == [rt.request, rt.pending_request]

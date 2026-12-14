@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from callosum import changes, prompts
 from callosum.abilities import Ability
 from callosum.abilities.guard.progress import missing_output
+from callosum.abilities.guard.scope import Scope, instruction, protect_tests, protects
 from callosum.abilities.guard.shell import plainly_safe
 from callosum.decisions import Decision, question
 from callosum.llm.messages import AssistantMessage
@@ -39,12 +40,23 @@ STALLED = (
 class Guard(Ability):
     def __init__(self, rt: Runtime) -> None:
         super().__init__(rt)
+        self._scope_request: str | None = None
+        self._protected_tests: Scope | None = None
         self.recent: list[int] = []
         self.last_input = 0
         self.redirected = 0
         self.previous: dict[str, str] | None = None
         self.unchanged = 0
         self.failed_calls: dict[str, str] = {}  # the previous step's failed calls, nothing changed since: why each
+
+    @property
+    def protected_tests(self) -> Scope | None:
+        """Screen each proposal against the same directions, including any pending correction."""
+        request = self.rt.pending_request
+        if self._scope_request != request:
+            self._scope_request = request
+            self._protected_tests = protect_tests(request)
+        return self._protected_tests
 
     def user_wrote(self) -> None:
         self.reset_progress()
@@ -120,6 +132,16 @@ class Guard(Ability):
     async def screen(self, msg: AssistantMessage, held: dict[str, str]) -> None:
         """Before a step's calls run: those System 1 finds risky, and those that would only fail again, are added to
         `held` (call id -> the result it gets instead of running)."""
+        if protected := self.protected_tests:
+            for call in msg.tool_calls:
+                if call.id not in held and protects(call, self.cwd, protected):
+                    held[call.id] = (
+                        f"Call held. {instruction(protected)} Correct the implementation or explain any conflict. "
+                        "Leave temporary checks outside the test suite."
+                    )
+                    decision = Decision("scope", "leave project tests unchanged", "hold", subject=call.id)
+                    self.rt.decisions.append(decision)
+                    self.emit(decision.event())
         risky = [c for c in msg.tool_calls if c.id not in held and self.needs(c)]
         if risky:
             # Keep the session shared across the batch and put the full command
