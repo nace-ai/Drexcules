@@ -652,13 +652,13 @@ async def test_controller_follows_new_option_before_a_green_but_unrelated_suite(
 @pytest.mark.parametrize(
     ("command", "other", "probe", "certainty"),
     [
-        ("python3 demo.py", "util.py", True, 1),
+        ("python3 demo.py", "util.py", False, 1),
         ("python3 demo.py", "util.py", True, 0.75),
         ('python3 -c "from demo import x; assert x == 2"', "util.py", False, 1),
         ("python3 demo.py", "NOTES.md", False, 1),
     ],
 )
-async def test_check_interactions_once_after_a_smoke_run(make_runtime, command, other, probe, certainty):
+async def test_target_only_the_existing_uncertain_verification_slot(make_runtime, command, other, probe, certainty):
     edits = call("write", path="demo.py", content="x = 2\nprint(x)\n")
     edits.tool_calls.extend(call("write", path=other, content="y = 1\n").tool_calls)
     replies = iter([edits, bash(command), bash('python3 -c "from demo import x; print(x, x + 1)"'), say("done")])

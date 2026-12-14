@@ -866,16 +866,16 @@ class Runtime:
         if kind == "done" and self.text_only and not self.bare:
             self.finish_work()  # its latest step already answered the user
             return
-        # An uncertain stop often falls back to a command. Give that slot a
-        # concrete purpose before the generator answers it with a bare "done".
+        # A weak stop can already turn into a run. Aim that command at the
+        # missing evidence without adding a step to a confident stop.
         if (
-            kind in ("run", "done")
+            kind == "run"
             and decision.action == "done"
             and not self.text_only
             and not decision.fallback
-            and self.check.probe(changed, moment)
+            and p < self.settings.done_sure
         ):
-            return
+            self.check.target_interaction(changed, moment)
         if kind == "done":
             await self.finish.end(decision)
             return

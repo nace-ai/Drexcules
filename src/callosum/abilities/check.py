@@ -99,7 +99,7 @@ class Check(Ability):
         self.rt.launch("edit")
         return True
 
-    def probe(self, changed: dict[str, str], moment: str) -> bool:
+    def target_interaction(self, changed: dict[str, str], moment: str) -> None:
         """Before accepting a smoke run for a multi-file change, request one check of actual behavior."""
         if (
             self.probed
@@ -111,10 +111,10 @@ class Check(Ability):
             or SKIP.search(self.rt.request)
             or CUSTOM_RUNNER.search(self.rt.request)
         ):
-            return False
+            return
         sources = [p for p, status in changed.items() if status != "D" and Path(p).suffix.lower() in CODE]
         if len(sources) < 2:
-            return False
+            return
         checks = [
             j
             for j in self.rt.jobs.values()
@@ -123,13 +123,11 @@ class Check(Ability):
             and check_command(j)
         ]
         if not checks or any(checks_behavior(j) for j in checks):
-            return False
+            return
         self.probed = True
         self.timeline.add("note", "The command ran. Check the interaction between the changed files once.")
         self.emit(Decision("evidence", moment, "run", extra={"files": len(sources)}).event())
         self.inbox.append(prompts.PROBE)
-        self.rt.launch("run")
-        return True
 
     async def due(self) -> Plan | None:
         """Reproduce on request, then reuse that check after a successful change."""
