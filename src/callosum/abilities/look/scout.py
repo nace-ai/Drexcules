@@ -184,6 +184,9 @@ def subject(task: str) -> str:
     return body if len(body) > 60 else task
 
 
+IDENTIFIER = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]{2,}\b")
+
+
 def terms(task: str, root: Path | None = None) -> list[Term]:
     """The names a task points at, weighted by how surely they are code."""
     found: dict[str, Term] = {}
@@ -204,6 +207,13 @@ def terms(task: str, root: Path | None = None) -> list[Term]:
             found[text] = Term(text, weight, word)
 
     code = " ".join(re.findall(r"`([^`\n]{1,200})`", task)) + " " + " ".join(re.findall(r"```.*?```", task, re.S))
+    # Treat a named call in the first line like a named file. Long examples
+    # and environment details further down can otherwise crowd it out.
+    for name in re.findall(r"\b([A-Za-z]\w{2,80})\(", task[:180].partition("\n")[0]):
+        if name.lower() not in ENGLISH:
+            add(name, 3.0)
+    # A prose word such as "but" inside `button` is not a quoted identifier.
+    marked = set(IDENTIFIER.findall(code))
     for m in re.finditer(r'File "([^"]+)", line \d+, in (\w+)', task):
         add(Path(m[1]).name, 3.0, word=False)
         add(m[2], 2.5)
@@ -217,8 +227,8 @@ def terms(task: str, root: Path | None = None) -> list[Term]:
             for b in bits[:-1]:
                 add(b, 1.0)
             add(bits[-1], 2.0)
-    for word in dict.fromkeys(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]{2,}\b", task)):
-        inside = word in code
+    for word in dict.fromkeys(IDENTIFIER.findall(task)):
+        inside = word in marked
         camel = re.search(r"[a-z][A-Z]|[A-Z]{2}[a-z]", word) and not word.isupper()
         if camel or "_" in word.strip("_") or word.startswith("__"):
             add(word, 2.5 if inside else 2.0)

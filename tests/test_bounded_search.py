@@ -337,3 +337,22 @@ def test_long_requests_keep_the_best_distinct_search_terms_in_stable_order():
     ranked = terms(request)
     assert len(ranked) == MAX_TERMS
     assert [t.text for t in ranked] == ["DeferredResult", "tls", "router", *words[: MAX_TERMS - 3]]
+
+
+def test_code_mentions_are_whole_identifiers():
+    from callosum.abilities.look.scout import terms
+
+    selected = {t.text: t for t in terms("Change the plot but keep `matplotlib.button`.")}
+    assert "but" not in selected
+    assert selected["plot"].plain
+    assert selected["button"].word
+    assert selected["matplotlib"].word
+
+
+def test_a_named_call_in_the_subject_survives_a_long_example():
+    from callosum.abilities.look.scout import terms
+
+    text = "Why does app.rotate() reset the cache?\n" + " ".join(f"`example_{i}`" for i in range(45))
+    assert terms(text)[0].text == "rotate"
+    assert terms("`before_call`\nExample: rotate()")[0].text == "before_call"
+    assert not {t.text for t in terms("See https://example.com/rotate() for details")} & {"rotate"}
