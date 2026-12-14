@@ -27,6 +27,7 @@ from callosum.llm.base import (
     ReasoningChunk,
     StreamItem,
     TextChunk,
+    decode_object,
     image_base64,
     missing_image_note,
     post,
@@ -195,10 +196,7 @@ class OpenAIResponsesProvider:
             data = line[len("data:") :].strip()
             if not data:
                 continue
-            try:
-                event = json.loads(data)
-            except json.JSONDecodeError as e:
-                raise ProviderError(f"undecodable stream data from {self.endpoint.provider}: {e}") from e
+            event = decode_object(data, self.endpoint.provider)
             match event.get("type"):
                 case "response.output_text.delta":
                     if event.get("delta"):

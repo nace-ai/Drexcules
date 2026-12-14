@@ -151,6 +151,10 @@ class System2:
         message = message or AssistantMessage(
             stop="error", error="the stream ended without a reply", model=self.ref, usage=billed
         )
+        if message.stop == "length" and (message.tool_calls or message.invalid_tool_calls):
+            # A truncated tool batch may contain parseable fragments. System 1 will request
+            # a shorter step. Running those fragments first could apply the same edit twice.
+            message = message.model_copy(update={"tool_calls": [], "invalid_tool_calls": []})
         self.usage = self.usage + message.usage
         if message.stop == "error" or (not message.usage.cost_usd and not self.unbilled):
             self.incomplete += 1

@@ -24,6 +24,7 @@ from callosum.llm.base import (
     ReasoningChunk,
     StreamItem,
     TextChunk,
+    decode_object,
     image_base64,
     missing_image_note,
     post,
@@ -221,7 +222,9 @@ class OpenAICompatProvider:
                 async for item in self._read_sse(response, reply, splitter):
                     yield item
             else:
-                for item in self._read_json(json.loads(await response.aread()), reply, splitter):
+                for item in self._read_json(
+                    decode_object(await response.aread(), self.endpoint.provider), reply, splitter
+                ):
                     yield item
             for item in self._flush(splitter, reply):
                 yield item
@@ -241,10 +244,7 @@ class OpenAICompatProvider:
                 break
             if not data:
                 continue
-            try:
-                chunk = json.loads(data)
-            except json.JSONDecodeError as e:
-                raise ProviderError(f"undecodable stream data from {self.endpoint.provider}: {e}") from e
+            chunk = decode_object(data, self.endpoint.provider)
             if chunk.get("usage"):
                 reply.usage = chunk["usage"]
                 yield Billed(usage=reply_usage(reply.usage, self.endpoint.ref))

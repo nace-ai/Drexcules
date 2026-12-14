@@ -269,3 +269,44 @@ async def test_an_unfinished_function_item_does_not_execute_or_disappear():
     )
     reply = await s2.generate(QUESTION, [], "auto")
     assert not reply.tool_calls and reply.invalid_tool_calls[0].error == "unfinished call"
+
+
+@pytest.mark.parametrize("ref", REFS)
+@pytest.mark.parametrize("data", ["null", "[]", "{...}"])
+async def test_invalid_stream_data_stops_cleanly_without_replaying_a_request(ref, data):
+    s2 = adapter(ref, lambda request: stream(data))
+    message = await s2.generate(QUESTION, [], "auto")
+    assert message.stop == "error" and "JSON" in message.error and s2.calls == 1
+
+
+@pytest.mark.parametrize("ref", REFS)
+async def test_redact_errors_after_stream_begins(ref):
+    failure = {"type": "error", "error": {"message": f"rejected {KEY}"}, "message": f"rejected {KEY}"}
+    s2 = adapter(ref, lambda request: stream(failure))
+    message = await s2.generate(QUESTION, [], "auto")
+    assert message.stop == "error" and KEY not in message.error and "[redacted]" in message.error
+    assert s2.calls == 1
+
+
+@pytest.mark.parametrize("ref", [MESSAGES, CHAT])
+async def test_truncated_batch_never_runs_even_a_complete_first_call(ref):
+    first = {"id": "a", "name": "edit", "input": {"path": "file"}}
+    if ref == MESSAGES:
+        events = [
+            {"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", **first}},
+            {"type": "message_delta", "delta": {"stop_reason": "max_tokens"}, "usage": {"output_tokens": 100}},
+            {"type": "message_stop"},
+        ]
+    else:
+        call = {"index": 0, "id": "a", "function": {"name": "edit", "arguments": json.dumps(first["input"])}}
+        events = [
+            {
+                "choices": [{"delta": {"tool_calls": [call]}, "finish_reason": "length"}],
+                "usage": {"completion_tokens": 100},
+            },
+            "[DONE]",
+        ]
+    s2 = adapter(ref, lambda request: stream(*events))
+    message = await s2.generate(QUESTION, [], "auto")
+    assert message.stop == "length" and not message.tool_calls and not message.invalid_tool_calls
+    assert s2.calls == 1 and s2.usage.output_tokens == 100

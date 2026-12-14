@@ -101,6 +101,24 @@ def retry_after(value: str | None) -> float | None:
     return seconds if math.isfinite(seconds) and seconds >= 0 else None
 
 
+def _redact(detail: str, headers: dict[str, str]) -> str:
+    for name, value in headers.items():
+        if name.lower() in {"authorization", "x-api-key"} and (secret := value.removeprefix("Bearer ")):
+            detail = detail.replace(secret, "[redacted]")
+    return detail
+
+
+def decode_object(raw: str | bytes, provider: str) -> dict[str, Any]:
+    """All three APIs use JSON objects. Keep unexpected data out of the thread."""
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError) as error:
+        raise ProviderError(f"Invalid JSON from {provider}: {error}") from error
+    if not isinstance(data, dict):
+        raise ProviderError(f"Expected a JSON object from {provider}, got {type(data).__name__}")
+    return data
+
+
 @asynccontextmanager
 async def post(
     provider: str, url: str, body: dict[str, Any], headers: dict[str, str], transport: httpx.AsyncBaseTransport | None
@@ -115,21 +133,34 @@ async def post(
             if not response.is_success:
                 code = response.status_code
                 delay = retry_after(response.headers.get("retry-after"))
-                detail = (await response.aread()).decode(errors="replace")
-                for name, value in headers.items():
-                    if name.lower() in {"authorization", "x-api-key"} and value:
-                        detail = detail.replace(value.removeprefix("Bearer "), "[redacted]")
-                reason = f"HTTP {code} from {provider}: {detail[:500]}"
+                detail = ""
+                # Some gateways send entire HTML pages. Read just enough to cover a
+                # credential that straddles the end of the displayed error excerpt.
+                limit = 500 + max(map(len, headers.values()), default=0)
+                async for chunk in response.aiter_text():
+                    detail += chunk[:limit]
+                    if len(detail) >= limit:
+                        break
+                reason = f"HTTP {code} from {provider}: {_redact(detail, headers)[:500]}"
                 retry = code in RETRYABLE_STATUS
                 if retry and delay is not None and delay > MAX_RETRY_AFTER_S:
                     retry = False
                     reason += f" (retry after {math.ceil(delay)}s)"
                 raise ProviderError(reason, status=code, retryable=retry, retry_after=delay)
             yield response
+    except ProviderError as error:
+        # A streaming gateway can echo the credential even after a successful HTTP status.
+        detail = _redact(str(error), headers)[:1024]
+        if detail == str(error):
+            raise
+        raise ProviderError(
+            detail, status=error.status, retryable=error.retryable, retry_after=error.retry_after
+        ) from None
     except TRANSIENT_ERRORS as error:
-        raise ProviderError(f"{type(error).__name__} from {provider}: {error}", retryable=True) from error
-    except (json.JSONDecodeError, UnicodeDecodeError) as error:
-        raise ProviderError(f"Invalid response from {provider}: {error}") from error
+        detail = _redact(str(error), headers)[:500]
+        raise ProviderError(f"{type(error).__name__} from {provider}: {detail}", retryable=True) from None
+    except (httpx.DecodingError, UnicodeDecodeError) as error:
+        raise ProviderError(f"Invalid response from {provider}: {type(error).__name__}") from error
 
 
 class Provider(Protocol):
