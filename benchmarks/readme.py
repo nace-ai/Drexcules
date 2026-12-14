@@ -2,7 +2,7 @@
 
 import argparse
 
-from report import LABEL, LEDGER_LABEL, SUITES, avg, interactions, score, table
+from report import LABEL, LEDGER_LABEL, SUITES, avg, interactions, ratio, table, total
 from results import COMPARATORS, FOLLOWUP, HERE, group, headline, measured
 
 START = "<!-- scores:start -->"
@@ -11,8 +11,13 @@ MODELS = (("sonnet", "Claude Sonnet 5.5 · medium"), ("ds", "DeepSeek V4.1 Flash
 
 
 def outcome(rows):
-    passed, efficiency, cost, seconds, _ = score(rows)
-    return f"**{passed}** · {efficiency} passes/USD<br>{cost} USD · {seconds} s"
+    passed = sum(r.passed for r in rows)
+    cost = total(rows, "usd")
+    efficiency = ratio(passed, cost, 0 if passed >= 100 * cost else 2) + "/&#36;" if cost else "—"
+    cents = f"{100 * cost / len(rows):.3f}".rstrip("0").rstrip(".")
+    if cost and cents == "0":
+        cents = "&lt;0.001"
+    return f"**{passed}/{len(rows)}**&ensp;{efficiency}<br>{cents}¢&ensp;{avg(rows, 'seconds', 1)}s"
 
 
 def response_times(data):
@@ -34,11 +39,20 @@ def response_times(data):
                 yield [scenario, LABEL[model], *(entries[LABEL[a]] for a in COMPARATORS)]
 
 
+# Keep the two comparison tables legible on narrow displays.
+SHORT_TITLES = {
+    "Reworded prompts": "Prompt variants",
+    "Document edits": "Doc edits",
+    "Papers, preindexed": "Papers, warm",
+    "Verified, additional 24": "Verified, 24 new",
+}
+
+
 def workloads():
     for name, panels in SUITES.items():
         if any(panel in FOLLOWUP["exclude"] for panel in panels):
             continue
-        yield name, panels
+        yield SHORT_TITLES.get(name, name), panels
         if panels == ("swe-24", "swe-12"):
             yield "↳ 24 issues × 2", ("swe-24",)
             yield "↳ 12 issues × 4", ("swe-12",)
@@ -46,7 +60,7 @@ def workloads():
 
 def render(data):
     data = headline(data)
-    yield "Each cell shows **passes/attempts** and passes per dollar, then mean model cost and wall time per attempt. Failures and timeouts count. Repetitions of an issue share the same tests. Compare agents within a row."
+    yield "Each cell shows **passes/attempts** and passes per dollar, then mean cost in US cents and wall time per attempt. Failures and timeouts count. “Warm” starts with the paper index already built. Repetitions of an issue share the same tests. Compare agents within a row."
     yield ""
     for model, title in MODELS:
         yield "### " + title
@@ -58,7 +72,7 @@ def render(data):
                 continue
             agents = group(subset, "arm")
             summary.append([name, *(outcome(agents[arm,]) for arm in COMPARATORS)])
-        yield from table(["Workload", *(LEDGER_LABEL[a] for a in COMPARATORS)], summary)
+        yield from table(["Task set", *(LEDGER_LABEL[a] for a in COMPARATORS)], summary)
     yield "<details>"
     yield "<summary>How quickly did the agent respond during a task?</summary>"
     yield ""

@@ -3,7 +3,7 @@
 import unittest
 from dataclasses import replace
 
-from readme import END, START, response_times, update
+from readme import END, START, outcome, response_times, update
 from results import ALL_ARMS
 from test_report import trial
 
@@ -20,8 +20,13 @@ class TestReadme(unittest.TestCase):
         self.assertTrue(new.startswith("intro\n"))
         self.assertTrue(new.endswith("\nlinks"))
         self.assertNotIn("old data", new)
-        self.assertEqual(new.count("**1/2** · 2.08 passes/USD<br>0.24000 USD · 51.0 s"), 2)
+        self.assertEqual(new.count("**1/2**&ensp;2.08/&#36;<br>24¢&ensp;51.0s"), 2)
         self.assertEqual(update(new, data), new)
+
+    def test_subcent_prices_and_free_trials(self):
+        self.assertEqual(outcome([trial(s2_usd=0.0009)]), "**1/1**&ensp;1,111/&#36;<br>0.09¢&ensp;2.0s")
+        self.assertIn("&lt;0.001¢", outcome([trial(s2_usd=1e-6)]))
+        self.assertEqual(outcome([trial(s2_usd=0)]), "**1/1**&ensp;—<br>0¢&ensp;2.0s")
 
     def test_previous_rows_cannot_stand_in_for_a_missing_latest_attempt(self):
         current, other = trial("revised"), trial("pi")

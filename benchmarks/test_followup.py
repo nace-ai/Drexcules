@@ -67,7 +67,7 @@ class Followup(unittest.TestCase):
         headline = "\n".join(render(rows))
         self.assertIn("24 issues × 2 | **0/48**", headline)
         self.assertIn("12 issues × 4 | **0/48**", headline)
-        self.assertIn("| Workload | Callosum | pi |", headline)
-        self.assertIn("Verified, additional 24 | **0/24**", headline)
+        self.assertIn("| Task set | Callosum | pi |", headline)
+        self.assertIn("Verified, 24 new | **0/24**", headline)
         for old in ("Terminal-Bench", "e5003e8", "Candidate", "Previous", "Frozen", "Revised"):
             self.assertNotIn(old, headline)
