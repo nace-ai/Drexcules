@@ -646,14 +646,15 @@ async def test_controller_follows_new_option_before_a_green_but_unrelated_suite(
 
 
 @pytest.mark.parametrize(
-    ("command", "other", "probe"),
+    ("command", "other", "probe", "certainty"),
     [
-        ("python3 demo.py", "util.py", True),
-        ('python3 -c "from demo import x; assert x == 2"', "util.py", False),
-        ("python3 demo.py", "NOTES.md", False),
+        ("python3 demo.py", "util.py", True, 1),
+        ("python3 demo.py", "util.py", True, 0.75),
+        ('python3 -c "from demo import x; assert x == 2"', "util.py", False, 1),
+        ("python3 demo.py", "NOTES.md", False, 1),
     ],
 )
-async def test_check_interactions_once_after_a_smoke_run(make_runtime, command, other, probe):
+async def test_check_interactions_once_after_a_smoke_run(make_runtime, command, other, probe, certainty):
     edits = call("write", path="demo.py", content="x = 2\nprint(x)\n")
     edits.tool_calls.extend(call("write", path=other, content="y = 1\n").tool_calls)
     replies = iter([edits, bash(command), bash('python3 -c "from demo import x; print(x, x + 1)"'), say("done")])
@@ -662,7 +663,9 @@ async def test_check_interactions_once_after_a_smoke_run(make_runtime, command, 
         if name == "move":
             if "#1 ended" not in state:
                 return {"edit": 1}
-            return {"done": 1} if "#3 ended" in state else {"run": 1}
+            if "#4 ended" in state:
+                return {"done": 1}
+            return {"done": certainty, "run": 1 - certainty} if "#3 ended" in state else {"run": 1}
         return decide(name, state)
 
     rt, provider, _, events = make_runtime(rule, lambda *_: next(replies), user_present=False)
