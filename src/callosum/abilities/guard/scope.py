@@ -8,7 +8,7 @@ from __future__ import annotations
 import ast
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Set
 from itertools import islice
 from pathlib import Path
 from typing import Literal
@@ -29,11 +29,13 @@ _KEEP = re.compile(
     rf"\b(?:(?:do not|don['’]t|never|without|avoid)\s+{_CHANGE}\s+{_TESTS}"
     rf"|(?:keep|leave)\s+{_TESTS}\s+(?:unchanged|untouched|unmodified|alone|as[- ]is|intact)"
     rf"|{_TESTS}\s+(?:must|should|shall)\s+(?:stay|remain|be left)\s+(?:unchanged|untouched|unmodified|intact)"
-    r"|(?:changes? to|edits? to|modify|edit|change|update)\s+(?:only\s+)?non[- ]tests?\s+(?:files?|code))\b",
+    r"|(?P<source>(?:changes? to|edits? to|modify|edit|change|update)\s+(?:only\s+)?non[- ]tests?\s+(?:files?|code)))\b",
     re.I,
 )
+# "Don't edit non-test files" means the opposite of "edit only non-test files".
+_NEGATED = re.compile(r"\b(?:no|not|never|don['’]t|can['’]t|cannot|without|avoid)\s+(?:\w+\s+){0,5}$", re.I)
 _ALLOW = re.compile(
-    rf"(?:^|[.,!?]\s+)(?:(?:you\s+(?:may|can)|please|now|actually|go ahead and|instead)\s+){{0,3}}"
+    rf"(?:^|[.,!?;]\s+)(?:(?:you\s+(?:may|can)|please|now|actually|go ahead and|instead)\s+){{0,3}}"
     rf"{_CHANGE}\s+{_TESTS}",
     re.I,
 )
@@ -53,7 +55,9 @@ def protect_tests(request: str) -> Scope | None:
             if allow := _ALLOW.search(line):
                 scope = None
                 line = line[allow.end() :]
-            if match := _KEEP.search(line):
+            for match in _KEEP.finditer(line):
+                if match["source"] and _NEGATED.search(line[max(0, match.start() - 100) : match.start()]):
+                    continue
                 scope = "existing" if re.search(r"\b(?:existing|original|current)\b", match[0], re.I) else "all"
     return scope
 
@@ -73,7 +77,7 @@ def reminder(scope: Scope) -> str:
 def _test(path: Path) -> bool:
     """Use conventional names in the project. A parent like /tmp/tests is irrelevant."""
     return bool(
-        {"tests", "__tests__"}.intersection(path.parts[:-1])
+        {"tests", "__tests__"}.intersection(path.parts)
         or path.name in ("test.py", "tests.py", "conftest.py")
         or re.fullmatch(r"test_.*\.py|.*_test\.(?:py|go|rs)|.*\.(?:spec|test)\.[cm]?[jt]sx?", path.name)
     )
@@ -156,7 +160,7 @@ def _shell(command: str) -> Iterator[str]:
             yield from (str(folder / f) for f in _python(args[1]) if f)
 
 
-def protects(call: ToolCall, root: Path, scope: Scope) -> bool:
+def protects(call: ToolCall, root: Path, scope: Scope, created: Set[Path] = frozenset()) -> bool:
     """A match can only hold an action. A miss grants no permissions."""
     if call.name in {"edit", "write"}:
         paths = iter([str(call.arguments.get("path", ""))])
@@ -172,7 +176,9 @@ def protects(call: ToolCall, root: Path, scope: Scope) -> bool:
             continue
         try:
             path = (root / os.path.expanduser(name)).resolve()
-            if path.is_relative_to(root) and _test(path.relative_to(root)) and (scope == "all" or path.is_file()):
+            if not path.is_relative_to(root) or not _test(path.relative_to(root)):
+                continue
+            if scope == "all" or (path not in created and path.exists()):
                 return True
         except (ValueError, OSError, RuntimeError):
             continue

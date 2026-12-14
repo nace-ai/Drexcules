@@ -1,5 +1,7 @@
 """A failed test can point to a problem in the fix. Respect explicit editing constraints."""
 
+import asyncio
+
 import pytest
 
 from callosum.abilities.guard.scope import protect_tests
@@ -209,3 +211,58 @@ async def test_screening_reuses_request_scope_and_still_notices_new_input(make_r
     rt.refocus("Actually, edit the tests.")
     assert rt.guard.protected_tests is None
     assert reads == [rt.request, rt.pending_request]
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Fix the tests. Don't edit non-test files.",
+        "Please make no changes to non-test code.",
+        "Avoid making any changes to non-test files.",
+        "Don't edit the tests; actually, you may edit tests.",
+        "Modify tests without making changes to non-test files.",
+    ],
+)
+def test_an_instruction_to_preserve_source_does_not_freeze_tests(message):
+    assert protect_tests(message) is None
+
+
+def test_guard_holds_a_move_of_the_whole_test_directory(tmp_path):
+    from callosum.abilities.guard.scope import protects
+
+    (tmp_path / "tests").mkdir()
+    assert protects(bash("mv tests old").tool_calls[0], tmp_path, "existing")
+
+
+async def test_existing_test_limit_allows_revising_a_new_test_in_one_request(tmp_path, make_runtime):
+    first = tmp_path / "tests/test_old.py"
+    first.parent.mkdir()
+    first.write_text("original\n")
+    sequence = iter(
+        [
+            AssistantMessage(tool_calls=[write("tests/test_new.py")]),
+            AssistantMessage(
+                tool_calls=[
+                    ToolCall(
+                        id=new_id(),
+                        name="edit",
+                        arguments={"path": "tests/test_new.py", "old_text": "x = 1", "new_text": "x = 2"},
+                    ),
+                    write("tests/test_old.py"),
+                ]
+            ),
+            say("Wrote the new test."),
+        ]
+    )
+
+    def choose(name, state):
+        if name == "move":
+            return {"done": 1} if "has just written to the user" in state else {"edit": 1}
+        return {"routine": 1}
+
+    rt, *_ = make_runtime(choose, lambda *_: next(sequence), checks="off")
+    rt.say("Leave existing tests unchanged and add a new test.")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    assert first.read_text() == "original\n"
+    assert (tmp_path / "tests/test_new.py").read_text() == "x = 2\n"
+    assert [job.status for job in rt.jobs.values()] == ["done", "done", "refused"]

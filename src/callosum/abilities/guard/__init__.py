@@ -133,8 +133,22 @@ class Guard(Ability):
         """Before a step's calls run: those System 1 finds risky, and those that would only fail again, are added to
         `held` (call id -> the result it gets instead of running)."""
         if protected := self.protected_tests:
+            # Editing a new test again is compatible with "leave existing tests alone".
+            # Trust only files the editor actually created during this request.
+            created = (
+                {
+                    job.target
+                    for job in self.rt.jobs.values()
+                    if job.target is not None
+                    and job.started >= self.rt.request_at
+                    and job.change
+                    and job.change.created
+                }
+                if protected == "existing"
+                else set()
+            )
             for call in msg.tool_calls:
-                if call.id not in held and protects(call, self.cwd, protected):
+                if call.id not in held and protects(call, self.cwd, protected, created):
                     held[call.id] = (
                         f"Call held. {instruction(protected)} Correct the implementation or explain any conflict. "
                         "Leave temporary checks outside the test suite."
