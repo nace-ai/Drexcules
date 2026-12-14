@@ -25,10 +25,8 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 
-from pydantic import TypeAdapter
-
-from callosum.system1.client import PRICE_PER_M_INPUT, System1Usage
-from callosum.system1.protocol import Answer, ChoiceAnswer, ChoiceQuestion, DecisionBackend, Question
+from callosum.system1.client import PRICE_PER_M_INPUT, System1Usage, checked_answers
+from callosum.system1.protocol import Answer, DecisionBackend, DecisionRejected, Question
 
 #: Asks in flight at once (intern's MAX_CONCURRENCY): a walk's peak is about 70.
 MAX_CONCURRENCY = 64
@@ -38,17 +36,10 @@ ATTEMPTS = 3
 RETRY_FIRST_S = 1.0
 #: Answers kept, by the whole ask (intern's CACHE_SIZE).
 CACHE_SIZE = 500
-_answer = TypeAdapter(Answer)
 
 
 class System1Unavailable(Exception):
     """System 1 did not answer an ask after every attempt."""
-
-
-def _fits(question: Question, answer: Answer) -> bool:
-    if isinstance(question, ChoiceQuestion):
-        return isinstance(answer, ChoiceAnswer) and answer.choice in question.criteria
-    return answer.type == question.type
 
 
 class DecisionClient:
@@ -96,15 +87,10 @@ class DecisionClient:
                 self.usage.input_tokens += result.input_tokens
                 self.usage.output_tokens += result.output_tokens
                 self.usage.cost_usd += result.cost_usd or result.input_tokens * PRICE_PER_M_INPUT / 1e6
-                answers = {
-                    name: _answer.validate_python(a) if isinstance(a, dict) else a
-                    for name, a in result.answers.items()
-                    if name in questions
-                }
-                # A wrong-type answer, or a choice that is not an option, counts as missing; the ask is retried.
-                answers = {name: a for name, a in answers.items() if _fits(questions[name], a)}
-                if missing := sorted(set(questions) - set(answers)):
-                    raise ValueError(f"no usable answer for {', '.join(missing)}")
+                answers = checked_answers(questions, result.answers)
+            except DecisionRejected as e:
+                error = str(e)
+                break
             except Exception as e:
                 error = f"{type(e).__name__}: {e}"[:300]
                 continue

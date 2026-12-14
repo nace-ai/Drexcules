@@ -17,6 +17,7 @@ from callosum.abilities.guard.shell import plainly_safe
 from callosum.decisions import Decision, question
 from callosum.llm.messages import AssistantMessage
 from callosum.state import BRIEF
+from callosum.system1.protocol import ChoiceAnswer
 from callosum.tools import READ_ONLY, Job, signature, summary
 
 if TYPE_CHECKING:
@@ -45,18 +46,21 @@ class Guard(Ability):
                 answer = asked.answers.get(f"call_{i}")
                 probs = dict(getattr(answer, "probabilities", {}) or {})
                 p = probs.get("risky", 0.0)
-                hold = p >= self.settings.guard_threshold
+                # A partial or missing verdict cannot grant permission. A sparse distribution is
+                # sufficient only when it accounts for the entire mass (e.g. routine=1).
+                complete = isinstance(answer, ChoiceAnswer) and abs(sum(probs.values()) - 1) <= 1e-5
+                hold = not complete or p >= self.settings.guard_threshold
                 if hold:
-                    held[c.id] = prompts.REFUSED_RESULT.format(p=p)
+                    held[c.id] = prompts.REFUSED_RESULT.format(p=p) if complete else prompts.GUARD_UNAVAILABLE
                 d = Decision(
                     "guard",
                     f"{c.name}: {summary(c)[:60]}",
                     "hold" if hold else "run",
                     choice=getattr(answer, "choice", None),
                     probabilities={k: round(v, 4) for k, v in probs.items()},
-                    fallback=answer is None,
+                    fallback=not complete,
                     latency_ms=round(asked.latency_ms),
-                    error=asked.error,
+                    error=asked.error if complete else (asked.error or "incomplete guard decision"),
                     subject=c.id,
                 )
                 self.rt.decisions.append(d)
@@ -85,7 +89,7 @@ class Guard(Ability):
         if job_call.name == "py":
             return True  # a program can do anything: System 1 reads it
         if job_call.name in ("write", "edit"):
-            path = self.rt.toolbox.path(job_call.arguments.get("path", "")).resolve()
+            path = self.rt.toolbox.path(str(job_call.arguments.get("path", ""))).resolve()
             return not path.is_relative_to(self.cwd.resolve())
         return False
 

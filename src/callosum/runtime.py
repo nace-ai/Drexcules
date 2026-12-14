@@ -118,6 +118,7 @@ class Runtime:
         journal: Path | None = None,
     ) -> None:
         self.s1, self.s2, self.cwd = s1, s2, cwd
+        self._retired: list[System1] = []
         self.settings = settings or Settings()
         self._emit = emit
         self.journal_path = journal
@@ -206,6 +207,13 @@ class Runtime:
         self.toolbox.web_search = self.web.asked
 
     # ------------------------------------------------------------------ public
+    def set_system1(self, model: System1) -> None:
+        """A walk under way may still use the current backend. Close it at session end."""
+        self._retired.append(self.s1)
+        model.usage = self.s1.usage
+        self.s1 = model
+        self.search.client = None
+
     def start(self) -> None:
         self._task = asyncio.get_running_loop().create_task(self._loop())
         self._opening = self.spawn(self.search.open())  # the code index, built beside the first request
@@ -279,6 +287,8 @@ class Runtime:
         for task in (self._opening, self.search.building):  # a build under way ends in its thread; its index is kept
             if task is not None:
                 task.cancel()
+        await asyncio.gather(*(s.aclose() for s in [self.s1, *self._retired]), return_exceptions=True)
+        self._retired.clear()
         if not self.busy:  # mid-step the thread is half a step: the last state saved at a wait stands
             self.save()
         if self.journal:

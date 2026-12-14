@@ -1159,10 +1159,8 @@ class CallosumApp(App):
         except SystemExit as e:  # no key for it
             self.notice(f"System 1 stays {old.name}: {e}", RED)
             return
-        new.usage = old.usage
-        self.rt.s1 = new
+        self.rt.set_system1(new)
         self.system1_pick = model
-        self.rt.search.client = None  # the walk's client holds the old backend
         self.notice(f"System 1 is {new.name} from its next ask.", GREEN)
         self.draw_status()
 

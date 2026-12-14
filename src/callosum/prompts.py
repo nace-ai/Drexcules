@@ -142,6 +142,10 @@ DETACHED_RESULT = (
     "later message when it ends. Go on with work that does not need its result."
 )
 JOB_ENDED_NOTE = "[callosum] Background job #{number} (`{command}`) ended after {elapsed}:\n{content}"
+GUARD_UNAVAILABLE = (
+    "[callosum] This call was held because System 1 could not assess it. It did not run. "
+    "Use a safe alternative or explain the blocker to the user."
+)
 REFUSED_RESULT = (
     "[callosum] System 1 held this call: it looks risky for what the user asked (P={p:.2f}). If it is really "
     "needed, ask the user first."

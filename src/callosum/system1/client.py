@@ -11,7 +11,15 @@ from dataclasses import dataclass, field
 
 from pydantic import SecretStr, TypeAdapter
 
-from callosum.system1.protocol import Answer, DecisionBackend, DecisionsApiBackend, Question
+from callosum.system1.protocol import (
+    Answer,
+    ChoiceAnswer,
+    ChoiceQuestion,
+    DecisionBackend,
+    DecisionRejected,
+    DecisionsApiBackend,
+    Question,
+)
 
 CONSOLE_URL = "https://console.nace.ai/v1"
 # The console reports tokens and no cost. OpenRouter's Decisions API billed nace-ai/drex-max $0.001982 for 33,039
@@ -19,6 +27,28 @@ CONSOLE_URL = "https://console.nace.ai/v1"
 PRICE_PER_M_INPUT = float(os.environ.get("CALLOSUM_S1_PRICE") or 0.06)  # dollars a million input tokens
 DEFAULT_MODEL = "drex-latest"
 _answer = TypeAdapter(Answer)
+
+
+def checked_answers(questions: dict[str, Question], raw: dict[str, Answer]) -> dict[str, Answer]:
+    """Validate the whole ask. A missing answer must never count as a negative decision."""
+    answers: dict[str, Answer] = {}
+    for name, question in questions.items():
+        try:
+            answer = _answer.validate_python(raw.get(name))
+        except ValueError:
+            raise ValueError(f"no usable answer for {name}") from None
+        valid = question.type == answer.type
+        if isinstance(question, ChoiceQuestion) and isinstance(answer, ChoiceAnswer):
+            probs = answer.probabilities
+            valid = (
+                answer.choice in question.criteria
+                and all(k in question.criteria and 0 <= p <= 1 for k, p in probs.items())
+                and (not probs or 0 < sum(probs.values()) <= 1 + 1e-6)
+            )
+        if not valid:
+            raise ValueError(f"no usable answer for {name}")
+        answers[name] = answer
+    return answers
 
 
 @dataclass
@@ -53,6 +83,10 @@ class System1:
     def name(self) -> str:
         return self.backend.name.split(":", 1)[-1]
 
+    async def aclose(self) -> None:
+        if close := getattr(self.backend, "aclose", None):
+            await close()
+
     async def ask(self, state: str, questions: dict[str, Question]) -> Asked:
         started = time.monotonic()
         deadline = started + self.timeout_s
@@ -63,21 +97,28 @@ class System1:
                 next_hedge = started + self.hedge_s * launched if launched < self.attempts else deadline
                 timeout = max(0.0, min(deadline, next_hedge) - time.monotonic())
                 done, running = await asyncio.wait(running, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
-                for task in done:
-                    if task.exception() is None:
-                        result = task.result()
-                        answers = {
-                            k: _answer.validate_python(v) if isinstance(v, dict) else v
-                            for k, v in result.answers.items()
-                        }
-                        ms = (time.monotonic() - started) * 1000
-                        self.usage.asks += 1
-                        self.usage.input_tokens += result.input_tokens
-                        self.usage.output_tokens += result.output_tokens
-                        self.usage.cost_usd += result.cost_usd or result.input_tokens * PRICE_PER_M_INPUT / 1e6
-                        self.usage.total_ms += ms
-                        return Asked(answers, ms)
-                    error = f"{type(task.exception()).__name__}: {task.exception()}"[:300]
+                # Retrieve every completion even if more than one hedge finished on the same tick.
+                completed = await asyncio.gather(*done, return_exceptions=True) if done else []
+                rejected = False
+                for result in completed:
+                    if isinstance(result, BaseException):
+                        error = f"{type(result).__name__}: {result}"[:300]
+                        rejected |= isinstance(result, DecisionRejected)
+                        continue
+                    self.usage.input_tokens += result.input_tokens
+                    self.usage.output_tokens += result.output_tokens
+                    self.usage.cost_usd += result.cost_usd or result.input_tokens * PRICE_PER_M_INPUT / 1e6
+                    try:
+                        answers = checked_answers(questions, result.answers)
+                    except ValueError as exc:
+                        error = str(exc)
+                        continue
+                    ms = (time.monotonic() - started) * 1000
+                    self.usage.asks += 1
+                    self.usage.total_ms += ms
+                    return Asked(answers, ms)
+                if rejected:
+                    break
                 now = time.monotonic()
                 if now >= deadline:
                     break
@@ -87,6 +128,8 @@ class System1:
         finally:
             for task in running:
                 task.cancel()
+            if running:
+                await asyncio.gather(*running, return_exceptions=True)
         self.usage.failed += 1
         return Asked({}, (time.monotonic() - started) * 1000, error)
 
@@ -109,5 +152,5 @@ def from_env(model: str | None = None, env: dict[str, str] | None = None) -> Sys
 
 def console_url(env: Mapping[str, str]) -> str:
     """The console's API: `$DREX_BASE_URL`'s, else the public one."""
-    base = env.get("DREX_BASE_URL")
-    return f"{base.rstrip('/')}/v1" if base else CONSOLE_URL
+    base = (env.get("DREX_BASE_URL") or CONSOLE_URL).strip().rstrip("/")
+    return base if base.endswith("/v1") else f"{base}/v1"

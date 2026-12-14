@@ -106,6 +106,10 @@ def _retry_after(response: httpx.Response, otherwise: float) -> float:
         return otherwise
 
 
+class DecisionRejected(RuntimeError):
+    """Repeating this request cannot fix it, for example when credentials were rejected."""
+
+
 class DecisionBackend(Protocol):
     name: str
 
@@ -159,12 +163,24 @@ class DecisionsApiBackend:
             self._loop = loop
         return self._http
 
+    async def aclose(self) -> None:
+        client, self._http = self._http, None
+        if client is not None:
+            await client.aclose()
+
     async def decide(self, state: str, questions: dict[str, Question]) -> Answers:
         items = list(questions.items())
         if len(items) <= MAX_QUESTIONS_PER_CALL:
             return await self._decide(state, questions)
         batches = [dict(items[i : i + MAX_QUESTIONS_PER_CALL]) for i in range(0, len(items), MAX_QUESTIONS_PER_CALL)]
-        results = await asyncio.gather(*(self._decide(state, batch) for batch in batches))
+        tasks = [asyncio.create_task(self._decide(state, batch)) for batch in batches]
+        try:
+            results = await asyncio.gather(*tasks)
+        finally:
+            # An unsuccessful batch invalidates the ask. Do not keep spending on its siblings.
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
         return Answers(
             answers={name: answer for r in results for name, answer in r.answers.items()},
             cost_usd=sum(r.cost_usd for r in results),
@@ -201,9 +217,15 @@ class DecisionsApiBackend:
                     await asyncio.sleep(_retry_after(response, RATE_LIMIT_RETRY_S * 2**attempt))
                     await self.pace()
                     response = await client.post(self._url, headers=headers, json=request, timeout=timeout)
+                status = response.status_code
+                if status in (401, 402, 403) or (last and 400 <= status < 500 and status not in (408, 409, 429)):
+                    hint = " Check your API key and account access." if status in (401, 402, 403) else ""
+                    raise DecisionRejected(f"Decision API rejected the request (HTTP {status}).{hint}")
                 response.raise_for_status()
                 body = response.json()
                 raw = body["answers"]
+                if not isinstance(raw, dict):
+                    raise ValueError("malformed decision response")
                 for name, q in questions.items():
                     # The protocol scores as the expected level index, 0..n-1; the harness scale is 0..1.
                     if isinstance(q, ScoreQuestion) and isinstance(a := raw.get(name), dict) and "score" in a:
@@ -220,6 +242,9 @@ class DecisionsApiBackend:
                     input_tokens=int(usage.get("input_tokens") or 0),
                     output_tokens=int(usage.get("output_tokens") or 0),
                 )
-            except (httpx.HTTPError, KeyError, ValueError, TypeError) as e:
-                last_error = e
+            except httpx.HTTPStatusError as e:
+                last_error = RuntimeError(f"HTTP {e.response.status_code}")
+            except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError) as e:
+                # Validation errors can quote request data. Keep raw bodies and credentials out of the journal.
+                last_error = RuntimeError(type(e).__name__)
         raise RuntimeError(f"every decision model failed: {last_error}")

@@ -1,13 +1,19 @@
 """The actual decision transport, with no network or credentials."""
 
+import asyncio
 import json
 import tomllib
 from pathlib import Path
 
 import httpx
+import pytest
 from pydantic import SecretStr
 
-from callosum.system1.protocol import MAX_QUESTIONS_PER_CALL, DecisionsApiBackend, NoulQuestion
+from callosum.llm import catalog
+from callosum.names import USER_AGENT
+from callosum.system1.client import System1
+from callosum.system1.protocol import MAX_QUESTIONS_PER_CALL, ChoiceQuestion, DecisionsApiBackend, NoulQuestion
+from conftest import bash, check_thread, say
 
 
 async def test_every_batch_and_retry_identifies_the_installed_harness():
@@ -32,3 +38,128 @@ async def test_every_batch_and_retry_identifies_the_installed_harness():
     for request in requests:
         assert request.headers["X-Nace-Client"] == request.headers["User-Agent"] == expected
         assert len(expected) <= 64
+
+
+def backend_for(handler):
+    return DecisionsApiBackend(
+        "https://console.nace.ai/v1", SecretStr("private-test"), ["drex-latest"], transport=httpx.MockTransport(handler)
+    )
+
+
+@pytest.mark.parametrize("base", ["https://test.invalid/", "https://test.invalid/v1/", "https://test.invalid/v1"])
+async def test_console_listing_uses_the_same_api_root_and_headers(monkeypatch, base):
+    sent = []
+
+    async def get(url, headers, params, parse):
+        sent.append((url, headers))
+        return parse({"models": [{"name": "drex-latest"}]})
+
+    monkeypatch.setattr(catalog, "_get", get)
+    assert await catalog.system1_models({"DREX_API_KEY": "fake", "DREX_BASE_URL": base}) == [("drex-latest", "")]
+    assert sent == [
+        (
+            "https://test.invalid/v1/models",
+            {
+                "Authorization": "Bearer fake",
+                "X-Nace-Client": USER_AGENT,
+                "User-Agent": USER_AGENT,
+            },
+        )
+    ]
+
+
+async def test_no_hedges_or_retries_on_rejected_credentials():
+    requests = []
+
+    def rejected(request):
+        requests.append(request)
+        return httpx.Response(401, json={"message": "private-test"})
+
+    client = System1(backend_for(rejected))
+    result = await client.ask("hi", {"valid": NoulQuestion(instructions="OK?")})
+    assert not result.answers and "401" in result.error and "private-test" not in result.error
+    assert len(requests) == 1 and client.usage.failed == 1
+    await client.aclose()
+
+
+async def test_first_valid_result_wins_and_pending_tasks_are_drained():
+    requests, cancelled = [], []
+
+    async def answer(request):
+        requests.append(request)
+        if len(requests) == 1:
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.append(request)
+        if len(requests) == 2:
+            return httpx.Response(200, json={"answers": {}})
+        return httpx.Response(200, json={"answers": {"q": {"type": "noul", "noul": 0.7}}})
+
+    client = System1(backend_for(answer), hedge_s=0.01)
+    result = await client.ask("hi", {"q": NoulQuestion(instructions="OK?")})
+    assert result.answers["q"].noul == 0.7 and client.usage.asks == 1
+    assert cancelled == [requests[0]]
+    await client.aclose()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"type": "choice", "choice": "other", "probabilities": {"other": 1}},
+        {"type": "choice", "choice": "routine", "probabilities": {"risky": -0.2, "routine": 1.2}},
+        {"type": "choice", "choice": "routine", "probabilities": {"routine": 1, "risky": 0.7}},
+        {"type": "choice", "choice": "routine", "probabilities": {"other": 0.9}},
+        {"type": "noul", "noul": 0.5},
+        None,
+    ],
+)
+async def test_unusable_decisions_never_reach_the_runtime(bad):
+    def respond(request):
+        return httpx.Response(200, json={"answers": {"q": bad} if bad else {}})
+
+    client = System1(backend_for(respond), attempts=1)
+    result = await client.ask(
+        "hi", {"q": ChoiceQuestion(instructions="OK?", criteria={"routine": "yes", "risky": "no"})}
+    )
+    assert result.error and result.answers == {}
+    await client.aclose()
+
+
+@pytest.mark.parametrize("guard", [None, {"routine": 0.1}, {"risky": 1.0}])
+async def test_an_unavailable_or_incomplete_guard_cannot_authorize_a_command(make_runtime, tmp_path, guard):
+    def rule(name, state):
+        if name == "guard":
+            return guard
+        if name == "move":
+            return {"done": 1} if "held" in state else {"run": 1}
+        return {"yes": 0}
+
+    # A generated command can only run if its guard returns a usable answer.
+    replies = iter([bash('python3 -c "print(42)"'), say("The command did not run.")])
+    rt, provider, _, events = make_runtime(rule, lambda *_: next(replies))
+    rt.say("Print the result.")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    assert any(e["type"] == "tool_done" and e["status"] == "refused" for e in events)
+    assert not any(e["type"] == "tool_output" for e in events)
+    assert len(provider.requests) == 2
+    check_thread(provider.requests[1][0])
+
+
+async def test_chat_and_decision_catalogues_do_not_overwrite_each_other(monkeypatch):
+    seen = []
+    url = "https://router.invalid/models"
+
+    async def get(self, address, *, params):
+        seen.append(params)
+        kind = params.get("output_modalities", "chat")
+        return httpx.Response(200, json={"kind": kind}, request=httpx.Request("GET", address))
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    for token in ("A", "B"):
+        for _ in range(2):
+            for kind in ("chat", "decisions"):
+                params = {} if kind == "chat" else {"output_modalities": kind}
+                listed = await catalog._get(url, {"Authorization": token}, params, lambda body: [(body["kind"], "")])
+                assert listed == [(kind, "")]
+    assert len(seen) == 4
