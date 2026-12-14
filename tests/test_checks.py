@@ -164,3 +164,57 @@ async def test_skipped_check_is_never_offered(make_runtime, tmp_path, monkeypatc
     await asyncio.wait_for(rt.wait_idle(), 10)
     assert "check" not in [o for kind, options in s1.options if kind == "move" for o in options]
     assert not any(e.get("own") and e["type"] == "tool_start" for e in events)
+
+
+async def test_reproduce_edit_verify_requires_only_the_edit_generation(make_runtime, tmp_path, monkeypatch):
+    example(tmp_path, monkeypatch)
+
+    def rule(name, state):
+        if name == "move":
+            now = state.split("NOW")[-1]
+            if "Check requested by the user" in now or "can run that one again" in now:
+                return {"check": 1}
+            if "(ok)" in state.rsplit("System 1's own check", 1)[-1]:
+                return {"done": 1}
+            return {"edit": 1}
+        return {"finish": {"receipt": 1}}.get(name, {"yes": 0, "routine": 1})
+
+    steps = iter([call("edit", path="calc.py", old_text="a - b", new_text="a + b")])
+    rt, provider, _, events = make_runtime(rule, lambda *_: next(steps), user_present=False)
+    rt.say("Run the tests and fix the failure.")
+    await asyncio.wait_for(rt.wait_idle(), 6)
+    assert len(provider.requests) == 1
+    shown = cue(provider.requests[0][0])
+    assert "it failed" in shown and "test_calc" in shown and "return a - b" in shown
+    assert [e["name"] for e in events if e["type"] == "tool_start"] == ["bash", "edit", "bash"]
+    assert [e["ok"] for e in events if e["type"] == "tool_done"] == [False, True, True]
+    assert events[-1]["moves"]["receipt"] == 1
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "Run tests with my custom runner.",
+        "Run the tests in another project.",
+        "Describe how to run the tests.",
+        "Do not run the tests.",
+        "Make a change and then run the tests.",
+        "Run the tests; send a summary.",
+        "Test only the integration suite.",
+    ],
+)
+async def test_first_check_is_not_guessed_for_an_ambiguous_request(make_runtime, tmp_path, request_text):
+    (tmp_path / "test_example.py").touch()
+    rt, _, s1, _ = make_runtime(lambda *_: {"answer": 1, "done": 1}, lambda *_: say("Okay."))
+    rt.say(request_text)
+    await asyncio.wait_for(rt.wait_idle(), 3)
+    assert "check" not in next(options for kind, options in s1.options if kind == "move")
+
+
+async def test_multiple_project_runners_are_not_a_clear_first_check(make_runtime, tmp_path):
+    (tmp_path / "test_a.py").touch()
+    (tmp_path / "go.mod").touch()
+    rt, _, s1, _ = make_runtime(lambda *_: {"answer": 1}, lambda *_: say("Okay."))
+    rt.say("Run all tests.")
+    await asyncio.wait_for(rt.wait_idle(), 3)
+    assert "check" not in next(options for kind, options in s1.options if kind == "move")

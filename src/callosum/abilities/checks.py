@@ -14,12 +14,19 @@ from pathlib import Path
 
 from callosum.abilities.guard.shell import plainly_safe
 from callosum.tools import Job, summary
+from callosum.workspace.job import too_broad
 
 PYTEST_FILE = re.compile(r"(?:test_.*|.*_test)\.py$")
 PYTHON_CHECK = re.compile(r"(?:check|test|verify)(?:_\w+)?\.py$")
 JS = {".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs", ".mts", ".cts"}
 
 
+START_WITH_TESTS = re.compile(
+    r"^(?:please\s+)?(?:re-?run|run|execute)\s+(?:all\s+)?(?:the\s+)?(?:project\s+)?(?:tests|test suite)"
+    r"(?=[.!,]?(?:$|\s+(?:first\b|and\b|then\b|to\s+reproduce\b)))",
+    re.I,
+)
+FULL_SUITE = re.compile(r"\b(?:all|full|entire|whole)\s+(?:the\s+)?(?:tests|test suite|suite)\b", re.I)
 # An explicit request to skip verification takes precedence over offering one.
 SKIP = re.compile(
     r"\b(?:(?:don['’]t|do not|never|without)\s+(?:run(?:ning)?|execut(?:e|ing))\s+"
@@ -33,6 +40,7 @@ SKIP = re.compile(
 class Plan:
     command: str
     previous: Job | None = None
+    before_edit: bool = False
 
 
 def local_target(arg: str, cwd: Path) -> bool:
@@ -85,50 +93,58 @@ def repeatable(job: Job, cwd: Path) -> bool:
     return prog in {"npm", "pnpm", "yarn"} and args == ["test"]
 
 
-def project_check(root: Path, paths: list[str], tests: set[str]) -> Plan | None:
-    """Offer one conventional command for an unambiguous project, after a successful source edit."""
+def node_check(root: Path) -> str | None:
+    manifest = root / "package.json"
+    if not manifest.is_file() or manifest.is_symlink() or manifest.stat().st_size > 512_000:
+        return None
+    try:
+        package = json.loads(manifest.read_text())
+    except (OSError, ValueError):
+        return None
+    scripts = package.get("scripts") if isinstance(package, dict) else None
+    test = scripts.get("test") if isinstance(scripts, dict) else None
+    if not isinstance(test, str) or not test.strip() or "no test specified" in test.lower():
+        return None
+    for lock, command in (
+        ("pnpm-lock.yaml", "pnpm test"),
+        ("yarn.lock", "yarn test"),
+        ("package-lock.json", "npm test"),
+    ):
+        if (root / lock).is_file():
+            return command
+    return None
+
+
+def project_check(root: Path, paths: list[str], tests: set[str], *, before_edit: bool = False) -> Plan | None:
+    """Offer one conventional command. Before any edit the project type must be unambiguous."""
     root = root.resolve()
-    if any(not (root / p).resolve().is_relative_to(root) for p in paths):
+    if too_broad(root) or any(not (root / p).resolve().is_relative_to(root) for p in paths):
         return None
     suffixes = {Path(p).suffix.lower() for p in paths}
-    if not suffixes:
+    if not suffixes and not before_edit:
         return None
+    choices: list[str] = []
     if suffixes <= {".py", ".pyi"}:
         focused = sorted(
             p for p in tests if PYTEST_FILE.fullmatch(Path(p).name) and local_target(p, root) and (root / p).is_file()
         )
         if (
-            not focused
-            and not (root / "pytest.ini").is_file()
-            and not any(
-                any(folder.glob(pattern)) for folder in (root, root / "tests") for pattern in ("test_*.py", "*_test.py")
+            focused
+            or (root / "pytest.ini").is_file()
+            or any(
+                any(p.is_file() and not p.is_symlink() for p in folder.glob(pattern))
+                for folder in (root, root / "tests")
+                if not folder.is_symlink()
+                for pattern in ("test_*.py", "*_test.py")
             )
         ):
-            return None
-        runner = "uv run --no-sync pytest" if (root / "uv.lock").is_file() else "python3 -m pytest"
-        target = f" {focused[0]}" if len(focused) == 1 else ""
-        return Plan(f"{runner} -q{target}")
-    if suffixes == {".rs"} and (root / "Cargo.toml").is_file():
-        return Plan("cargo test --offline")
-    if suffixes == {".go"} and (root / "go.mod").is_file():
-        return Plan("go test ./...")
-    if suffixes <= JS:
-        manifest = root / "package.json"
-        if not manifest.is_file() or manifest.is_symlink() or manifest.stat().st_size > 512_000:
-            return None
-        try:
-            package = json.loads(manifest.read_text())
-        except (OSError, ValueError):
-            return None
-        scripts = package.get("scripts") if isinstance(package, dict) else None
-        test = scripts.get("test") if isinstance(scripts, dict) else None
-        if not isinstance(test, str) or not test.strip() or "no test specified" in test.lower():
-            return None
-        for lock, command in (
-            ("pnpm-lock.yaml", "pnpm test"),
-            ("yarn.lock", "yarn test"),
-            ("package-lock.json", "npm test"),
-        ):
-            if (root / lock).is_file():
-                return Plan(command)
-    return None
+            runner = "uv run --no-sync pytest" if (root / "uv.lock").is_file() else "python3 -m pytest"
+            target = f" {focused[0]}" if len(focused) == 1 else ""
+            choices.append(f"{runner} -q{target}")
+    if suffixes <= {".rs"} and (root / "Cargo.toml").is_file():
+        choices.append("cargo test --offline")
+    if suffixes <= {".go"} and (root / "go.mod").is_file():
+        choices.append("go test ./...")
+    if suffixes <= JS and (node := node_check(root)):
+        choices.append(node)
+    return Plan(choices[0], before_edit=before_edit) if len(choices) == 1 else None

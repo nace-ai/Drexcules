@@ -8,12 +8,13 @@ a tool result in the generator's thread.
 from __future__ import annotations
 
 import asyncio
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from callosum import prompts
 from callosum.abilities import Ability
-from callosum.abilities.checks import PYTEST_FILE, SKIP, Plan, project_check, repeatable
+from callosum.abilities.checks import FULL_SUITE, PYTEST_FILE, SKIP, START_WITH_TESTS, Plan, project_check, repeatable
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall
 from callosum.state import ago
@@ -30,6 +31,7 @@ class Check(Ability):
         self.unchecked = False  # the latest change has had no command run after it
         self.initial: set[str] = set()  # a project check, as distinct from a repeat
         self.tests: set[str] = set()
+        self.since = 0.0
         self.rechecked = False  # System 1 has run a check of its own since System 2's latest change
         self.failed = False  # System 1's latest check of its own failed, and System 2 has not been asked since
 
@@ -40,6 +42,7 @@ class Check(Ability):
 
     def refocus(self, *, steer: bool) -> None:
         if steer:
+            self.since = time.monotonic()
             self.tests.clear()
             self.failed = False
         if SKIP.search(self.rt.request):
@@ -50,14 +53,26 @@ class Check(Ability):
             self.tests.add(path)
 
     async def due(self) -> Plan | None:
-        """Prefer a check that has run in this request. Only propose a new one on a successful edit."""
-        if not (self.unchecked and self.last_ok and not self.rechecked):
+        """Reproduce on request, then reuse that check after a successful change."""
+        if self.rechecked or self.settings.checks == "off" or SKIP.search(self.rt.request):
             return None
+        try:
+            if self.rt.steps == 0 and START_WITH_TESTS.match(self.rt.request):
+                return await asyncio.to_thread(project_check, self.cwd, [], set(), before_edit=True)
+            if not (self.unchecked and self.last_ok):
+                return None
+            return await asyncio.to_thread(self.after_edit)
+        except (OSError, ValueError, RuntimeError):
+            # A project marker can disappear or be a broken link. A check is optional.
+            return None
+
+    def after_edit(self) -> Plan | None:
+        since = max(self.since, self.rt.request_at)
         ran = [
             j
             for j in self.rt.jobs.values()
             if j.call.name == "bash"
-            and j.started >= self.rt.request_at
+            and j.started >= since
             and j.attached
             and j.status == "done"
             and j.result is not None
@@ -70,21 +85,20 @@ class Check(Ability):
         changed = [
             str(j.call.arguments.get("path", ""))
             for j in self.rt.jobs.values()
-            if j.change is not None
-            and j.started >= self.rt.request_at
-            and j.result is not None
-            and j.result.status == "ok"
+            if j.change is not None and j.started >= since and j.result is not None and j.result.status == "ok"
         ]
         if not changed:
             return None
-        try:
-            return await asyncio.to_thread(project_check, self.cwd, changed, set(self.tests))
-        except (OSError, ValueError, RuntimeError):
-            # A project marker can disappear or be a broken link. A check is optional.
-            return None
+        tests = set() if FULL_SUITE.search(self.rt.request) else self.tests
+        return project_check(self.cwd, changed, tests)
 
     def says(self, plan: Plan | None) -> str:
         """Show System 1 exactly which command the check move would run."""
+        if plan is not None and plan.before_edit:
+            return (
+                f"\nCheck requested by the user: `{plan.command}`. Choose check to run it now and see the results "
+                "before making any changes. Choose run only when the task requires a different command."
+            )
         if plan is not None and plan.previous is None:
             return (
                 f"\nThe change has not been tested. The project has a local check: `{plan.command}`. "
