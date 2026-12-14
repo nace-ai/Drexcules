@@ -40,7 +40,7 @@ from callosum.abilities.documents import AGAIN, Documents
 from callosum.abilities.finish import Finish
 from callosum.abilities.floor import Floor
 from callosum.abilities.forget import Forget
-from callosum.abilities.guard import Guard
+from callosum.abilities.guard import STALLED, Guard
 from callosum.abilities.look import Look
 from callosum.abilities.related import Related
 from callosum.abilities.search import Search
@@ -84,7 +84,7 @@ SHORT_ANSWERS = 2  # answers a request may have sent back for lacking what it as
 REFUSALS = 2  # replies in a row a provider may refuse before the session fails: each is asked for again
 STEPS = (*WORK, "last")  # what System 2 writes with its tools on: a step of the work, or its word that none is left
 JUST_SAID = "the agent has just written to the user"  # the step right after System 2's words reached the user
-MUST_SEE = (AGAIN, prompts.CUT_OFF)  # notes System 2 must read before the work may end
+MUST_SEE = (AGAIN, prompts.CUT_OFF, STALLED)  # notes System 2 must read before the work may end
 # Events for the live view alone: the journal has what they show (tool results, the walk's `search` event).
 UNJOURNALED = frozenset({"s1_entry", "search_trace"})
 
@@ -1232,8 +1232,15 @@ class Runtime:
             self.check.settled(self.batch)
             self.guard.settled(self.batch)
             self.search.settled(self.batch)
-        self.batch = []
+        completed, self.batch = self.batch, []
         if step:
+            if await self.guard.stalled(completed):
+                self.limit_reached = True
+                text = "Stopped after repeated tool calls without progress."
+                self.emit({"type": "limit", "text": text})
+                self.inbox.append(f"[callosum] {text} State what remains incomplete and why.")
+                self.launch("done")
+                return
             await self.forget.run()
             await self.step("its tool calls have returned")
 

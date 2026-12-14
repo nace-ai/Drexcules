@@ -106,7 +106,8 @@ class Settings:
     py: bool = False  # System 2 has the `py` tool (code mode) and is told to use it for whole pieces of work
     # Rules in code, where the answer is a fact (off for ablations): a change that leaves a file unparsable does not
     # end the work (abilities/finish/gate.py); after calls that failed, the work goes on (System 1 is asked only how); and a call that
-    # failed in the step before, repeated with nothing changed since, is not run again.
+    # failed in the step before is held once. Repeating actions with no new evidence or project changes
+    # trigger a warning, then an incomplete result (abilities/guard).
     finish_gate: bool = True
     fail_rule: bool = True
     repeat_block: bool = True

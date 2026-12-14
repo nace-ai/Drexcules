@@ -181,3 +181,63 @@ async def test_journal_write_error_is_reported_once_without_breaking_work(make_r
     assert len([e for e in events if e["type"] == "error" and "disk full" in e["text"]]) == 1
     assert any(event.get("text") == "Ready." and event["type"] == "agent" for event in events)
     assert rt.journal is None
+
+
+def keep_working(name, state):
+    if name == "move":
+        return {"done": 1} if "has just written to the user" in state else {"run": 1}
+    return {"yes": 0, "routine": 1}
+
+
+@pytest.mark.parametrize("commands", [["echo same > note.txt"], ["echo one", "echo two"], ["false"]])
+async def test_identical_work_and_evidence_do_not_spend_the_whole_budget(make_runtime, commands):
+    def script(messages, choice):
+        if choice == "none":
+            assert "without progress" in cue(messages)
+            return say("I could not finish.")
+        return bash(commands[(len(provider.requests) - 1) % len(commands)])
+
+    rt, provider, s1, events = make_runtime(keep_working, script, user_present=False, max_steps=16)
+    rt.say("Fix the problem.")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    for messages, _ in provider.requests:
+        check_thread(messages)
+    assert len(provider.requests) < 12
+    assert any("repeating" in cue(m) for m, _ in provider.requests)
+    assert any("repeating" in state for key, state in s1.asked if key == "move")
+    assert len([e for e in events if e["type"] == "limit"]) == 1
+    assert events[-1]["limit_reached"] and events[-1]["stopped"]
+    rt.say("Try once more.")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    assert len([e for e in events if e["type"] == "limit"]) == 2
+
+
+async def test_a_different_step_after_the_warning_can_finish_normally(make_runtime):
+    def script(messages, choice):
+        if choice == "none" or "repeating" in cue(messages):
+            return say("That command was inconclusive.")
+        return bash("echo same")
+
+    rt, provider, _, events = make_runtime(keep_working, script, user_present=False, max_steps=12)
+    rt.say("Run the command.")
+    await asyncio.wait_for(rt.wait_idle(), 4)
+    assert 3 <= len(provider.requests) <= 5
+    assert not events[-1]["stopped"]
+
+
+@pytest.mark.parametrize(
+    ("task", "command", "options"),
+    [
+        ("Apply all steps.", "echo progress >> out.txt", {}),
+        ("Run it 6 times.", "echo same", {}),
+        ("Try a command.", "echo same", {"repeat_block": False}),
+    ],
+)
+async def test_actual_progress_or_requested_repetition_is_not_interrupted(make_runtime, task, command, options):
+    replies = iter([bash(command) for _ in range(6)] + [say("Finished.")])
+    rt, provider, _, events = make_runtime(keep_working, lambda *_: next(replies), max_steps=12, **options)
+    rt.say(task)
+    await asyncio.wait_for(rt.wait_idle(), 4)
+    assert not events[-1]["stopped"]
+    assert len(provider.requests) == 7
+    assert not any("repeating" in cue(m) for m, _ in provider.requests)

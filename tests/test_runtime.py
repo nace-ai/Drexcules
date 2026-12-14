@@ -20,7 +20,7 @@ def moves(**probs):
 
 
 async def test_system1_ends_a_run_that_system2_would_keep_verifying(make_runtime):
-    """A System 2 that re-runs its check forever: System 1's done stops it; without System 1 it runs out of steps."""
+    """A System 2 that re-runs its check forever: System 1's done stops it; without System 1 it hits the repetition limit."""
 
     def verifier(messages, choice):
         return say("All good: the tests pass.") if choice == "none" else bash("echo checking again")
@@ -43,10 +43,12 @@ async def test_system1_ends_a_run_that_system2_would_keep_verifying(make_runtime
     assert ["[callosum · run]" in cue(m) for m, _ in provider.requests[:2]] == [True, True]
     assert [e["text"] for e in events if e["type"] == "agent"] == ["All good: the tests pass."]
 
-    alone, alone_provider, _, _ = make_runtime(lambda name, state: None, verifier, max_steps=6)
+    alone, alone_provider, _, alone_events = make_runtime(lambda name, state: None, verifier, max_steps=6)
     alone.say("check the tests")
     await asyncio.wait_for(alone.wait_idle(), 10)
-    assert len(alone_provider.requests) == 7  # six checks, then the step budget forces an answer
+    assert len(alone_provider.requests) == 6  # five repeated checks, then a forced summary
+    assert "without progress" in cue(alone_provider.requests[-1][0])
+    assert alone_events[-1]["stopped"]
 
 
 async def test_fallback_when_system1_is_down(make_runtime):

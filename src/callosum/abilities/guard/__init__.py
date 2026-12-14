@@ -9,6 +9,8 @@ a command that only searches or prints files is not System 2's to run.
 
 from __future__ import annotations
 
+import asyncio
+import re
 from typing import TYPE_CHECKING
 
 from callosum import prompts
@@ -24,13 +26,62 @@ if TYPE_CHECKING:
     from callosum.runtime import Runtime
 
 
+REPETITION_REQUESTED = re.compile(
+    r"\b(?:until|repeat(?:edly)?|retry|poll|monitor|keep (?:running|checking|trying)|\w+ times)\b", re.I
+)
+STALLED = (
+    "[callosum] The same actions and results are repeating with no observed change to the project. "
+    "Use a different approach or explain what is blocking the task."
+)
+
+
 class Guard(Ability):
     def __init__(self, rt: Runtime) -> None:
         super().__init__(rt)
+        self.recent: list[int] = []
+        self.previous: dict[str, str] | None = None
+        self.unchanged = 0
         self.failed_calls: dict[str, str] = {}  # the previous step's failed calls, nothing changed since: why each
 
     def user_wrote(self) -> None:
+        self.reset_progress()
         self.failed_calls = {}  # "I started the database, try again": the same call is worth making
+
+    def reset_progress(self) -> None:
+        self.recent.clear()
+        self.previous = None
+        self.unchanged = 0
+
+    async def stalled(self, batch: list[Job]) -> bool:
+        """Warn both systems before stopping a repeating sequence of up to three steps.
+
+        Compare file contents only on an exact repeat. A successful tool can write the
+        same bytes over and over with different timestamps. A quiet command can also
+        make real progress on every invocation.
+        """
+        if (
+            not self.settings.repeat_block
+            or self.rt.unseen
+            or any(j.owner or not j.attached for j in batch)
+            or any(j.status == "running" for j in self.rt.jobs.values())
+            or REPETITION_REQUESTED.search(self.rt.request)
+        ):
+            self.reset_progress()
+            return False
+        calls = tuple((signature(j.call), j.result.status, j.result.content) for j in batch if j.result)
+        self.recent = [*self.recent[-5:], hash(calls)]
+        if not any(self.recent[-n:] == self.recent[-2 * n : -n] for n in range(1, 4) if len(self.recent) >= 2 * n):
+            self.previous, self.unchanged = None, 0
+            return False
+        changed = await self.rt.finish.changed()
+        current = await asyncio.to_thread(lambda: {p: self.rt.finish.content(p) for p in changed})
+        self.unchanged = self.unchanged + 1 if self.previous == current else 1
+        self.previous = current
+        if self.unchanged == 2:
+            self.timeline.add("note", STALLED)
+            self.inbox.append(STALLED)
+            self.emit(Decision("repeat", f"step {self.rt.steps}", "reconsider").event())
+        return self.unchanged >= 4
 
     async def screen(self, msg: AssistantMessage, held: dict[str, str]) -> None:
         """Before a step's calls run: those System 1 finds risky, and those that would only fail again, are added to
