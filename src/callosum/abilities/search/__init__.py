@@ -246,8 +246,7 @@ class Search(Ability):
         return root, within
 
     def walks(self, folder: Path) -> bool:
-        """A walk can be tried now for a request about `folder`: the working directory where it is walked whole, or
-        System 1's target is there."""
+        """Can the controller choose a search in this folder, even with the tree walk disabled?"""
         folder, cwd = folder.resolve(), self.cwd.resolve()
         if not self.available:
             return False

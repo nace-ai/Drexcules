@@ -113,12 +113,12 @@ class Look(Ability):
             return None
 
     async def first(self, text: str, named: Path | None = None) -> None:
-        """What System 2 starts a new request with, before System 1's first move: the folder, once a session. The
-        folder's documents are not searched here either: that is System 1's `documents` move. The project's code is not
-        searched here: finding it is System 1's move (`abilities/search`), a walk of the project's tree, which
-        replaced the search by the request's words (18 Nov 2026). Where no walk can run that search still reads
-        first (scout.py), and so it does in a folder the request names outside the project (`named`), which is
-        not indexed and which System 2 cannot list or search itself."""
+        """Orient the session without spending a full search on every message.
+
+        When search is available as an action, open explicit references and let the
+        controller decide whether to search. Elsewhere, scout within the orientation
+        budget. Named folders can be outside the project. Avoid scanning a home folder.
+        """
         self.emit({"type": "scout_start"})
         s = self.settings
         where = named or self.cwd

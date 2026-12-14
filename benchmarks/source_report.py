@@ -18,7 +18,7 @@ NAMES = {**LABEL, "current": "Frozen e5003e8", "candidate": "First candidate", "
 # Only the two end points need fresh 3,000-character and tree-search measurements.
 ENDS = ("revised", "baseline")
 BUILDS = {"initial": ENDS, "scout": ("revised", "current", "candidate", "baseline"), "walk": ENDS}
-METHODS = {"initial": "Initial (3,000)", "scout": "Scout (6,000)", "walk": "Walk (6,000)"}
+METHODS = {"initial": "Orientation (3,000)", "scout": "Search (6,000)", "walk": "Walk (6,000)"}
 
 
 @dataclass(frozen=True)
@@ -134,7 +134,7 @@ def summarize(rows):
     yield ""
     yield "The 20 [public questions](locations.toml) concern HTTPX and Rich. All 32 include 12 more questions about a private project. The 40 Verified development issues include 13 from the uncertain search panel. For comparability the target includes patch context and the line just after each original hunk. Overlap can be incidental. See [the end-to-end runs](measurements.md) for actual success."
     yield ""
-    yield "Initial uses the installed CLI’s 3,000-character excerpt budget. Scout retains the historical 6,000-character setting. Both run the standalone scout once. A live session may open a direct match, follow another lead, or stop. The larger budget and the optional walk cannot establish the default agent’s task success."
+    yield "Orientation uses the installed CLI’s 3,000-character `--scout-budget`. Search uses the 6,000-character lookup budget. Both run the standalone scout once. In a live session System 1 can directly open named files during orientation and choose a search as a separate step, even before the first generation. The [early evidence analysis](verified.md#did-the-first-lookup-reach-the-reference-change) measures those actual reads against the lines affected by the reference change."
     yield ""
     yield "Walk runs the standalone tree search from a local index, even on easy questions. The two search methods run separately. Median search time excludes index building. Index time is summed once per source tree. Requests include retries and rate limits. Asks count logical batches. The money column prices reported input at $0.04 per million. All volume and cost columns are totals."
     yield ""

@@ -101,7 +101,7 @@ callosum --max-requests 40 --budget-usd 0.25 -p "Fix the failing tests."
 | `--max-steps N` | Work steps per user request. Defaults to 120. A step can involve multiple model requests. |
 | `--max-requests N` | Starts at most N model requests in the session, counting both systems and retries. A batch of decisions can share a single request. |
 | `--budget-usd USD` | Checks combined reported model spend before sending more requests. Charges for calls in flight, calls without usage data and unknown pricing can exceed the limit. |
-| `--scout-budget CHARS` | Limits the initial code excerpt. Defaults to 3,000 characters. Zero skips that excerpt. |
+| `--scout-budget CHARS` | Limits initial orientation to 3,000 characters by default. Zero skips it. A separate search chosen by System 1 has a 6,000-character budget, even on the first turn. |
 | `--forget-above TOKENS` | Starts context compaction at 80,000 tokens by default. Zero disables compaction. Rebuilding a prompt can incur fresh cache writes. |
 | `--checks s1` | Default. System 1 can run a known local check or ask System 2 for a custom command. `s2` also asks the generator to verify changes. `off` disables automatic checks. |
 

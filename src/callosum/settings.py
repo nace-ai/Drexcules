@@ -25,7 +25,7 @@ class Settings:
     busy_kill_p: float = 0.7
     scout: bool = True  # System 1 reads the folder for a new request before System 2's first step
     scout_timeout_s: float = 12.0
-    # Bound the initial excerpt. Additional lookups have their own allowance.
+    # Bound the initial orientation. A search chosen as a move uses look_budget, even on the first turn.
     scout_budget: int = 3_000
     scout_min_p: float | None = MIN_P
     scout_full: int = 0

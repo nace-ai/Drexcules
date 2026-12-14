@@ -12,11 +12,11 @@ from benchmark_request import issue
 from results import HERE
 
 CASES = tomllib.loads((HERE / "locations.toml").read_text(encoding="utf-8"))
-BUDGET = 6000  # Historical standalone comparison, distinct from the first lookup in a session.
+BUDGET = 6000  # Historical standalone comparison. Same size as the controller’s search action.
 
 
 def budget(initial: bool) -> int:
-    """Read the default from the actual installed harness without starting either model."""
+    """Read the orientation limit from the installed harness without starting either model."""
     if not initial:
         return BUDGET
     from callosum.cli import parser
@@ -117,6 +117,6 @@ if __name__ == "__main__":
     parser.add_argument("sources", type=Path)
     parser.add_argument("--split", type=Path)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--default-budget", action="store_true", help="Use the installed revision’s initial scout budget")
+    mode.add_argument("--default-budget", action="store_true", help="Use the installed revision’s orientation budget")
     mode.add_argument("--walk", action="store_true", help="Run the standalone tree walk, which can incur many requests")
     asyncio.run(run(parser.parse_args()))

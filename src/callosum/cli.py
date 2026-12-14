@@ -132,7 +132,7 @@ def parser() -> argparse.ArgumentParser:
         type=int,
         default=3000,
         metavar="CHARS",
-        help="initial code excerpt size (default 3000, zero skips the excerpt)",
+        help="initial orientation size in characters (default 3000, zero skips it). Separate searches have their own limit",
     )
     tools = p.add_argument_group("Search and verification")
     p.add_argument("--end", choices=["s1", "next", "s2"], default="s1", help=argparse.SUPPRESS)  # experiments

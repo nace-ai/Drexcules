@@ -434,8 +434,8 @@ class TestLocations(unittest.TestCase):
         self.assertEqual({r.build for r in rows if r.method == "initial"}, {"baseline", "revised"})
         text = "\n".join(summarize(rows))
         self.assertIn("32/32", text)
-        self.assertIn("Initial (3,000)", text)
-        self.assertIn("Scout (6,000)", text)
+        self.assertIn("Orientation (3,000)", text)
+        self.assertIn("Search (6,000)", text)
         for cases in [
             rows[1:],
             [*rows, rows[0]],

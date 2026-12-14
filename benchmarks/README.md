@@ -171,7 +171,7 @@ The cases repeat some patterns. No generator is involved.
 
 The [standalone location comparison](locations.md) looks for an overlap between the text shown to
 the agent and the target source ranges. It covers 32 questions and 40 Verified issues. We compare
-the initial 3,000-character allowance with a 6,000-character allowance in a separate search.
+the 3,000-character orientation budget with the 6,000-character search budget.
 A full tree walk runs separately on the 32 questions. The walk is optional. A matching range can
 still lead to a wrong edit. Conversely, an agent can recover from a miss on a later step.
 

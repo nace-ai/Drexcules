@@ -284,7 +284,7 @@ In `tree.csv` we prefixed each row with the launch order and build. No API keys 
 
 [This experiment](locations.md) measures a single retrieval step. It has no generator calls.
 Run [the search driver](locate.py) with the interpreter from each installation and a Drex key.
-Repeat the 6,000-character scout on all four Callosum builds. Use the installed first-lookup budget
+Repeat the 6,000-character scout on all four Callosum builds. Use the installed orientation budget
 and the standalone tree walk only for the previous build and final revision. These diagnostic runs
 are separate from graded attempts. Each call to the driver starts a fresh lookup.
 This sends task text and source excerpts to the decision service. Use a clean cache directory
