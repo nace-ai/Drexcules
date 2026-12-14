@@ -825,6 +825,8 @@ class CallosumApp(App):
     ) -> None:
         super().__init__()
         self.args = args
+        self.demo = getattr(args, "demo", False)
+        self.replay_demo = False
         self.runtime = runtime
         self.resumed = resumed  # the session the runtime goes on with: its conversation is shown first
         self.lister = lister
@@ -875,7 +877,6 @@ class CallosumApp(App):
         )
         keys = [part for key, does in HINTS for part in ((f" {key} ", S_KEY), (f" {does}   ", MUTED))]
         self.query_one("#hints", Static).update(Content.assemble(*keys))
-        self.listing = asyncio.get_running_loop().create_task(self.lister())
         self.set_interval(TICK_S, self.tick)
         self.query_one("#prompt", Prompt).focus()
         if getattr(self.args, "resume", False):  # `--resume`: the sessions to pick from, first
@@ -891,7 +892,11 @@ class CallosumApp(App):
             self.runtime = build(self.args, self.runtime_event)
         else:
             self.runtime._emit = self.runtime_event
-        if self.resumed is not None:
+        if self.demo:
+            from callosum.demo import TITLE
+
+            self.notice(TITLE, S1)
+        elif self.resumed is not None:
             self.replay(self.resumed)
         else:
             self.mount_in("#conversation", welcome())
@@ -979,10 +984,20 @@ class CallosumApp(App):
         elif COMMAND.fullmatch(name) and (not arg or difflib.get_close_matches(name, COMMANDS, n=1, cutoff=0.75)):
             # `/exit` and `/sytem2 x` are commands mistyped; `/tmp is full` and `/usr/bin/x fails` are messages
             self.notice(f"No command {name}: /help lists them.", AMBER)
+        elif self.demo:
+            self.notice("This example is scripted. Quit with Ctrl+Q, then run callosum --doctor to get started.", MUTED)
         else:
             self.rt.say(text)
 
     def command(self, name: str, arg: str) -> None:
+        if self.demo and name == "/clear":
+            if not self.working("replaying"):
+                self.replay_demo = True
+                self.exit()
+            return
+        if self.demo and name not in {"/help", "/quit", "/light", "/dark"}:
+            self.notice("The offline demo has fixed models and a temporary session.", MUTED)
+            return
         match name:
             case "/system2":
                 if arg:
@@ -1111,9 +1126,11 @@ class CallosumApp(App):
         self.query_one("#prompt", Prompt).take_paste(event.text)
 
     async def pick(self, role: str) -> None:
-        """The picker on what the providers list (asked for when the app opened; seconds at most, then whatever came
-        in), with the models callosum knows where a listing is missing."""
-        assert self.listing is not None
+        """Fetch the catalogue only when requested. A new session need not contact other providers."""
+        if self.demo:
+            return
+        if self.listing is None:
+            self.listing = asyncio.create_task(self.lister())
         if not self.listing.done():
             self.notice("Asking the providers for their models…", MUTED)
         try:
@@ -1180,7 +1197,7 @@ class CallosumApp(App):
         self.draw_status()
 
     def action_cycle_thinking(self) -> None:
-        if isinstance(self.screen, ModalScreen):
+        if self.demo or isinstance(self.screen, ModalScreen):
             return
         self.set_thinking(None)
 
@@ -1190,6 +1207,8 @@ class CallosumApp(App):
             self.runtime.interrupt()
 
     def action_threshold(self) -> None:
+        if self.demo:
+            return
         now = self.rt.settings.threshold
         self.set_threshold(next((t for t in THRESHOLDS if t > now + 1e-9), THRESHOLDS[0]))
 
@@ -1454,6 +1473,8 @@ class CallosumApp(App):
         elif t == "finished":
             self.writing.clear()
             self.mount_in("#work", finished_view(e))
+            if self.demo:
+                self.notice("Run /clear to replay or Ctrl+Q to leave. Check your setup with callosum --doctor.", MUTED)
             if e["stopped"] and self.stopping:  # only System 2's panel said so, and the conversation just went quiet
                 self.notice("Stopped. Write to go on, or what to do instead.", MUTED)
             self.stopping = False
@@ -1489,6 +1510,7 @@ class CallosumApp(App):
     async def on_unmount(self) -> None:
         if self.listing is not None:
             self.listing.cancel()
+            await asyncio.gather(self.listing, return_exceptions=True)
         if self.runtime:
             self.runtime._emit = None  # what closing reports has no screen left to go to
             running = [j for j in self.runtime.jobs.values() if j.status == "running" and not j.attached]

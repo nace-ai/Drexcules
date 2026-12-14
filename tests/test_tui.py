@@ -570,3 +570,29 @@ async def test_quitting_says_what_it_stopped_in_the_background(tmp_path: Path):
         app.rt.say("start the server and leave it running")
         await run(app, pilot)
     assert app.left == ["#1 sleep 30"]
+
+
+async def test_demo_cannot_switch_to_live_providers_or_open_a_journal():
+    from callosum import demo
+
+    async def forbidden():
+        pytest.fail("the offline demo must not list models")
+
+    with demo.project() as folder:
+        runtime = demo.build(folder, None, interactive=False)
+        app = CallosumApp(argparse.Namespace(prompt=demo.TASK, demo=True), runtime, lister=forbidden)
+        async with app.run_test(size=(90, 28)) as pilot:
+            await asyncio.wait_for(runtime.wait_idle(), 5)
+            app.command("/system2", "openai/test")
+            app.command("/system1", "drex-latest")
+            app.command("/reload", "")
+            app.command("/s1_caps", "web search")
+            await pilot.pause()
+            assert app.listing is None and app.reloading is None
+            assert runtime.journal_path is None and not runtime.settings.web_search
+            assert runtime.s2.calls == 1 and runtime.s2.ref == "demo/scripted"
+            assert "subtotal >= FREE_SHIPPING" in (folder / "shipping.py").read_text()
+            assert (folder / "test_checkout.py").read_text() == demo.FILES["test_checkout.py"]
+            app.command("/clear", "")
+            assert app.replay_demo
+    assert not folder.exists()

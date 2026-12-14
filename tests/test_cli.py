@@ -131,3 +131,42 @@ def test_missing_live_key_points_to_setup(invoke):
     status, _, err = invoke("-p", "hello")
     assert status == 2
     assert "DREX_API_KEY" in err and "--doctor" in err and "Traceback" not in err
+
+
+def test_demo_is_an_offline_isolated_real_repair(invoke, tmp_path, monkeypatch):
+    import json
+    import socket
+
+    from callosum import demo
+
+    monkeypatch.setenv("DREX_API_KEY", "private-placeholder")
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a: pytest.fail("demo must not connect"))
+    marker = tmp_path / "shipping.py"
+    marker.write_text("user work")
+    status, out, err = invoke("--demo", "--json", "--cwd", str(tmp_path))
+    assert status == 0 and "private-placeholder" not in out + err
+    assert list(tmp_path.iterdir()) == [marker]
+    assert marker.read_text() == "user work"
+    assert os.environ["DREX_API_KEY"] == "private-placeholder"
+    events = list(map(json.loads, out.splitlines()))
+    assert events[0]["type"] == "demo" and events[0]["text"] == demo.TITLE
+    assert events[-1]["type"] == "finished" and not events[-1]["stopped"]
+    assert events[-1]["s2_calls"] == 1 and events[-1]["s1_failed"] == 0
+    starts = [e for e in events if e["type"] == "tool_start"]
+    assert [e.get("owner") or e["name"] for e in starts] == ["check", "edit", "check"]
+    assert starts[0]["summary"] == starts[-1]["summary"] == "python3 -m unittest -q"
+    first, fix, last = [e for e in events if e["type"] == "tool_done"]
+    assert not first["ok"] and "AssertionError" in first["content"]
+    assert ">= FREE_SHIPPING" in fix["change"]["preview"]
+    assert last["ok"] and "Ran 3 tests" in last["content"]
+    # A check and the evidence selection in the same decision both stand.
+    edit = next(i for i, e in enumerate(events) if e["type"] == "s2_start")
+    opened = {p["path"] for e in events[:edit] if e["type"] == "look" for p in e["shown"]}
+    assert opened == set(demo.FILES)
+    assert any(e.get("receipt") and "shipping.py" in e["text"] for e in events)
+
+
+def test_demo_rejects_live_requests_and_sessions(invoke):
+    for argv in (["-p", "other"], ["--session", "foo"], ["--say", "1:stop"], ["--doctor"], ["custom prompt"]):
+        status, _, err = invoke("--demo", *argv)
+        assert status == 2 and "offline" in err

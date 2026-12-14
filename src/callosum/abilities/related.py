@@ -244,7 +244,11 @@ class Related(Ability):
 
     def open(self, items: list[Candidate], decision: Decision) -> bool:
         """Open only places System 1 chose. A different move can include an unambiguous auxiliary read."""
-        if not items or decision.fallback or decision.action not in ("open", "search", "edit", "answer", "run"):
+        if (
+            not items
+            or decision.fallback
+            or decision.action not in ("open", "search", "edit", "answer", "run", "check")
+        ):
             return False
         cutoff = self.settings.threshold if decision.action == "open" else max(0.8, self.settings.threshold)
         chosen: list[engine.Part] = []

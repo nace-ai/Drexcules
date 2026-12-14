@@ -50,6 +50,9 @@ def parser() -> argparse.ArgumentParser:
         description="System 1 chooses the next action. System 2 writes code, commands and answers.",
         epilog='Start with callosum --doctor, then run callosum in a trusted project or use -p "your task".',
     )
+    p.add_argument(
+        "--demo", action="store_true", help="run an offline repair with scripted models in a temporary project"
+    )
     p.add_argument("--doctor", action="store_true", help="check local setup and required keys without connecting")
     p.add_argument("prompt", nargs="?", help="a first message (the TUI sends it at start)")
     p.add_argument("-p", "--print", dest="headless", metavar="TASK", help="run TASK headless and print the session")
@@ -195,6 +198,10 @@ def take(args: argparse.Namespace, journal: Path) -> sessions.State:
 
 
 def build(args: argparse.Namespace, emit, journal: Path | None = None) -> Runtime:
+    if getattr(args, "demo", False):
+        from callosum.demo import build as build_demo
+
+        return build_demo(args.cwd, emit, interactive=not args.headless)
     if getattr(args, "scout_lean", False):  # experiment: half the scout's System 1 tokens (dev/scout_bench: 68% vs 75%)
         from callosum.abilities.look import scout
 
@@ -244,7 +251,9 @@ class Printer:
     def __call__(self, e: dict) -> None:
         t = e["type"]
         out = None
-        if t == "user":
+        if t == "demo":
+            out = self.c(BOLD, e["text"])
+        elif t == "user":
             out = self.c(BOLD, f"you › {e['text']}")
         elif t == "decision":
             probs = " ".join(f"{k} {v:.2f}" for k, v in sorted(e["probabilities"].items(), key=lambda kv: -kv[1]))
@@ -393,6 +402,10 @@ async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> i
             except OSError:
                 unread.set()
 
+    if getattr(args, "demo", False):
+        from callosum.demo import TITLE
+
+        emit({"type": "demo", "text": TITLE})
     runtime = build(args, emit, picked[0] if picked else None)
     if picked:
         runtime.resume(picked[1], picked[0])
@@ -435,7 +448,11 @@ def validate(args: argparse.Namespace) -> None:
         raise ConfigError("Give -p one nonempty task, without a separate prompt.")
     if args.doctor and (args.headless or args.prompt or args.continue_ or args.resume or args.session):
         raise ConfigError("--doctor checks configuration only. Omit the task and session options.")
-    if ((args.json and not args.doctor) or args.say) and not args.headless:
+    if args.demo and (
+        args.doctor or args.headless or args.prompt or args.continue_ or args.resume or args.session or args.say
+    ):
+        raise ConfigError("--demo runs its own offline example. Omit other tasks, sessions and setup checks.")
+    if ((args.json and not (args.doctor or args.demo)) or args.say) and not args.headless:
         raise ConfigError("--json and --say need a task with -p. --doctor also accepts --json.")
     for item in args.say:
         delay, _, text = item.partition(":")
@@ -449,6 +466,22 @@ def validate(args: argparse.Namespace) -> None:
 
 def main() -> None:
     args = parser().parse_args()
+    if args.demo:
+        from callosum.demo import TASK, project
+
+        try:
+            validate(args)
+        except ConfigError as e:
+            parser().error(str(e))
+        if args.json or not (sys.stdin.isatty() and sys.stdout.isatty()):
+            args.headless = TASK
+        else:
+            args.prompt = TASK
+        while True:
+            with project() as folder:
+                args.cwd, args.no_session = folder, True
+                if not run(args, {}):
+                    return
     try:
         picks = json.loads(os.environ.pop(RELOAD_ENV, None) or "{}")
         if not isinstance(picks, dict):
@@ -468,8 +501,13 @@ def main() -> None:
         ):
             if picks.get(pick) is not None:
                 setattr(args, flag, picks[pick])
-    try:  # a missing key or unknown model is one line on the terminal, not a crash inside the TUI
-        validate(args)
+    run(args, picks)
+
+
+def run(args: argparse.Namespace, picks: dict) -> bool | None:
+    try:
+        if not args.demo:
+            validate(args)
         if args.doctor:
             from callosum.doctor import report
 
@@ -482,7 +520,8 @@ def main() -> None:
                 raise ConfigError(
                     "-p takes --session PATH|ID or --continue; --resume lists sessions in the terminal UI"
                 )
-            args.headless = with_piped(args.headless)
+            if not args.demo:
+                args.headless = with_piped(args.headless)
             sys.exit(asyncio.run(headless(args, picked)))
         runtime = build(args, None, picked[0] if picked else None)
         if picked:
@@ -498,6 +537,8 @@ def main() -> None:
     if picks.get("theme"):
         app.theme = picks["theme"]
     app.run()
+    if args.demo:
+        return app.replay_demo
     if app.reloading is not None:
         # The same interpreter and command line, so an editable install or a reinstall runs its new code.
         os.execve(sys.executable, sys.orig_argv, {**os.environ, RELOAD_ENV: json.dumps(app.reloading)})
