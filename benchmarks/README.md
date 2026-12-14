@@ -191,6 +191,23 @@ The [Verified diagnostics](verified.md) separate failed fixes, regressions and d
 patches that touch the same files. Issue-local IDs let you compare edited files and controller
 reads without exposing any prompts, solutions, generated code or test names.
 
+## Explore individual tasks
+
+From the project root, choose a new output file and open it in a browser.
+
+```sh
+python benchmarks/explore.py callosum-results.html
+```
+
+The [viewer](explorer.html.in) embeds only the selected numerical columns, IDs and labels from the
+primary trials. It needs no server, network, credentials or JavaScript packages. Select one workload,
+one generator and a comparator. The top summaries always include the entire selection. Filter the task
+list for fewer passes, more passes or a tie, then sort by the largest absolute change in mean cost,
+time, total requests or total tokens. Negative differences mean Callosum used less. Open any row to
+see individual attempts. Scroll the table horizontally for the two systems’ costs, request and token
+counts, rate limits, walks and compactions. The price menu holds usage fixed and changes only the
+rates described [above](#measurement).
+
 ## Recompute
 
 The measurement reports run offline with Python 3.12 or later. The replay tests also import Callosum. Run the following from a development checkout with `uv sync --locked`.

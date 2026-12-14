@@ -100,7 +100,7 @@ and pi 1.5.2. We also retain the [earlier candidate](https://github.com/nace-ai/
 used during optimization. Each agent gets the same tasks, generator, initial effort and API route.
 The release generally ran later. Cache hits, upstream providers and machine load vary.
 
-[Measurement plan](benchmarks/README.md) · [Development experiments](benchmarks/development.md) · [Reproduction guide](benchmarks/reproduce.md)
+[Explore individual tasks offline](benchmarks/README.md#explore-individual-tasks) · [Measurement plan](benchmarks/README.md) · [Development experiments](benchmarks/development.md) · [Reproduction guide](benchmarks/reproduce.md)
 
 <!-- scores:start -->
 <!-- scores:end -->

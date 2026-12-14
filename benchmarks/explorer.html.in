@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Callosum · Benchmark explorer</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --paper: #f7f8f7; --base: white; --ink: #162729; --sub: #506165; --line: #d4dfdc;
+    --teal: #006952; --violet: #65509a; --warm: #ab401a; --tint: #ebf1ef;
+    --bar: #15806b; --cost: #c0572d; --focus: #7358e4;
+    font: 15px/1.5 system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #0d1319; --base: #141e26; --ink: #e6edee; --sub: #a6b6bf; --line: #33444c;
+      --teal: #67dfc2; --violet: #bfa6fa; --warm: #ffab86; --tint: #1c2933;
+      --bar: #48bfa4; --cost: #e88f65; --focus: #ab9dff;
+    }
+  }
+  * {box-sizing: border-box}
+  body {margin: 0; color: var(--ink); background: var(--paper); font-variant-numeric: tabular-nums}
+  main, header div {max-width: 1190px; margin: auto; padding: 0 clamp(14px, 4vw, 48px)}
+  header {background: var(--base); border-bottom: 1px solid var(--line)}
+  header div, .line {display: flex; gap: 16px; justify-content: space-between; align-items: center}
+  header div {height: 58px}
+  header b {display: flex; align-items: center; gap: 13px; font-size: 18px; letter-spacing: -.5px}
+  header i {width: 26px; height: 14px; transform: skew(-34deg); background: linear-gradient(90deg,var(--teal) 49%,transparent 49% 54%,var(--violet) 54%)}
+  h1, h2, p {margin: 0}
+  h1 {margin: 30px 0 18px; font-size: clamp(24px,3vw,34px); letter-spacing: -1px}
+  h2 {font-size: 19px; letter-spacing: -.35px}
+  p, small, label, footer {color: var(--sub)}
+  small, p, footer {font-size: 13px}
+  .filters {display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: 12px}
+  label, .th {font-size: 12px; font-weight: 600}
+  select, input {font: 500 14px system-ui; min-width: 0; width: 100%; border: 1px solid var(--line); color: var(--ink); background: var(--base); border-radius: 6px; padding: 9px; margin-top: 4px}
+  :focus-visible {outline: 3px solid var(--focus); outline-offset: -2px}
+  #context {margin: 14px 0}
+  .sheet {background: var(--base); border: 1px solid var(--line); border-radius: 10px; overflow: hidden}
+  .metrics {display: grid; grid-template-columns: repeat(4,1fr)}
+  .metric {padding: 17px 20px; border-left: 1px solid var(--line)}
+  .metric:first-child {border-left: none}
+  .metric strong {display: block; font-size: clamp(19px,2.35vw,29px); font-weight: 620; letter-spacing: -.7px; margin: 3px 0 1px}
+  .metric span {font-size: 13px; color: var(--sub)}
+  #price, .note {padding: 11px 18px; background: var(--tint)}
+  .work {margin: 28px 0 14px; flex-wrap: wrap}
+  .work h2 {margin: 5px 0}
+  .controls {display: flex; gap: 10px; align-items: flex-end}
+  .controls label {max-width: 180px}
+  .grid {display: grid; grid-template-columns: minmax(240px,1.4fr) 90px 90px minmax(120px,1fr) 104px; align-items: center; gap: 16px}
+  .th {background: var(--tint); color: var(--sub); padding: 10px 18px}
+  summary {cursor: pointer; padding: 12px 18px; font-size: 14px; list-style: none}
+  summary::-webkit-details-marker {display: none}
+  summary:hover, details[open] summary {background: var(--tint)}
+  details {border-top: 1px solid var(--line)}
+  .task {font: 500 13px ui-monospace, monospace; overflow-wrap: anywhere; display: flex; gap: 10px; align-items: center}
+  .task::before {content: '›'; display: inline-block; color: var(--sub); font: 20px/1 system-ui}
+  [open] .task::before {transform: rotate(90deg)}
+  .num {text-align: right}
+  .now {font-weight: 650; color: var(--teal)}
+  .ref {font-weight: 600; color: var(--violet)}
+  .track {display: block; height: 12px; position:relative}
+  .track::after {content: ''; width: 1px; height: 22px; position: absolute; left: 50%; top: -5px; background: var(--sub)}
+  .track i {position: absolute; height: 100%; border-radius: 2px; min-width: 1px}
+  .scale {display: flex; justify-content: space-between}
+  .reading {margin: 7px 0 0}
+  .scroll {overflow: auto; padding: 8px 16px 16px}
+  table {width: 100%; border-collapse: collapse; white-space: nowrap; text-align: right; font-size: 12px}
+  th,td {padding: 8px 9px; border-bottom: 1px solid var(--line)}
+  th {font-weight: 500; color: var(--sub)}
+  th:first-child, td:first-child {text-align: left}
+  footer {padding: 22px 0 40px}
+  @media(max-width: 850px) {
+    .filters, .metrics {grid-template-columns: repeat(2,minmax(0,1fr))}
+    .metric {padding: 13px}
+    .metric:nth-child(3) {border-left: none}
+    .metric:nth-child(n+3) {border-top: 1px solid var(--line)}
+    .grid {grid-template-columns: minmax(135px,1.4fr) 72px 72px minmax(82px,1fr) 92px; gap: 8px}
+    .controls {width: 100%}
+    .controls label {flex:1}
+  }
+  @media(max-width: 590px) {
+    .grid {grid-template-columns: 1fr 1fr 1.3fr; gap: 6px}
+    .th, summary {padding: 11px 10px}
+    .task {grid-column: 1 / -1}
+    .track {grid-column: 1 / -1; grid-row: 3; margin: 7px 9px}
+    .th .scale, .th span:first-child {display:none}
+    .metric small, .metric span {font-size: 12px}
+    header small {font-size: 11px}
+    .controls {display: grid; grid-template-columns: 1fr 1fr}
+    .controls label {max-width: none}
+    .controls label:first-child {grid-column: 1 / -1}
+    .work {gap: 6px}
+  }
+</style>
+<header><div><b><i></i>callosum</b><small id="count">Offline report</small></div></header>
+<main>
+  <h1>Benchmark explorer</h1>
+  <div class="filters">
+    <label>Workload<select id="suite"></select></label>
+    <label>Generator<select id="model"></select></label>
+    <label>Compare against<select id="arm"></select></label>
+    <label>Prices<select id="rates">
+      <option value="usd">Measured</option><option value="fixed_usd">Fixed generator rates</option><option value="legacy_usd">Earlier Drex rate</option>
+    </select></label>
+  </div>
+  <p id="context"></p>
+  <section class="sheet" aria-label="Whole workload" aria-live="polite">
+    <div id="metrics" class="metrics"></div>
+    <p id="price"></p>
+  </section>
+  <div class="line work">
+    <div><h2>Task differences</h2><p id="summary"></p></div>
+    <div class="controls">
+      <label>Find a task<input id="find" type="search" placeholder="Task ID"></label>
+      <label>Pass count<select id="filter"><option value="all">Show all</option><option value="loss">Fewer passes</option><option value="gain">More passes</option><option value="same">Unchanged</option></select></label>
+      <label>Rank by gap<select id="metric"><option value="usd">Cost</option><option value="seconds">Wall time</option><option value="requests">Requests</option><option value="tokens">Tokens</option></select></label>
+    </div>
+  </div>
+  <section class="sheet" aria-label="Task breakdown">
+    <div class="th grid"><span>Task</span><span class="now num">Callosum</span><span class="ref num" id="other"></span>
+      <span class="scale"><span>Less</span><span>More</span></span><span class="num" id="unit"></span>
+    </div>
+    <div id="tasks"></div>
+  </section>
+  <p class="reading">Pass counts appear for both agents. Each bar shows the mean per-attempt difference, Callosum minus the comparator. Open a row to compare attempts.</p>
+  <footer><p>Callosum e5003e8 · Previous e166169 · Candidate 4d1904b · pi 1.5.2</p><p>Claude Sonnet 5.5 at medium effort and DeepSeek V4.1 Flash at high effort. Both use OpenRouter. System 1 uses Drex on the Nace console.</p><br>All summaries include failures and timeouts. Filters affect only the task list. Cost includes both models and excludes local compute and grading. Input counts include cache reads and writes. The request totals include retries. Repeated attempts share tests. These task samples are small. See benchmarks/measurements.md for paired intervals and benchmarks/README.md for conditions.</footer>
+</main>
+<script type="application/json" id="data"><!-- MEASUREMENTS --></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const { suites, arms, labels, columns, trials } = JSON.parse($("data").textContent);
+const rows = trials.map((values) => Object.fromEntries(columns.map((name, i) => [name, values[i]])));
+const number = (n, d = 0) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const money = (n) => "$" + number(n, 5);
+const sum = (a, k) => a.reduce((n, r) => n + r[k], 0);
+const avg = (a, k) => sum(a, k) / a.length;
+const passes = (a) => sum(a, "passed") + " / " + a.length;
+const ticks = (n) => number(n, 1) + " s";
+const formats = { usd: money, seconds: ticks, requests: (n) => number(n, 1), tokens: number };
+const words = { usd: "Cost", seconds: "Time", requests: "Requests", tokens: "Tokens" };
+const metric = (r) => {
+  switch ($("metric").value) {
+    case "usd":
+      return r[$("rates").value];
+    case "requests":
+      return r.s1_requests + r.s2_requests;
+    case "tokens":
+      return r.s1_input + r.s2_input + r.s1_output + r.s2_output;
+    default:
+      return r.seconds;
+  }
+};
+function node(tag, text, cls = "") {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  el.className = cls;
+  return el;
+}
+function setup(id, keys) {
+  const old = $(id).value;
+  $(id).replaceChildren(...keys.map((k) => new Option(labels[k] || k, k)));
+  if (keys.includes(old)) $(id).value = old;
+}
+let agent, control;
+function refresh() {
+  const suite = $("suite").value,
+    panel = rows.filter((t) => suites[suite].includes(t.panel));
+  setup(
+    "model",
+    ["sonnet", "ds"].filter((k) => panel.some((t) => t.model === k)),
+  );
+  const series = panel.filter((t) => t.model === $("model").value);
+  agent = series.filter((t) => t.arm === "current");
+  control = series.filter((t) => t.arm === $("arm").value);
+  const tasks = new Set(agent.map((r) => r.task)).size;
+  const note =
+    agent[0].panel === "swe-extra"
+      ? "Reserved sample, one attempt per agent."
+      : ["locr", "loc2", "reword"].includes(agent[0].panel)
+        ? "Includes questions on private source code."
+        : "Earlier trials informed development.";
+  $("context").textContent =
+    tasks +
+    (tasks === 1 ? " task" : " tasks") +
+    " · " +
+    agent.length +
+    " attempts per agent · " +
+    note +
+    " The release generally ran later.";
+  const name = labels[$("arm").value],
+    price = $("rates").value;
+  $("other").textContent = name;
+  $("metrics").replaceChildren();
+  const perDollar = (a) => (sum(a, price) ? number(sum(a, "passed") / sum(a, price), 2) : "—");
+  for (const [title, fn] of [
+    ["Callosum passes", passes],
+    ["Passes per dollar", perDollar],
+    ["Mean cost", (a) => money(avg(a, price))],
+    ["Mean wall time", (a) => ticks(avg(a, "seconds"))],
+  ]) {
+    const box = node("div", "", "metric");
+    box.append(node("small", title), node("strong", fn(agent), "now"), node("span", name + "  " + fn(control)));
+    $("metrics").append(box);
+  }
+  const pricing = {
+    usd: "Measured costs use reported charges and the rate card for Sonnet and Drex.",
+    legacy_usd: "Repriced at $0.06 per million Drex input tokens. Generator costs are unchanged.",
+    fixed_usd: "Fixed generator rates keep observed cache hits. Only DeepSeek prices can differ.",
+  };
+  $("price").textContent =
+    "Total spend · Callosum " +
+    money(sum(agent, price)) +
+    " · " +
+    name +
+    " " +
+    money(sum(control, price)) +
+    ". " +
+    pricing[price];
+  draw();
+}
+function attempts(list) {
+  const area = node("div", "", "scroll");
+  area.tabIndex = 0;
+  area.setAttribute("role", "region");
+  area.setAttribute("aria-label", "Attempt results and model usage");
+  const table = node("table", "");
+  function line(cells, heading = false) {
+    const tr = table.insertRow();
+    for (const value of cells) tr.append(node(heading ? "th" : "td", value));
+  }
+  line(
+    [
+      "Agent · try",
+      "Result",
+      "Total USD",
+      "Seconds",
+      "S1 calls",
+      "S2 calls",
+      "S1 USD",
+      "S2 USD",
+      "S1 in",
+      "S1 out",
+      "S2 in",
+      "S2 out",
+      "Cache read",
+      "429s",
+      "Tree walks",
+      "Receipts",
+      "Compactions",
+    ],
+    true,
+  );
+  const ordered = [...list].sort((a, b) => a.rep - b.rep || (a.arm === "current" ? -1 : 1));
+  for (const t of ordered) {
+    let outcome = t.passed ? "Pass" : "Fail";
+    if (t.timeout) outcome += " · timeout";
+    if (t.tests_fraction !== null) outcome += " · " + number(t.tests_fraction * 100, 1) + "% tests";
+    const price = $("rates").value,
+      total = t[price];
+    const first = price === "legacy_usd" ? total - t.s2_usd : t.s1_usd;
+    const used = [
+      "s1_input",
+      "s1_output",
+      "s2_input",
+      "s2_output",
+      "cache_read",
+      "rate_limited",
+      "walks",
+      "receipts",
+      "compactions",
+    ];
+    line([
+      labels[t.arm] + " · " + t.rep,
+      outcome,
+      money(total),
+      ticks(t.seconds),
+      number(t.s1_requests),
+      number(t.s2_requests),
+      money(first),
+      money(total - first),
+      ...used.map((k) => number(t[k])),
+    ]);
+  }
+  area.append(table);
+  return area;
+}
+function draw() {
+  const key = $("metric").value,
+    pick = $("filter").value,
+    query = $("find").value.trim().toLowerCase();
+  const all = [...new Set(agent.map((t) => t.task))].map((id) => {
+    const a = agent.filter((t) => t.task === id),
+      b = control.filter((t) => t.task === id);
+    const wins = sum(a, "passed") - sum(b, "passed");
+    const delta =
+      a.reduce((d, t) => d + metric(t), 0) / a.length - b.reduce((d, t) => d + metric(t), 0) / b.length;
+    const difference = Math.abs(delta) < 1e-12 ? 0 : delta;
+    return { id, a, b, difference, kind: wins < 0 ? "loss" : wins > 0 ? "gain" : "same" };
+  });
+  const selected = all.filter((r) => (pick === "all" || r.kind === pick) && r.id.toLowerCase().includes(query));
+  selected.sort((a, b) => Math.abs(b.difference) - Math.abs(a.difference) || a.id.localeCompare(b.id));
+  const limit = Math.max(...all.map((x) => Math.abs(x.difference)), Number.EPSILON);
+  $("summary").textContent =
+    selected.length +
+    " of " +
+    all.length +
+    " shown · More passes on " +
+    all.filter((r) => r.kind === "gain").length +
+    " · Fewer on " +
+    all.filter((r) => r.kind === "loss").length;
+  $("unit").textContent = words[key] + " Δ";
+  $("tasks").replaceChildren();
+  if (!selected.length)
+    $("tasks").append(node("p", "No matching tasks. Change the pass filter or search.", "note"));
+  for (const { id, a, b, difference: d } of selected) {
+    const row = node("details", ""),
+      heading = node("summary", "", "grid"),
+      track = node("span", "", "track");
+    const bar = node("i", "");
+    if (d) {
+      bar.style.width = (50 * Math.abs(d)) / limit + "%";
+      bar.style[d < 0 ? "right" : "left"] = "50%";
+      bar.style.background = d < 0 ? "var(--bar)" : "var(--cost)";
+      track.append(bar);
+    }
+    const label = (d < 0 ? "−" : d > 0 ? "+" : "") + formats[key](Math.abs(d));
+    heading.append(
+      node("span", id, "task"),
+      node("span", passes(a), "now num"),
+      node("span", passes(b), "ref num"),
+      track,
+      node("span", label, "num"),
+    );
+    row.append(heading, attempts([...a, ...b]));
+    $("tasks").append(row);
+  }
+}
+setup(
+  "arm",
+  arms.filter((a) => a !== "current"),
+);
+setup(
+  "suite",
+  Object.keys(suites).filter((s) => rows.some((t) => suites[s].includes(t.panel))),
+);
+const original = rows.find((t) => t.panel === "swe-24");
+if (original) $("suite").value = Object.keys(suites).find((s) => suites[s].includes(original.panel));
+$("count").textContent = number(rows.length) + " attempts · Offline";
+$("suite").addEventListener("change", () => {
+  $("find").value = "";
+  $("filter").value = "all";
+});
+for (const id of ["suite", "model", "arm", "rates"]) $(id).addEventListener("change", refresh);
+for (const id of ["filter", "metric"]) $(id).addEventListener("change", draw);
+$("find").addEventListener("input", draw);
+refresh();
+</script>
+</html>
