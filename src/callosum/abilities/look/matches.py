@@ -9,8 +9,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import fnmatch
+import os
 import re
+import stat
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -40,13 +43,30 @@ class Matches:
             self.count += 1
 
 
-def _scan(root: Path, names: list[str], word: bool, glob: str = "") -> Matches:
+def _targets(root: Path, scope: tuple[str, ...]) -> Iterator[tuple[str, os.stat_result]]:
+    if not scope:
+        yield from walk(root)
+        return
+    for name in scope:
+        base = root / name
+        try:
+            info = base.lstat()
+        except OSError:
+            continue
+        if stat.S_ISDIR(info.st_mode):
+            for rel, st in walk(base):
+                yield (Path(name) / rel).as_posix(), st
+        elif stat.S_ISREG(info.st_mode) and not secret(name):
+            yield name, info
+
+
+def _scan(root: Path, names: list[str], word: bool, glob: str = "", scope: tuple[str, ...] = ()) -> Matches:
     """A file listing, or the fallback when ripgrep is unavailable. Same regular-file and ignore rules as documents."""
     out = Matches()
     stop = time.monotonic() + SCAN_SECONDS
     pattern = "|".join(map(re.escape, names))
     match = re.compile(rf"\b(?:{pattern})\b" if word else pattern)
-    for i, (path, st) in enumerate(walk(root)):
+    for i, (path, st) in enumerate(_targets(root, scope)):
         if i >= MAX_SCAN or time.monotonic() >= stop:
             out.partial = True
             break
@@ -72,15 +92,29 @@ def _scan(root: Path, names: list[str], word: bool, glob: str = "") -> Matches:
     return out
 
 
-async def find(root: Path, names: list[str], *, word: bool = True, files: bool = False) -> Matches:
+async def find(
+    root: Path, names: list[str], *, word: bool = True, files: bool = False, scope: tuple[str, ...] = ()
+) -> Matches:
     """Find identifiers together, one literal, or a glob of file names. The scan never follows links."""
     names = list(dict.fromkeys(n for n in names if n and "\n" not in n and "\x00" not in n and len(n) <= 256))
     if files and names and (not Path(names[0]).parts or Path(names[0]).is_absolute() or ".." in Path(names[0]).parts):
         return Matches(partial=True)
-    if not names or too_broad(root):
+    if not names or (not scope and too_broad(root)):
         return Matches(partial=True)
-    if files or not scout.RG:
-        return await asyncio.to_thread(_scan, root, names, word, names[0] if files else "")
+    if scope:
+        # Explicit inputs bypass ripgrep's normal filtering. Validate the resolved scopes first.
+        try:
+            if any(
+                (root / p).is_symlink()
+                or secret(str((root / p).resolve()))
+                or ((root / p).is_dir() and too_broad((root / p).resolve()))
+                for p in scope
+            ):
+                return Matches(partial=True)
+        except (RuntimeError, OSError, ValueError):
+            return Matches(partial=True)
+    if files or not scout.RG or (scope and all((root / p).is_file() for p in scope)):
+        return await asyncio.to_thread(_scan, root, names, word, names[0] if files else "", scope)
     args = [
         scout.RG,
         "--no-config",
@@ -99,7 +133,7 @@ async def find(root: Path, names: list[str], *, word: bool = True, files: bool =
         *(flag for skip in sorted(SKIP_DIRS) for flag in ("-g", f"!{skip}/")),
         *(flag for n in names for flag in ("-e", n)),
         "--",
-        ".",
+        *(scope or (".",)),
     ]
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -111,7 +145,7 @@ async def find(root: Path, names: list[str], *, word: bool = True, files: bool =
             stderr=asyncio.subprocess.DEVNULL,
         )
     except OSError:
-        return await asyncio.to_thread(_scan, root, names, word)
+        return await asyncio.to_thread(_scan, root, names, word, "", scope)
     out = Matches()
     assert proc.stdout is not None
     try:

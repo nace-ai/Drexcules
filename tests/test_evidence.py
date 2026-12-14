@@ -223,3 +223,47 @@ async def test_property_and_method_definitions_outrank_dozen_of_mentions(make_ru
     assert all(code in text for code in ("def value_count", "def lookup_item", "return a + b"))
     assert "test_api — no exact" not in text
     assert len(provider.requests) == 1
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+async def test_scoped_definitions_and_directory_listings_stay_local(tmp_path, monkeypatch, fallback):
+    """Both forms came from requests that needlessly walked the entire repository."""
+    if fallback:
+        monkeypatch.setattr(scout, "RG", None)
+    (tmp_path / "billing").mkdir()
+    code = "".join(
+        f"def {name}():\n    return {i}\n\n"
+        for i, name in enumerate(["is_postrelease", "is_devrelease", "pre", "dev", "post"])
+    )
+    (tmp_path / "billing" / "policy.py").write_text(code)
+    (tmp_path / "billing" / "other.py").write_text("def is_devrelease(): return 'other'\n")
+    (tmp_path / "billing" / "support").mkdir()
+
+    async def unexpected(*_):
+        pytest.fail("scoped, structured queries must not require a semantic search")
+
+    for line in [
+        "<billing/> folder listing",
+        "billing/ (directory listing)",
+        "list files in billing/",
+        "directory: billing/",
+    ]:
+        shown = await engine.look(tmp_path, line, None, engine.Seen(), find=unexpected)
+        assert "support/" in shown.text() and "policy.py" in shown.text() and "other.py" in shown.text()
+    shown = await engine.look(
+        tmp_path, "billing/policy.py is_postrelease is_devrelease pre dev post", None, engine.Seen(), find=unexpected
+    )
+    assert {p.path for p in shown.parts} == {"billing/policy.py"}
+    assert all(name in shown.text() for name in ["def is_postrelease", "def is_devrelease", "def post"])
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+async def test_named_search_keeps_its_scope_even_with_colons_in_a_path(tmp_path, monkeypatch, fallback):
+    if fallback:
+        monkeypatch.setattr(scout, "RG", None)
+    inner = tmp_path / "pkg"
+    inner.mkdir()
+    (tmp_path / "elsewhere.py").write_text("def lookup_item(): return 1\n")
+    (inner / "file:2.py").write_text("def lookup_item(): return 2\n")
+    out = await engine.look(tmp_path, "lookup_item in pkg/", None, engine.Seen())
+    assert [(p.path, p.start) for p in out.parts] == [("pkg/file:2.py", 1)]

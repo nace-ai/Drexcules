@@ -12,6 +12,7 @@ judges which of them to show. `Seen` keeps what the thread already shows, so Sys
 
 from __future__ import annotations
 
+import asyncio
 import builtins
 import keyword
 import os
@@ -21,8 +22,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from callosum.abilities.look.matches import Matches
 from callosum.abilities.look.matches import find as exact_matches
-from callosum.abilities.look.scout import CHUNK_LINES, RG, SOURCE, _kind, _run, chunks_of, scout
+from callosum.abilities.look.scout import CHUNK_LINES, SOURCE, _kind, chunks_of, scout
 from callosum.images import is_image, unescape
 from callosum.secret_files import LOADED, names_only, secret
 from callosum.system1.client import System1
@@ -375,48 +377,20 @@ def orient(root: Path, budget: int = BUDGET, at: Path | None = None) -> Looked:
     return out
 
 
-async def _grep(root: Path, names: list[str], scope: list[str]) -> dict[str, dict[str, list[int]]]:
-    """Where each name occurs as a whole word: name -> file -> lines."""
-    flags = ["-n", "-w", "-F", "-o", *[x for n in names for x in ("-e", n)]]
-    where = scope or ["."]
-    if RG:
-        out = await _run(
-            RG,
-            "--no-config",
-            "--no-ignore-parent",
-            "--no-heading",
-            "-H",
-            "--max-filesize",
-            "2M",
-            *flags,
-            "--",
-            *where,
-            cwd=root,
-        )
-    else:
-        out = await _run("git", "grep", *flags, "--", *where, cwd=root)
-        if not out:  # no git either
-            out = await _run(
-                "grep", "-r", "-H", "--exclude-dir=.git", "--exclude-dir=node_modules", *flags, *where, cwd=root
-            )
-    found: dict[str, dict[str, list[int]]] = {}
-    for line in out.splitlines():
-        bits = line.split(":", 2)
-        if len(bits) == 3 and bits[1].isdigit():
-            path = bits[0].removeprefix("./")
-            if Path(path).suffix in SOURCE and not SKIP.search(path):
-                found.setdefault(bits[2], {}).setdefault(path, []).append(int(bits[1]))
-    return found
-
-
-async def _scored(root: Path, names: list[str], scope: list[str]) -> list[tuple[float, Part]]:
-    """The parts of files that hold the names, best first: 4 a name for its definition, 2 for a likely one (an
-    assignment, a definition inside the part), 0.5 for a use; code over docs and tests unless a scope is given."""
+async def _scored(root: Path, names: list[str], scope: list[str]) -> tuple[list[tuple[float, Part]], bool]:
+    """Look up all names in one bounded scan, then parse and rank the matching definitions off the event loop."""
     tails = {n: n.split(".")[-1] for n in names}
-    hits = await _grep(root, sorted(set(tails.values())), scope)
+    found = await exact_matches(root, sorted(set(tails.values())), scope=tuple(dict.fromkeys(scope)))
+    return await asyncio.to_thread(_rank, root, tails, found, bool(scope)), found.partial
+
+
+def _rank(root: Path, tails: dict[str, str], found: Matches, scoped: bool) -> list[tuple[float, Part]]:
+    """Score a definition 4, a likely one 2 and a use 0.5. Prefer code over docs and tests unless scoped."""
+    hits = found.hits
     scored: list[tuple[float, Part]] = []
     files = sorted(
-        {p for per in hits.values() for p in per}, key=lambda p: (-sum(len(hits[n].get(p, [])) for n in hits), p)
+        {p for per in hits.values() for p in per if Path(p).suffix in SOURCE and not SKIP.search(p)},
+        key=lambda p: (-sum(len(hits[n].get(p, [])) for n in hits), p),
     )
     for path in files[:30]:
         lines = _lines(root, path)
@@ -437,17 +411,19 @@ async def _scored(root: Path, names: list[str], scope: list[str]) -> list[tuple[
                 else:
                     score += 0.5
             if score:
-                scored.append((score * (_kind(path) if not scope else 1.0), Part(path, c.start, c.end, c.name, c.text)))
+                scored.append((score * (1.0 if scoped else _kind(path)), Part(path, c.start, c.end, c.name, c.text)))
     return sorted(scored, key=lambda sp: -sp[0])
 
 
 async def _named(root: Path, names: list[str], scope: list[str], budget: int, out: Looked, strict: bool) -> bool:
     """Names shown by their definitions; where none is found, by the parts that use them most (`strict`: not at
     all, for words that may not be names). Whether any was shown."""
-    scored = await _scored(root, names, scope)
+    scored, partial = await _scored(root, names, scope)
+    if partial:
+        out.notes.append("Identifier scan incomplete. Narrow the search to a file or directory.")
     defines = [p for s, p in scored if s >= 1.0] or ([] if strict else [p for _, p in scored[:3]])
     if not defines:
-        return False
+        return partial and all(_codelike(w) for w in names)
     used = sum(len(p.text) for p in out.parts)
     shown: list[Part] = []
     for part in defines:
@@ -486,6 +462,17 @@ def _show(root: Path, path: str, budget: int, out: Looked) -> None:
         out.notes.append(note)
 
 
+def _listed_folder(root: Path, line: str) -> str | None:
+    """Accept a folder with a short listing label in either position."""
+    if (m := re.fullmatch(r"(?:list (?:files|contents)(?: in| of)? |(?:folder|directory):\s*)(.+)", line, re.I)) or (
+        m := re.fullmatch(r"(.+?)\s+\(?(?:folder|directory) listing\)?", line, re.I)
+    ):
+        raw = m[1]
+    else:
+        return None
+    return resolve(root, raw.strip("<>"), folder=True)
+
+
 async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Looked, find: Find | None = None) -> None:
     """One line of a look call."""
     if query := re.fullmatch(r"(refs|text|files):\s*(.+)", line, re.I):
@@ -498,6 +485,9 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
             return
     if path := _whole(root, line):
         _show(root, path, budget, out)
+        return
+    if folder := _listed_folder(root, line):
+        out.notes.append(_listing(root, folder))
         return
     for path, start, end in pointers(line, root):
         if part := place(root, path, start, end):
@@ -526,11 +516,13 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
     if command := bool(COMMAND.search(line)):
         out.notes.append(f'"{line[:200]}" is a command: run it with bash. A look opens files and finds code.')
         words = []
-    phrase = len(words) >= 3 and not any(_codelike(w) for w in words)  # words of the language: a question, no names
-    if words and len(words) <= 4 and not phrase and all(WORD.fullmatch(w) for w in words):
+    has_name = any(_codelike(w) for w in words)
+    phrase = len(words) >= 3 and not has_name  # words of the language: a question, no names
+    limit = 12 if files and has_name else 4
+    if words and len(words) <= limit and not phrase and all(WORD.fullmatch(w) for w in words):
         # a few words that could each be a name: an ordinary word (total, retry) counts as one when a path comes
         # with it, or when the code defines it
-        strict = not (files or folders) and not any(_codelike(w) for w in words)
+        strict = not (files or folders) and not has_name
         if await _named(root, words, files + folders, budget, out, strict):
             return
         if all(_codelike(w) for w in words):
@@ -640,7 +632,8 @@ async def follow(
         called = [n.split(".")[-1] for n in CALL.findall(source[line - 1])] if line <= len(source) else []
         called = [n for n in dict.fromkeys(called) if n not in COMMON][:4]
         if called:
-            for score, part in (await _scored(root, called, []))[:3]:
+            scored, _ = await _scored(root, called, [])
+            for score, part in scored[:3]:
                 if score >= 2.0:  # a definition, not a use
                     add(part)
     parts = parts[:FOLLOWED]
