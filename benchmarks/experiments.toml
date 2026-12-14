@@ -2,6 +2,8 @@
 # The Terminal-Bench sections describe only the groups completed at the cutoff.
 # Original design before stopping: fbb9046, benchmarks/experiments.toml.
 [variants]
+substring = []
+callnames = []
 separate = []
 batched = []
 control = []
@@ -154,3 +156,45 @@ tasks = [
 models = ["ds", "sonnet"]
 repetitions = 2
 arms = ["control", "compare"]
+
+[term_builds]
+substring = "b777f645e814e77640bce8cea4668760b61f2261"
+callnames = "4f7b3b8b229444cfbe9c4aab0b0569a760f46a1b"
+
+[experiments.terms]
+title = "Recognize named calls in 13 original issues"
+tasks = [
+    "astropy__astropy-14995",
+    "django__django-11999",
+    "django__django-12713",
+    "django__django-12774",
+    "django__django-14017",
+    "django__django-16569",
+    "matplotlib__matplotlib-23314",
+    "matplotlib__matplotlib-24177",
+    "matplotlib__matplotlib-25287",
+    "pydata__xarray-6938",
+    "scikit-learn__scikit-learn-11578",
+    "sphinx-doc__sphinx-7910",
+    "sympy__sympy-22714",
+]
+models = ["sonnet"]
+repetitions = 2
+arms = ["substring", "callnames"]
+reference = "substring"
+
+[experiments.terms_light]
+title = "Recognize named calls in 7 harder search issues"
+tasks = [
+    "astropy__astropy-14539",
+    "django__django-11477",
+    "scikit-learn__scikit-learn-14629",
+    "sympy__sympy-13551",
+    "sympy__sympy-13798",
+    "sympy__sympy-20428",
+    "sympy__sympy-21379",
+]
+models = ["ds", "sonnet"]
+repetitions = 2
+arms = ["substring", "callnames"]
+reference = "substring"

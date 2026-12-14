@@ -14,6 +14,8 @@ EXPERIMENTS = PLAN["experiments"]
 NAMES = {
     **LEDGER_LABEL,
     "control": "Control",
+    "substring": "Substring",
+    "callnames": "Named calls",
     "separate": "Separate request",
     "batched": "Batched",
     "compare": "Before and after",
@@ -117,6 +119,16 @@ def render(data: list[Trial], relay_counts=None) -> Iterable[str]:
         arms = group(rows, "arm")
         ordered = [(a, arms[(a,)]) for a in spec["arms"]]
         yield f"## {spec['title']} · {NAMES[model]}"
+        if panel.startswith("terms"):
+            base, changed = PLAN["term_builds"].values()
+            yield ""
+            yield (
+                f"[The control](https://github.com/nace-ai/callosum/commit/{base}) treated any substring of "
+                f"pasted code as a code mention. [Named calls](https://github.com/nace-ai/callosum/commit/{changed}) "
+                "matches complete identifiers there and gives extra weight to function calls in the first line. "
+                "We selected all issues in this panel whose ordered search terms or weights changed. "
+                "This tests the two changes together. The issues were previously inspected."
+            )
         if panel.startswith("note"):
             base, changed = PLAN["note_builds"].values()
             yield ""

@@ -98,8 +98,13 @@ The [supplementary plan](experiments.toml) isolates the following decisions.
 * After two DeepSeek failures on URL resolution and math formatting, compare a short instruction
   to check a nearby input in the same reproduction. Run it twice per generator on all eight eligible
   issues from the 13-case panel. This is a development comparison on previously inspected tasks.
+* Compare identifier handling and emphasis on call names in the first line. Start with the original
+  36 and the 13 harder search issues. Compare `terms(subject(request))` in the two builds, including
+  weights, flags and order. Use all 20 issues where the result differs. Run twice per model, using
+  Sonnet throughout and DeepSeek on the harder search cases. This comparison measures two related
+  changes together on previously inspected data.
 
-The supplementary analysis plans 926 separate attempts. We match on task, generator, agent and
+The supplementary analysis plans 1,034 separate attempts. We match on task, generator, agent and
 repetition. No supplementary attempt enters a primary comparison. The [original supplementary plan](https://github.com/nace-ai/callosum/blob/fbb9046/benchmarks/experiments.toml)
 also lists uncollected attempts.
 
