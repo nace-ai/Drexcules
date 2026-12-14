@@ -98,7 +98,7 @@ def render(data):
     )
     yield "</details>"
     yield ""
-    yield "[Explore individual tasks](benchmarks/README.md#explore-individual-tasks) · [Paired intervals and totals](benchmarks/measurements.md) · [Request accounting](benchmarks/routing.md) · [Verified diagnostics](benchmarks/verified.md)"
+    yield "[Individual tasks, paired intervals and totals](benchmarks/comparison.md) · [Offline viewer](benchmarks/README.md#explore-individual-tasks) · [Request accounting](benchmarks/routing.md) · [Verified diagnostics](benchmarks/verified.md)"
 
 
 def update(doc, rows):

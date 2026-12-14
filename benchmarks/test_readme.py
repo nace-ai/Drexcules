@@ -47,3 +47,31 @@ class TestReadme(unittest.TestCase):
         for doc in ["", START, END, START + START + END, END + START]:
             with self.subTest(doc=doc), self.assertRaises(ValueError):
                 update(doc, [])
+
+
+class TaskComparison(unittest.TestCase):
+    def test_count_differences_by_task_and_include_tied_failures(self):
+        from comparison import contributions, render
+
+        rows = []
+        for name, hits, pi in (("ahead", 4, 1), ("even", 0, 0), ("behind", 0, 2)):
+            for arm, count in (("current", 4), ("revised", hits), ("pi", pi)):
+                for i in range(4):
+                    rows.append(
+                        trial(
+                            arm,
+                            task=name,
+                            rep=i + 1,
+                            passed=int(i < count),
+                            s1_input=1000000 if arm == "revised" else 0,
+                        )
+                    )
+        self.assertEqual(contributions(rows), [1, 1, 1, 3, 2])
+        doc = "\n".join(render(rows))
+        self.assertIn("0.48000 | 3.60000 | 4.08000 | 3.60000 | 24.0 / 24.0", doc)
+        self.assertIn("`ahead` | 4/4 | 1/4 | +3 | 0.34000 / 0.30000", doc)
+        self.assertIn("`even` | 0/4 | 0/4 | 0", doc)
+        self.assertIn("`behind` | 0/4 | 2/4 | -2", doc)
+        self.assertLess(doc.index("`behind`"), doc.index("`ahead`"))
+        with self.assertRaisesRegex(ValueError, "comparison"):
+            list(render(rows[:-1]))

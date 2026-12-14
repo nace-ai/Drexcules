@@ -1,0 +1,138 @@
+"""Show how individual tasks contribute to the README results."""
+
+import argparse
+from collections import Counter
+from dataclasses import dataclass
+
+from report import SUITES, avg, by_model, paired, table, total
+from results import COMPARATORS, HERE, Trial, group, headline, measured
+
+
+@dataclass(frozen=True)
+class Task:
+    name: str
+    callosum: list[Trial]
+    pi: list[Trial]
+
+    @property
+    def delta(self):
+        return sum(t.passed for t in self.callosum) - sum(t.passed for t in self.pi)
+
+    def cells(self):
+        yield f"`{self.name}`"
+        for attempts in (self.callosum, self.pi):
+            yield f"{sum(t.passed for t in attempts)}/{len(attempts)}"
+        yield f"{self.delta:+d}" if self.delta else "0"
+        for key, decimals in (("usd", 5), ("seconds", 1)):
+            yield " / ".join(avg(attempts, key, decimals) for attempts in (self.callosum, self.pi))
+
+
+def tasks(rows):
+    for (_, name), part in group(rows, "panel", "task").items():
+        agents = group(part, "arm")
+        yield Task(name, *(agents[arm,] for arm in COMPARATORS))
+
+
+def contributions(rows):
+    """Count distinct tasks and the number of additional passes on each side."""
+    counts = Counter(item.delta for item in tasks(rows))
+    return [
+        sum(n for diff, n in counts.items() if diff > 0),
+        counts[0],
+        sum(n for diff, n in counts.items() if diff < 0),
+        sum(diff * n for diff, n in counts.items() if diff > 0),
+        sum(-diff * n for diff, n in counts.items() if diff < 0),
+    ]
+
+
+def render(data):
+    pairs = headline(data)
+    groups = list(by_model(pairs, SUITES))
+    yield "# Callosum and pi by task"
+    yield ""
+    yield f"The [README](../README.md#results) compares {len(pairs) // 2:,} attempts per agent. Each pair shares"
+    yield "a task, generator, initial effort and repetition number. The models can sample different outputs."
+    yield "Most attempts ran at different times. [Starting agents together](synchronized.md) checks how"
+    yield "sensitive the local results are to timing. [Method and prices](README.md#measurement)."
+    yield ""
+    yield "## Where did the pass counts differ?"
+    yield ""
+    yield "The first three counts give the number of distinct tasks on which Callosum passed more often,"
+    yield "equally often or less often than pi. A tie can include failures. The last two columns add up"
+    yield "the extra passes on each side. Subtract the last column from the preceding one to recover"
+    yield "the difference in the README. A task with four attempts can contribute up to four extra passes."
+    yield ""
+    yield from table(
+        ["Workload", "Model", "More", "Same", "Fewer", "Extra passes for Callosum", "Extra passes for pi"],
+        ([title, model, *contributions(part)] for title, model, part in groups),
+    )
+    yield "## Paired differences"
+    yield ""
+    yield "Pass rate and passes per dollar use Callosum minus pi. Cost and time show percentage changes"
+    yield "relative to pi. Negative cost or time means less expenditure or waiting with Callosum."
+    yield "Brackets show 95% intervals from 5,000 paired bootstrap draws over tasks, keeping repetitions"
+    yield "together and sampling separately within each panel. A row of all passes gives a zero-width"
+    yield "interval for the pass difference. This cannot establish equal performance on future tasks."
+    yield "The original 36 Verified issues have two or four attempts each. The additional 24 have one."
+    yield ""
+    callosum, pi = COMPARATORS
+    yield from table(
+        ["Workload", "Model", "Pass (points)", "Passes/USD", "Cost (%)", "Time (%)"],
+        ([title, model, *paired(part, pi, reference=callosum)] for title, model, part in groups),
+    )
+    yield "## How much did the attempts cost?"
+    yield ""
+    yield "Dollar totals include unsuccessful attempts. Callosum uses both models. pi uses the generator."
+    yield "For each agent we also sum wall time across all attempts, including overlapping ones."
+    yield "The elapsed time of the whole evaluation varies with concurrency."
+    yield ""
+
+    def totals():
+        for title, model, part in groups:
+            arms = group(part, "arm")
+            a, b = arms[callosum,], arms[pi,]
+            yield [
+                title,
+                model,
+                f"{total(a, 's1_usd'):.5f}",
+                f"{total(a, 's2_usd'):.5f}",
+                f"{total(a, 'usd'):.5f}",
+                f"{total(b, 'usd'):.5f}",
+                f"{total(a, 'seconds'):,.1f} / {total(b, 'seconds'):,.1f}",
+            ]
+
+    yield from table(
+        ["Workload", "Model", "S1 USD", "S2 USD", "Callosum USD", "pi USD", "Seconds (Callosum / pi)"],
+        totals(),
+    )
+    yield "## Individual tasks"
+    yield ""
+    yield "Within a table, tasks with fewer Callosum passes appear first. The last two columns give"
+    yield "means per attempt in the order **Callosum / pi**, including all failures and retries."
+    yield "For request counts, cache reads and tokens on each attempt, [open the offline viewer](README.md#explore-individual-tasks)."
+    yield ""
+    for title, model, part in groups:
+        yield f"### {title} · {model}"
+        yield ""
+        ordered = sorted(tasks(part), key=lambda t: (t.delta, t.name))
+        yield from table(
+            ["Task", "Callosum", "pi", "Pass difference", "USD", "Seconds"],
+            (list(t.cells()) for t in ordered),
+        )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    options = parser.parse_args()
+    doc = "\n".join(render(measured()))
+    path = HERE / "comparison.md"
+    if options.check:
+        if doc != path.read_text(encoding="utf-8"):
+            raise SystemExit("Stale task comparisons. Run python benchmarks/comparison.py")
+    else:
+        path.write_text(doc, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

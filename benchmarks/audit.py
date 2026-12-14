@@ -18,6 +18,7 @@ REPORTS = (
     "experiments",
     "synchronized",
     "report",
+    "comparison",
     "readme",
 )
 

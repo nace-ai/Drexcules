@@ -9,7 +9,7 @@ balance of quick questions and long engineering tasks would dominate it.
 ## What runs
 
 [The plan](plan.toml) fixes the tasks, models and repetitions. Start with the
-[matched tables](measurements.md) for the latest results. Use the [version comparison](measurements.md#what-changed-since-the-frozen-run)
+[task comparison](comparison.md) for the latest Callosum and pi results. The [full measurements](measurements.md) include archived attempts. Use the [version comparison](measurements.md#what-changed-since-the-frozen-run)
 to see how the last round of changes affected the same workload.
 
 | Name in the report | Revision | What ran |
