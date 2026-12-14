@@ -36,14 +36,19 @@ wheels can change. The reference installer commands below assume a full Git clon
 
 ### Checking the rename
 
-From a full Git clone, run `uv run --frozen python benchmarks/defaults.py`.
-[The check](defaults.py) verifies the measured source fingerprint, compares the syntax trees of
-43 modules including the decision rules and prompt literals, and builds both headless configurations
-with dummy credentials. All 40 settings and both model defaults matched at the
-[rename](https://github.com/nace-ai/DREXON/commit/f0062f8554487e4b4846ac2f89f22567d798eb85).
-It ignores docstrings and the package name in imports. The check excludes the UI, client identity,
-paths, environment handling and other packaging changes. It does not establish identical timings
-or model responses across installations.
+From a full Git clone, run `uv run --frozen python benchmarks/defaults.py` to compare the
+measured build with the [rename](https://github.com/nace-ai/DREXON/commit/f0062f8554487e4b4846ac2f89f22567d798eb85).
+Add `--checkout` to compare against the source in your working tree instead.
+
+[The check](defaults.py) verifies the measured source fingerprint and compares syntax trees
+across 58 modules, including the decision rules, prompt literals and model request code.
+It ignores docstrings and normalizes package names in imports. The two client factories
+read renamed environment variables, so we exercise those by building both clients offline
+with dummy credentials. All 40 headless settings matched, as did the default models and
+both [worker configurations](worker.py), including reasoning effort.
+
+This covers specific code paths. It excludes the UI, client identity, storage paths and
+other packaging changes. Timings and model responses can still vary between runs.
 
 ### Installing the measured builds
 
