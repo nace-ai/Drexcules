@@ -32,7 +32,7 @@ def render(data):
         yield from table(["Workload", *(LABEL[a] for a in COMPARATORS)], summary)
     yield "### Requests and tokens"
     yield ""
-    yield "The [full comparison](benchmarks/measurements.md) includes total spend, tokens, cache usage, requests to each model, paired intervals and response times for mid-task messages. The [request audit](benchmarks/routing.md) checks those counts against individual API calls. The [ablations](benchmarks/ablations.md) isolate search, stopping and context settings."
+    yield "The [full comparison](benchmarks/measurements.md) includes total spend, tokens, cache usage, requests to each model, paired intervals and response times for mid-task messages. The [request audit](benchmarks/routing.md) checks those counts against individual API calls. The [ablations](benchmarks/ablations.md) isolate search, stopping and context settings. The [Verified diagnostics](benchmarks/verified.md) separate failures by test outcome and file coverage."
     yield ""
     yield "<details>"
     yield "<summary>Mean requests and tokens per attempt on the two engineering benchmarks</summary>"

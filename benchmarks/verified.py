@@ -1,0 +1,191 @@
+"""Check the Verified grader summaries and compare file sets among attempts at the same issue."""
+
+import argparse
+import csv
+import re
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from pathlib import Path
+
+from report import LABEL, SUITES, table
+from results import ARMS, HERE, Trial, read
+
+
+def before_generation(events):
+    """Explicit controller excerpts, excluding names in search lists and later generator-directed reads."""
+    paths = set()
+    for e in events:
+        if e["type"] == "s2_start":
+            break
+        if e["type"] == "scout" or (e["type"] == "look" and e.get("by") == "s1"):
+            paths.update(r["path"].removeprefix("./") for r in e.get("shown", []))
+    return paths
+
+
+def file_ids(text):
+    if not text:
+        return frozenset()
+    ids = text.split()
+    if len(set(ids)) != len(ids) or not all(re.fullmatch("p[1-9][0-9]*", p) for p in ids):
+        raise ValueError("Invalid issue-local file list")
+    return frozenset(ids)
+
+
+@dataclass(frozen=True)
+class Submission:
+    trial: Trial
+    changed: frozenset[str]
+    opened: frozenset[str]
+    applied: bool
+    unfixed: int
+    regressions: int
+
+    def validate(self):
+        if self.trial.arm == "pi" and self.opened:
+            raise ValueError("pi has no System 1 file reads")
+        if min(self.unfixed, self.regressions) < 0 or (self.applied and not self.changed):
+            raise ValueError("Invalid patch or test counts")
+        if self.trial.passed and (not self.applied or self.unfixed or self.regressions):
+            raise ValueError(f"Inconsistent official result for {self.trial.key}")
+
+
+def load(path: Path, trials):
+    remaining = {t.key: t for t in trials if t.panel.startswith("swe-")}
+    rows = []
+    with path.open(encoding="utf8", newline="") as f:
+        for line in csv.DictReader(f):
+            key = line["panel"], line["task"], line["model"], line["arm"], int(line["rep"])
+            if key not in remaining or line["applied"] not in ("0", "1"):
+                raise ValueError(f"Unknown or duplicate grade {key}")
+            row = Submission(
+                remaining.pop(key),
+                file_ids(line["changed"]),
+                file_ids(line["opened"]),
+                line["applied"] == "1",
+                int(line["fail_to_pass_failed"]),
+                int(line["pass_to_pass_failed"]),
+            )
+            row.validate()
+            rows.append(row)
+    if remaining:
+        raise ValueError(f"Missing grade {next(iter(remaining))}")
+    return rows
+
+
+def category(row, successes):
+    """Disjoint file-set comparisons. Never consult a reference patch."""
+    if not row.changed:
+        return "empty"
+    if not successes:
+        return "unresolved"
+    if row.changed in successes:
+        return "same"
+    if all(row.changed < files for files in successes):
+        return "subset"
+    return "different"
+
+
+def rows_by_panel(rows):
+    for title, panels in SUITES.items():
+        if not panels[0].startswith("swe-"):
+            continue
+        part = [r for r in rows if r.trial.panel in panels]
+        for model in sorted({r.trial.model for r in part}):
+            for arm in ARMS:
+                group = [r for r in part if r.trial.model == model and r.trial.arm == arm]
+                if group:
+                    yield [title, LABEL[model], LABEL[arm]], group
+
+
+def audit(rows):
+    solved = defaultdict(list)
+    for row in rows:
+        if row.trial.passed:
+            solved[row.trial.task, row.trial.model].append(row.changed)
+    yield "# Diagnosing Verified failures"
+    yield ""
+    yield "A passing local check can miss required behavior. These [grader summaries](verdicts.csv) cover every primary Verified attempt. They use submitted paths and official outcomes. No reference solution enters the analysis."
+    yield ""
+    yield "## Official tests"
+    yield ""
+    yield "The final four columns count failed attempts, not individual tests. **Unfixed** means at least one test in `FAIL_TO_PASS` still failed. **Regression** means at least one `PASS_TO_PASS` test failed. **Both** separates failures of both kinds. **Other** includes empty or rejected patches and failures without those test results."
+    yield ""
+
+    def outcomes():
+        for labels, part in rows_by_panel(rows):
+            failed = [r for r in part if not r.trial.passed]
+            reasons = Counter((bool(r.unfixed), bool(r.regressions)) for r in failed)
+            yield [
+                *labels,
+                len(part),
+                len(failed),
+                reasons[True, False],
+                reasons[False, True],
+                reasons[True, True],
+                reasons[False, False],
+            ]
+
+    yield from table(
+        ["Panel", "Model", "Agent", "Attempts", "Failed", "Unfixed", "Regression", "Both", "Other"], outcomes()
+    )
+    yield "## Did the agent edit the same files as a passing attempt?"
+    yield ""
+    yield "Compare a failed submission to all passing attempts on that issue with the same generator, across agents and repeats. **Empty** means no submitted files. **Unresolved** means a nonempty submission with no successful peer. **Same** matches a passing file set exactly. **Subset** is a strict subset of every passing set. **Different** covers the remaining nonempty patches."
+    yield ""
+    yield "Matching files does not imply matching edits. An omitted file may be incidental. These groups locate cases for inspection and cannot establish why a patch failed."
+    yield ""
+
+    def paths():
+        for labels, part in rows_by_panel(rows):
+            counts = Counter(category(r, solved[r.trial.task, r.trial.model]) for r in part if not r.trial.passed)
+            yield [
+                *labels,
+                counts.total(),
+                *(counts[k] for k in ("empty", "unresolved", "same", "subset", "different")),
+            ]
+
+    yield from table(
+        ["Panel", "Model", "Agent", "Failed", "Empty", "Unresolved", "Same", "Subset", "Different"], paths()
+    )
+    yield "## What System 1 opened before the first generation"
+    yield ""
+    yield "For each nonempty submission, compare the files in its patch with the excerpts System 1 showed before the first generation. A filename alone does not count. Later lookups and the contents of generated commands are excluded. pi has no corresponding controller, so it is omitted."
+    yield ""
+
+    def opened():
+        for labels, part in rows_by_panel(rows):
+            if part[0].trial.arm == "pi":
+                continue
+            patches = [r for r in part if r.changed]
+            all_files = [r for r in patches if r.changed <= r.opened]
+            yield [
+                *labels,
+                len(patches),
+                sum(bool(r.changed & r.opened) for r in patches),
+                len(all_files),
+                sum(not r.trial.passed for r in all_files),
+            ]
+
+    yield from table(
+        ["Panel", "Model", "Agent", "Patches", "Any opened", "All opened", "All opened but failed"], opened()
+    )
+    yield "This measures overlap with what the agent eventually changed. It cannot measure recall of a correct solution. New files cannot be opened in advance. File IDs in the CSV are local to one issue. The same path has the same ID across all its attempts. `opened` uses [before_generation](verified.py), and `changed` comes from the grader's patch headers."
+    yield ""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    rows = load(HERE / "verdicts.csv", read())
+    report = "\n".join(audit(rows))
+    out = HERE / "verified.md"
+    if args.check:
+        if report != out.read_text(encoding="utf8"):
+            raise SystemExit("Stale Verified diagnostics. Run python benchmarks/verified.py")
+    else:
+        out.write_text(report, encoding="utf8")
+
+
+if __name__ == "__main__":
+    main()

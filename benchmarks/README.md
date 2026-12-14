@@ -179,11 +179,15 @@ cost $0.769 in total. All five graded attempts failed. For the two ungraded atte
 duration is the interval from the first gateway request to the last response. Both made 121 generator
 requests. Empty outcome cells mean the grader never ran. These seven attempts stay outside every score.
 
-During primary scoring the official SWE-bench grader failed to list Docker images before it started
-the tests on `matplotlib__matplotlib-24149` (first DeepSeek attempt with Callosum). We reran only the
-grader. The same patch passed. Its SHA-256 was
-`9b7907342c07d3e4f2c9ffbf5cf0c8379807a5ab8f76451c83e413dc353df7d2`.
-A missing grader report is an infrastructure error. An empty patch is a failure.
+Occasionally the official SWE-bench grader failed before starting tests. It listed local images
+while another worker removed an unrelated image and raised `ImageNotFound`. We saved the submitted
+patch, instance and grader inputs, checked that the prediction contained the same patch bytes and reran
+only the grader. [This audit](regrades.csv) ties each regrade to its experiment, attempt and SHA-256.
+An empty submission still counts as a failure.
+
+The [Verified diagnostics](verified.md) separate failed fixes, regressions and differences between
+patches that touch the same files. Issue-local IDs let you compare edited files and controller
+reads without exposing any prompts, solutions, generated code or test names.
 
 ## Recompute
 
@@ -194,6 +198,7 @@ uv run --frozen python -m unittest discover -s benchmarks
 python benchmarks/time_search.py
 python benchmarks/report.py --check
 python benchmarks/readme.py --check
+python benchmarks/verified.py --check
 python benchmarks/accounting.py --check
 python benchmarks/experiments.py --check
 python benchmarks/context_report.py --check
