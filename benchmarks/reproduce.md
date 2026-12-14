@@ -503,6 +503,28 @@ can be checked offline from this ledger. Recreating the line match itself requir
 event stream, which can contain private inputs, and the dataset. The
 [standalone search experiment](locations.md) uses a separate query and broader ranges.
 
+### Isolating two search rules
+
+Use the `terms` and `terms_light` tasks in [experiments.toml](experiments.toml). For each task, use
+[its pinned Git commit](verified-bases.csv) and unpack `git archive` into `$snapshots/$task`, as for
+[local search timing](#timing-local-code-search). Use a Python environment with DuckDB and Callosum
+[`4f7b3b8`](https://github.com/nace-ai/callosum/commit/4f7b3b8b229444cfbe9c4aab0b0569a760f46a1b) installed.
+Make ripgrep available. From the checkout containing these scripts, run
+
+```sh
+python benchmarks/term_rank.py --run /path/to/test.parquet "$snapshots" > /tmp/term-rank.csv
+python benchmarks/term_rank.py --file /tmp/term-rank.csv
+```
+
+The script verifies the search module’s SHA-256 before making four temporary versions. `quoted`
+requires complete identifiers inside quoted code. `named` gives a weight of 3 to eligible calls
+in the first line. `combined` applies both and `substring` applies neither. The `change` field
+describes which changes affected the ordered terms, weights or flags. `both` includes interactions.
+The ranking uses the issue text, source tree and local scores, with no model calls. `file_rank` and
+`line_rank` give the first reference match, starting at one. Zero means no match in the candidate list.
+The digest hashes the ordered `[path,start,end]` triples as compact JSON using Python’s default
+ASCII escaping. [Recorded rows](term-rank.csv) include all four settings for every selected issue.
+
 ### Replay a compaction
 
 Save a complete Callosum JSON event stream from a task you are allowed to share with the decision

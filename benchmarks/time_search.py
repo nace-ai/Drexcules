@@ -32,9 +32,13 @@ def previous(folder):
     source = subprocess.check_output(["git", "show", f"{BEFORE}:src/callosum/abilities/look/scout.py"], cwd=HERE)
     if hashlib.sha256(source).hexdigest() != BEFORE_HASH:
         raise ValueError("Unexpected pre-change scout")
-    path = folder / "before.py"
+    return load_scout(folder / "previous_scout.py", source)
+
+
+def load_scout(path: Path, source: bytes):
+    """Load a reviewed search variant in a fresh temporary directory."""
     path.write_bytes(source)
-    spec = importlib.util.spec_from_file_location("previous_scout", path)
+    spec = importlib.util.spec_from_file_location(path.stem, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)

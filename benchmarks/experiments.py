@@ -217,7 +217,8 @@ def render(data: list[Trial], relay_counts=None, initial=None) -> Iterable[str]:
                 f"pasted code as a code mention. [Named calls](https://github.com/nace-ai/callosum/commit/{changed}) "
                 "matches complete identifiers there and gives extra weight to function calls in the first line. "
                 "We selected all issues in this panel whose ordered search terms or weights changed. "
-                "This tests the two changes together. The issues were previously inspected."
+                "This tests the two changes together. The issues were previously inspected. "
+                "[Local ranking](README.md#which-search-terms-help) separates the rules before any model calls."
             )
         if panel.startswith("note"):
             base, changed = PLAN["note_builds"].values()

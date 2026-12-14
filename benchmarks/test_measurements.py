@@ -108,6 +108,25 @@ class TestSearch(unittest.TestCase):
         self.assertEqual(out.getvalue().count("18/27 first · 27 listed"), 4)
         self.assertIn("27/27 identical ordered lists", out.getvalue())
 
+    def test_separate_term_selection_from_completed_tasks(self):
+        from term_rank import summary
+
+        ranks = HERE / "term-rank.csv"
+        self.assertEqual(
+            list(summary(ranks)),
+            [
+                ["substring", 20, 17, 3, 13, 14],
+                ["quoted", 20, 15, 3, 13, 14],
+                ["named", 20, 18, 3, 15, 15],
+                ["combined", 20, 16, 3, 15, 15],
+            ],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            partial = Path(tmp) / ranks.name
+            partial.write_text("\n".join(ranks.read_text().splitlines()[:-1]))
+            with self.assertRaisesRegex(ValueError, "Unmatched"):
+                list(summary(partial))
+
     def test_duplicate_and_invalid_rows(self):
         from time_search import summary
 

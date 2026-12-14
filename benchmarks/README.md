@@ -204,6 +204,27 @@ a six-second time limit between files. A miss does not establish that a symbol i
 order under concurrent load. They exclude query extraction, model decisions and editing. They cannot
 predict end-to-end success or time. [Reproduce the comparison](reproduce.md#timing-local-code-search).
 
+### Which search terms help?
+
+In a separate [local replay](term-rank.csv) we varied two rules independently on the 20 development
+issues where the search terms had changed. Weighting calls alone affected the terms on 12 issues,
+exact matching alone on five and both changes on three. Each cell counts issues. The first column of numbers
+checks whether the top 24 files include a file from the reference patch. The remaining columns
+check whether the ranked excerpts cover a reference line. We use the patch only after ranking.
+
+| Rule | File in top 24 | First excerpt | First 12 excerpts | First 24 excerpts |
+|---|---:|---:|---:|---:|
+| Substring matches in quoted code | 17 | 3 | 13 | 14 |
+| Exact identifiers in quoted code | 15 | 3 | 13 | 14 |
+| Substring matches plus extra weight for first-line calls | 18 | 3 | 15 | 15 |
+| Exact identifiers plus extra weight for first-line calls | 16 | 3 | 15 | 15 |
+
+Extra weight for calls moved two SymPy issues into the first batch of 12. Exact matching dropped
+a reference file on two Matplotlib issues where no version ranked a reference line in the top 24.
+This [replay](reproduce.md#isolating-two-search-rules) ends before model decisions. The agent can still
+select other code or recover on later lookups. See [the separate live attempts](ablations.md) for
+task success, cost and wall time.
+
 ### Repeated identifiers
 
 We found a local cost in the tracking of previously read files. Ranking a reference checked the
