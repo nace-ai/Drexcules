@@ -289,3 +289,38 @@ def test_related_verifies_each_seen_file_once_per_candidate_batch(tmp_path, monk
     assert sorted(reads) == ["invoice.py", "ledger.py"]
     assert cards and all(c.part.path == "invoice.py" and "charge" in c.part.text for c in cards)
     assert "invoice.py" not in seen.spans
+
+
+def test_recheck_keeps_valid_ranges_in_rank_order_and_skips_redirected_paths(tmp_path, monkeypatch):
+    from callosum.abilities import related
+    from callosum.abilities.look.engine import Part
+
+    root = tmp_path / "work"
+    root.mkdir()
+    (root / "helper.py").write_text("old_name = 1\nrevised = 2\nlast = 3\n")
+    (root / "entry.py").write_text("greeting = 'hi'\n")
+    original = tmp_path / "outside"
+    original.mkdir()
+    (original / "label.py").write_text("external = True\n")
+    (root / "lib").symlink_to(original, target_is_directory=True)
+    items = [
+        related.Candidate(Part(path, n, n, "example", text), "reference")
+        for path, n, text in [
+            ("helper.py", 3, "last = 3"),
+            ("helper.py", 2, "updated = 2"),
+            ("lib/label.py", 1, "external = True"),
+            ("entry.py", 1, "greeting = 'hi'"),
+            ("helper.py", 1, "old_name = 1"),
+            ("missing.py", 3, "missing = None"),
+        ]
+    ]
+    calls = []
+    read = related.engine._lines
+
+    def measured(folder, path):
+        calls.append(path)
+        return read(folder, path)
+
+    monkeypatch.setattr(related.engine, "_lines", measured)
+    assert related._current(root, items) == [items[0], items[3], items[4]]
+    assert calls == ["helper.py", "entry.py", "missing.py"]

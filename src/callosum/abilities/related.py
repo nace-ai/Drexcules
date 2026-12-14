@@ -129,6 +129,28 @@ def request_names(text: str, cwd: Path) -> list[str]:
     ]
 
 
+def _project_lines(root: Path, path: str) -> list[str]:
+    source = root / path
+    try:
+        if source.is_symlink() or not source.resolve().is_relative_to(root.resolve()):
+            return []
+    except (OSError, RuntimeError, ValueError):
+        return []
+    return engine._lines(root, path) or []
+
+
+def _current(root: Path, items: list[Candidate]) -> list[Candidate]:
+    """A background job can replace a file while Drex chooses from its previews."""
+    current = set()
+    for path in dict.fromkeys(c.part.path for c in items):
+        lines = _project_lines(root, path)
+        for i, item in enumerate(items):
+            p = item.part
+            if p.path == path and p.end <= len(lines) and "\n".join(lines[p.start - 1 : p.end]) == p.text:
+                current.add(i)
+    return [item for i, item in enumerate(items) if i in current]
+
+
 def candidates(
     root: Path, found: matches.Matches, seen: engine.Seen, direct: set[str], imports: dict[str, set[str]]
 ) -> list[Candidate]:
@@ -155,9 +177,7 @@ def candidates(
 
     paths = sorted(by_file, key=priority)
     for path in paths[:MAX_FILES]:
-        if (root / path).is_symlink():
-            continue
-        lines = engine._lines(root, path)
+        lines = _project_lines(root, path)
         if not lines:
             continue
         text = "\n".join(lines)
@@ -307,7 +327,7 @@ class Related(Ability):
             cards
         )
 
-    def open(self, items: list[Candidate], decision: Decision) -> bool:
+    async def open(self, items: list[Candidate], decision: Decision) -> bool:
         """Open only places System 1 chose. A different move can include an unambiguous auxiliary read."""
         if (
             not items
@@ -316,12 +336,16 @@ class Related(Ability):
         ):
             return False
         cutoff = self.settings.threshold if decision.action == "open" else max(0.8, self.settings.threshold)
-        chosen: list[engine.Part] = []
+        selected: list[Candidate] = []
         for i, candidate in enumerate(items):
             p = decision.extra.get(f"open_{i}")
-            if isinstance(p, float) and p >= cutoff:
-                candidate.part.p = p
-                chosen.append(candidate.part)
+            candidate.part.p = p if isinstance(p, float) and p >= cutoff else None
+            if candidate.part.p is not None or (candidate.location and decision.action == "answer"):
+                selected.append(candidate)
+        if not selected:
+            return False
+        current = await asyncio.to_thread(_current, self.cwd, selected)
+        chosen = [c.part for c in current if c.part.p is not None]
         out = engine.Looked(judged=len(items))
         left = self.settings.look_budget
         for part in sorted(chosen, key=lambda item: -(item.p or 0)):
@@ -331,7 +355,7 @@ class Related(Ability):
             self.rt.look.seen.add(part.path, part.start, part.end)
             left -= len(part.text)
         if not out.parts:
-            if decision.action == "answer" and (links := [c.location for c in items if c.location]):
+            if decision.action == "answer" and (links := [c.location for c in current if c.location]):
                 note = (
                     "Imported definitions matching calls in the excerpts (locations only): "
                     + "; ".join(links[:3])

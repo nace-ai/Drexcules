@@ -472,3 +472,28 @@ async def test_held_lookup_scope_never_crosses_a_link_or_a_shell_boundary(tmp_pa
         "grep x < one.py",
     ):
         assert await evidence(root, cmd, 3000) is None, cmd
+
+
+@pytest.mark.parametrize("selected", [True, False])
+async def test_related_omits_stale_locations_and_content_while_deciding(make_runtime, tmp_path, selected):
+    """A build can rewrite a module while System 1 is considering its preview."""
+    (tmp_path / "entry.py").write_text("from pricing import price_for\n\ndef quote(): return price_for()\n")
+    helper = tmp_path / "pricing.py"
+    helper.write_text("def price_for(): return 17\n")
+
+    def rule(key, state):
+        if key == "move":
+            return {"done": 1} if "has just written to the user" in state else {"answer": 1}
+        if key.startswith("open_"):
+            helper.write_text("def old_price(): return 19\n")
+            return {"yes": float(selected)}
+        return {"yes": 0}
+
+    rt, provider, s1, _ = make_runtime(rule, lambda *_: say("No current definition."), scout_budget=3000)
+    rt.say("What does quote in entry.py return?")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    assert any(key.startswith("open_") for key, _ in s1.asked)
+    prompt = cue(provider.requests[0][0])
+    assert "return 17" not in prompt
+    assert "price_for in pricing.py:1" not in prompt
+    assert "pricing.py" not in rt.look.seen.spans
