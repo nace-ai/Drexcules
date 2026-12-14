@@ -3,12 +3,13 @@
 import argparse
 import hashlib
 import json
-import os
 import shutil
 import subprocess
 import tempfile
 import tomllib
 from pathlib import Path
+
+from git_commands import git
 
 HERE = Path(__file__).resolve().parent
 MANIFEST = tomllib.loads((HERE / "cases.toml").read_text(encoding="utf-8"))
@@ -16,12 +17,6 @@ CASES = MANIFEST["cases"]
 CALL = "99c55e866b7d02df350fea998244793d77fdfd52"
 DJANGO = "4884a87e022056eda10534c13d74e49b8cdda632"
 BUG_TREE = "7dc2480142624612250de8309e4db072fe282577"
-
-
-def git(repo: Path, *args: str, **env: str) -> str:
-    clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    clean.update(env, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
-    return subprocess.check_output(["git", "-C", repo, *args], env=clean, text=True).strip()
 
 
 def snapshot(repo: Path, sha: str, out: Path):

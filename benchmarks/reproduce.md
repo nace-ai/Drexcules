@@ -364,6 +364,58 @@ dedicated test bridge. This allows the harness to trust that executable. Keep al
 unrelated local services, test answers and container management sockets outside both the agent
 and the test environment. The worker provides no access controls of its own.
 
+### Preparing and grading one Verified submission
+
+The [checkout list](verified-bases.csv) pins the repository and Git commit for all 73 issues.
+This example uses Django. Run [verified_task.py](verified_task.py) from the parent checkout,
+with a local source clone containing the named commit. Start each attempt with a new directory.
+
+```sh
+task=django__django-11740
+trial=$(mktemp -d)
+python benchmarks/verified_task.py checkout "$task" /path/to/django "$trial/work"
+python benchmarks/benchmark_request.py "$task" /data/test.parquet > "$trial/request.json"
+```
+
+Run the agent as described [above](#run-and-grade-one-local-attempt) with this workspace,
+request and the dedicated `swe-exec` bridge. The bridge must forward the command’s standard
+input and exit code. For each command, restore the disposable image’s original `/testbed`
+checkout, remove untracked files, sync the current host patch there and run the command in the
+image’s test environment. Changes inside the image never flow back to the agent checkout.
+Provision this bridge and the isolation separately. The scripts here do not launch containers.
+
+After the agent stops, collect its patch inside the isolated worker without any model keys.
+Run the collector with a trusted copy of the benchmark scripts, outside the edited tree. Keep
+the worker isolated during collection because Git can take configuration from that tree.
+
+```sh
+python benchmarks/verified_task.py prediction "$task" "$trial/work" > "$trial/preds.json"
+```
+
+The collector copies the checkout’s index to a temporary file, stages changes there and returns
+a binary-capable diff against the pinned base. This includes new files and changes committed by
+the agent. The agent’s staging area stays intact. An empty patch scores zero. Treat collection
+errors as infrastructure failures.
+
+Copy only `preds.json` to a fresh grader directory. **Keep the Parquet file and grader output
+away from the agent.** The next command reads the reference patch and tests. It checks the test
+split’s SHA-256 and the instance’s base commit. We graded with Python 3.13 and `swebench==4.1.0`.
+The preparation step also needs DuckDB. Use a different run ID for each attempt.
+
+```sh
+task=django__django-11740
+python /grader/benchmarks/verified_task.py grader "$task" /data/test.parquet > instance.json
+run_id=heval-$(python -c 'import uuid; print(uuid.uuid4().hex[:8])')
+python -m swebench.harness.run_evaluation --dataset_name instance.json --split test \
+  --instance_ids "$task" --predictions_path preds.json --max_workers 1 \
+  --timeout 1800 --cache_level instance --namespace swebench --run_id "$run_id"
+```
+
+Read `resolved` for the instance from `logs/run_evaluation/$run_id/heval/$task/report.json`.
+Keep the prediction and grader input when retrying a grader failure. We checked the collector
+against nine saved submissions from grader retries. The patch strings and parsed grader inputs
+matched all nine.
+
 ### Comparing initial reads after grading
 
 The [lookup diagnostic](verified.md#did-the-first-lookup-reach-the-reference-change) uses an
