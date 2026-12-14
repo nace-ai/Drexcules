@@ -1,17 +1,19 @@
-"""Running the check again after a change.
+"""Verification belongs to System 1 when the command is already known.
 
-In a classic loop the model writes the same test command a second time, a round for a line it already wrote. Here
-System 1 may run the command that ran before the change again itself: a pass can end the work with the receipt, and
-a failure reaches System 2 as a note, with the cue for the next change. The call is System 1's own, so it is not in
-System 2's thread.
+It can rerun a previous test or pick a conventional project check after an edit. The command
+is guarded and watched as usual. Its output reaches the shared session without creating
+a tool result in the generator's thread.
 """
 
 from __future__ import annotations
 
+import asyncio
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from callosum import prompts
 from callosum.abilities import Ability
+from callosum.abilities.checks import PYTEST_FILE, SKIP, Plan, project_check, repeatable
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall
 from callosum.state import ago
@@ -26,16 +28,23 @@ class Check(Ability):
         super().__init__(rt)
         self.last_ok = False  # the latest batch's calls all succeeded
         self.unchecked = False  # the latest change has had no command run after it
+        self.initial: set[str] = set()  # a project check, as distinct from a repeat
+        self.tests: set[str] = set()
         self.own: set[str] = set()  # the calls System 1 made itself: their results reach System 2 as notes
         self.rechecked = False  # System 1 has run a check of its own since System 2's latest change
         self.failed = False  # System 1's latest check of its own failed, and System 2 has not been asked since
 
     def new_request(self) -> None:
-        self.unchecked = self.rechecked = self.failed = False
+        self.last_ok = self.unchecked = self.rechecked = self.failed = False
+        self.tests.clear()
+        self.initial.clear()
 
-    def due(self) -> Job | None:
-        """The check System 1 could run again itself: the latest command of this request, when a change has been made
-        since and no command has run after it. Not one that took long: System 2 may know a narrower one."""
+    def observed(self, path: str) -> None:
+        if PYTEST_FILE.fullmatch(Path(path).name):
+            self.tests.add(path)
+
+    async def due(self) -> Plan | None:
+        """Prefer a check that has run in this request. Only propose a new one on a successful edit."""
         if not (self.unchecked and self.last_ok and not self.rechecked):
             return None
         ran = [
@@ -47,13 +56,35 @@ class Check(Ability):
             and j.status == "done"
             and j.result is not None
             and not writes(j.call)
+            and repeatable(j, self.cwd)
         ]
         latest = max(ran, key=lambda j: j.number, default=None)
-        return latest if latest is not None and latest.elapsed <= self.settings.recheck_max_s else None
+        if latest is not None:
+            return Plan(command_of(latest), latest) if latest.elapsed <= self.settings.recheck_max_s else None
+        changed = [
+            str(j.call.arguments.get("path", ""))
+            for j in self.rt.jobs.values()
+            if j.call.name in ("edit", "write")
+            and j.started >= self.rt.request_at
+            and j.result is not None
+            and j.result.status == "ok"
+        ]
+        if not changed:
+            return None
+        try:
+            return await asyncio.to_thread(project_check, self.cwd, changed, set(self.tests))
+        except (OSError, ValueError, RuntimeError):
+            # A project marker can disappear or be a broken link. A check is optional.
+            return None
 
-    def says(self, check: Job | None) -> str:
-        """What System 1 reads of the change's check before it decides: the one it could run again, or none run."""
-        if check is not None and check.result is not None:
+    def says(self, plan: Plan | None) -> str:
+        """Show System 1 exactly which command the check move would run."""
+        if plan is not None and plan.previous is None:
+            return (
+                f"\nThe change has not been tested. The project has a local check: `{plan.command}`. "
+                "System 1 can run this exact command now (check). Use run only if a different command is needed."
+            )
+        if plan is not None and (check := plan.previous) is not None and check.result is not None:
             how = "it passed" if check.result.status == "ok" else "it failed"
             return (
                 f"\nBefore its latest change the agent ran `{command_of(check)[:300]}` ({how}, in "
@@ -61,11 +92,10 @@ class Check(Ability):
             )
         return "\nNo command has run since the agent's latest change." if self.unchecked else ""
 
-    async def run(self, job: Job) -> None:
-        """System 1's own step: the check that ran before the change runs again, unchanged. It runs as System 2's
-        calls do (guarded, watched, stopped when it hangs), but it is not in System 2's thread: its result reaches
-        System 2 as a note, if System 2 is asked for anything again."""
-        call = ToolCall(id=new_id(), name="bash", arguments=dict(job.call.arguments))
+    async def run(self, plan: Plan) -> None:
+        call = ToolCall(id=new_id(), name="bash", arguments={"command": plan.command})
+        if plan.previous is None:
+            self.initial.add(call.id)
         self.own.add(call.id)
         self.rechecked = True
         self.counts["check"] = self.counts.get("check", 0) + 1
@@ -75,10 +105,12 @@ class Check(Ability):
         """What System 2 is told of a check System 1 ran itself."""
         r, command = job.result, command_of(job)[:300]
         if not job.attached or r is None:
-            return f"[callosum] The harness is running `{command}` again, in the background as job #{job.number}."
+            return f"[callosum] The harness is running `{command}` in the background as job #{job.number}."
         how = {"ok": "it passed", "error": "it failed", "refused": "it was held"}[r.status]
         if job.status == "killed":
             how = "it was stopped"
+        if job.call.id in self.initial:
+            return f"[callosum] The harness ran `{command}` ({how} after {ago(job.elapsed)}):\n{r.content}"
         return prompts.CHECKED_NOTE.format(command=command, how=how, elapsed=ago(job.elapsed), content=r.content)
 
     def settled(self, batch: list[Job]) -> None:
@@ -92,7 +124,7 @@ class Check(Ability):
         until one has, and it runs the check itself or has System 2 write it (the run cue then says so). (Sonnet, 15
         Nov 2026: after a change alone, System 2 wrote its answer in 0.5 steps a run, System 1 sent it back to check,
         and the answer was written for nothing.)"""
-        if self.settings.checks == "off":
+        if self.settings.checks == "off" or SKIP.search(self.rt.request):
             return
         changes = [i for i, j in enumerate(self.rt.batch) if writes(j.call)]
         ran = [

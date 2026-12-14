@@ -33,6 +33,7 @@ from pathlib import Path
 
 from callosum import prompts, sessions
 from callosum.abilities.check import Check
+from callosum.abilities.checks import Plan
 from callosum.abilities.documents import AGAIN, Documents
 from callosum.abilities.finish import Finish
 from callosum.abilities.floor import Floor
@@ -503,7 +504,7 @@ class Runtime:
             self.launch(self.trigger)
             self.look.in_a_row = looked
             return
-        check = None if self.text_only else self.check.due()
+        check = None if self.text_only or self.unseen else await self.check.due()
         mine = [*WORK, *(["check"] if check is not None else [])]  # the steps that carry the work on
         if related:
             mine.append("open")
@@ -702,8 +703,13 @@ class Runtime:
             self.emit({"type": "phase", "phase": "waiting"})
             return
         if kind == "check" and check is not None:
-            await self.check.run(check)
-            return
+            # A new command needs an affirmative decision. No project check on fallback or a weak plurality.
+            if check.previous is not None or (
+                not decision.fallback and probs.get("check", 0) >= self.settings.threshold
+            ):
+                await self.check.run(check)
+                return
+            kind = "run"
         if kind == "web":
             await self.web.run()
             return
@@ -721,12 +727,12 @@ class Runtime:
             return
         self.launch(kind)
 
-    def _default(self, check: Job | None) -> str:
+    def _default(self, check: Plan | None) -> str:
         """The step when System 1 does not answer, from the facts: a known check after a change, else a command where
         the change has none, else what System 2 was last asked for. Before it was asked for anything: an answer to a
         question, a change otherwise. Never "carry on": System 2 is not handed the loop. (18 Nov 2026: the console
         refused an ask with 429, and "what is the revenue number in ...?" got the cue to make the change now.)"""
-        if check is not None:
+        if check is not None and check.previous is not None:
             return "check"
         if self.check.unchecked:
             return "run"

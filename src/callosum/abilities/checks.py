@@ -1,0 +1,134 @@
+"""The closed set of local checks System 1 can offer, without asking for a generated command.
+
+The runner and arguments come from the harness. A manifest supplies evidence of the
+project type, never shell text. Custom commands stay with the generator.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shlex
+from dataclasses import dataclass
+from pathlib import Path
+
+from callosum.abilities.guard.shell import plainly_safe
+from callosum.tools import Job, summary
+
+PYTEST_FILE = re.compile(r"(?:test_.*|.*_test)\.py$")
+PYTHON_CHECK = re.compile(r"(?:check|test|verify)(?:_\w+)?\.py$")
+JS = {".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs", ".mts", ".cts"}
+
+
+# An explicit request to skip verification takes precedence over offering one.
+SKIP = re.compile(
+    r"\b(?:(?:don['’]t|do not|never|without)\s+(?:run(?:ning)?|execut(?:e|ing))\s+"
+    r"(?:(?:any|the|project|existing|unit|local)\s+)*(?:tests?|checks?|commands?|pytest)|"
+    r"(?:skip|no)\s+(?:the\s+)?(?:tests?|checks?))\b",
+    re.I,
+)
+
+
+@dataclass(frozen=True)
+class Plan:
+    command: str
+    previous: Job | None = None
+
+
+def local_target(arg: str, cwd: Path) -> bool:
+    """A relative path or test selector. Exclude shell expansion and output paths."""
+    path = arg.split("::", 1)[0]
+    return bool(
+        re.fullmatch(r"[\w./][\w./:-]*", arg)
+        and not Path(path).is_absolute()
+        and ".." not in Path(path).parts
+        and (cwd / path).resolve().is_relative_to(cwd.resolve())
+    )
+
+
+def repeatable(job: Job, cwd: Path) -> bool:
+    """A previous command is evidence only if it actually ran a local check.
+
+    A read-only command could still be a deployment, request to a service, or
+    one-off script. Never pick those up as test commands after a later edit.
+    """
+    command = summary(job.call)
+    if not plainly_safe(command, cwd) or re.search(r"[;&|<>`$\n\\]", command):
+        return False
+    try:
+        argv = shlex.split(command)
+    except ValueError:
+        return False
+    if argv[:2] == ["uv", "run"]:
+        argv = argv[2:]
+        if argv and argv[0] == "--no-sync":
+            argv = argv[1:]
+    if not argv:
+        return False
+    prog, *args = argv
+    if prog in ("python", "python3"):
+        if len(args) == 1 and PYTHON_CHECK.fullmatch(Path(args[0]).name):
+            path = cwd / args[0]
+            return path.is_file() and path.resolve().is_relative_to(cwd.resolve())
+        if args[:1] != ["-m"] or len(args) < 2:
+            return False
+        prog, *args = args[1:]
+    if prog in {"pytest", "unittest", "mypy", "pyright", "py_compile", "ruff"}:
+        if prog == "ruff" and args[:1] != ["check"]:
+            return False
+        flags = {"-q", "-qq", "-v", "-vv", "-x", "-s", "-k", "--quiet", "--disable-warnings", "--tb=short"}
+        return all(arg in flags or local_target(arg, cwd) for arg in args)
+    if prog == "cargo":
+        return args in (["test"], ["test", "--offline"])
+    if prog == "go":
+        return args[:1] == ["test"] and all(local_target(arg, cwd) for arg in args[1:])
+    return prog in {"npm", "pnpm", "yarn"} and args == ["test"]
+
+
+def project_check(root: Path, paths: list[str], tests: set[str]) -> Plan | None:
+    """Offer one conventional command for an unambiguous project, after a successful source edit."""
+    root = root.resolve()
+    if any(not (root / p).resolve().is_relative_to(root) for p in paths):
+        return None
+    suffixes = {Path(p).suffix.lower() for p in paths}
+    if not suffixes:
+        return None
+    if suffixes <= {".py", ".pyi"}:
+        focused = sorted(
+            p for p in tests if PYTEST_FILE.fullmatch(Path(p).name) and local_target(p, root) and (root / p).is_file()
+        )
+        if (
+            not focused
+            and not (root / "pytest.ini").is_file()
+            and not any(
+                any(folder.glob(pattern)) for folder in (root, root / "tests") for pattern in ("test_*.py", "*_test.py")
+            )
+        ):
+            return None
+        runner = "uv run --no-sync pytest" if (root / "uv.lock").is_file() else "python3 -m pytest"
+        target = f" {focused[0]}" if len(focused) == 1 else ""
+        return Plan(f"{runner} -q{target}")
+    if suffixes == {".rs"} and (root / "Cargo.toml").is_file():
+        return Plan("cargo test --offline")
+    if suffixes == {".go"} and (root / "go.mod").is_file():
+        return Plan("go test ./...")
+    if suffixes <= JS:
+        manifest = root / "package.json"
+        if not manifest.is_file() or manifest.is_symlink() or manifest.stat().st_size > 512_000:
+            return None
+        try:
+            package = json.loads(manifest.read_text())
+        except (OSError, ValueError):
+            return None
+        scripts = package.get("scripts") if isinstance(package, dict) else None
+        test = scripts.get("test") if isinstance(scripts, dict) else None
+        if not isinstance(test, str) or not test.strip() or "no test specified" in test.lower():
+            return None
+        for lock, command in (
+            ("pnpm-lock.yaml", "pnpm test"),
+            ("yarn.lock", "yarn test"),
+            ("package-lock.json", "npm test"),
+        ):
+            if (root / lock).is_file():
+                return Plan(command)
+    return None

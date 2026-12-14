@@ -199,6 +199,8 @@ class Look(Ability):
 
     def report(self, by: str, what: str, found: engine.Looked) -> None:
         self.rt.related.read(found.parts)
+        for part in found.parts:
+            self.rt.check.observed(part.path)
         self.emit(
             {
                 "type": "look",

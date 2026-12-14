@@ -40,8 +40,8 @@ MOVES = {
     "starts reading them all in the background): the request needs what they say or the data in them, and that has "
     "not been shown yet, or more of them have been read since the last search and what was shown fell short. Not "
     "for a request about the code, the tools or the session itself",
-    "check": "System 1 runs again, unchanged, the command named in NOW that the agent ran before its latest "
-    "change: it is a test, a build or a run of the changed code, so its result now shows whether the change works",
+    "check": "System 1 runs the exact local check offered in NOW to verify the latest change. Choose this when "
+    "the offered command is appropriate and allowed by the user, including when it is a previous failing test",
     "speak": "tell the user where things stand, then keep working: they have heard nothing for many steps or "
     "minutes, or the work reached a milestone or a finding they should hear before it goes on",
     "ask": "stop and ask the user: going on needs a decision, a permission or facts only the user has (a secret, a "

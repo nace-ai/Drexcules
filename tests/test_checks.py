@@ -1,0 +1,166 @@
+"""System 1 selects a check, from a closed set, after a successful change."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+from callosum.abilities.checks import Plan, project_check, repeatable
+from callosum.tools import Job
+from conftest import bash, check_thread, cue, say
+from test_loop import call
+
+
+@pytest.mark.parametrize(
+    ("source", "markers", "command"),
+    [
+        ("app.py", ["pytest.ini"], "python3 -m pytest -q"),
+        ("app.py", ["tests/test_app.py", "uv.lock"], "uv run --no-sync pytest -q"),
+        ("app.py", [], None),
+        ("lib.rs", ["Cargo.toml"], "cargo test --offline"),
+        ("lib.rs", [], None),
+        ("lib.go", ["go.mod"], "go test ./..."),
+        ("lib.go", [], None),
+        ("index.ts", ["package.json", "pnpm-lock.yaml"], "pnpm test"),
+        ("index.tsx", ["package.json", "package-lock.json"], "npm test"),
+        ("index.js", ["package.json", "yarn.lock"], "yarn test"),
+        ("index.js", ["package.json"], None),
+        ("package.json", ["package.json", "yarn.lock"], None),
+        ("README.md", ["tests/test_app.py"], None),
+    ],
+)
+def test_project_conventions(tmp_path, source, markers, command):
+    (tmp_path / source).touch()
+    for filename in markers:
+        target = tmp_path / filename
+        target.parent.mkdir(exist_ok=True)
+        target.write_text('{"scripts":{"test":"a command from the manifest"}}' if filename == "package.json" else "")
+    assert project_check(tmp_path, [source], set()) == (Plan(command) if command else None)
+
+
+@pytest.mark.parametrize("body", ["{}", "[]", "{", '{"scripts":{"test":"echo Error: no test specified"}}'])
+def test_do_not_assume_a_node_test_script(tmp_path, body):
+    (tmp_path / "package-lock.json").touch()
+    (tmp_path / "package.json").write_text(body)
+    assert project_check(tmp_path, ["index.ts"], set()) is None
+
+
+def test_focus_only_a_single_readable_project_test(tmp_path):
+    for name in ("foo_test.py", "test_bar.py", "test_$(foo).py"):
+        (tmp_path / name).touch()
+    for tests in (set(), {"foo_test.py", "test_bar.py"}, {"test_$(foo).py"}, {"test_missing.py"}):
+        assert project_check(tmp_path, ["bar.py"], tests) == Plan("python3 -m pytest -q")
+    assert project_check(tmp_path, ["bar.py"], {"test_bar.py"}) == Plan("python3 -m pytest -q test_bar.py")
+
+
+@pytest.mark.parametrize(
+    ("command", "allowed"),
+    [
+        ("python3 check.py", True),
+        ("uv run --no-sync pytest -q", True),
+        ("python -m unittest discover", True),
+        ("python3 -m pytest tests/test_app.py", True),
+        ("cargo test --offline", True),
+        ("go test ./...", True),
+        ("pnpm test", True),
+        ("ruff check .", True),
+        ("ruff check --fix .", False),
+        ("git status", False),
+        ("python3 import_data.py", False),
+        ("python3 -c 'print(1)'", False),
+        ("python3 check.py --deploy", False),
+        ("curl http://localhost:8080", False),
+        ("echo pytest", False),
+        ("cd tests && pytest", False),
+        ("pytest -q; echo ok", False),
+        ("pytest -q > output.txt", False),
+        ("pytest | tail", False),
+        ("pytest '", False),
+        ("pytest $TARGET", False),
+        ("pytest ../other", False),
+        ("pytest --junit-xml=/tmp/x", False),
+        ("go test -exec external", False),
+        ("npm test --prefix ../other", False),
+        ("python3 -m py_compile /some/other.py", False),
+    ],
+)
+def test_repeat_only_local_test_commands(tmp_path, command, allowed):
+    (tmp_path / "check.py").touch()
+    assert repeatable(Job(bash(command).tool_calls[0], 1), tmp_path) is allowed
+
+
+def example(tmp_path, monkeypatch):
+    (tmp_path / "calc.py").write_text("def add(a, b): return a - b\n")
+    (tmp_path / "test_calc.py").write_text("from calc import add\ndef test_calc(): assert add(2, 3) == 5\n")
+    monkeypatch.setenv("PATH", f"{Path(sys.executable).parent}{os.pathsep}{os.getenv('PATH', '')}")
+    monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+
+
+def decide(name, state):
+    if name == "move":
+        if "project has a local check" in state.split("NOW")[-1] or "can run that one again" in state.split("NOW")[-1]:
+            return {"check": 1}
+        if "System 1's own check" in state and "(ok)" in state.rsplit("System 1's own check", 1)[1]:
+            return {"done": 1}
+        return {"edit": 1}
+    return {"finish": {"receipt": 1}}.get(name, {"routine": 1, "yes": 0})
+
+
+async def test_first_project_check_takes_no_generation(make_runtime, tmp_path, monkeypatch):
+    example(tmp_path, monkeypatch)
+    fix = call("edit", path="calc.py", old_text="a - b", new_text="a + b")
+    rt, provider, _, events = make_runtime(decide, lambda *_: fix, user_present=False)
+    rt.say("Fix addition and run the tests.")
+    await asyncio.wait_for(rt.wait_idle(), 10)
+    assert len(provider.requests) == 1
+    checks = [e for e in events if e["type"] == "tool_start" and e.get("own")]
+    assert len(checks) == 1 and checks[0]["summary"] == "python3 -m pytest -q"
+    assert any(e.get("receipt") and "pytest" in e["text"] for e in events)
+
+
+async def test_new_check_failure_is_evidence_for_the_next_change(make_runtime, tmp_path, monkeypatch):
+    example(tmp_path, monkeypatch)
+    steps = iter(
+        [
+            call("edit", path="calc.py", old_text="a - b", new_text="a * b"),
+            call("edit", path="calc.py", old_text="a * b", new_text="a + b"),
+        ]
+    )
+    rt, provider, _, events = make_runtime(decide, lambda *_: next(steps), user_present=False)
+    rt.say("Fix addition and run the tests.")
+    await asyncio.wait_for(rt.wait_idle(), 10)
+    assert len(provider.requests) == 2
+    check_thread(provider.requests[1][0])
+    evidence = cue(provider.requests[1][0])
+    assert "it failed" in evidence and "test_calc.py" in evidence and "== 5" in evidence
+    assert "again" not in evidence
+    assert len([e for e in events if e["type"] == "tool_start" and e.get("own")]) == 2
+
+
+@pytest.mark.parametrize(
+    ("checks", "request_text"),
+    [
+        ("off", "Fix addition."),
+        ("s2", "Fix addition. Do not run any tests."),
+        ("s1", "Fix addition but skip tests."),
+    ],
+)
+async def test_skipped_check_is_never_offered(make_runtime, tmp_path, monkeypatch, checks, request_text):
+    example(tmp_path, monkeypatch)
+    steps = iter([call("edit", path="calc.py", old_text="a - b", new_text="a + b"), say("Fixed.")])
+
+    def rule(name, state):
+        if name == "move":
+            return {"done" if "calc.py (ok)" in state or "Fixed." in state else "edit": 1}
+        return decide(name, state)
+
+    rt, _, s1, events = make_runtime(rule, lambda *_: next(steps), user_present=False, checks=checks)
+    rt.say(request_text)
+    await asyncio.wait_for(rt.wait_idle(), 10)
+    assert "check" not in [o for kind, options in s1.options if kind == "move" for o in options]
+    assert not any(e.get("own") and e["type"] == "tool_start" for e in events)
