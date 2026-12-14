@@ -12,20 +12,20 @@ from results import COMPARATORS, HERE, Trial, group, headline, measured
 @dataclass(frozen=True)
 class Task:
     name: str
-    callosum: list[Trial]
+    drexon: list[Trial]
     pi: list[Trial]
 
     @property
     def delta(self):
-        return sum(t.passed for t in self.callosum) - sum(t.passed for t in self.pi)
+        return sum(t.passed for t in self.drexon) - sum(t.passed for t in self.pi)
 
     def cells(self):
         yield f"`{self.name}`"
-        for attempts in (self.callosum, self.pi):
+        for attempts in (self.drexon, self.pi):
             yield f"{sum(t.passed for t in attempts)}/{len(attempts)}"
         yield f"{self.delta:+d}" if self.delta else "0"
         for key, decimals in (("usd", 5), ("seconds", 1)):
-            yield " / ".join(avg(attempts, key, decimals) for attempts in (self.callosum, self.pi))
+            yield " / ".join(avg(attempts, key, decimals) for attempts in (self.drexon, self.pi))
 
 
 def tasks(rows):
@@ -43,6 +43,33 @@ def contributions(rows):
         sum(n for diff, n in counts.items() if diff < 0),
         sum(diff * n for diff, n in counts.items() if diff > 0),
         sum(-diff * n for diff, n in counts.items() if diff < 0),
+    ]
+
+
+def leave_one_out(rows):
+    """Remove all repetitions of exactly one matched task each time. Preserve the other weights."""
+    cases = list(tasks(rows))
+    if len(cases) < 2:
+        return []
+
+    def values(trials):
+        successes = sum(t.passed for t in trials)
+        cost = total(trials, "usd")
+        return (
+            100 * successes / len(trials),
+            successes / cost if cost else None,
+            cost / len(trials),
+            mean(t.seconds for t in trials),
+        )
+
+    ranges = []
+    for omitted in cases:
+        first = values([r for item in cases if item is not omitted for r in item.drexon])
+        second = values([r for item in cases if item is not omitted for r in item.pi])
+        ranges.append([x - y if x is not None and y is not None else None for x, y in zip(first, second, strict=True)])
+    return [
+        "—" if None in column else f"{min(column):+.{digits}f} to {max(column):+.{digits}f}"
+        for column, digits in zip(zip(*ranges, strict=True), (1, 2, 5, 1), strict=True)
     ]
 
 
@@ -76,16 +103,16 @@ def tails(rows):
     ]
 
 
-def traffic(callosum, pi):
+def traffic(drexon, pi):
     """Count the physical requests needed for each workload, including retries."""
 
     def both(*fields):
-        return " / ".join(f"{sum(getattr(t, col) for t in trials for col in fields):,}" for trials in [callosum, pi])
+        return " / ".join(f"{sum(getattr(t, col) for t in trials for col in fields):,}" for trials in [drexon, pi])
 
-    requests = sum(r.s1_requests for r in callosum)
+    requests = sum(r.s1_requests for r in drexon)
     yield f"{requests:,}"
-    yield ratio(total(callosum, "s1_questions"), requests, 2)
-    yield ratio(100 * total(callosum, "s1_usd"), total(callosum, "usd"))
+    yield ratio(total(drexon, "s1_questions"), requests, 2)
+    yield ratio(100 * total(drexon, "s1_usd"), total(drexon, "usd"))
     yield both("s2_requests")
     yield both("s1_requests", "s2_requests")
     yield both("s1_input", "s2_input")
@@ -122,10 +149,10 @@ def render(data):
     yield "interval for the pass difference. This cannot establish equal performance on future tasks."
     yield "The original 36 Verified issues have two or four attempts each. The additional 24 have one."
     yield ""
-    callosum, pi = COMPARATORS
+    drexon, pi = COMPARATORS
     yield from table(
         ["Workload", "Model", "Pass (points)", "Passes/USD", "Cost (%)", "Time (%)"],
-        ([title, model, *paired(part, pi, reference=callosum)] for title, model, part in groups),
+        ([title, model, *paired(part, pi, reference=drexon)] for title, model, part in groups),
     )
     yield "## How much did the attempts cost?"
     yield ""
@@ -137,7 +164,7 @@ def render(data):
     def by_agent():
         for title, model, part in groups:
             arms = group(part, "arm")
-            yield title, model, arms[callosum,], arms[pi,]
+            yield title, model, arms[drexon,], arms[pi,]
 
     def totals():
         for title, model, a, b in by_agent():
@@ -158,7 +185,7 @@ def render(data):
 
     def per_agent():
         for title, model, a, b in by_agent():
-            yield title, model, LEDGER_LABEL[callosum], a
+            yield title, model, LEDGER_LABEL[drexon], a
             yield title, model, LEDGER_LABEL[pi], b
 
     yield "## How consistent were repeated attempts?"
@@ -186,6 +213,19 @@ def render(data):
     yield from table(
         ["Workload", "Model", "Agent", "Attempts", "Median s", "P90 s", "Max s", "Timeouts", "Failed USD"],
         ([title, model, agent, *tails(rows)] for title, model, agent, rows in per_agent()),
+    )
+    yield "## Could a single task change the conclusion?"
+    yield ""
+    yield "We checked the influence of long runs after seeing the reserved issues. For **each** task,"
+    yield "omit that task and all its repetitions from both agents, then recompute each difference."
+    yield "Each range covers the smallest and largest observed difference, DREXON minus pi. Cost"
+    yield "and time use means per attempt. Different endpoints can come from different omissions."
+    yield "Crossing zero means a single task can change which agent leads. These are sensitivity"
+    yield "ranges, distinct from the bootstrap intervals above. All attempts count in the README."
+    yield ""
+    yield from table(
+        ["Workload", "Model", "Pass (points)", "Passes/USD", "USD", "Seconds"],
+        ([title, model, *limits] for title, model, part in groups if (limits := leave_one_out(part))),
     )
     yield "## How much work went through each model?"
     yield ""

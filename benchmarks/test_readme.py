@@ -73,6 +73,26 @@ class TaskComparison(unittest.TestCase):
         self.assertEqual(tails(rows), [10, "5.5", "9.0", "10.0", 1, "0.60000"])
         self.assertEqual(tails(rows[:1]), [1, "10.0", "10.0", "10.0", 1, "0.30000"])
 
+    def test_influence_removes_the_entire_task_from_both_agents(self):
+        from comparison import leave_one_out
+
+        rows = [
+            trial(arm, task=name, rep=rep, passed=passed, seconds=seconds, s2_usd=cost)
+            for arm, name, reps, passed, seconds, cost in [
+                ("revised", "fast", 2, 1, 1, 0.25),
+                ("pi", "fast", 2, 0, 4, 0.50),
+                ("revised", "slow", 1, 0, 14, 0.75),
+                ("pi", "slow", 1, 1, 4, 0.50),
+            ]
+            for rep in range(1, reps + 1)
+        ]
+        self.assertEqual(
+            leave_one_out(rows), ["-100.0 to +100.0", "-2.00 to +4.00", "-0.25000 to +0.25000", "-3.0 to +10.0"]
+        )
+        self.assertEqual(leave_one_out(rows[-2:]), [])
+        rows[-1] = replace(rows[-1], s2_usd=0)
+        self.assertEqual(leave_one_out(rows)[1], "—")
+
     def test_traffic_totals_include_retry_batches_and_failed_attempts(self):
         from comparison import traffic
 
