@@ -310,6 +310,7 @@ class Hit:
     title: str
     body: str
     rank: float  # bm25: lower is better
+    snippet: str = ""  # FTS window around matching terms, for judging long passages
 
 
 @dataclass(frozen=True)
@@ -432,13 +433,18 @@ class Index:
             try:
                 rows = con.execute(
                     "SELECT passages.path, page, title, body, bm25(passages, 0, 0, 2.0, 1.0) AS r, size, mtime_ns "
+                    ", snippet(passages, 3, '', '', ' … ', 48) "
                     "FROM passages JOIN files ON files.path=passages.path "
                     "WHERE passages MATCH ? AND files.state!='failed' ORDER BY r LIMIT ?",
                     (query, limit),
                 ).fetchall()
             except sqlite3.OperationalError:
                 return []
-        return [Hit(p, int(n), t, b, r) for p, n, t, b, r, size, mtime in rows if self._current(p, size, mtime)]
+        return [
+            Hit(p, int(n), t, b, r, snippet)
+            for p, n, t, b, r, size, mtime, snippet in rows
+            if self._current(p, size, mtime)
+        ]
 
 
 def find_home(path: Path) -> Path | None:

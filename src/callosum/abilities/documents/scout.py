@@ -1,7 +1,7 @@
 """System 1 searches a folder's documents before System 2 starts, as the code scout greps the code.
 
     request ─words─▶ the index's BM25 (FTS5) over pages, tabs and tables, and the names of documents not read yet
-      ─▶ two passages a document at most, the top 24 ─▶ System 1 judges them, 8 a state, every state at once, in a
+      ─▶ two passages a document at most, the top 12 ─▶ System 1 judges short match windows together, in a
       budget of ~1.5 s ─▶ the best pages, as `read` shows them, go into System 2's first message
 
 The index may still be building (it starts with the request): the scout waits for it at most WAIT_S from its start,
@@ -12,10 +12,11 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import re
 import shlex
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from callosum.abilities.look.scout import TASK_CHARS, terms
@@ -25,17 +26,15 @@ from callosum.workspace.index import Hit, Index, _name_words
 
 WAIT_S = 1.0  # from the index's start: how long the scout waits for it before searching what is in
 S1_BUDGET_S = 1.5
-JUDGED = 24
-PER_STATE = 8
+JUDGED = 12
 PER_FILE = 2
-CARD_CHARS = 1800
+CARD_CHARS = 640
 BUDGET_CHARS = 10_000
 MAX_SHOWN = 6
 
 QUESTION = (
-    "Does the passage shown as [{id}] hold what the request needs: the answer, or the facts, figures, clauses or "
-    "records it asks about, or the file it would change? A document not read yet is shown by its name, and its "
-    "first page once that is read: judge it by those."
+    "Does [{id}] contain the requested facts or records, or identify the file to change? "
+    "Judge previews by their names and available text."
 )
 
 
@@ -49,6 +48,16 @@ class Passage:
     @property
     def score(self) -> float:
         return self.p if self.p is not None else self.lexical
+
+    def preview(self) -> str:
+        body = self.hit.body.strip()
+        if len(body) <= CARD_CHARS:
+            return body
+        start = " ".join(body[:150].split())
+        found = " ".join(self.hit.snippet.split())
+        if not found or found.startswith(start):
+            return body[:CARD_CHARS]
+        return f"{start} …\n{found}"[:CARD_CHARS]
 
     def where(self, prefix: str = "") -> str:
         path = prefix + self.hit.path
@@ -115,6 +124,18 @@ class DocScouted:
         return "\n\n".join(parts)
 
 
+def query_terms(task: str, root: Path) -> list[str]:
+    """Keep numbers in dates and identifiers. Code search intentionally drops plain digits."""
+    words = []
+    for term in terms(task, root):
+        word = term.text
+        if term.plain and word.endswith("ly") and len(word) >= 7:
+            word = word[:-2]
+        words.append(word + ("*" if term.plain else ""))
+    words += re.findall(r"(?<![A-Za-z0-9])[a-zA-Z]*\d[\da-zA-Z]*", task.replace(str(root), " "))
+    return list(dict.fromkeys(words))[:32]
+
+
 async def scout_documents(
     root: Path,
     task: str,
@@ -135,9 +156,9 @@ async def scout_documents(
     result.read, result.listed, result.done = coverage.read, coverage.listed, coverage.done
     result.failed, result.limits = coverage.failed, coverage.limits()
     result.glimpsed = coverage.glimpsed
-    ts = terms(task, root)
-    result.words = [t.text for t in ts]
-    hits = await asyncio.to_thread(index.search, [t.text + ("*" if t.plain else "") for t in ts], 80)
+    query = query_terms(task, root)
+    result.words = [word.rstrip("*") for word in query]
+    hits = await asyncio.to_thread(index.search, query, 80)
     pool: list[Passage] = []
     per: dict[str, int] = {}
     for rank, h in enumerate(hits):
@@ -156,28 +177,22 @@ async def scout_documents(
         s1_started = time.monotonic()
         head = task if len(task) <= TASK_CHARS else task[:TASK_CHARS] + "\n[...]"
 
-        async def judge(batch: list[tuple[int, Passage]]) -> None:
-            cards = "\n\n".join(
-                f"[{i}] {c.where()}:\n{c.hit.body[:CARD_CHARS]}" if c.hit.body else f"[{i}] {c.where()}"
-                for i, c in batch
-            )
-            questions: dict[str, Question] = {
-                str(i): NoulQuestion(instructions=QUESTION.format(id=i)) for i, _ in batch
-            }
-            asked = await s1.ask(f"Request:\n{head}\n\nPassages from the folder's documents:\n{cards}", questions)
-            for i, c in batch:
+        cards = "\n\n".join(
+            f"[{i}] {c.where()}:\n{c.preview()}" if c.hit.body else f"[{i}] {c.where()}" for i, c in enumerate(pool)
+        )
+        questions: dict[str, Question] = {
+            str(i): NoulQuestion(instructions=QUESTION.format(id=i)) for i in range(len(pool))
+        }
+        state = f"Request:\n{head}\n\nPassages from the folder's documents:\n{cards}"
+        try:
+            asked = await asyncio.wait_for(s1.ask(state, questions), s1_budget_s)
+        except Exception:
+            pass  # A slow or unavailable judge leaves the local ranking in place.
+        else:
+            for i, c in enumerate(pool):
                 a = asked.answers.get(str(i))
                 if isinstance(a, NoulAnswer):
                     c.p = a.noul
-
-        numbered = list(enumerate(pool))
-        batches = [judge(numbered[i : i + PER_STATE]) for i in range(0, len(numbered), PER_STATE)]
-        try:
-            await asyncio.wait_for(asyncio.gather(*batches), s1_budget_s)
-        except TimeoutError:
-            pass  # what was judged in time counts; the rest keep their lexical rank
-        except Exception:
-            pass
         result.s1_seconds = time.monotonic() - s1_started
         result.s1_failed = all(c.p is None for c in pool)
     ranked = sorted(pool, key=lambda c: -c.score)
@@ -188,10 +203,16 @@ async def scout_documents(
             break
         size = len(c.hit.body) + 120
         if used + size > BUDGET_CHARS:
-            continue
+            # Never lose the strongest hit just because its page is long. Keep it marked
+            # as an excerpt so the agent can request the whole page before quoting it.
+            if not result.shown:
+                c = replace(c, hit=replace(c.hit, body=f"[Matching excerpt only]\n{c.preview()}"))
+                size = len(c.hit.body) + 120
+            else:
+                continue
         result.shown.append(c)
         used += size
-    shown = {id(c) for c in result.shown}
-    result.also = [c for c in ranked if id(c) not in shown and c.score >= 0.15][:8]
+    shown = {(c.hit.path, c.hit.page) for c in result.shown}
+    result.also = [c for c in ranked if (c.hit.path, c.hit.page) not in shown and c.score >= 0.15][:8]
     result.seconds = time.monotonic() - started
     return result

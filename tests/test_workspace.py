@@ -472,3 +472,45 @@ def test_resume_reuses_the_preview_row_without_duplicate_matches(tmp_path):
     con.close()
     build(tmp_path, out=io.StringIO())
     assert [hit.page for hit in Index(tmp_path).search(["fox"])] == [1]
+
+
+async def test_document_ranking_keeps_record_numbers_and_matches_deep_inside_long_pages(tmp_path, monkeypatch):
+    from callosum.abilities.documents import scout
+    from callosum.system1.client import System1
+    from callosum.system1.protocol import Answers, NoulAnswer
+    from callosum.workspace.extract import Doc
+
+    for n in range(25):
+        (tmp_path / f"invoice_2024_{n:03}.pdf").touch()
+    line = "Perishable cargo must ship in insulated boxes."
+    prefix = "Replacement clauses and legal terms for returning packages.\n" * 250
+
+    def read(path, root, home):
+        return Doc([prefix + line if "023" in path.name else "Invoice and shipping records."], ["page 1"])
+
+    monkeypatch.setattr(indexing, "extract", read)
+    build(tmp_path, out=io.StringIO())
+    states = []
+
+    class Rank:
+        async def decide(self, state, questions):
+            states.append(state)
+            assert len(questions) == scout.JUDGED
+            return Answers(answers={k: NoulAnswer(noul=0.99 if k == "0" else 0.01) for k in questions})
+
+    result = await scout.scout_documents(tmp_path, "Which invoice 2024-023 mentions perishable cargo?", System1(Rank()))
+    assert len(states) == 1 and "invoice_2024_023" in states[0] and line in states[0]
+    assert prefix not in states[0]
+    (passage,) = result.shown
+    assert passage.hit.path == "invoice_2024_023.pdf" and line in passage.hit.body
+    assert "excerpt" in passage.hit.body and not result.also
+    assert len(passage.hit.body) < scout.BUDGET_CHARS
+    numeric = await scout.scout_documents(tmp_path, "Find invoice_2024_023", None)
+    assert numeric.shown[0].hit.path == passage.hit.path
+
+
+def test_document_terms_keep_quarters_and_find_related_word_forms(tmp_path):
+    from callosum.abilities.documents.scout import query_terms
+
+    terms = query_terms("Show quarterly expenses for Q4 and the policy for working remotely", tmp_path)
+    assert "Q4" in terms and "remote*" in terms
