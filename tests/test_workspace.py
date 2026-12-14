@@ -407,3 +407,68 @@ def test_half_created_index_returns_no_progress(tmp_path):
     folder.mkdir()
     (folder / "index.sqlite").touch()
     assert Index(tmp_path).progress() == (0, 0, False)
+
+
+def test_parallel_pdf_reads_match_serial_and_keep_priority_and_tables(tmp_path, monkeypatch):
+    from callosum.workspace import readers
+
+    office(tmp_path)
+    pdf(tmp_path / "later.pdf", ["Another lease expires at the end of September."])
+    (tmp_path / "empty.pdf").write_bytes(b"")
+    monkeypatch.setattr(indexing, "GLIMPSE_OVER", 1)
+    monkeypatch.setattr(readers.os, "cpu_count", lambda: 6)
+
+    def contents():
+        out = io.StringIO()
+        build(tmp_path, first=["later"], out=out)
+        index = Index(tmp_path)
+        assert index.progress() == (5, 6, True)
+        assert index.coverage().failed == 1
+        assert index.glimpsed() and "read 1/6 later.pdf" in out.getvalue()
+        assert index.tables() and index.search(["parking"])[0].page == 2
+        with sqlite3.connect(index.path) as con:
+            return con.execute("SELECT * FROM passages ORDER BY path, page").fetchall()
+
+    original = contents()
+    with sqlite3.connect(Index(tmp_path).path) as con:
+        con.execute("DELETE FROM files")
+        con.execute("DELETE FROM passages")
+    monkeypatch.setattr(readers, "PARALLEL_AT", 2)
+    assert contents() == original
+    with readers.Readers(tmp_path, ["handbook.pdf", "later.pdf"]) as pool:
+        pending = list(pool.prepare(["later.pdf"], readers.first_page))
+        assert pending[0][1].result().startswith("Another lease")
+
+
+def test_reader_unavailable_falls_back_once_in_order(tmp_path, monkeypatch):
+    from callosum.workspace import readers
+
+    attempts = []
+
+    def unavailable(*a, **kw):
+        attempts.append(1)
+        raise PermissionError
+
+    monkeypatch.setattr(readers, "ProcessPoolExecutor", unavailable)
+    monkeypatch.setattr(readers.os, "cpu_count", lambda: 6)
+    names = [f"{i}.pdf" for i in range(150)]
+    with readers.Readers(tmp_path, names) as pool:
+        for _ in range(2):
+            assert list(pool.prepare(names, readers.first_page)) == [(rel, None) for rel in names]
+    assert len(attempts) == 1
+
+
+def test_resume_reuses_the_preview_row_without_duplicate_matches(tmp_path):
+    path = tmp_path / "terms.pdf"
+    pdf(path, ["The quick brown fox jumps over the lazy dog."])
+    info = path.stat()
+    con = indexing.connect(tmp_path)
+    con.execute(
+        "INSERT INTO files(path,size,mtime_ns,state) VALUES(?,?,?,'listed')",
+        (path.name, info.st_size, info.st_mtime_ns),
+    )
+    con.execute("INSERT INTO passages VALUES (?,0,'terms','The quick brown fox')", (path.name,))
+    con.commit()
+    con.close()
+    build(tmp_path, out=io.StringIO())
+    assert [hit.page for hit in Index(tmp_path).search(["fox"])] == [1]

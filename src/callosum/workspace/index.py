@@ -33,11 +33,13 @@ import sys
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from callosum.environment import process_env
 from callosum.secret_files import secret
 from callosum.workspace.extract import DOCUMENTS, INDEXED, Table, extract
+from callosum.workspace.readers import Readers, first_page
 
 HOME = ".callosum_workspace"
 DB = "index.sqlite"
@@ -168,6 +170,11 @@ def build(root: Path, first: list[str] | None = None, out=sys.stdout) -> None:
     for rel in set(known) - set(listed):
         _forget(con, home, rel)
     todo: list[str] = []
+    # path is UNINDEXED in FTS5. Keep the row ID of each placeholder so updating
+    # its preview or replacing it with full pages never scans the whole corpus.
+    placeholders = {}
+    if any(state == "listed" for _, _, state in known.values()):
+        placeholders.update(con.execute("SELECT path,rowid FROM passages WHERE page=0"))
     for rel, st in listed.items():
         size, mtime, state = known.get(rel, (None, None, None))
         if (size, mtime) == (st.st_size, st.st_mtime_ns):
@@ -176,19 +183,20 @@ def build(root: Path, first: list[str] | None = None, out=sys.stdout) -> None:
             elif state == "listed":
                 todo.append(rel)
             continue
-        _forget(con, home, rel)
+        if rel in known:
+            _forget(con, home, rel)
         con.execute(
             "INSERT INTO files(path, size, mtime_ns, state) VALUES(?, ?, ?, 'listed')",
             (rel, st.st_size, st.st_mtime_ns),
         )
-        con.execute("INSERT INTO passages VALUES(?, 0, ?, '')", (rel, _name_words(rel)))
+        cursor = con.execute("INSERT INTO passages VALUES(?, 0, ?, '')", (rel, _name_words(rel)))
+        placeholders[rel] = cursor.lastrowid
         todo.append(rel)
     con.execute("INSERT OR REPLACE INTO meta VALUES('done', '0')")
     con.execute("INSERT OR REPLACE INTO meta VALUES('glimpsed', '0')")
     con.commit()
     print(f"listed {len(listed)} documents, {len(todo)} to read", file=out, flush=True)
-    if len(todo) > GLIMPSE_OVER:
-        _glimpse(con, root, home, [rel for rel in todo if rel.lower().endswith(".pdf")], out)
+    pdfs = [rel for rel in todo if rel.lower().endswith(".pdf")]
     words = {w.lower() for w in (first or []) if len(w) >= 3}
 
     def priority(rel: str) -> tuple[int, int]:
@@ -196,11 +204,35 @@ def build(root: Path, first: list[str] | None = None, out=sys.stdout) -> None:
         return (-hits, listed[rel].st_size)
 
     todo.sort(key=priority)
-    for n, rel in enumerate(todo, 1):
-        con.execute("UPDATE files SET state='started' WHERE path=?", (rel,))
-        con.commit()
+    with Readers(root, pdfs) as readers:
+        if pdfs and len(todo) > GLIMPSE_OVER:
+            _glimpse(con, root, home, pdfs, placeholders, readers, out)
+        _read_all(con, root, home, todo, placeholders, readers, out)
+    con.execute("INSERT OR REPLACE INTO meta VALUES('done', '1')")
+    con.commit()
+    coverage = _coverage(con)
+    con.close()
+    print(
+        f"done: {coverage.read} indexed{coverage.limits()} in {time.monotonic() - started:.1f}s", file=out, flush=True
+    )
+
+
+def _read_all(
+    con: sqlite3.Connection,
+    root: Path,
+    home: Path,
+    todo: list[str],
+    placeholders: dict[str, int],
+    readers: Readers,
+    out,
+) -> None:
+    work = readers.prepare(todo, partial(extract, root=root, home=home))
+    for n, (rel, future) in enumerate(work, 1):
+        if future is None:
+            con.execute("UPDATE files SET state='started' WHERE path=?", (rel,))
+            con.commit()
         try:
-            doc = extract(root / rel, root, home)
+            doc = future.result() if future is not None else extract(root / rel, root, home)
         except Exception as e:  # one unreadable file costs that file
             con.execute("UPDATE files SET state='failed', note=? WHERE path=?", (f"{type(e).__name__}: {e}"[:300], rel))
             con.commit()
@@ -214,7 +246,7 @@ def build(root: Path, first: list[str] | None = None, out=sys.stdout) -> None:
                 for i, (p, t) in enumerate(zip(doc.pages, doc.titles, strict=True), 1)
             )
         )
-        con.execute("DELETE FROM passages WHERE path=?", (rel,))
+        con.execute("DELETE FROM passages WHERE rowid=? AND path=?", (placeholders.get(rel), rel))
         con.executemany(
             "INSERT INTO passages VALUES(?, ?, ?, ?)",
             [
@@ -228,30 +260,30 @@ def build(root: Path, first: list[str] | None = None, out=sys.stdout) -> None:
         )
         con.commit()
         print(f"read {n}/{len(todo)} {rel} ({doc.note})", file=out, flush=True)
-    con.execute("INSERT OR REPLACE INTO meta VALUES('done', '1')")
-    con.commit()
-    coverage = _coverage(con)
-    con.close()
-    print(
-        f"done: {coverage.read} indexed{coverage.limits()} in {time.monotonic() - started:.1f}s", file=out, flush=True
-    )
 
 
-def _glimpse(con: sqlite3.Connection, root: Path, home: Path, pdfs: list[str], out) -> None:
+def _glimpse(
+    con: sqlite3.Connection,
+    root: Path,
+    home: Path,
+    pdfs: list[str],
+    placeholders: dict[str, int],
+    readers: Readers,
+    out,
+) -> None:
     """The first page of each PDF into its name's passage (and its text file, for grep), before any is read whole:
     in a folder of hundreds, a search finds a paper by its title and abstract in seconds, not minutes."""
-    import pymupdf
-
     started, n = time.monotonic(), 0
-    for rel in pdfs:
+    for rel, future in readers.prepare(pdfs, first_page):
         try:
-            with pymupdf.open(root / rel) as doc:
-                first = doc[0].get_text().strip() if doc.page_count else ""
+            first = future.result() if future is not None else first_page(root / rel)
         except Exception:  # an unreadable file is the full read's to report
             continue
         if not first:
             continue
-        con.execute("UPDATE passages SET body=? WHERE path=? AND page=0", (first, rel))
+        con.execute(
+            "UPDATE passages SET body=? WHERE rowid=? AND path=? AND page=0", (first, placeholders.get(rel), rel)
+        )
         text = home / "text" / f"{rel}.txt"
         text.parent.mkdir(parents=True, exist_ok=True)
         text.write_text(f"{PAGE_MARK.format(n=1, title=GLIMPSE_TITLE)}\n{first}\n")
