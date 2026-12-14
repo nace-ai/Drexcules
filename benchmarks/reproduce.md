@@ -239,3 +239,23 @@ On Verified set `CALLOSUM_ALLOW=swe-exec` for both Callosum builds only inside t
 dedicated test bridge. This allows the harness to trust that executable. Keep all credentials,
 unrelated local services, test answers and container management sockets outside both the agent
 and the test environment. The worker provides no access controls of its own.
+
+### Replay a compaction
+
+Save a complete Callosum JSON event stream from a task you are allowed to share with the decision
+backend. Run this script in each build's environment against the **same file**. The first command is
+offline. With `--score` the script sends the request, latest steps and candidate excerpts to Drex,
+using the configured credentials. It does not generate text or execute recorded tool calls.
+
+```sh
+python benchmarks/replay_context.py trial.jsonl
+python benchmarks/replay_context.py trial.jsonl --score
+```
+
+Use the prefix ending at the first actual `forget` event in each eligible Terminal-Bench trace.
+Match completed results to generated calls by ID and ignore independent controller work. The
+threshold uses the last generation's input **plus** output tokens. The JSON stream carries at most
+the last 4,000 characters of a result and omits internal notes and images. The comparison is over
+these visible strings. Matching tails can coincide even when the full results differ. Use the
+live run to measure token counts, cache reads and writes, time and cost. Character reductions in
+replay cannot establish a dollar saving or tell you whether omitted evidence mattered later.
