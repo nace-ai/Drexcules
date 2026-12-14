@@ -23,6 +23,24 @@ There is one generation in this demonstration. Real tasks can require several ed
 
 [Runtime](../src/callosum/runtime.py) handles one queued event at a time. Generation, tools and timers run asynchronously. Completion events go back into the queue. A user message or a timer can therefore arrive during a command.
 
+```mermaid
+flowchart TB
+    state["System 1 updates the session from the latest event"]
+    state -->|Needs judgment| rank["Drex answers typed questions in batches"]
+    state -->|Local rule| step["System 1 selects an action"]
+    rank --> step
+    step --> work["Search, read, check or monitor"]
+    step --> gen["System 2 drafts an edit, command or reply"]
+    step --> done["Finish or wait for input"]
+    gen --> guard["System 1 accepts, holds or redirects it"]
+    work -->|Evidence| state
+    guard -->|Outcome| state
+    classDef controller fill:#143f3d,stroke:#41c2ac,color:#edfffc
+    classDef generator fill:#372d60,stroke:#a996ff,color:#f6f3ff
+    class state,rank,step,guard,work controller
+    class gen generator
+```
+
 1. **Update the working state.** Record the event in the timeline, update the relevant jobs and invalidate stale evidence.
 2. **Apply local rules.** For example, if the most recent command failed, remove completion from the normal choices and open project frames from its traceback.
 3. **Ask about remaining choices.** [Typed questions](../src/callosum/decisions.py) let Drex assign probabilities to a finite set. Several questions can share one state and one model request. A failed decision has a local fallback. It never delegates scheduling to the generator.
