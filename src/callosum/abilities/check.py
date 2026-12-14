@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from callosum import prompts
 from callosum.abilities import Ability
 from callosum.abilities.checks import (
+    CUSTOM_RUNNER,
     FULL_SUITE,
     PYTEST_FILE,
     SKIP,
@@ -73,7 +74,7 @@ class Check(Ability):
         try:
             if self.rt.steps == 0:
                 return await asyncio.to_thread(requested_check, self.cwd, self.rt.request)
-            if not (self.unchecked and self.last_ok):
+            if not (self.unchecked and self.last_ok) or CUSTOM_RUNNER.search(self.rt.request):
                 return None
             return await asyncio.to_thread(self.after_edit)
         except (OSError, ValueError, RuntimeError):

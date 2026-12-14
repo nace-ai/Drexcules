@@ -464,3 +464,45 @@ async def test_empty_node_project_cannot_verify_a_change_even_with_exit_zero(mak
     assert "No tests ran" in cue(provider.requests[1][0])
     assert runtime.check.unchecked and not runtime.check.verified
     assert "✗ `node --test` → No tests ran." in await runtime.finish.receipt()
+
+
+@pytest.mark.parametrize(
+    "instructions",
+    [
+        "Fix the bug. Dependencies are generally not installed on this host. Use the prepared environment.",
+        "Run the tests inside the development container, then fix any failures.",
+        "Fix the test. Use `docker compose run app` for commands.",
+        "Use tox -e py312 to check this change, please.",
+        "Run the tests through the remote runner.",
+        "Fix addition. Test with `make test`.",
+        "Do not run anything on the host. The build uses a provided VM.",
+    ],
+)
+async def test_local_check_does_not_override_an_execution_environment(
+    tmp_path, monkeypatch, make_runtime, instructions
+):
+    example(tmp_path, monkeypatch)
+    runtime, _, _, _ = make_runtime(decide, lambda *_: say("stop"), user_present=False)
+    runtime.request = instructions
+    runtime.steps = 0
+    assert await runtime.check.due() is None
+    job = Job(call("edit", path="calc.py", old_text="a - b", new_text="a + b").tool_calls[0], 1)
+    from callosum.changes import Change
+    from callosum.llm.messages import ToolResult
+
+    job.change = Change("calc.py", False)
+    job.finish("done", ToolResult(call_id=job.call.id, tool_name="edit", status="ok", content="edited"))
+    runtime.jobs[job.call.id] = job
+    runtime.steps = 1
+    runtime.check.last_ok = runtime.check.unchecked = True
+    assert await runtime.check.due() is None
+    assert runtime.check.unchecked
+
+
+def test_a_custom_test_runner_is_not_plain_pytest(tmp_path):
+    package = tmp_path / "tests"
+    package.mkdir()
+    (package / "test_case.py").touch()
+    (package / "runtests.py").touch()
+    assert project_check(tmp_path, ["app.py"], set()) is None
+    assert project_check(tmp_path, ["app.py"], {"tests/test_case.py"}) is None

@@ -38,6 +38,19 @@ SKIP = re.compile(
 )
 
 
+# A conventional local test command is the wrong tool if the user specified another
+# execution environment. Let System 1 request a command tailored to the instructions.
+CUSTOM_RUNNER = re.compile(
+    r"\b(?:"
+    r"(?:dependencies|packages|requirements)[^.\n]{0,60}?(?:not|aren['’]t)\s+(?:installed|available)"
+    r"|(?:do not|don['’]t|never)\s+(?:run|execute)[^.\n]{0,50}(?:locally|on (?:the |this )?host)"
+    r"|(?:tests?|check|commands?|run|execute|verify)\b[^.\n]{0,70}\b(?:container|docker|remote runner|vm|devcontainer)\b"
+    r"|(?:use|with|via|through|using|run)\s+[\x60'\x22]?(?:docker(?:-compose)?|podman|tox|nox|make (?:test|check)|bazel test|conda run)\b"
+    r")",
+    re.I,
+)
+
+
 @dataclass(frozen=True)
 class Plan:
     command: str
@@ -190,7 +203,9 @@ def _project_check(root: Path, paths: list[str], tests: set[str], *, before_edit
     if not suffixes and not before_edit:
         return None
     choices: list[str] = []
-    if suffixes <= {".py", ".pyi"}:
+    if suffixes <= {".py", ".pyi"} and not any(
+        (folder / runner).is_file() for folder in (root, root / "tests") for runner in ("runtests.py", "run_tests.py")
+    ):
         focused = sorted(
             p for p in tests if PYTEST_FILE.fullmatch(Path(p).name) and local_target(p, root) and (root / p).is_file()
         )
@@ -238,7 +253,7 @@ def package_folder(root: Path, name: str) -> Path | None:
 def requested_check(root: Path, request: str) -> Plan | None:
     """Restrict pre-edit checks to an explicit test request and one unambiguous project."""
     root = root.resolve()
-    if SKIP.search(request) or too_broad(root):
+    if SKIP.search(request) or CUSTOM_RUNNER.search(request) or too_broad(root):
         return None
     if match := TEST_PACKAGE.match(request.strip()):
         package = match[1]
