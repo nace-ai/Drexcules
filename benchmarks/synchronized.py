@@ -5,7 +5,7 @@ import csv
 from statistics import median
 
 from report import LABEL, SUITES, avg, by_model, paired, score, table, total
-from results import HERE, PLAN, expected, group, read
+from results import FOLLOWUP, HERE, PLAN, expected, group, latest, measured, read
 
 PLAN_SYNC = PLAN["synchronized"]
 ARMS = PLAN_SYNC["arms"]
@@ -64,6 +64,8 @@ def summary(rows):
 
 def render(primary, rows, spreads):
     rev = PLAN_SYNC["revision"]
+    if rev != FOLLOWUP.get("revision"):
+        raise ValueError("The timing check must use the same revision as the final local evaluation")
     yield "# Starting all three agents together"
     yield ""
     yield "Did the difference in start times between the primary runs change the comparisons?"
@@ -73,8 +75,8 @@ def render(primary, rows, spreads):
     yield "a separate working copy, home, port and session. These attempts stay outside all primary scores."
     yield ""
     yield f"Callosum ran at [`{rev[:7]}`](https://github.com/nace-ai/callosum/commit/{rev}),"
-    yield "which includes the [changes after the freeze](README.md#what-runs). We updated the revision"
-    yield "before starting this check. The controls used the same versions as before."
+    yield "the same revision as the [final local evaluation](followup.csv). The two controls used the"
+    yield "same versions as in the original evaluation. We fixed all revisions before this check."
     yield f"The median spread from first to last launch was {median(spreads):.1f} ms. The maximum"
     yield f"was {max(spreads):.1f} ms. These are monotonic offsets just before starting each process."
     yield "Provider routing, cache state, shared resources and random sampling can still differ."
@@ -135,7 +137,7 @@ def main():
     args = parser.parse_args()
     rows = read(HERE / "synchronized.csv", check_plan=False)
     spreads = load(rows, HERE / "starts.csv")
-    text = "\n".join(render(read(), rows, spreads))
+    text = "\n".join(render(latest(measured()), rows, spreads))
     target = HERE / "synchronized.md"
     if args.check:
         if text != target.read_text(encoding="utf-8"):

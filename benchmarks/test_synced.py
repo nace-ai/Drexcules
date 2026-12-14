@@ -31,6 +31,12 @@ class TestSynchronized(unittest.TestCase):
         self.assertEqual(len(self.trials), 516)
         self.assertEqual(self.load(), [2.0] * 172)
 
+    def test_cannot_compare_launches_across_different_workflows(self):
+        from unittest.mock import patch
+
+        with patch.dict(sync.FOLLOWUP, revision="0" * 40), self.assertRaisesRegex(ValueError, "same revision"):
+            list(sync.render([], [], [1]))
+
     def test_no_cross_panel_replacements(self):
         self.trials[0] = replace(self.trials[0], panel="swe-24")
         with self.assertRaisesRegex(ValueError, "Mismatched"):
