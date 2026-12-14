@@ -79,8 +79,8 @@ class Check(Ability):
     def first_step(self) -> None:
         if self.settings.checks == "s1" and requested_example(self.rt.request):
             self.rt.inbox.append(
-                "[callosum] The user asked to run an example. Check the full example in the requested "
-                "environment after the change. Existing tests can miss a later exception. Verify the final result."
+                "[callosum] Check the full example after the change in one focused command, as requested. "
+                "Verify the result even if the first exception disappears."
             )
 
     def observed(self, path: str) -> None:
