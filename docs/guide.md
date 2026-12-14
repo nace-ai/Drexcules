@@ -32,6 +32,8 @@ Start `callosum` in a project, or use `callosum --cwd /path/to/project`. The sta
 
 In this [recorded session](../scripts/readme_assets/duplex_gif.py), the user messages are scripted. The models, edits and tests run live in a temporary Python project. The test suite includes a nine-second pause to give the user time to type. System 1 answers the progress question from the running command. The next generation sees both the original request and the follow-up. All seven tests pass, including the new test for negative amounts.
 
+If you enable the optional tree walk, open **Decisions** to see the ranked files. Choose **details** on a narrow screen for the tree, comparison votes and search statistics. **Replay** redraws a completed search from memory without model calls. A batch may include several decisions and can hit the cache. The **Loop** tab counts model requests, including retries.
+
 | Goal | Control |
 |---|---|
 | Send, including while a command runs | Enter |

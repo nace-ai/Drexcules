@@ -1,21 +1,8 @@
-"""System 1's code search, drawn live in the System 1 panel: intern's `decision_code` view (`extensions/code_search/
-view.py` on intern's brand refresh), ported with the engine it draws (`abilities/search/locate` is intern's `locate`).
+"""Live and replayed System 1 tree walks in the Decisions view.
 
-    ⌕ System 1 walks the index                                                       ⠹ 2.0s
-    ● descend 1.3s  ──  ⠹ parts  ──  ○ read  ──  ○ compare  ──  ○ ranked
-    judging every part of the kept files by its card
-
-    ◉ src/callosum             109 files      LEADERBOARD
-    ├─ ◆ runtime        ━━━┿━━━━━━━━━── 0.85 ✓       1 • runtime.py           ━━━━━─ 0.90
-    │  ├─ ■ runtime.py  ━━━┿━━━━━━━━━━─ 0.90 ✓
-    ┿ cut (best × 0.25)  ✓ kept  ✗ pruned  ⊘ budget  • read  ★ result
-    ▾ fold   ▾ 54 more rows   latest 0.11 def Runtime.launch…
-
-The panel fills from the `search_trace` events the walk sends (`Search.traced`): the tree grows as nodes are judged,
-each bar fills to its score, the tick in a bar is the survivor rule's cut among its siblings (best x gap), pruned
-branches dim, the parts whose text was read show the text's score, the top files' side-by-side votes come in one order
-at a time, and the ranking closes it; then it folds to one line in the panel's stream. The state and the drawing are
-plain functions of the trace; the panel only shows them.
+The default search uses a shortlist. An optional tree walk emits updates from
+the index, including scores, paths and comparison votes. Merge these once
+per update. Draw from the resulting state while the panel is visible.
 """
 
 from __future__ import annotations
@@ -25,6 +12,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from rich.cells import cell_len, set_cell_size
 from textual import events
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
@@ -34,6 +22,7 @@ from textual.widgets import Static
 
 from callosum.abilities.search.locate.search import GAP
 from callosum.abilities.search.locate.trace import PHASES, Phase, Ranked, SearchNode, SearchTrace, Vote
+from callosum.tui.overview import aligned
 from callosum.tui.theme import AMBER, FAINT, GREEN, INK, INK_SOFT, MUTED, RED, S1
 
 FPS = 12
@@ -47,7 +36,6 @@ MOVE_S = 2.0
 EASE = 0.35
 """The share of the way a bar moves toward its score each frame."""
 BAR = 14
-READ_W = 12
 PARTS_SHOWN = 4
 PRUNED_SHOWN = 3
 TOP = 8
@@ -57,7 +45,6 @@ MAX_ROWS = 12
 FOLD_S = 6.0
 """How long a finished walk stays open in System 1's stream before it folds to one line."""
 LEGEND = f"┿ cut (best × {GAP:g})  ✓ kept  ✗ pruned  ⊘ budget  • read  ★ result"
-"""Tree rows shown until the panel's `more rows` is clicked."""
 NARROW = 110
 """Below this width the panel stacks the tree over the leaderboard instead of beside it."""
 PHASE_NAMES: dict[Phase, str] = {
@@ -83,7 +70,7 @@ Part = tuple[str, str]
 
 @dataclass
 class SearchState:
-    """One `decision_code` call and its search, merged from the traces as they come."""
+    """One tree walk, updated from traces as the search progresses."""
 
     call_id: str
     """The walk's own id (the trace's `search`)."""
@@ -229,11 +216,18 @@ def shimmer(width: int, frame: int) -> list[Part]:
 
 
 def fit(text: str, width: int, *, keep_end: bool = False) -> str:
-    if width <= 1:
-        return text[:width]
-    if len(text) <= width:
+    """Fit a filename or symbol in terminal cells, including wide characters."""
+    if width <= 0:
+        return ""
+    if cell_len(text) <= width:
         return text
-    return "…" + text[-(width - 1) :] if keep_end else text[: width - 1] + "…"
+    if not keep_end:
+        return set_cell_size(text, width - 1) + "…"
+    # The extension and basename carry more information than the leading path.
+    suffix = text[len(text) - width + 1 :] if len(text) >= width else text
+    while cell_len(suffix) >= width:
+        suffix = suffix[1:]
+    return "…" + suffix
 
 
 def folder_of(state: SearchState, nid: str | None) -> str:
@@ -330,7 +324,7 @@ def visible(state: SearchState, nid: str, show_pruned: bool) -> tuple[list[Searc
     kids = sorted((state.nodes[k] for k in state.children.get(nid, [])), key=lambda n: (n.score is None, -value(n)))
     if kids and kids[0].kind == "part":
         shown = kids[:PARTS_SHOWN] + [n for n in kids[PARTS_SHOWN:] if n.state in ("reading", "read", "chosen")]
-        rest = [n for n in kids if n not in shown]
+        rest = [n for n in kids[PARTS_SHOWN:] if n.state not in ("reading", "read", "chosen")]
         what = "parts"
     else:
         live = [n for n in kids if n.state != "pruned"]
@@ -368,35 +362,42 @@ def tree_rows(state: SearchState, show_pruned: bool) -> list[Row]:
 
 
 def node_line(state: SearchState, lead: str, node: SearchNode, width: int, now: float, frame: int) -> Content:
-    opened = bool(state.children.get(node.id))
-    right = BAR + 5 + 2 + READ_W
-    label_w = max(10, width - len(lead) - 2 - right - 1)
+    # Leave room for the score and outcome before allocating space for a bar.
+    # Deep paths and narrow panes can use smaller bars or just the numbers.
+    lead = fit(lead, max(0, min(width // 4, width - 18)), keep_end=True)
     style = label_style(node)
     if now - state.changed_at.get(node.id, 0.0) < FLASH_S:
-        style = f"bold {AMBER}"  # it just changed: a pulse
-    label = fit(short_label(state, node), label_w, keep_end=node.kind != "part")
-    parts: list[Part] = [(lead, MUTED), glyph(node, opened), (" ", ""), (label.ljust(label_w), style), (" ", "")]
+        style = f"bold {AMBER}"
+    parts: list[Part] = [(lead, MUTED), glyph(node, bool(state.children.get(node.id))), (" ", "")]
+    label = short_label(state, node)
     if node.kind == "root":
-        parts.append((node.detail, MUTED))
-        return Content.assemble(*parts)
+        return aligned(Content.assemble(*parts, (label, style)), Content.styled(node.detail, MUTED), width)
+
+    suffix: list[Part] = []
+    if node.kind == "part" and node.state == "reading":
+        suffix = [(" reading", AMBER)]
+    elif node.kind == "part" and node.read is not None:
+        suffix = [(" read ", MUTED), (f"{node.read:.2f}", INK)]
+    elif node.kind == "file" and node.final is not None and state.phase not in (None, "descend", "parts"):
+        suffix = [(" → ", MUTED), (f"{node.final:.2f}", GREEN if node.state == "chosen" else INK)]
+    # Align the bars even when only some rows have a second score.
+    extra = 10 if state.phase in ("read", "compare", "done") else 0
+    space = width - 10 - extra
+    length = min(BAR, max(0, space - 22))
+    label_w = max(1, space - len(lead) - length)
+    label = fit(label, label_w, keep_end=node.kind != "part")
+    parts += [(set_cell_size(label, label_w), style), (" ", "")]
     if node.score is None:
-        parts += [*shimmer(BAR, frame), ("   … ", MUTED)]
+        parts += [*shimmer(length, frame), ("   … ", MUTED)]
     else:
         parent = state.nodes.get(node.parent) if node.parent else None
         cut = parent.cut if parent is not None and node.kind in ("folder", "group") else None
         if node.kind == "file" and state.last is not None:
             cut = state.last.file_cut
         shown = state.shown.get(node.id, node.score)
-        style_score = f"bold {INK}" if node.score >= 0.5 else (MUTED if node.state == "pruned" else INK)
-        parts += [*bar(shown, BAR, fill_of(node), cut), (f" {node.score:.2f}", style_score)]
-    parts += [(" ", ""), mark(node, frame)]
-    if node.kind == "part" and node.state == "reading":
-        parts.append((f"  {SPINNER[frame % len(SPINNER)]} reading", AMBER))
-    elif node.kind == "part" and node.read is not None:
-        parts += [("  text ", MUTED), (f"{node.read:.2f}", f"bold {INK}" if node.read >= 0.5 else INK)]
-    elif node.kind == "file" and node.final is not None and state.phase not in (None, "descend", "parts"):
-        parts += [("  → ", MUTED), (f"{node.final:.2f}", f"bold {GREEN}" if node.state == "chosen" else INK)]
-    return Content.assemble(*parts)
+        score_style = f"bold {INK}" if node.score >= 0.5 else label_style(node)
+        parts += [*bar(shown, length, fill_of(node), cut), (f" {node.score:.2f}", score_style)]
+    return Content.assemble(*parts, (" ", ""), mark(node, frame), *suffix).truncate(width, ellipsis=True)
 
 
 def tree(
@@ -416,7 +417,7 @@ def tree(
     lines: list[Content] = []
     for lead, node, summary in shown:
         if node is None:
-            lines.append(Content.assemble((lead, MUTED), (summary, f"italic {MUTED}")))
+            lines.append(Content.assemble((lead, MUTED), (summary, f"italic {MUTED}")).truncate(width, ellipsis=True))
         else:
             lines.append(node_line(state, lead, node, width, now, frame))
     return Content("\n").join(lines), len(rows) - len(shown)
@@ -432,12 +433,12 @@ def arrow(state: SearchState, nid: str, now: float) -> Part:
     return ("▲ ", GREEN) if delta > 0 else ("▼ ", RED)
 
 
-def leaderboard(state: SearchState, width: int, now: float) -> Content:
+def leaderboard(state: SearchState, width: int, now: float, limit: int = TOP) -> Content:
     if state.finished and state.ranking:
         lines: list[Content] = []
         name_w = max(8, width - 4 - 8 - 6)
-        names = short_paths([r.path for r in state.ranking[:TOP]])
-        for i, r in enumerate(state.ranking[:TOP], 1):
+        names = short_paths([r.path for r in state.ranking[:limit]])
+        for i, r in enumerate(state.ranking[:limit], 1):
             node = state.nodes.get(f"f:{r.path}")
             chosen = node is not None and node.state == "chosen"
             style = f"bold {GREEN}" if chosen else INK
@@ -445,7 +446,7 @@ def leaderboard(state: SearchState, width: int, now: float) -> Content:
             lines.append(
                 Content.assemble(
                     (f"{i:>2} ", MUTED),
-                    (name.ljust(name_w), style),
+                    (set_cell_size(name, name_w), style),
                     (" ", ""),
                     *bar(r.score, 6, GREEN if chosen else INK),
                     (f" {r.score:.2f}", style),
@@ -454,9 +455,9 @@ def leaderboard(state: SearchState, width: int, now: float) -> Content:
             if r.where and chosen:  # where the result points, for the files it stands behind
                 lines.append(Content.assemble(("    ↳ ", MUTED), (fit(r.where, width - 6), MUTED)))
         return Content("\n").join(lines)
-    files = state.files()[:TOP]
+    files = state.files()[:limit]
     if not files:
-        return Content.assemble(("No file judged yet: the descent is still in the folders.", MUTED))
+        return Content.assemble(("No files ranked yet", MUTED))
     name_w = max(8, width - 5 - 8 - 7)
     names = short_paths([n.label for n in files])
     lines = []
@@ -467,7 +468,7 @@ def leaderboard(state: SearchState, width: int, now: float) -> Content:
             Content.assemble(
                 (f"{i:>2} ", MUTED),
                 arrow(state, node.id, now),
-                (name.ljust(name_w), label_style(node)),
+                (set_cell_size(name, name_w), label_style(node)),
                 (" ", ""),
                 *bar(state.shown.get(node.id, v) if node.final is None else v, 6, fill_of(node)),
                 (f" {v:.2f}", INK),
@@ -479,20 +480,18 @@ def leaderboard(state: SearchState, width: int, now: float) -> Content:
 def compare(state: SearchState, width: int) -> Content:
     if not state.votes:
         if state.finished:
-            return Content.assemble(("No side-by-side choice: fewer than two files.", MUTED))
-        return Content.assemble(
-            ("The top files side by side, once their text is read: one choice in three orders.", MUTED)
-        )
+            return Content.assemble(("No comparison needed", MUTED))
+        return Content.assemble(("Waiting for the top files", MUTED))
     paths = state.votes[0].order
     n = len(state.votes)
     names = short_paths(paths)
-    name_w = max(8, width - n * 5 - 12)
+    name_w = max(1, width - n * 5 - 12)
     head = [("".ljust(name_w + 1), ""), *[(f"#{k + 1}".ljust(5), MUTED) for k in range(n)], ("mean", MUTED)]
     lines = [Content.assemble(*head)]
     for path in paths:
         probs = [v.probabilities.get(path, 0.0) for v in state.votes]
         mean = sum(probs) / len(probs)
-        parts: list[Part] = [(fit(names[path], name_w, keep_end=True).ljust(name_w), INK), (" ", "")]
+        parts: list[Part] = [(set_cell_size(fit(names[path], name_w, keep_end=True), name_w), INK), (" ", "")]
         for p in probs:
             parts += [*bar(p, 4, INK), (" ", "")]
         parts += [*bar(mean, 6, GREEN if path == paths_best(state) else INK), (f" {mean:.2f}", f"bold {INK}")]
@@ -505,7 +504,7 @@ def paths_best(state: SearchState) -> str | None:
     if not state.votes:
         return None
     paths = state.votes[0].order
-    return max(paths, key=lambda p: sum(v.probabilities.get(p, 0.0) for v in state.votes))
+    return max(paths, key=lambda p: sum(v.probabilities.get(p, 0.0) for v in state.votes), default=None)
 
 
 def short_paths(paths: list[str]) -> dict[str, str]:
@@ -537,10 +536,10 @@ def histogram(state: SearchState) -> list[Part]:
     ]
 
 
-def stats(state: SearchState) -> Content:
+def stats(state: SearchState, width: int) -> Content:
     t = state.last
     if t is None:
-        return Content.assemble(("No ask yet.", MUTED))
+        return Content.assemble(("Waiting for a decision", MUTED))
     secs = t.elapsed_ms / 1000
     return Content("\n").join(
         [
@@ -553,12 +552,10 @@ def stats(state: SearchState) -> Content:
                 ("files   ", MUTED),
                 (f"{t.files}/{t.files_budget}".ljust(8), INK),
                 pips(t.files, t.files_budget),
-                ("  ", ""),
-                (f"≈${t.cost_usd:.4f}", INK),
-                (f" · {secs:.1f}s", MUTED),
             ),
+            aligned(Content.assemble((f"{secs:.1f}s", MUTED)), Content.assemble((f"≈${t.cost_usd:.4f}", INK)), width),
             Content.assemble(
-                ("asks ", MUTED),
+                ("batches ", MUTED),
                 (str(t.asks), f"bold {INK}"),
                 (" · judged ", MUTED),
                 (str(t.judged), INK),
@@ -569,25 +566,38 @@ def stats(state: SearchState) -> Content:
 
 
 def header(state: SearchState, width: int, frame: int, replay: bool) -> Content:
-    """The panel's top: what the search is doing and how long it has taken, its phases, what the phase does. The
-    question is on the call's line just above."""
+    """Keep the current phase and elapsed time visible in a split terminal."""
     spin = SPINNER[frame % len(SPINNER)]
     secs = state.elapsed_ms / 1000
-    if state.finished:
-        status: list[Part] = [("✓ ranked", f"bold {GREEN}"), (f" in {secs:.1f}s", MUTED)]
-    elif state.status not in (None, "ok"):
+    status: list[Part]
+    if state.error or state.status not in (None, "ok"):
         status = [(f"✗ {state.status}", f"bold {RED}")]
+    elif state.finished:
+        status = [("✓ ranked", f"bold {GREEN}"), (f" · {secs:.1f}s", MUTED)]
     elif state.phase is None:
         status = [(spin, AMBER), (" waiting for the index", MUTED)]
     else:
         status = [(spin, AMBER), (f" {secs:.1f}s", INK)]
     if replay:
         status = [(f"⟲ replay ×{REPLAY_SPEED:g}  ", f"bold {AMBER}"), *status]
-    first: list[Part] = [("⌕ ", f"bold {S1}"), ("System 1 walks the index", f"bold {INK}")]
-    if state.scope:
-        first.append((f"  under {state.scope}", MUTED))
-    used = sum(len(p[0]) for p in first) + sum(len(p[0]) for p in status)
-    first += [(" " * max(2, width - used), ""), *status]
+    title = Content.assemble(("⌕ Tree walk", f"bold {S1}"), (f" · {state.scope}" if state.scope else "", MUTED))
+    heading = aligned(title, Content.assemble(*status), width)
+    if state.error:
+        message = fit(" ".join(state.error.split()), width)
+        return Content("\n").join([heading, Content.styled(message, RED)])
+    if width < 92:
+        steps = [
+            (
+                ("● " if phase in state.phase_started else "○ ") + PHASE_NAMES[phase],
+                S1 if phase in state.phase_started else MUTED,
+            )
+            for phase in PHASES
+        ]
+        track = Content("  ").join(Content.styled(text, style) for text, style in steps)
+        if track.cell_length > width:
+            phase = PHASE_NAMES[state.phase] if state.phase else "index"
+            track = Content.styled(f"{phase} · {state.last.asks if state.last else 0} batches", MUTED)
+        return Content("\n").join([heading, track.truncate(width)])
     second: list[Part] = []
     current = PHASES.index(state.phase) if state.phase is not None else -1
     for i, phase in enumerate(PHASES):
@@ -607,9 +617,9 @@ def header(state: SearchState, width: int, frame: int, replay: bool) -> Content:
             second += [(f"{spin} ", AMBER), (PHASE_NAMES[phase], f"bold {INK}")]
         else:
             second += [("○ ", MUTED), (PHASE_NAMES[phase], MUTED)]
-    lines = [Content.assemble(*first), Content.assemble(*second)]
+    lines = [heading, Content.assemble(*second).truncate(width, ellipsis=True)]
     if state.phase is not None and state.live:
-        lines.append(Content.assemble((PHASE_HINTS[state.phase], f"italic {MUTED}")))
+        lines.append(Content.assemble((PHASE_HINTS[state.phase], f"italic {MUTED}")).truncate(width, ellipsis=True))
     return Content("\n").join(lines)
 
 
@@ -633,38 +643,24 @@ def feed(state: SearchState, width: int, frame: int) -> Content:
     return Content.assemble(*parts)
 
 
-def card(state: SearchState, frame: int) -> Content:
-    """The search in one line: the folded panel."""
-    head: list[Part] = [("⌕ ", f"bold {S1}")]
-    if state.finished:
-        secs = state.elapsed_ms / 1000
-        t = state.last
-        parts: list[Part] = [
-            *head,
-            ("search tree", f"bold {INK}"),
-            (
-                f"  {state.count('folder', 'group')} folders and groups, {state.count('file')} files, "
-                f"{state.count('part')} parts judged in {secs:.1f}s · {t.asks if t else 0} asks",
-                MUTED,
-            ),
-        ]
-        if state.ranking:
-            best = state.ranking[0]
-            parts += [("  ★ ", f"bold {GREEN}"), (best.path, f"bold {GREEN}"), (f" {best.score:.2f}", GREEN)]
-        return Content.assemble(*parts)
+def card(state: SearchState, frame: int, width: int) -> Content:
+    """Fold to the result, keeping its score visible next to a shortened path."""
     if state.status not in (None, "ok"):
-        return Content.assemble(
-            *head, ("search tree", f"bold {INK}"), ("  the search did not run (see the output)", MUTED)
-        )
-    spin = SPINNER[frame % len(SPINNER)]
-    phase = PHASE_NAMES[state.phase] if state.phase else "waiting for the index"
-    parts = [*head, ("search tree ", f"bold {INK}"), (spin, AMBER), (f" {phase}", INK)]
-    if state.last is not None:
-        parts.append((f" · {state.last.asks} asks · {state.last.files} files judged", MUTED))
-    files = state.files()
-    if files:
-        parts += [("  best so far ", MUTED), (files[0].label, INK), (f" {value(files[0]):.2f}", INK)]
-    return Content.assemble(*parts)
+        return Content.assemble(("✗ Tree walk · ", RED), (state.status, INK))
+    if state.finished and state.ranking:
+        best = state.ranking[0]
+        head = Content.styled("★ ", GREEN)
+        time_score = Content.assemble((f" {best.score:.2f}", GREEN), (f" · {state.elapsed_ms / 1000:.1f}s", MUTED))
+        path = fit(best.path, width - head.cell_length - time_score.cell_length, keep_end=True)
+        return head + Content.styled(path, INK) + time_score
+    if state.finished or state.status == "ok":
+        return Content.styled("Tree walk · no matches", MUTED)
+    phase = PHASE_NAMES[state.phase] if state.phase else "index"
+    return aligned(
+        Content.styled(f"{SPINNER[frame % len(SPINNER)]} Tree walk · {phase}", S1),
+        Content.styled(f"{len(state.order)} ranked" if state.order else "", MUTED),
+        width,
+    )
 
 
 # -- the panel, the view ------------------------------------------------------------------------------------------
@@ -704,8 +700,7 @@ class Control(Static):
 
 
 class SearchPanel(Vertical):
-    """The search, live, right under its `decision_code` call in the transcript: the phases, the tree, the leaderboard
-    and then the result, the compare votes, System 1's counts, and a row of controls (fold, replay, all rows)."""
+    """A compact summary in a split terminal, with scores and replay available on demand."""
 
     DEFAULT_CSS = """
     SearchPanel {
@@ -735,7 +730,7 @@ class SearchPanel(Vertical):
     }
     SearchPanel .decision-side {
         width: 2fr;
-        min-width: 40;
+        min-width: 0;
         height: auto;
         margin-left: 3;
     }
@@ -771,6 +766,7 @@ class SearchPanel(Vertical):
         self.replay: Replay | None = None
         self.dirty = True
         self._timer: Timer | None = None
+        self._auto_fold: Timer | None = None
 
     def compose(self) -> ComposeResult:
         yield Static(classes="decision-head")
@@ -787,11 +783,18 @@ class SearchPanel(Vertical):
             yield Static(classes="decision-feed")
 
     def on_mount(self) -> None:
-        self._timer = self.set_interval(1 / FPS, self.tick)
-        self.draw(time.monotonic())
+        self._timer = self.set_interval(1 / FPS, self.tick, pause=True)
+        self.wake()
 
-    def on_resize(self, event: events.Resize) -> None:
-        self.set_class(event.size.width < NARROW, "-narrow")
+    def on_show(self) -> None:
+        self.wake()
+
+    def on_hide(self) -> None:
+        if self._timer is not None:
+            self._timer.pause()
+
+    def on_resize(self) -> None:
+        self.set_class(self.content_size.width < NARROW, "-narrow")
         self.wake()
 
     def on_click(self, event: events.Click) -> None:
@@ -804,7 +807,7 @@ class SearchPanel(Vertical):
     def wake(self) -> None:
         """Something changed: draw on the next frame, and keep the frames coming while it moves."""
         self.dirty = True
-        if self._timer is not None:
+        if self._timer is not None and self.is_on_screen:
             self._timer.resume()
 
     def tick(self) -> None:
@@ -840,42 +843,68 @@ class SearchPanel(Vertical):
         rows = self.query_one(".decision-rows", Control)
         fold = self.query_one(".decision-fold", Control)
         fold.update("▸ unfold" if self.folded else "▾ fold")
-        replay.display = state.finished and not self.folded
+        width = self.content_size.width or 48
+        replay.display = self.state.finished and not self.folded and self.replay is None
         if self.folded:
-            head.update(card(state, self.frame))
+            head.update(card(state, self.frame, width))
             rows.display = False
             return
-        width = self.content_size.width or 100
-        side = self.query_one(".decision-board", Static).content_size.width or 44
-        tree_w = self.query_one(".decision-tree", Static).content_size.width or 70
+
+        narrow = self.has_class("-narrow")
+        compact = narrow and not self.all_rows
+        side = self.query_one(".decision-board", Static).content_size.width or width
+        tree_w = self.query_one(".decision-tree", Static).content_size.width or width
         head.update(header(state, width, self.frame, self.replay is not None))
-        rows_room = max(MAX_ROWS, self.query_one(".decision-side").size.height - 1)  # as tall as the column beside it
-        drawn, hidden = tree(state, tree_w, now, self.frame, True, None if self.all_rows else rows_room)
-        if state.nodes:
+        limit = (4 if self.screen.size.height <= 26 else 5) if compact else MAX_ROWS
+        drawn, hidden = tree(state, tree_w, now, self.frame, True, None if self.all_rows else limit)
+        if state.nodes and not compact:
             drawn = Content("\n").join([drawn, Content.assemble((LEGEND, f"italic {MUTED}"))])
         self.query_one(".decision-tree", Static).update(drawn)
-        rows.display = hidden > 0 or self.all_rows
-        rows.update("▴ fewer rows" if self.all_rows else f"▾ {hidden} more rows")
-        board = "RESULT" if state.finished and state.ranking else "LEADERBOARD"
-        self.query_one(".decision-board", Static).update(section(board, leaderboard(state, side, now)))
-        self.query_one(".decision-compare", Static).update(section("COMPARE", compare(state, side)))
-        self.query_one(".decision-stats", Static).update(section("SYSTEM 1", stats(state)))
-        self.query_one(".decision-feed", Static).update(feed(state, max(20, width - 40), self.frame))
+        rows.display = self.all_rows or hidden > 0 or (narrow and state.last is not None)
+        rows.update("▴ less" if self.all_rows else "▾ details" if narrow else f"▾ {hidden} more rows")
+        board = "Result" if state.finished and state.ranking else "Top files"
+        leaders = leaderboard(state, side, now, 3 if compact else TOP)
+        self.query_one(".decision-board", Static).update(section(board, leaders))
+        votes = self.query_one(".decision-compare", Static)
+        counters = self.query_one(".decision-stats", Static)
+        votes.display = counters.display = not compact
+        if not compact:
+            votes.update(section("Compare", compare(state, side)))
+            counters.update(section("System 1", stats(state, side)))
+        latest = self.query_one(".decision-feed", Static)
+        latest.display = width >= 44
+        if compact and state.last:
+            summary = f"{state.last.asks} batches"
+            if width >= 56:
+                summary += f" · ≈${state.last.cost_usd:.4f}"
+            latest.update(Content.styled(summary, MUTED))
+        else:
+            latest.update(feed(state, max(20, width - 40), self.frame))
 
     def now(self) -> None:
         """Draw at once, for a click: the next frame may be a while away."""
-        self.draw(time.monotonic())
+        self.cancel_fold()
+        if self.is_on_screen:
+            self.draw(time.monotonic())
         self.wake()
+
+    def cancel_fold(self) -> None:
+        if self._auto_fold is not None:
+            self._auto_fold.stop()
+            self._auto_fold = None
 
     def end(self, status: str, content: str) -> None:
         """The walk ended (`Search.find`): a finished one folds, after a moment to see its result."""
         self.state.ended(status, content)
-        if status == "ok":
-            self.set_timer(FOLD_S, lambda: None if self.folded else self.toggle_fold())
+        self.cancel_fold()
+        if status == "ok" and not self.all_rows and not self.folded:
+            self._auto_fold = self.set_timer(FOLD_S, self.toggle_fold)
         self.wake()
 
     def toggle_fold(self) -> None:
         self.folded = not self.folded
+        if self.folded:
+            self.replay = None
         self.set_class(self.folded, "-folded")
         self.now()
 
@@ -888,7 +917,6 @@ class SearchPanel(Vertical):
         if not source.finished or not source.history:
             return
         fresh = SearchState(call_id=source.call_id, question=source.question, scope=source.scope)
-        fresh.status = source.status
         self.replay = Replay(source=source, state=fresh, started=time.monotonic())
         self.now()
 
