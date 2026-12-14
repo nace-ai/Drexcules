@@ -429,3 +429,44 @@ class TestLocations(unittest.TestCase):
         ]:
             with self.assertRaises(ValueError):
                 validate(cases)
+
+
+class TestTerminalDetails(unittest.TestCase):
+    def test_long_tasks_are_selected_by_prior_task_id_and_model(self):
+        from breakdown import terminal_slices
+        from report import LABEL
+
+        data = [
+            trial(panel="tb-ext", task=task, model=model, tests_fraction=0.5, timeout=1)
+            for task in ("music-harmony", "cad-model", "session-window-debug")
+            for model in ("ds", "sonnet")
+        ]
+        rows = list(terminal_slices([*data, trial()], LABEL))
+        self.assertEqual([r[3] for r in rows], [1, 2, 2, 1])
+        self.assertEqual(rows[2][4:6], ["2/2", "0.500"])
+        self.assertEqual(rows[2][-1], 2)
+
+    def test_receipt_pairings_do_not_cross_repetitions_or_models(self):
+        from breakdown import receipts
+        from report import LABEL
+
+        cases = [
+            trial(
+                arm,
+                panel="tb-fast",
+                task="fin-saccr-rwa",
+                rep=rep,
+                passed=int((rep == 1) == (arm == "pi")),
+                receipts=int(arm == "current" and rep == 1),
+                s2_requests=2 if arm == "current" else rep * 4,
+            )
+            for rep in [2, 1]
+            for arm in ("current", "pi")
+        ]
+        self.assertEqual(
+            list(receipts(cases, LABEL)),
+            [
+                ["DeepSeek", "Callosum", "Yes", 1, 0, 1, 0, 1, "0.50"],
+                ["DeepSeek", "Callosum", "No", 1, 1, 0, 1, 0, "0.25"],
+            ],
+        )

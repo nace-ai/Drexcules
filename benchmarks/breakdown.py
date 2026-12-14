@@ -295,3 +295,89 @@ def additional(data, table, labels, paired):
             ).items()
         ),
     )
+    yield from terminal_checks(data, table, labels)
+
+
+# Reconstruct the earlier README's five Sonnet and two DeepSeek cases from the original
+# task-level costs. Both sets are fixed independently of the new attempt outcomes.
+LONG = {"music-harmony", "interleaved-vigenere"}
+EXPENSIVE = {"ds": LONG, "sonnet": LONG | {"cad-model", "intrastat-meldung", "mp-checkpoint-consolidation"}}
+
+
+def terminal_slices(data, labels):
+    for model, tasks in EXPENSIVE.items():
+        trials = [t for t in data if t.model == model and t.panel.startswith("tb-")]
+        for selected, name in [(True, "Earlier outliers"), (False, "Remaining tasks")]:
+            for arm in ARMS:
+                rows = [t for t in trials if (t.task in tasks) == selected and t.arm == arm]
+                if not rows:
+                    continue
+                fractions = [t.tests_fraction for t in rows if t.tests_fraction is not None]
+                yield [
+                    labels[model],
+                    name,
+                    labels[arm],
+                    len({t.task for t in rows}),
+                    f"{sum(t.passed for t in rows)}/{len(rows)}",
+                    f"{mean(fractions):.3f}" if fractions else "—",
+                    f"{mean(t.usd for t in rows):.4f}",
+                    f"{mean(t.seconds for t in rows):.1f}",
+                    f"{mean(t.s1_requests for t in rows):.1f}",
+                    f"{mean(t.s2_requests for t in rows):.1f}",
+                    sum(t.timeout for t in rows),
+                ]
+
+
+def receipts(data, labels):
+    terminal = [r for r in data if r.panel.startswith("tb-")]
+    for (model,), rows in group(terminal, "model").items():
+        for arm in ("current", "candidate", "baseline"):
+            for flag in (True, False):
+                source = [r for r in rows if r.arm == arm and bool(r.receipts) == flag]
+                if not source:
+                    continue
+                other = {(r.task, r.rep): r for r in rows if r.arm == "pi"}
+                controls = [other[(r.task, r.rep)] for r in source]
+                ratios = [r.s2_requests / p.s2_requests for r, p in zip(source, controls, strict=True) if p.s2_requests]
+                yield [
+                    labels[model],
+                    labels[arm],
+                    "Yes" if flag else "No",
+                    len(source),
+                    sum(r.passed for r in source),
+                    sum(r.passed for r in controls),
+                    sum(r.passed > p.passed for r, p in zip(source, controls, strict=True)),
+                    sum(r.passed < p.passed for r, p in zip(source, controls, strict=True)),
+                    f"{median(ratios):.2f}" if ratios else "—",
+                ]
+
+
+def terminal_checks(data, table, labels):
+    yield "## Sensitivity to long Terminal-Bench tasks"
+    yield ""
+    yield (
+        "We reconstructed the earlier README’s outliers from the largest increases in cost relative to pi "
+        "by task on the historical runs. DeepSeek includes `interleaved-vigenere` and `music-harmony`. "
+        "Sonnet adds `cad-model`, `intrastat-meldung` and `mp-checkpoint-consolidation`. "
+        "The full results above include all tasks. Fraction, cost, wall time and requests are means per attempt. "
+        "The fraction uses only submissions with verifier data."
+    )
+    yield ""
+    yield from table(
+        ["Model", "Subset", "Harness", "Tasks", "Passed", "Fraction", "USD", "Wall s", "S1 req", "S2 req", "Timeouts"],
+        terminal_slices(data, labels),
+    )
+    yield "## Terminal-Bench receipts"
+    yield ""
+    yield (
+        "A receipt summarizes the observed changes and checks without an extra generation. Each group "
+        "uses the same task, model and repetition for pi. Only agent and only pi count disagreements. "
+        "The final column is the median ratio of agent to pi generator requests over pairs with a nonzero denominator. "
+        "Timeouts can prevent receipts. These are outcomes of a trajectory, so this split cannot measure the "
+        "causal effect of stopping early. See the [stopping experiments](README.md#single-setting-comparisons)."
+    )
+    yield ""
+    yield from table(
+        ["Model", "Agent", "Receipt", "Pairs", "Agent passed", "pi passed", "Only agent", "Only pi", "S2 req ratio"],
+        receipts(data, labels),
+    )
