@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import base64
+import json
+import math
+import time
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 import httpx
 from pydantic import BaseModel, Field, JsonValue
@@ -66,10 +71,65 @@ TRANSIENT_ERRORS: tuple[type[Exception], ...] = (httpx.TransportError, OSError)
 
 
 class ProviderError(Exception):
-    def __init__(self, message: str, *, status: int | None = None, retryable: bool = False) -> None:
+    def __init__(
+        self, message: str, *, status: int | None = None, retryable: bool = False, retry_after: float | None = None
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.retryable = retryable
+        self.retry_after = retry_after
+
+
+RETRYABLE_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504, 529})
+MAX_RETRY_AFTER_S = 60.0
+
+
+def retry_after(value: str | None) -> float | None:
+    """Parse delay seconds or the date when the server expects to be available."""
+    if not value:
+        return None
+    try:
+        seconds = float(value)
+    except ValueError:
+        try:
+            when = parsedate_to_datetime(value)
+            if when.tzinfo is None:
+                return None
+            seconds = max(0.0, when.timestamp() - time.time())
+        except (OSError, ValueError, OverflowError, TypeError):
+            return None
+    return seconds if math.isfinite(seconds) and seconds >= 0 else None
+
+
+@asynccontextmanager
+async def post(
+    provider: str, url: str, body: dict[str, Any], headers: dict[str, str], transport: httpx.AsyncBaseTransport | None
+) -> AsyncIterator[httpx.Response]:
+    """Send once. System2 counts this attempt and owns the only retry budget."""
+    timeout = httpx.Timeout(connect=15.0, read=300.0, write=60.0, pool=15.0)
+    try:
+        async with (
+            httpx.AsyncClient(timeout=timeout, transport=transport) as client,
+            client.stream("POST", url, json=body, headers=headers) as response,
+        ):
+            if not response.is_success:
+                code = response.status_code
+                delay = retry_after(response.headers.get("retry-after"))
+                detail = (await response.aread()).decode(errors="replace")
+                for name, value in headers.items():
+                    if name.lower() in {"authorization", "x-api-key"} and value:
+                        detail = detail.replace(value.removeprefix("Bearer "), "[redacted]")
+                reason = f"HTTP {code} from {provider}: {detail[:500]}"
+                retry = code in RETRYABLE_STATUS
+                if retry and delay is not None and delay > MAX_RETRY_AFTER_S:
+                    retry = False
+                    reason += f" (retry after {math.ceil(delay)}s)"
+                raise ProviderError(reason, status=code, retryable=retry, retry_after=delay)
+            yield response
+    except TRANSIENT_ERRORS as error:
+        raise ProviderError(f"{type(error).__name__} from {provider}: {error}", retryable=True) from error
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise ProviderError(f"Invalid response from {provider}: {error}") from error
 
 
 class Provider(Protocol):

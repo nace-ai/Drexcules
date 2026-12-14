@@ -13,7 +13,6 @@ to drop the stale blocks (`drop_block`) instead of rejecting the request.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import re
 import time
@@ -25,7 +24,6 @@ import httpx
 
 from callosum import names
 from callosum.llm.base import (
-    TRANSIENT_ERRORS,
     Billed,
     Completed,
     ProviderError,
@@ -35,6 +33,7 @@ from callosum.llm.base import (
     TextChunk,
     image_base64,
     missing_image_note,
+    post,
     sse_lines,
 )
 from callosum.llm.messages import (
@@ -59,8 +58,6 @@ API_VERSION = "2023-06-01"
 # Lets the request set `thinking.block_binding`.
 THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01"
 DROP_STALE_THINKING = {"prefix_mismatch_behavior": "drop_block"}
-RETRY_WAITS_S = (2.0, 8.0, 20.0)
-RETRYABLE_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504, 529})
 RETRYABLE_ERRORS = frozenset({"overloaded_error", "api_error", "rate_limit_error"})
 CACHE = {"type": "ephemeral"}
 _TOOL_ID = re.compile(r"[^A-Za-z0-9_-]")
@@ -269,36 +266,13 @@ class AnthropicProvider:
     async def stream(self, request: ProviderRequest) -> AsyncIterator[StreamItem]:
         body = self.body(request)
         url = f"{self.endpoint.base_url}/messages"
-        timeout = httpx.Timeout(connect=15.0, read=300.0, write=60.0, pool=15.0)
         started = time.monotonic()
-        emitted = False
-        async with httpx.AsyncClient(timeout=timeout, transport=self._transport) as client:
-            for attempt in range(len(RETRY_WAITS_S) + 1):
-                try:
-                    async with client.stream("POST", url, json=body, headers=self._headers()) as response:
-                        if response.status_code >= 400:
-                            detail = (await response.aread()).decode(errors="replace")[:500]
-                            raise ProviderError(
-                                f"HTTP {response.status_code} from {self.endpoint.provider}: {detail}",
-                                status=response.status_code,
-                                retryable=response.status_code in RETRYABLE_STATUS,
-                            ) from None
-                        reply = _Reply()
-                        async for item in self._read(response, reply):
-                            emitted = True
-                            yield item
-                        duration_ms = int((time.monotonic() - started) * 1000)
-                        yield Completed(message=self._finish(reply, duration_ms))
-                        return
-                except (ProviderError, *TRANSIENT_ERRORS) as error:
-                    retryable = not isinstance(error, ProviderError) or error.retryable
-                    if emitted or not retryable or attempt == len(RETRY_WAITS_S):
-                        if isinstance(error, ProviderError):
-                            raise
-                        raise ProviderError(
-                            f"{type(error).__name__} from {self.endpoint.provider}: {error}", retryable=True
-                        ) from error
-                    await asyncio.sleep(RETRY_WAITS_S[attempt])
+        reply = _Reply()
+        async with post(self.endpoint.provider, url, body, self._headers(), self._transport) as response:
+            async for item in self._read(response, reply):
+                yield item
+        duration_ms = int((time.monotonic() - started) * 1000)
+        yield Completed(message=self._finish(reply, duration_ms))
 
     async def _read(self, response: httpx.Response, reply: _Reply) -> AsyncIterator[StreamItem]:
         async for line in sse_lines(response):
@@ -334,7 +308,9 @@ class AnthropicProvider:
                         yield item
                 case "message_delta":
                     reply.stop = (event.get("delta") or {}).get("stop_reason") or reply.stop
-                    reply.usage.update({k: v for k, v in (event.get("usage") or {}).items() if v is not None})
+                    if event.get("usage"):
+                        reply.usage.update({k: v for k, v in event["usage"].items() if v is not None})
+                        yield Billed(usage=priced(_usage(reply.usage), self.endpoint.ref))
                 case "message_stop":
                     reply.done = True
                     break

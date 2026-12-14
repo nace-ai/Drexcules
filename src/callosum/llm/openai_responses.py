@@ -10,7 +10,6 @@ its reasoning across tool calls; the readable summary is what the journal shows.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
@@ -21,7 +20,7 @@ import httpx
 
 from callosum import names
 from callosum.llm.base import (
-    TRANSIENT_ERRORS,
+    Billed,
     Completed,
     ProviderError,
     ProviderRequest,
@@ -30,6 +29,7 @@ from callosum.llm.base import (
     TextChunk,
     image_base64,
     missing_image_note,
+    post,
     sse_lines,
 )
 from callosum.llm.messages import (
@@ -49,8 +49,6 @@ from callosum.llm.prices import priced
 from callosum.llm.registry import Endpoint
 from callosum.llm.repair import parse_arguments
 
-RETRY_WAITS_S = (2.0, 8.0, 20.0)
-RETRYABLE_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
 RETRYABLE_ERRORS = frozenset({"server_error", "rate_limit_exceeded"})
 _INCOMPLETE_STOPS: dict[str, StopKind] = {"max_output_tokens": "length", "content_filter": "error"}
 
@@ -182,36 +180,13 @@ class OpenAIResponsesProvider:
     async def stream(self, request: ProviderRequest) -> AsyncIterator[StreamItem]:
         body = self.body(request)
         url = f"{self.endpoint.base_url}/responses"
-        timeout = httpx.Timeout(connect=15.0, read=300.0, write=60.0, pool=15.0)
         started = time.monotonic()
-        emitted = False
-        async with httpx.AsyncClient(timeout=timeout, transport=self._transport) as client:
-            for attempt in range(len(RETRY_WAITS_S) + 1):
-                try:
-                    async with client.stream("POST", url, json=body, headers=self._headers()) as response:
-                        if response.status_code >= 400:
-                            detail = (await response.aread()).decode(errors="replace")[:500]
-                            raise ProviderError(
-                                f"HTTP {response.status_code} from {self.endpoint.provider}: {detail}",
-                                status=response.status_code,
-                                retryable=response.status_code in RETRYABLE_STATUS,
-                            ) from None
-                        reply = _Reply()
-                        async for item in self._read(response, reply):
-                            emitted = True
-                            yield item
-                        duration_ms = int((time.monotonic() - started) * 1000)
-                        yield Completed(message=self._finish(reply, duration_ms))
-                        return
-                except (ProviderError, *TRANSIENT_ERRORS) as error:
-                    retryable = not isinstance(error, ProviderError) or error.retryable
-                    if emitted or not retryable or attempt == len(RETRY_WAITS_S):
-                        if isinstance(error, ProviderError):
-                            raise
-                        raise ProviderError(
-                            f"{type(error).__name__} from {self.endpoint.provider}: {error}", retryable=True
-                        ) from error
-                    await asyncio.sleep(RETRY_WAITS_S[attempt])
+        reply = _Reply()
+        async with post(self.endpoint.provider, url, body, self._headers(), self._transport) as response:
+            async for item in self._read(response, reply):
+                yield item
+        duration_ms = int((time.monotonic() - started) * 1000)
+        yield Completed(message=self._finish(reply, duration_ms))
 
     async def _read(self, response: httpx.Response, reply: _Reply) -> AsyncIterator[StreamItem]:
         async for line in sse_lines(response):
@@ -235,9 +210,14 @@ class OpenAIResponsesProvider:
                     reply.items.append(event.get("item") or {})
                 case "response.completed" | "response.incomplete":
                     reply.response = event.get("response") or {}
+                    if event["type"] == "response.incomplete":
+                        reply.response["status"] = "incomplete"
                     break
                 case "response.failed":
-                    error = (event.get("response") or {}).get("error") or {}
+                    failed = event.get("response") or {}
+                    if failed.get("usage"):
+                        yield Billed(usage=priced(_usage(failed["usage"]), self.endpoint.ref))
+                    error = failed.get("error") or {}
                     raise ProviderError(
                         f"stream error from {self.endpoint.provider}: {error.get('message') or error}",
                         retryable=error.get("code") in RETRYABLE_ERRORS,
@@ -261,7 +241,10 @@ class OpenAIResponsesProvider:
         refusals: list[str] = []
         calls: list[ToolCall] = []
         invalid: list[InvalidToolCall] = []
-        for item in reply.items:
+        # A completed response can arrive without item events. Prefer its authoritative list so
+        # a call seen in both places executes exactly once and in the provider's final order.
+        response = reply.response or {}
+        for item in response.get("output") or reply.items:
             match item.get("type"):
                 case "message":
                     for part in item.get("content") or []:
@@ -281,6 +264,13 @@ class OpenAIResponsesProvider:
                         )
                 case "function_call":
                     call_id, name, raw = item.get("call_id") or "", item.get("name") or "", item.get("arguments") or ""
+                    if response.get("status") == "incomplete":
+                        continue  # System 1 can request a complete step. Do not dispatch a partial batch.
+                    if item.get("status") not in (None, "completed"):
+                        invalid.append(
+                            InvalidToolCall(id=call_id, name=name, raw_arguments=raw, error="unfinished call")
+                        )
+                        continue
                     arguments, error = parse_arguments(raw)
                     if not name:
                         invalid.append(InvalidToolCall(id=call_id, name="", raw_arguments=raw, error="no tool name"))
@@ -291,7 +281,6 @@ class OpenAIResponsesProvider:
                 case _:
                     pass
 
-        response = reply.response or {}
         stop: StopKind = "stop"
         if response.get("status") == "incomplete":
             reason = (response.get("incomplete_details") or {}).get("reason") or ""

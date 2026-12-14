@@ -6,7 +6,6 @@ and MLX servers. Differences between them are `Compat` flags on the model profil
 
 from __future__ import annotations
 
-import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
@@ -18,7 +17,7 @@ import httpx
 from callosum import names
 from callosum.ids import new_id
 from callosum.llm.base import (
-    TRANSIENT_ERRORS,
+    Billed,
     Completed,
     ProviderError,
     ProviderRequest,
@@ -27,6 +26,7 @@ from callosum.llm.base import (
     TextChunk,
     image_base64,
     missing_image_note,
+    post,
     sse_lines,
 )
 from callosum.llm.messages import (
@@ -49,9 +49,6 @@ from callosum.llm.repair import (
     split_unopened_think,
 )
 
-RETRY_WAITS_S = (2.0, 8.0, 20.0)
-MAX_RETRY_AFTER_S = 60.0
-RETRYABLE_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504, 529})
 _STOP_KINDS: dict[str, StopKind] = {
     "stop": "stop",
     "end_turn": "stop",
@@ -216,44 +213,20 @@ class OpenAICompatProvider:
     async def stream(self, request: ProviderRequest) -> AsyncIterator[StreamItem]:
         body = self.body(request)
         url = f"{self.endpoint.base_url}/chat/completions"
-        timeout = httpx.Timeout(connect=15.0, read=300.0, write=60.0, pool=15.0)
         started = time.monotonic()
-        emitted = False
-        async with httpx.AsyncClient(timeout=timeout, transport=self._transport) as client:
-            for attempt in range(len(RETRY_WAITS_S) + 1):
-                try:
-                    async with client.stream("POST", url, json=body, headers=self._headers(request)) as response:
-                        if response.status_code >= 400:
-                            detail = (await response.aread()).decode(errors="replace")[:500]
-                            raise ProviderError(
-                                f"HTTP {response.status_code} from {self.endpoint.provider}: {detail}",
-                                status=response.status_code,
-                                retryable=response.status_code in RETRYABLE_STATUS,
-                            ) from None
-                        reply = _Reply()
-                        splitter = ThinkSplitter() if request.compat.think_tags else None
-                        if request.compat.stream:
-                            async for item in self._read_sse(response, reply, splitter):
-                                emitted = True
-                                yield item
-                        else:
-                            for item in self._read_json(json.loads(await response.aread()), reply, splitter):
-                                emitted = True
-                                yield item
-                        for item in self._flush(splitter, reply):
-                            yield item
-                        duration_ms = int((time.monotonic() - started) * 1000)
-                        yield Completed(message=self._finish(reply, request, duration_ms))
-                        return
-                except (ProviderError, *TRANSIENT_ERRORS) as error:
-                    retryable = not isinstance(error, ProviderError) or error.retryable
-                    if emitted or not retryable or attempt == len(RETRY_WAITS_S):
-                        if isinstance(error, ProviderError):
-                            raise
-                        raise ProviderError(
-                            f"{type(error).__name__} from {self.endpoint.provider}: {error}", retryable=True
-                        ) from error
-                    await asyncio.sleep(RETRY_WAITS_S[attempt])
+        reply = _Reply()
+        async with post(self.endpoint.provider, url, body, self._headers(request), self._transport) as response:
+            splitter = ThinkSplitter() if request.compat.think_tags else None
+            if request.compat.stream:
+                async for item in self._read_sse(response, reply, splitter):
+                    yield item
+            else:
+                for item in self._read_json(json.loads(await response.aread()), reply, splitter):
+                    yield item
+            for item in self._flush(splitter, reply):
+                yield item
+        duration_ms = int((time.monotonic() - started) * 1000)
+        yield Completed(message=self._finish(reply, request, duration_ms))
 
     async def _read_sse(
         self, response: httpx.Response, reply: _Reply, splitter: ThinkSplitter | None
@@ -272,10 +245,11 @@ class OpenAICompatProvider:
                 chunk = json.loads(data)
             except json.JSONDecodeError as e:
                 raise ProviderError(f"undecodable stream data from {self.endpoint.provider}: {e}") from e
-            if chunk.get("error"):
-                raise ProviderError(f"stream error from {self.endpoint.provider}: {chunk['error']}")
             if chunk.get("usage"):
                 reply.usage = chunk["usage"]
+                yield Billed(usage=reply_usage(reply.usage, self.endpoint.ref))
+            if chunk.get("error"):
+                raise ProviderError(f"stream error from {self.endpoint.provider}: {chunk['error']}")
             for choice in chunk.get("choices") or []:
                 delta = choice.get("delta") or {}
                 for item in self._content(delta, reply, splitter):

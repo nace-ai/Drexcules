@@ -76,6 +76,38 @@ class System2:
         on_reasoning: Callable[[str], None] | None = None,
         retries: int = 2,
     ) -> AssistantMessage:
+        """Share a finite request budget across HTTP failures, interrupted streams and unusable replies."""
+        remaining = max(0, retries)
+        pause = RETRY_PAUSE_S
+        while True:
+            try:
+                message = await self._once(messages, tools, tool_choice, on_text, on_reasoning, remaining > 0)
+            except ProviderError as error:
+                # No tool or message has reached the thread. The partial bill is already recorded.
+                remaining -= 1
+                await asyncio.sleep(error.retry_after if error.retry_after is not None else pause)
+                pause = min(pause * 4, 20.0)
+                continue
+            if tool_choice != "none":
+                return message
+            # Some providers return an empty turn or a tool call even when only text was requested.
+            wrong_shape = message.tool_calls or (not message.text.strip() and not message.error)
+            if wrong_shape and remaining:
+                remaining -= 1
+                continue
+            if message.tool_calls:
+                message = message.model_copy(update={"tool_calls": [], "invalid_tool_calls": []})
+            return message
+
+    async def _once(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec],
+        tool_choice: str,
+        on_text: Callable[[str], None] | None,
+        on_reasoning: Callable[[str], None] | None,
+        can_retry: bool,
+    ) -> AssistantMessage:
         effort = self.effort
         for _ in range(self.thought_out):
             # The thinking is not kept, so the same request at the same effort thinks itself out again (Gemini 4
@@ -111,13 +143,10 @@ class System2:
             self.incomplete += 1
             raise
         except ProviderError as e:
-            if e.retryable and retries:
-                # A stream that broke mid-reply (Fireworks, 14 Nov 2026: "peer closed connection" 154 s into a step, and
-                # the run ended): nothing of it reached the thread, so the same request goes again.
+            if e.retryable and can_retry:
                 self.usage = self.usage + billed
                 self.incomplete += 1
-                await asyncio.sleep(RETRY_PAUSE_S)
-                return await self.generate(messages, tools, tool_choice, on_text, on_reasoning, retries - 1)
+                raise
             message = AssistantMessage(stop="error", error=str(e), model=self.ref, usage=billed)
         message = message or AssistantMessage(
             stop="error", error="the stream ended without a reply", model=self.ref, usage=billed
@@ -127,21 +156,6 @@ class System2:
             self.incomplete += 1
         shown = message.tool_calls or message.invalid_tool_calls or message.text.strip()
         self.thought_out = self.thought_out + 1 if message.stop == "length" and not shown else 0
-        if (
-            tool_choice == "none"
-            and not message.tool_calls
-            and not message.text.strip()
-            and not message.error
-            and retries
-        ):
-            # An answer was asked for and none came (Claude, 14 Nov 2026: an empty end_turn, now and then): ask again.
-            return await self.generate(messages, tools, tool_choice, on_text, on_reasoning, retries - 1)
-        if tool_choice == "none" and message.tool_calls:
-            # Some providers do not always enforce `none` (Fireworks' streaming DeepSeek, 13 Nov 2026: ~1 in 4).
-            # Ask again (the same request, so the prompt cache serves it); in the end keep the text, drop the calls.
-            if retries:
-                return await self.generate(messages, tools, tool_choice, on_text, on_reasoning, retries - 1)
-            message = message.model_copy(update={"tool_calls": [], "invalid_tool_calls": []})
         return message
 
 
