@@ -14,6 +14,7 @@ import asyncio
 import contextlib
 import difflib
 import hashlib
+import os
 import re
 import stat
 import subprocess
@@ -40,17 +41,21 @@ SEEN = "\t"  # in a git snapshot, between what git says of a file and its conten
 JUNK = re.compile(r"(^|/)(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|node_modules|\.DS_Store)(/|$)|\.py[co]$")
 
 
+def version(st: os.stat_result) -> str:
+    """A replacement can preserve size and mtime. A rename can change ctime alone."""
+    return f"{st.st_dev}:{st.st_ino}:{st.st_size}:{st.st_mtime_ns}/{st.st_ctime_ns}"
+
+
 def moved(before: dict[str, str], now: dict[str, str]) -> dict[str, str]:
-    """Two snapshots (size:mtime by path) as changes: A, M, D, and "moved from <path>" for a file that left one path
-    and arrived at another unchanged (a move keeps size and mtime)."""
+    """Compare full versions in place and identify renames by file identity, size and mtime."""
     out = {p: "M" for p in now if p in before and now[p] != before[p]}
     gone: dict[str, list[str]] = {}
     for p in before:
         if p not in now:
-            gone.setdefault(before[p], []).append(p)
+            gone.setdefault(before[p].partition("/")[0], []).append(p)
     for p in now:
         if p not in before:
-            twins = gone.get(now[p])
+            twins = gone.get(now[p].partition("/")[0])
             out[p] = f"moved from {twins.pop(0)}" if twins else "A"
     out.update({p: "D" for paths in gone.values() for p in paths})
     return out
@@ -62,21 +67,22 @@ class Finish(Ability):
         self.before: tuple[str, dict[str, str]] = ("none", {})  # the folder as the request found it (`changes`)
         self.kept: dict[str, str] = {}  # the files already changed when the request came, as they were then (`found`)
         self.seen: dict[str, str] = {}  # what this request had changed at the latest move that looked
-        self.after = 0  # the last job that had finished when that changed: checks count from after it
+        self.after = 0  # first job eligible for verification, possibly the command that wrote and tested
+        self.observed = 0  # last completed job at the previous observation
         self.reviewed: tuple[str, float | None] = ("", None)  # the change System 1 last read, and what it gave it
         self.sent_back = False  # this request's change has gone back to System 2 on System 1's doubt once
         self.gated = False  # this request's end has gone back to System 2 on the finish gate once
-        self.hashes: dict[tuple[str, int, int], str] = {}  # a changed file's content by its path, size and mtime
+        self.hashes: dict[str, tuple[str, str]] = {}  # path -> (latest version, content digest)
 
     def new_request(self) -> None:
         self.sent_back = self.gated = False
         self.reviewed = ("", None)
-        self.seen, self.after = {}, 0
+        self.seen, self.after, self.observed = {}, 0, 0
 
     # ------------------------------------------------------------------ what this request changed
     def changes(self) -> tuple[str, dict[str, str]]:
         """What the folder holds now, to compare with later: ("git", `git status` and `git diff --numstat` lines by
-        path) in a git work tree; off git ("files", size and mtime by path), or ("none", {}) past snapshot_files."""
+        path) in a git work tree; off git ("files", local version by path), or ("none", {}) past snapshot_files."""
 
         def git(*argv: str) -> str:
             result = subprocess.run(
@@ -110,15 +116,17 @@ class Finish(Ability):
         return "git", {p: f"{v}{SEEN}{self.content(p)}" for p, v in out.items()}
 
     def content(self, path: str) -> str:
-        """A file's content as a short hash, read again only when its size or mtime moves; past 8 MB, those alone."""
+        """Hash each changed Git file once per version, except large or sensitive files."""
         try:
             st = (self.cwd / path).lstat()
+            stamp = version(st)
             if st.st_size > 8_000_000 or not stat.S_ISREG(st.st_mode) or secret(path):
-                return f"{st.st_size}:{st.st_mtime_ns}"
-            key = (path, st.st_size, st.st_mtime_ns)
-            if key not in self.hashes:
-                self.hashes[key] = hashlib.sha1((self.cwd / path).read_bytes()).hexdigest()[:12]
-            return self.hashes[key]
+                return stamp
+            if (entry := self.hashes.get(path)) and entry[0] == stamp:
+                return entry[1]
+            digest = hashlib.sha1((self.cwd / path).read_bytes()).hexdigest()[:12]
+            self.hashes[path] = (stamp, digest)
+            return digest
         except OSError:
             return ""
 
@@ -150,7 +158,7 @@ class Finish(Ability):
             if n >= self.settings.snapshot_files:
                 return "none", {}
             if not JUNK.search(rel):
-                out[rel] = f"{st.st_size}:{st.st_mtime_ns}"
+                out[rel] = version(st)
         return "files", out
 
     def found(self) -> tuple[str, dict[str, str]]:
@@ -186,7 +194,7 @@ class Finish(Ability):
             changed[path] = "M" if (self.cwd / path).exists() else "D"
         return changed
 
-    async def changed(self) -> dict[str, str]:
+    async def changed(self, *, observe: bool = False) -> dict[str, str]:
         """What this request changed: by git; off git, by the folder's files before and after (a command's changes
         too, and moves); else the files the agent wrote or edited."""
         if self.settings.inspect:
@@ -194,11 +202,18 @@ class Finish(Ability):
         kind, now = await asyncio.to_thread(self.changes)  # git status takes ~0.3 s on a large tree: not on the loop
         before_kind, before = self.before
         if kind == "git":
-            return self.git_delta(now)
-        if kind == "files" and before_kind == "files":
-            return moved(before, now)
-        mine = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and j.result is not None]
-        return {str(j.call.arguments["path"]): "edited" for j in mine if j.change is not None}
+            changed = self.git_delta(now)
+        elif kind == "files" and before_kind == "files":
+            changed = moved(before, now)
+        else:
+            mine = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and j.result is not None]
+            changed = {str(j.call.arguments["path"]): "edited" for j in mine if j.change is not None}
+            if observe and changed:
+                now = await asyncio.to_thread(lambda: {p: self.content(p) for p in changed})
+        if observe:
+            # Reuse the same snapshot. Statting every file again on the event loop can also race a save.
+            self.saw({p: now.get(p, how) for p, how in changed.items()})
+        return changed
 
     async def for_move(self) -> dict[str, str]:
         """Don't attribute unrelated edits to a question answered entirely through reads.
@@ -211,20 +226,8 @@ class Finish(Ability):
             and (j.ended is None or j.ended >= self.rt.request_at)
             for j in self.rt.jobs.values()
         ):
-            return await self.changed()
+            return await self.changed(observe=True)
         return {}
-
-    def marks(self, changed: dict[str, str]) -> dict[str, str]:
-        """The changed files with their size and mtime: a file changed again still reads "M" (or "A") off git."""
-        out = {}
-        for path, how in changed.items():
-            try:
-                st = (self.cwd / path).stat()
-            except OSError:
-                out[path] = how
-            else:
-                out[path] = f"{how} {st.st_size}:{st.st_mtime_ns}"
-        return out
 
     def diff(self) -> str:
         """Only the current request's changes. Exclude unrelated dirty files and sensitive paths."""
@@ -271,20 +274,18 @@ class Finish(Ability):
                 parts.insert(0, run.stdout[:16000].decode(errors="replace"))
         return "\n".join(s for s in parts if s.strip())[:16000]
 
-    def changed_by(self) -> int:
-        """The latest finished job that can have made a change just seen: the checks that count come after it. Among
-        the jobs since the last change seen, the last that writes (a test run after an edit in one step is a check of
-        it); when none plainly does, the last of them all."""
-        since = [j for j in self.rt.jobs.values() if j.result is not None and j.number > self.after]
-        writers = [j.number for j in since if j.changed]
-        return max(writers or [j.number for j in since], default=self.after)
+    def saw(self, versions: dict[str, str]) -> None:
+        """Only checks since the latest change can support a receipt.
 
-    def saw(self, changed: dict[str, str]) -> None:
-        """A move has looked at what the request changed. When that differs from the last look (a command changed
-        files: a script, `sed -i`), the checks that ran before do not show it works: the ones that count come after."""
-        marks = self.marks(changed)
-        if marks != self.seen:
-            self.seen, self.after = marks, self.changed_by()
+        A command can write and verify in one step. If a new version arrives while
+        deciding, with no intervening job, all previous checks predate that save.
+        """
+        since = [j for j in self.rt.jobs.values() if j.result is not None and j.number > self.observed]
+        latest = max((j.number for j in since), default=self.observed)
+        if versions != self.seen:
+            self.seen = versions
+            self.after = max((j.number for j in since if j.changed), default=latest if since else latest + 1)
+        self.observed = latest
 
     # ------------------------------------------------------------------ the ending
     async def review(self, moment: str) -> float | None:
@@ -343,7 +344,7 @@ class Finish(Ability):
     async def receipt(self, current: dict[str, str] | None = None) -> str:
         """System 1's end of the work, from facts only: what changed in this request and the checks run since."""
         if current is None:
-            current = await self.changed()
+            current = await self.changed(observe=True)
         changed = await asyncio.to_thread(self.counted, current)
         mine = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and j.result is not None]
         if not changed:
@@ -382,7 +383,7 @@ class Finish(Ability):
         by_receipt = isinstance(finish, dict) and finish.get("receipt", 0) >= self.settings.threshold
         # Refresh after the decision. Check and report the same set of files,
         # without doing another git status or directory walk in between.
-        current = await self.changed() if by_receipt else None
+        current = await self.changed(observe=True) if by_receipt else None
         if await self.held(current):
             return
         if current and (receipt := await self.receipt(current)):

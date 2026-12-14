@@ -1,6 +1,9 @@
 """The finish gate, receipt and optional review share a request-local view of the changes."""
 
+import os
 import subprocess
+
+import pytest
 
 from callosum.abilities.finish import gate
 from conftest import say
@@ -58,6 +61,60 @@ async def test_dirty_files_use_the_request_baseline_even_when_reset_to_head(make
     assert "-already in progress" in diff and "+actual change" in diff and "neighbor notes" not in diff
     source.write_text("original\n")
     assert finish.counted(await finish.changed()) == {"log file.md": "M +1 -1"}
+
+
+def replace_preserving_date(source, body):
+    prior = source.stat()
+    replacement = source.with_suffix(".new")
+    replacement.write_text(body)
+    os.utime(replacement, ns=(prior.st_atime_ns, prior.st_mtime_ns))
+    replacement.replace(source)
+    assert source.stat().st_mtime_ns == prior.st_mtime_ns
+    assert source.stat().st_size == prior.st_size
+
+
+@pytest.mark.parametrize("mode", ["tracked", "untracked", "plain"])
+async def test_receipt_and_gate_notice_same_length_replacements_preserving_date(make_runtime, tmp_path, mode):
+    source = tmp_path / "trial.py"
+    if mode != "plain":
+        (tmp_path / "README").touch()
+        if mode == "tracked":
+            source.write_text("x = 0\n")
+        commit(tmp_path)
+    source.write_text("x = 1\n")
+    finish = finish_for(make_runtime)
+    finish.before = finish.found()
+    assert not await finish.changed()
+    replace_preserving_date(source, "x = (\n")
+    changed = await finish.changed()
+    assert list(changed) == ["trial.py"]
+    assert gate.broken(tmp_path, list(changed), finish.kept)
+    assert "trial.py" in await finish.receipt(changed)
+
+
+async def test_same_date_change_during_a_decision_invalidates_earlier_pass(make_runtime, tmp_path):
+    import asyncio
+
+    from conftest import bash
+
+    source = tmp_path / "rate.txt"
+    source.write_text("0\n")
+    check = "python -c \"assert int(open('rate.txt').read()) == 1\""
+    steps = iter([bash("echo 1 > rate.txt"), bash(check)])
+
+    def decide(name, state):
+        if name == "move" and "assert int" in state:
+            # Simulate an editor saving after the check while System 1 considers finishing.
+            replace_preserving_date(source, "2\n")
+            return {"done": 1}
+        return {"move": {"run": 1}, "finish": {"receipt": 1}}.get(name, {"routine": 1})
+
+    rt, _, _, events = make_runtime(decide, lambda *_: next(steps))
+    rt.say("Change rate.txt and verify the value.")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    assert source.read_text() == "2\n"
+    [receipt] = [e["text"] for e in events if e.get("receipt")]
+    assert "rate.txt" in receipt and check not in receipt
 
 
 async def test_git_review_never_reads_secrets_or_follows_untracked_symlinks(make_runtime, tmp_path):

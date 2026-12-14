@@ -728,8 +728,7 @@ class Runtime:
         reads = self.settings.review in ("gate", "sure") and "done" in allowed and self.wrote and self.check.last_ok
         if reads and not self.text_only:
             p = await self.finish.review(moment)
-            current = await self.finish.changed()
-            self.finish.saw(current)
+            current = await self.finish.changed(observe=True)
             if p is not None and p >= self.settings.review_hi and await self.finish.held(current):
                 return
             if p is not None and p >= self.settings.review_hi and (receipt := await self.finish.receipt(current)):
@@ -766,8 +765,6 @@ class Runtime:
             now += self.documents.now()
         # git status can take 0.3 s on a large tree: once per move
         changed = await self.finish.for_move() if "done" in allowed or "speak" in allowed else {}
-        if "done" in allowed or "speak" in allowed:
-            self.finish.saw(changed)
         if "done" in allowed:  # a change request is not met while nothing has changed
             listed = ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:8])
             now += f"\nFiles this request has changed so far: {listed or 'none'}."
