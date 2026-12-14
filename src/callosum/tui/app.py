@@ -956,6 +956,13 @@ class CallosumApp(App):
             self.notice("Real edits and tests in a temporary project.", MUTED)
         elif self.resumed is not None:
             self.replay(self.resumed)
+        if self.runtime.settings.inspect:
+            self.query_one("#starter-2").display = False
+            self.query_one("#tagline", Static).update(
+                Content.assemble(
+                    ("System 1", S_S1), (" looks up files.  ", INK_SOFT), ("System 2", S_S2), (" answers.", INK_SOFT)
+                )
+            )
         self.runtime.start()
         self.draw_status()
         if self.args.prompt:
@@ -1364,6 +1371,9 @@ class CallosumApp(App):
         """System 1's capabilities, the things it can do that are not its core and are switched on or off: listed
         with no argument, and the one picked is switched; `/s1_caps code search on` (or `off`, or neither to flip it)
         sets one."""
+        if self.rt.settings.inspect:
+            self.notice("Inspection mode keeps the tree index and web search off. Local lookups are available.", MUTED)
+            return
         if not arg.strip():
             rows = [
                 (
@@ -1484,6 +1494,8 @@ class CallosumApp(App):
             if running
             else "Reply to continue…"
             if rt.phase == "asking"
+            else "Ask about local files or request a review…"
+            if rt.settings.inspect
             else ASK
         )
         if self.framed.get("placeholder") != placeholder:
@@ -1498,6 +1510,7 @@ class CallosumApp(App):
             rt.s2.usage.cost_usd,
             rt.s1.usage.unreported,
             rt.s2.incomplete,
+            rt.settings.inspect,
             rt.settings.max_requests,
             rt.settings.budget_usd,
             rt.s1.usage.requests + rt.s2.calls if rt.settings.max_requests else None,
@@ -1726,6 +1739,8 @@ class CallosumApp(App):
             why = (
                 "System 1 was sure of what the keyword search found"
                 if e.get("sure")
+                else "inspection mode · keyword and exact search available"
+                if self.rt.settings.inspect
                 else "tree walk off · keyword and exact search available (/s1_caps)"
             )
             self.mount_in("#decisions", places(e, "no walk", why, []))

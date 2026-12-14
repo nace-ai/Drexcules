@@ -43,6 +43,11 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--demo", action="store_true", help="run an offline repair with scripted models in a temporary project"
     )
+    p.add_argument(
+        "--inspect",
+        action="store_true",
+        help="answer from local lookups only. No edits, generated commands, tests, web search or index builds",
+    )
     p.add_argument("--doctor", action="store_true", help="check local setup and required keys without connecting")
     p.add_argument("prompt", nargs="?", help="a first message (the TUI sends it at start)")
     p.add_argument("-p", "--print", dest="headless", metavar="TASK", help="run TASK headless and print the session")
@@ -218,6 +223,7 @@ def build(args: argparse.Namespace, emit, journal: Path | None = None) -> Runtim
         scout.JUDGED, scout.PER_STATE, scout.CARD_LINES, scout.CARD_CHARS = 16, 16, 20, 800
     settings = Settings(
         threshold=args.threshold,
+        inspect=args.inspect,
         max_steps=args.max_steps,
         max_requests=args.max_requests,
         budget_usd=args.budget_usd,
@@ -364,6 +370,8 @@ RELOAD_ENV = "CALLOSUM_TUI_RELOAD"
 
 
 def validate(args: argparse.Namespace) -> None:
+    if args.inspect and (args.demo or args.walk or args.py):
+        raise ConfigError("--inspect cannot be combined with --demo, --walk or --py.")
     if args.max_requests is not None and args.max_requests < 1:
         raise ConfigError("--max-requests must be a positive integer.")
     if args.budget_usd is not None and (not math.isfinite(args.budget_usd) or args.budget_usd <= 0):
@@ -441,7 +449,9 @@ def run(args: argparse.Namespace, picks: dict) -> bool | None:
         if args.doctor:
             from callosum.doctor import report
 
-            sys.exit(report(args.cwd, args.system1, args.model, args.web_search, as_json=args.json))
+            sys.exit(
+                report(args.cwd, args.system1, args.model, args.web_search and not args.inspect, as_json=args.json)
+            )
         picked = resumed(args)
         if not args.cwd.is_dir() or not os.access(args.cwd, os.R_OK | os.X_OK):
             raise ConfigError(f"Cannot open {args.cwd}. Use --cwd with an existing directory.")
@@ -477,6 +487,8 @@ def run(args: argparse.Namespace, picks: dict) -> bool | None:
     # as intern does on quit: how to come back to this session
     if (journal := app.rt.journal_path) is not None and sessions.state_path(journal).is_file():
         command = f"callosum --session {journal.stem}"
+        if app.rt.settings.inspect:
+            command += " --inspect"
         if args.max_requests is not None:
             command += f" --max-requests {args.max_requests}"
         if args.budget_usd is not None:

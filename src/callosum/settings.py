@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from callosum.abilities.look.scout import MIN_P
 
@@ -108,3 +108,20 @@ class Settings:
     finish_gate: bool = True
     fail_rule: bool = True
     repeat_block: bool = True
+    inspect: bool = False
+
+    def for_inspection(self) -> Settings:
+        """Keep the built-in file lookups. No generation of actions or background indexing."""
+        return replace(
+            self,
+            inspect=True,
+            checks="off",
+            end="s1",
+            finish_gate=False,
+            review="off",
+            py=False,
+            big_steps=False,
+            web_search=False,
+            walk=False,
+            workspace=False,
+        )

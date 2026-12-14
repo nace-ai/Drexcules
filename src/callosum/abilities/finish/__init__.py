@@ -189,6 +189,8 @@ class Finish(Ability):
     async def changed(self) -> dict[str, str]:
         """What this request changed: by git; off git, by the folder's files before and after (a command's changes
         too, and moves); else the files the agent wrote or edited."""
+        if self.settings.inspect:
+            return {}
         kind, now = await asyncio.to_thread(self.changes)  # git status takes ~0.3 s on a large tree: not on the loop
         before_kind, before = self.before
         if kind == "git":

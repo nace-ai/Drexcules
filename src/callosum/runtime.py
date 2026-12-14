@@ -77,7 +77,19 @@ from callosum.state import BRIEF, Entry, Timeline, ago
 from callosum.system1.client import System1, System1Usage
 from callosum.system1.protocol import ChoiceAnswer, NoulAnswer, NoulQuestion, Question
 from callosum.system2 import System2
-from callosum.tools import CODE_SPECS, PY, READ_ONLY, SPECS, Job, LocalCheck, Owner, Toolbox, summary, validate_call
+from callosum.tools import (
+    CODE_SPECS,
+    LOOK,
+    PY,
+    READ_ONLY,
+    SPECS,
+    Job,
+    LocalCheck,
+    Owner,
+    Toolbox,
+    summary,
+    validate_call,
+)
 from callosum.workspace.job import folder_for
 
 SHORT_ANSWERS = 2  # answers a request may have sent back for lacking what it asks for; the next one stands
@@ -121,7 +133,7 @@ class Runtime:
     ) -> None:
         self.s1, self.s2, self.cwd = s1, s2, cwd
         self._retired: list[System1] = []
-        self.settings = settings or Settings()
+        self.settings = settings.for_inspection() if settings and settings.inspect else settings or Settings()
         self._emit = emit
         self.display_error: str | None = None
         self.journal_path = journal
@@ -136,6 +148,8 @@ class Runtime:
                 checks=self.settings.checks,
             )
         ]
+        if self.settings.inspect:
+            self.thread[0] = SystemMessage(content=prompts.INSPECT)
         # Start with code tools. Expand once if the session grows to include documents or tables.
         self.specs: list | None = None
         self.inbox: list[str] = []  # what System 2 reads with its next request: the user's words, notes
@@ -246,6 +260,8 @@ class Runtime:
         raise asyncio.CancelledError
 
     def start(self) -> None:
+        if self.settings.inspect:
+            self.emit({"type": "mode", "inspect": True})
         if self.settings.max_requests is not None or self.settings.budget_usd is not None:
             self.s1.usage.before_request = self.check_budget
         self._task = asyncio.get_running_loop().create_task(self._loop())
@@ -258,6 +274,10 @@ class Runtime:
             self.drop()
             self.journal_path, self.journal = journal, sessions.open_journal(journal)
         self.thread = list(state.thread)
+        if state.inspect or self.settings.inspect:
+            self.settings = self.settings.for_inspection()
+            end = int(bool(self.thread) and isinstance(self.thread[0], SystemMessage))
+            self.thread[:end] = [SystemMessage(content=prompts.INSPECT)]
         self.inbox = list(state.inbox)
         self._call_ids = {c.id for m in self.thread if isinstance(m, AssistantMessage) for c in m.tool_calls}
         now = time.monotonic()
@@ -265,8 +285,8 @@ class Runtime:
         self.timeline.entries = [
             Entry(self.timeline.start + e["t"], e["kind"], e["text"], e["label"]) for e in state.timeline
         ]
-        if state.documents is not None:
-            self.specs = self._tools(state.documents)
+        if self.settings.inspect or state.documents is not None:
+            self.specs = self._tools(bool(state.documents))
         if state.phase == "asking":
             self.phase, self.request = "asking", state.request
         self.look.oriented = len(self.thread) > 2  # the folder was shown in the session's first request
@@ -583,7 +603,7 @@ class Runtime:
         self.guard.user_wrote()
         if self.phase in ("idle", "asking"):
             new = self.phase == "idle"  # a new request, not the answer to the agent's question
-            before = self.spawn(asyncio.to_thread(self.finish.found)) if new else None
+            before = self.spawn(asyncio.to_thread(self.finish.found)) if new and not self.settings.inspect else None
             if new:
                 for ability in self.abilities:
                     ability.new_request()
@@ -670,7 +690,7 @@ class Runtime:
             self.look.in_a_row = looked
             return
         check = None if self.text_only or self.unseen else await self.check.due()
-        mine = [*WORK, *(["check"] if check is not None else [])]  # the steps that carry the work on
+        mine = ["answer"] if self.settings.inspect else [*WORK, *(["check"] if check is not None else [])]
         if related:
             mine.append("open")
         if self.web.offered and not self.text_only:
@@ -911,6 +931,8 @@ class Runtime:
         the change has none, else what System 2 was last asked for. Before it was asked for anything: an answer to a
         question, a change otherwise. Never "carry on": System 2 is not handed the loop. (18 Nov 2026: the console
         refused an ask with 429, and "what is the revenue number in ...?" got the cue to make the change now.)"""
+        if self.settings.inspect:
+            return "answer"
         if check is not None and check.previous is not None:
             return "check"
         if self.check.unchecked:
@@ -1143,6 +1165,8 @@ class Runtime:
     # ------------------------------------------------------------------ a step's calls
     def _tools(self, documents: bool) -> list:
         """Keep the smaller tool set until the session needs tables or document pages."""
+        if self.settings.inspect:
+            return [LOOK]
         specs = SPECS if documents else CODE_SPECS
         return [*specs, PY] if self.settings.py else specs
 
@@ -1174,6 +1198,11 @@ class Runtime:
                     except (ValueError, RuntimeError, OSError):
                         held[call.id] = "The destination path could not be resolved. No action taken."
             self.look.screen(msg, held)
+        # Recheck at dispatch for controller-owned actions and malformed provider calls alike.
+        if self.settings.inspect:
+            for call in msg.tool_calls:
+                if call.name != "look" and not (owner == "search" and call.name == "search"):
+                    held[call.id] = "Inspection mode permits only local lookups. No action taken."
         await self.guard.screen(msg, held)
         previous: tuple[Job, ...] = ()
         readers: list[Job] = []

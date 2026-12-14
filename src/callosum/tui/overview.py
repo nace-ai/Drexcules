@@ -44,7 +44,9 @@ def identity(rt: Runtime, width: int, *, demo: bool, phase: str, duration: int, 
     if cell_len(folder) > width // 3:
         folder = rt.cwd.name or folder
     brand = Content.assemble(("◢", S1), ("◤ ", S2), ("callosum", S_HEAD))
-    if width >= 75 and not demo:
+    if rt.settings.inspect:
+        brand += Content.styled("  Inspect", S_S1)
+    elif width >= 75 and not demo:
         brand += Content.styled(f" {__version__}", MUTED)
     if demo:
         brand += Content.assemble(("  /  ", FAINT), ("Offline demo", S_S1))

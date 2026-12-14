@@ -90,6 +90,7 @@ class State:
     target: str | None = None  # what System 1's own search walks where the folder is not walked whole
     usage: dict[str, Any] = field(default_factory=dict)  # what both systems have spent, and System 2's calls
     counts: dict[str, int] = field(default_factory=dict)  # the moves made
+    inspect: bool = False
 
 
 def save(rt: Runtime, path: Path) -> None:
@@ -104,6 +105,7 @@ def save(rt: Runtime, path: Path) -> None:
         "request": rt.request,
         "inbox": rt.inbox,
         "stamps": rt.look.seen.stamps,
+        "inspect": rt.settings.inspect,
         "documents": None if rt.specs is None else any(s.name == "sql" for s in rt.specs),
         "elapsed": round(time.monotonic() - start, 3),
         "thread": [m.model_dump() for m in rt.thread],
@@ -195,6 +197,8 @@ def _cwd_of(thread: list[dict[str, Any]]) -> re.Match[str] | None:
 def load(journal: Path) -> State:
     """The state to resume `journal` from. Raises ValueError for a session that cannot be resumed."""
     events = _events(journal)
+    # An interrupted run may have entered inspection after the most recent saved state.
+    inspect = any(e.get("inspect") for e in events if e["type"] == "mode")
     path = state_path(journal)
     if path.is_file():
         raw = json.loads(path.read_text())
@@ -208,6 +212,7 @@ def load(journal: Path) -> State:
             request=raw["request"],
             inbox=raw.get("inbox", []),
             stamps=raw.get("stamps", {}),
+            inspect=inspect or bool(raw.get("inspect")),
             documents=raw["documents"],
             s2=raw["s2"],
             s1=raw["s1"],
@@ -222,6 +227,7 @@ def load(journal: Path) -> State:
     return State(
         cwd=Path(cwd[1]),
         thread=_messages.validate_python(thread),
+        inspect=inspect,
         timeline=_timeline(events),
         elapsed=max((e["t"] for e in events), default=0.0),
         events=events,

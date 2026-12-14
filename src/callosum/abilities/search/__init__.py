@@ -183,6 +183,8 @@ class Search(Ability):
 
     def set_walk(self, on: bool) -> None:
         """The walk switched on or off mid-session (`/s1_caps`): on, its index is built now."""
+        if self.settings.inspect:
+            return
         self.settings.walk = on
         if on:
             self._index()

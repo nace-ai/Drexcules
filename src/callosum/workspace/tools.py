@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import re
+import tempfile
 import threading
 from functools import lru_cache
 from pathlib import Path
@@ -41,8 +42,13 @@ def is_document(path: Path) -> bool:
 
 
 @lru_cache(maxsize=8)
-def _extract(path: Path, root: Path, size: int, mtime: int) -> Doc:
-    return extract(path, root, root / HOME)
+def _extract(path: Path, root: Path, size: int, mtime: int, *, for_sql: bool = False) -> Doc:
+    if for_sql or path.suffix.lower() not in WORKBOOKS | {".pdf"}:
+        return extract(path, root, root / HOME)
+    # A direct read should also work on a read-only mount. Stage sheets and OCR away
+    # from the original. The rendered pages stay in memory for follow-up lookups.
+    with tempfile.TemporaryDirectory(prefix="callosum-read-") as scratch:
+        return extract(path, root, Path(scratch))
 
 
 def _doc(path: Path, cwd: Path) -> tuple[Doc, str]:
@@ -122,7 +128,7 @@ def _sheets(root: Path, rel: str, st: os.stat_result, cached: list[Table]) -> li
 
     if found := sheets(cached):
         return found
-    doc = _extract(root / rel, root, st.st_size, st.st_mtime_ns)
+    doc = _extract(root / rel, root, st.st_size, st.st_mtime_ns, for_sql=True)
     if found := sheets(doc.tables):
         return found
     if not doc.tables:

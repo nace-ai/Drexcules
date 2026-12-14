@@ -36,13 +36,13 @@ def rule(name: str, state: str) -> dict[str, float]:
     return {"routine": 1.0, "yes": 0.0}
 
 
-def app_on(tmp_path: Path, script) -> CallosumApp:
+def app_on(tmp_path: Path, script, *, inspect: bool = False) -> CallosumApp:
     """The app on a scripted session it starts itself, as `callosum` does (the runtime's tasks in the app's context)."""
     runtime = Runtime(
         System1(FakeS1(rule), timeout_s=2, attempts=1),
         System2(provider=FakeProvider(script), ref="fake/s2", model="s2"),
         tmp_path,
-        Settings(scout_budget=0),
+        Settings(scout_budget=0, inspect=inspect),
     )
     return CallosumApp(argparse.Namespace(prompt=None), runtime, lister=listed)
 
@@ -763,3 +763,21 @@ async def test_scroll_a_long_conversation_without_defocusing_or_losing_the_promp
         await pilot.pause(0.1)
         assert feed.scroll_y == feed.max_scroll_y > end
         assert app.query_one("#prompt", Prompt).text == "draft"
+
+
+async def test_inspect_keeps_ui_and_actions_consistent(tmp_path: Path):
+    from textual.widgets import Static
+
+    app = app_on(tmp_path, lambda *_: say("I can inspect the files."), inspect=True)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        assert "Inspect" in str(app.query_one("#top", Static).content)
+        assert "review" in app.query_one("#prompt", Prompt).placeholder
+        assert not app.query_one("#starter-2").display
+        app.command("/s1_caps", "code search on")
+        app.command("/s1_caps", "web search on")
+        assert not app.rt.settings.web_search and not app.rt.settings.walk
+        await app.clear_session()
+        await pilot.pause()
+        assert app.rt.settings.inspect and not app.rt.settings.web_search
+        assert not app.query_one("#starter-2").display
