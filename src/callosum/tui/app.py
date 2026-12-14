@@ -702,8 +702,9 @@ def doc_scout_view(e: dict) -> Static:
 
 
 def forget_view(e: dict) -> Static:
+    total = e.get("considered", e["judged"])
     what = (
-        f"{e['put_away']} of {e['judged']} old outputs and the reasoning of {e['reasoning_steps']} steps, "
+        f"{e['put_away']} of {total} old outputs and the reasoning of {e['reasoning_steps']} steps, "
         f"at {e['prompt_tokens']:,} tokens, in {e['seconds']:.1f}s"
     )
     return places(e, "forgot", what, [])
