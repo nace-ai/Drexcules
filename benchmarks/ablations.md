@@ -1,6 +1,6 @@
 # Supplementary experiments
 
-The [plan](experiments.toml) covers 1034 [additional attempts](experiments.csv). None count in the primary report. Terminal-Bench [stopped early](terminal.md). The stopping comparison covers the earlier candidate only. Every ratio includes the cost of failures and timeouts.
+The [plan](experiments.toml) covers 1034 [additional attempts](experiments.csv). None count in the primary report. Terminal-Bench [stopped early](terminal.md). The Terminal-Bench stopping comparison covers the earlier candidate only. Every ratio includes the cost of failures and timeouts.
 
 Passes, walks and receipts are totals. Cost, requests and tokens are means per attempt. Test share averages reported verifier fractions and gives the sample count in parentheses. Requests count HTTP attempts. Input tokens include cache reads. The walk and stop conditions change only the indicated flags on the same build. Previous uses the earlier Callosum build with its own defaults. Frozen is the `e5003e8` build. pi uses the same generator with its own agent loop.
 
@@ -57,6 +57,20 @@ With walk uses `--walk`. Candidate with walk uses `--walk`.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Frozen | 25.3 | 21.7 | 73,287 | 7,235 | 466,167 | 11,184 | 424,231 | 0.00852 |
 | 0.5 | 18.2 | 15.6 | 51,814 | 5,843 | 277,137 | 7,927 | 245,504 | 0.00520 |
+
+We observed 564 generation starts at 0.90 and 406 at 0.50 (+158). Total wall time differed by +601.6 seconds. At 0.90, the work after the first rejection totaled 65 starts and 272.1 seconds. The two settings use fresh model calls. Earlier steps can diverge too.
+
+On the 0.90 setting, how much work followed the first [rejected stop](stopping.md)?
+These are [trace totals](stopping.csv). Starts count generations launched by the controller.
+The meter counts HTTP attempts, including retries. Later columns start at the first rejection.
+Edits count attempts with a later successful direct edit or write to a submitted file outside
+recognized test paths. This can include scratch files and miss changes made in a shell.
+The grade is for the final patch. Time after rejection includes tests and other tools.
+
+| Rejected | Pass | Starts | Later starts | Later s | Later edits |
+| --- | --- | --- | --- | --- | --- |
+| Yes | 15/18 | 468 | 65 | 272.1 | 3 |
+| No | 5/8 | 96 | — | — | — |
 
 | Reference | Alternative | Pass Δ (points) | Passes/$ Δ | Cost Δ (%) | Time Δ (%) |
 | --- | --- | --- | --- | --- | --- |

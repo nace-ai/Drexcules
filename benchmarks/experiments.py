@@ -8,6 +8,7 @@ from statistics import mean
 from typing import NamedTuple
 
 import relay
+import stopping
 from report import LEDGER_LABEL, avg, paired, score, table, total
 from results import HERE, PANELS, Trial, group, read
 
@@ -179,13 +180,13 @@ def evidence(ordered, records):
     )
 
 
-def render(data: list[Trial], relay_counts=None, initial=None) -> Iterable[str]:
+def render(data: list[Trial], relay_counts=None, initial=None, continuations=None) -> Iterable[str]:
     yield "# Supplementary experiments"
     yield ""
     yield (
         f"The [plan](experiments.toml) covers {len(data)} [additional attempts](experiments.csv). "
         "None count in the primary report. Terminal-Bench [stopped early](terminal.md). "
-        "The stopping comparison covers the earlier candidate only. "
+        "The Terminal-Bench stopping comparison covers the earlier candidate only. "
         "Every ratio includes the cost of failures and timeouts."
     )
     yield ""
@@ -314,6 +315,8 @@ def render(data: list[Trial], relay_counts=None, initial=None) -> Iterable[str]:
                 for a, r in ordered
             ),
         )
+        if panel in stopping.DEFAULTS and continuations is not None:
+            yield from stopping.describe(ordered, continuations)
         if panel.startswith("terms") and initial is not None:
             yield from evidence(ordered, initial)
         if panel.startswith("before") and relay_counts is not None:
@@ -350,7 +353,14 @@ def main():
     extra = read(HERE / "experiments.csv", check_plan=False)
     target = HERE / "ablations.md"
     data = assemble(extra)
-    rendered = "\n".join(render(data, relay.load(data, HERE / "relay.csv"), openings(data, HERE / "openings.csv")))
+    rendered = "\n".join(
+        render(
+            data,
+            relay.load(data, HERE / "relay.csv"),
+            openings(data, HERE / "openings.csv"),
+            stopping.load(data, HERE / "stopping.csv"),
+        )
+    )
     if args.check:
         if target.read_text(encoding="utf-8") != rendered:
             raise SystemExit("Stale supplementary measurements. Run python benchmarks/experiments.py")
