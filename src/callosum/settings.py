@@ -34,7 +34,7 @@ class Settings:
     search: bool = True
     # Search stays with System 1. A full indexed walk is opt-in because one uncertain query can
     # otherwise cost hundreds of decisions in a large repository.
-    web_search: bool = True  # available only with TAVILY_API_KEY; never saved with credentials
+    web_search: bool = False  # Explicit opt-in. Queries can contain user text and piped input.
     walk: bool = False
     # Allow cheap local search when plausible even if a generation step ranks higher.
     search_bar: float = 0.35

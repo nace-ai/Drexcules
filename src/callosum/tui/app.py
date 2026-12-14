@@ -129,7 +129,7 @@ COMMANDS = {
 # System 1's capabilities (/s1_caps): setting name and description, each independently on or off.
 S1_CAPS = {
     "tree walk": ("walk", "extends bounded code search with a full index and up to hundreds of extra decisions"),
-    "web search": ("web_search", "searches the public web with Tavily; needs TAVILY_API_KEY; one search per request"),
+    "web search": ("web_search", "can send the current request to Tavily once (needs TAVILY_API_KEY)"),
 }
 EMPTY_2 = "System 2’s instructions, generated text and tool calls appear here."
 EMPTY_1 = "System 1’s context, decisions, searches and checks appear here."
@@ -1405,7 +1405,11 @@ class CallosumApp(App):
         else:
             self.rt.settings.web_search = on
             if on and not self.rt.web.available:
-                self.notice("Web search needs TAVILY_API_KEY in the environment; it is not offered without it.", AMBER)
+                self.notice("Set TAVILY_API_KEY to use web search. No searches will run without it.", AMBER)
+                return
+            if on:
+                self.notice("System 1 can now send the current request to Tavily once per turn.", GREEN)
+                return
         self.notice(f"System 1's {name} is {'on' if on else 'off'} from its next search.", GREEN)
 
     # ------------------------------------------------------------------ drawing

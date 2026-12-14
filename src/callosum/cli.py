@@ -108,8 +108,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--web-search",
         action=argparse.BooleanOptionalAction,
-        default=True,
-        help="let System 1 search the public web with Tavily (requires TAVILY_API_KEY; one search per request)",
+        default=False,
+        help="allow System 1 to send the request to Tavily once, including piped input "
+        "(off by default, requires TAVILY_API_KEY)",
     )
     p.add_argument("--search-sure", type=float, default=0.9, help=argparse.SUPPRESS)  # above 1: always the walk
     p.add_argument(

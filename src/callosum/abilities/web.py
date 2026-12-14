@@ -25,7 +25,7 @@ class Web(Ability):
 
     @property
     def available(self) -> bool:
-        return self.settings.web_search and bool(os.environ.get("TAVILY_API_KEY"))
+        return self.settings.web_search and bool(os.environ.get("TAVILY_API_KEY", "").strip())
 
     @property
     def offered(self) -> bool:
@@ -49,7 +49,7 @@ class Web(Ability):
             client.stream(
                 "POST",
                 "https://api.tavily.com/search",
-                headers={"Authorization": f"Bearer {os.environ['TAVILY_API_KEY']}"},
+                headers={"Authorization": f"Bearer {os.environ['TAVILY_API_KEY'].strip()}"},
                 json={
                     "query": question,
                     "search_depth": "basic",

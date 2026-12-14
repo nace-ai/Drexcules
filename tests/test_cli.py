@@ -265,3 +265,19 @@ def test_tree_walk_extra_is_needed_only_when_requested(invoke, monkeypatch):
         assert row["state"] == state and "callosum[walk]" in row["detail"]
     status, out, err = invoke("--walk", "-p", "find a function")
     assert status != 0 and "callosum[walk]" in err + out
+
+
+def test_web_search_requires_opt_in_even_with_a_key(invoke, monkeypatch):
+    from callosum.cli import parser
+
+    monkeypatch.setenv("TAVILY_API_KEY", "sensitive-value")
+    assert not parser().parse_args([]).web_search
+    assert parser().parse_args(["--web-search"]).web_search
+    assert not parser().parse_args(["--web-search", "--no-web-search"]).web_search
+    _, out, _ = invoke("--doctor")
+    assert "opt in with --web-search" in out and "sensitive-value" not in out
+    _, out, _ = invoke("--doctor", "--web-search")
+    assert "Tavily" in out and "sensitive-value" not in out
+    monkeypatch.setenv("TAVILY_API_KEY", "  ")
+    status, out, _ = invoke("--doctor", "--web-search")
+    assert status and "Set TAVILY_API_KEY" in out

@@ -65,7 +65,12 @@ def inspect(cwd: Path, system1: str | None, model: str | None, web_search: bool,
         add("Tree walk", "enabled" if walk else "installed · opt in with --walk", "info")
     add("Documents", "optional · install callosum[workspace]" if missing() else "installed", "info")
     add("Scanned PDFs", "installed" if ocr_available() else "optional · install callosum[workspace,ocr]", "info")
-    add("Web search", "key set" if web_search and os.getenv("TAVILY_API_KEY") else "off", "info")
+    if not web_search:
+        add("Web search", "off · opt in with --web-search", "info")
+    elif os.getenv("TAVILY_API_KEY", "").strip():
+        add("Web search", "enabled · sends the current request to Tavily when selected", "info")
+    else:
+        add("Web search", "Set TAVILY_API_KEY to use --web-search.", "error")
     return {
         "version": __version__,
         "offline": True,
