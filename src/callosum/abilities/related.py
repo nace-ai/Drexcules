@@ -20,6 +20,7 @@ from callosum import worktree
 from callosum.abilities import Ability
 from callosum.abilities.look import engine, matches, scout
 from callosum.decisions import Decision
+from callosum.python_source import parse_source
 from callosum.system1.protocol import NoulQuestion, Question
 
 if TYPE_CHECKING:
@@ -60,7 +61,7 @@ def symbols(parts: list[engine.Part]) -> list[str]:
         if path.suffix in (".py", ".pyi"):
             # Fall back to simple calls for partial excerpts or code being edited.
             with contextlib.suppress(SyntaxError, ValueError, RecursionError):
-                tree = ast.parse(textwrap.dedent(part.text))
+                tree = parse_source(textwrap.dedent(part.text))
         if tree is None:
             names.extend(m.split(".")[-1] for m in engine.CALL.findall(part.text))
             names.extend(CONSTANT.findall(part.text))
@@ -96,7 +97,7 @@ def imported_calls(root: Path, parts: list[engine.Part]) -> dict[str, set[str]]:
         if not calls or not (text := worktree.safe_text(root, path)) or len(text) > 180_000:
             continue
         try:
-            body = ast.parse(text).body
+            body = parse_source(text).body
         except (SyntaxError, ValueError, RecursionError):
             continue
         for stmt in body:

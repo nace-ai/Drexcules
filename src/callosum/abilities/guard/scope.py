@@ -15,6 +15,7 @@ from typing import Literal
 
 from callosum.commands import REDIRECTS, sed_targets, split_commands, strip_heredocs
 from callosum.llm.messages import ToolCall
+from callosum.python_source import parse_source
 
 Scope = Literal["all", "existing"]
 
@@ -88,7 +89,7 @@ def _python(source: str) -> Iterator[str]:
     if len(source) > 32_000:
         return
     try:
-        statements = ast.parse(source).body
+        statements = parse_source(source).body
     except (SyntaxError, ValueError, RecursionError):
         return
     paths: dict[str, str] = {}

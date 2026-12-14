@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from callosum.abilities.look import lexical, outline
+from callosum.python_source import parse_source
 from callosum.secret_files import secret
 from callosum.system1.client import System1
 from callosum.system1.protocol import NoulAnswer, NoulQuestion, Question
@@ -272,7 +273,7 @@ def chunks_of(path: str, text: str) -> list[Chunk]:
     spans: list[tuple[int, int, str]] = []
     if path.endswith((".py", ".pyi")):
         try:
-            tree = ast.parse(text)
+            tree = parse_source(text)
         except (SyntaxError, ValueError, RecursionError):
             tree = None
         if tree is not None:

@@ -14,6 +14,8 @@ from typing import ClassVar, Literal, Protocol
 
 from pydantic import BaseModel
 
+from callosum.python_source import parse_source
+
 Unit = Literal["line", "page"]
 ChunkKind = Literal["class", "function", "method", "section", "page", "pages", "key", "window", "table"]
 
@@ -170,8 +172,8 @@ class PythonProcessor:
         source = path.read_text(errors="replace")
         lines = source.splitlines()
         try:
-            tree = ast.parse(source)
-        except (SyntaxError, ValueError):
+            tree = parse_source(source)
+        except (SyntaxError, ValueError, RecursionError):
             return windows(lines)
         chunks: list[Chunk] = []
 

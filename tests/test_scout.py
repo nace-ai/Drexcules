@@ -159,3 +159,36 @@ async def test_compact_ranking_preserves_source_for_the_generation(tmp_path):
     (tmp_path / "sales.py").write_text(code)
     result = await scout(tmp_path, "fix `reserve_credit` in sales.py", None)
     assert result.chunks[0].text == code
+
+
+def test_parallel_source_scans_do_not_print_compiler_warnings_or_change_warning_policy():
+    import warnings
+    from concurrent.futures import ThreadPoolExecutor
+
+    from callosum.abilities.look.scout import chunks_of
+
+    source = 'def expression():\n    return "\\w+"\n'
+    with warnings.catch_warnings(record=True) as emitted:
+        warnings.simplefilter("always", SyntaxWarning)
+        filters = list(warnings.filters)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            scanned = list(pool.map(lambda _: chunks_of("patterns.py", source), range(18)))
+        assert all(c[0].name == "def expression" for c in scanned)
+        assert not emitted
+        assert warnings.filters == filters
+        warnings.warn("outside Callosum", SyntaxWarning, stacklevel=1)
+        assert len(emitted) == 1
+
+
+def test_strict_warning_mode_does_not_hide_valid_definitions():
+    import warnings
+
+    from callosum.abilities.finish.gate import problem
+    from callosum.abilities.look.scout import chunks_of
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", SyntaxWarning)
+        source = 'def regex():\n    return "\\d+"\n'
+        assert chunks_of("a.py", source)[0].name == "def regex"
+        assert problem(source, ".py") is None
+        assert "line 1" in problem("def bad(:\n", ".py")

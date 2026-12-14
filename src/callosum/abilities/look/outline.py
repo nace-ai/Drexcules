@@ -13,6 +13,7 @@ import textwrap
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from callosum.python_source import parse_source
 from callosum.system1.protocol import ChoiceAnswer, ChoiceQuestion, NoulAnswer, NoulQuestion, Question
 
 if TYPE_CHECKING:
@@ -49,7 +50,7 @@ def called_names(chunk: Chunk, available: set[str]) -> list[str]:
     if not available or not chunk.path.endswith((".py", ".pyi")) or len(chunk.text) > 24_000:
         return []
     try:
-        tree = ast.parse(textwrap.dedent(chunk.text))
+        tree = parse_source(textwrap.dedent(chunk.text))
     except (SyntaxError, ValueError, RecursionError):
         return []
     return sorted(

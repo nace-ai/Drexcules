@@ -8,6 +8,7 @@ import textwrap
 from pathlib import Path
 
 from callosum.changes import Change
+from callosum.python_source import parse_source
 from callosum.secret_files import secret
 
 
@@ -29,7 +30,7 @@ def declaration_only(root: Path, change: Change, request: str) -> str:
     if len(added) != change.added:
         return ""
     try:
-        (stmt,) = ast.parse(textwrap.dedent("\n".join(added))).body
+        (stmt,) = parse_source(textwrap.dedent("\n".join(added))).body
         if not isinstance(stmt, ast.Expr) or not isinstance(call := stmt.value, ast.Call):
             return ""
         if not isinstance(call.func, ast.Attribute) or call.func.attr != "add_argument":

@@ -7,16 +7,15 @@ Python's syntax is not a break), and a .json file with comments as JSON with com
 
 from __future__ import annotations
 
-import ast
 import json
 import re
 import shutil
 import subprocess
 import tomllib
-import warnings
 from pathlib import Path
 
 from callosum.environment import process_env
+from callosum.python_source import parse_source
 from callosum.secret_files import secret
 
 SUFFIXES = {".py", ".json", ".toml"}
@@ -29,14 +28,14 @@ TRAILING = re.compile(rf"{STRING}|,(?=\s*[}}\]])")
 def problem(text: str, suffix: str) -> str | None:
     """Why `text` does not parse as a `suffix` file, or None."""
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")  # an invalid escape is a warning, not a broken file
-            if suffix == ".py":
-                compile(text, "<file>", "exec", flags=ast.PyCF_ONLY_AST, dont_inherit=True)
-            elif suffix == ".json":
-                return _json_problem(text)
-            elif suffix == ".toml":
-                tomllib.loads(text)
+        if suffix == ".py":
+            parse_source(text)
+        elif suffix == ".json":
+            return _json_problem(text)
+        elif suffix == ".toml":
+            tomllib.loads(text)
+    except RecursionError:
+        return "nesting exceeds the parser limit"
     except SyntaxError as e:
         return f"line {e.lineno}: {e.msg}"
     except ValueError as e:  # JSON's and TOML's errors, a null byte in Python

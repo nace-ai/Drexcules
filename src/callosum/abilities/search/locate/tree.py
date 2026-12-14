@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import BaseModel
 
 from callosum.abilities.search.locate import cards, grouping
+from callosum.python_source import parse_source
 
 if TYPE_CHECKING:
     import numpy as np
@@ -94,8 +95,8 @@ def import_names(root: Path, path: str) -> list[str]:
     """The dotted names a Python file imports, relative imports made absolute from its path, in the order found.
     The index keeps them with the file's entry, so a refresh parses only the files that changed."""
     try:
-        tree = ast.parse((root / path).read_text(errors="replace"))
-    except (SyntaxError, ValueError, OSError):
+        tree = parse_source((root / path).read_text(errors="replace"))
+    except (SyntaxError, ValueError, OSError, RecursionError):
         return []
     package = path[:-3].split("/")[:-1]
     names: list[str] = []

@@ -15,6 +15,7 @@ from itertools import islice
 from pathlib import Path
 
 from callosum.abilities.guard.shell import orientation_only, plainly_safe
+from callosum.python_source import parse_source
 from callosum.tools import Job, LocalCheck, check_part, command_of, summary, writes
 from callosum.verification import RUNNER, inline_check
 from callosum.workspace.job import too_broad
@@ -108,7 +109,7 @@ def requested_example(request: str) -> bool:
         if not lang.strip() and not re.search(r"(?m)^[ \t]*(?:from|import)\s+", code):
             continue
         try:
-            tree = ast.parse(code.strip())
+            tree = parse_source(code.strip())
         except (SyntaxError, ValueError, RecursionError):
             continue
         if any(isinstance(node, ast.Call) for node in ast.walk(tree)):

@@ -6,6 +6,7 @@ import ast
 import re
 
 from callosum.commands import allowed_programs, split_commands, strip_heredocs
+from callosum.python_source import parse_source
 
 # Match a runner at a command boundary. Do not reinterpret a log viewer or a data pipeline as a test.
 RUNNER = re.compile(
@@ -141,7 +142,7 @@ def inline_check(command: str) -> str:
         return ""
     interpreter, source = script
     try:
-        tree = ast.parse(source)
+        tree = parse_source(source)
     except (SyntaxError, ValueError, RecursionError):
         return ""
     if not any(isinstance(n, ast.Assert) and not isinstance(n.test, ast.Constant) for n in tree.body):
