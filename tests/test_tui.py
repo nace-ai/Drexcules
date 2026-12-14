@@ -793,3 +793,85 @@ async def test_missing_tree_walk_extra_preserves_bounded_search(tmp_path: Path, 
         await pilot.pause()
         assert app.rt.settings.search and not app.rt.settings.walk
         assert "callosum[walk]" in " ".join(str(n.render()) for n in app.query(".notice"))
+
+
+async def test_edit_review_preserves_draft_and_keeps_a_stable_snapshot(tmp_path: Path):
+    from textual.containers import VerticalScroll
+    from textual.widgets import Static
+
+    from callosum.tui.progress import EditReview, Operation
+
+    app = app_on(tmp_path, lambda m, c: pytest.fail("Opening a preview cannot call the generator"))
+    async with app.run_test(size=(60, 18)) as pilot:
+        prompt = app.query_one(Prompt)
+        await pilot.press("f3")
+        assert not isinstance(app.screen, EditReview)
+        prompt.take_paste("Please wait for my review")
+
+        def edit(i, path, preview="", ok=True):
+            app.runtime_event(
+                dict(type="tool_start", name="edit", id=str(i), number=i, summary=path, own=False, held=False)
+            )
+            app.runtime_event(
+                dict(
+                    type="tool_done",
+                    id=str(i),
+                    ok=ok,
+                    status="done" if ok else "error",
+                    content="",
+                    elapsed=0.01,
+                    change=dict(path=path, preview=preview, added=None, removed=None),
+                )
+            )
+
+        edit(1, "first.py")
+        edit(2, "failed.py", ok=False)
+        edit(3, "nested/second.py", "@@ -2 +2 @@\n-old\n+" + "abcd" * 45 + " END_OF_LINE\n" + "+more\n" * 15)
+        await pilot.pause()
+        last = list(app.query(Operation))[-1]
+        assert "F3" in last.render().plain and "END_OF_LINE" not in last.render().plain
+        last.on_click()
+        assert "END_OF_LINE" in last.render().plain
+        await pilot.press("f3")
+        review = app.screen
+        assert isinstance(review, EditReview)
+        assert review.position == 1
+        body = review.query_one("#review-diff", Static)
+        assert "END_OF_LINE" in body.render().plain
+        assert "nested/second.py" in body.render().plain
+        await pilot.press("pagedown")
+        await pilot.pause(0.2)
+        assert review.query_one(VerticalScroll).scroll_y > 0
+        edit(4, "arrived.py", "@@ -1 +1 @@\n-a\n+b")
+        await pilot.pause()
+        assert len(review.edits) == 2
+        await pilot.press("left")
+        assert "first.py" in body.render().plain
+        assert "No text preview" in body.render().plain
+        await pilot.click("#review-later")
+        assert "nested/second.py" in body.render().plain
+        await pilot.resize_terminal(35, 12)
+        await pilot.pause()
+        assert review.query_one("#review-close").region.right <= 35
+        assert review.query_one("#review-close").region.bottom <= 12
+        await pilot.press("escape")
+        assert app.focused is prompt and prompt.text == "Please wait for my review"
+        assert app.rt.display_error is None
+        app.command("/edits", "")
+        await pilot.pause()
+        assert "arrived.py" in app.screen.query_one("#review-diff", Static).render().plain
+        await pilot.click("#review-close")
+        assert app.focused is prompt and prompt.text == "Please wait for my review"
+        assert not await asyncio.to_thread(lambda: any(tmp_path.iterdir()))
+
+
+def test_wrapped_patch_lines_keep_wide_text_and_line_numbers():
+    from callosum.tui.progress import patch_lines
+
+    rows = patch_lines("@@ -11117 +11117 @@\n-之前🎨🎨🎨🎨🎨\n+新しい🎨🎨🎨🎨🎨🎨", 19, wrap=True)
+    joined = "".join(row.plain for row in rows)
+    assert joined.count("11117") == 2
+    assert joined.count("🎨") == 11
+    assert "…" not in joined
+    assert "│" in joined
+    assert all(row.cell_length <= 19 for row in rows)

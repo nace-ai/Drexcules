@@ -53,7 +53,8 @@ and run code with your permissions. Use an isolated environment for unfamiliar p
 ## Work with the agent
 
 Run `callosum` in a project. Press **F2** to see the loop, individual decisions and generated output.
-You can type while it works. **Esc** stops work, `/help` lists controls and **Ctrl+Q** quits.
+Press **F3** to review edits. You can type while it works. **Esc** closes a preview or stops work,
+`/help` lists controls and **Ctrl+Q** quits.
 
 ```bash
 callosum "Run the tests and fix the first failure."

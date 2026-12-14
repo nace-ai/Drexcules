@@ -49,7 +49,7 @@ from callosum.terminal import change_size, count, plain, price_label
 from callosum.tools import summary
 from callosum.tui.masthead import GLINT_STEPS, Masthead
 from callosum.tui.overview import STARTERS, TABS, Overview, aligned, hints, identity
-from callosum.tui.progress import Operation, Reading, ReceiptView, action, search_line
+from callosum.tui.progress import EditReview, Operation, Reading, ReceiptView, action, search_line
 from callosum.tui.prompt import Prompt
 from callosum.tui.search_view import SearchPanel, SearchState
 from callosum.tui.theme import (
@@ -119,6 +119,7 @@ COMMANDS = {
     "/threshold": "Set System 1 confidence, e.g. /threshold 70%",
     "/s1_caps": "Toggle project and web search",
     "/trace": "Inspect the loop, decisions or generation (F2)",
+    "/edits": "Review recorded edits (F3)",
     "/dark": "Use dark colours",
     "/light": "Use light colours",
     "/clear": "Start a fresh session with the same settings",
@@ -139,6 +140,7 @@ KEYS = {
     "Shift+Enter": "Start a new line (also Ctrl+J)",
     "Esc": "Stop the current task or close the trace",
     "F2": "Cycle through Loop, Decisions, Generation and off",
+    "F3": "Review edits with ← and →. Esc closes the preview",
     "Ctrl+B": "Show or hide the trace",
     "Alt+↑ / ↓": "Scroll the conversation",
     "Ctrl+PgUp/Dn": "Scroll Decisions or Generation",
@@ -863,6 +865,7 @@ class CallosumApp(App):
         Binding("ctrl+pageup", "read_page(True, True)", "Earlier trace", show=False),
         Binding("ctrl+pagedown", "read_page(False, True)", "Later trace", show=False),
         Binding("f2", "trace", "Cycle trace", show=False),
+        Binding("f3", "edits", "Review edits", show=False),
         Binding("ctrl+b", "toggle_trace", "Show or hide trace", priority=True, show=False),
         Binding("escape", "stop", "stop the work", show=False),
         Binding("shift+tab", "cycle_thinking", "thinking", show=False, priority=True),
@@ -897,6 +900,7 @@ class CallosumApp(App):
         self.messages: dict[str, AgentMessage] = {}
         self.tools: dict[str, ToolView] = {}
         self.operations: dict[str, Operation] = {}
+        self.edits: list[dict] = []
         self.reading: Reading | None = None
         self.searches: dict[str, SearchPanel] = {}
         self.decided: dict[str, int] = {}
@@ -1063,7 +1067,7 @@ class CallosumApp(App):
                 self.replay_demo = True
                 self.exit()
             return
-        if self.demo and name not in {"/help", "/quit", "/light", "/dark", "/trace"}:
+        if self.demo and name not in {"/help", "/quit", "/light", "/dark", "/trace", "/edits"}:
             self.notice("The offline demo has fixed models and a temporary session.", MUTED)
             return
         match name:
@@ -1086,6 +1090,8 @@ class CallosumApp(App):
                     self.set_threshold(sure_at(arg))
                 except (ValueError, argparse.ArgumentTypeError):
                     self.notice("usage: /threshold 0.7 (or 70%), from 0 to 1", AMBER)
+            case "/edits":
+                self.action_edits()
             case "/trace":
                 view = {"s1": "system1", "s2": "system2", "loop": "overview", "off": ""}.get(arg, arg)
                 if not arg:
@@ -1140,6 +1146,7 @@ class CallosumApp(App):
         self.messages.clear()
         self.tools.clear()
         self.operations.clear()
+        self.edits.clear()
         self.reading = None
         self.searches.clear()
         self.decided.clear()
@@ -1321,6 +1328,14 @@ class CallosumApp(App):
             feed.scroll_end(animate=False)
         else:
             feed.scroll_page_down(animate=False)
+
+    def action_edits(self) -> None:
+        if isinstance(self.screen, ModalScreen):
+            return
+        if self.edits:
+            self.push_screen(EditReview(self.edits.copy()))
+        else:
+            self.notify("No direct edits recorded in this conversation yet.", timeout=3)
 
     def action_trace(self) -> None:
         if isinstance(self.screen, ModalScreen):
@@ -1527,11 +1542,18 @@ class CallosumApp(App):
             self.query_one("#top", Static).update(
                 identity(rt, width, demo=self.demo, phase=rt.phase, duration=int(seconds), active=not self.landing)
             )
-        footer = (width, self.trace_view, running, self.landing)
+        footer = (width, self.trace_view, running, self.landing, bool(self.edits))
         if self.framed.get("hints") != footer:
             self.framed["hints"] = footer
             self.query_one("#hints", Static).update(
-                hints(width, running=running, view=self.trace_view, demo=self.demo, landing=self.landing)
+                hints(
+                    width,
+                    running=running,
+                    view=self.trace_view,
+                    demo=self.demo,
+                    landing=self.landing,
+                    edits=bool(self.edits),
+                )
             )
 
     def draw_status(self) -> None:
@@ -1700,6 +1722,8 @@ class CallosumApp(App):
             if (view := self.tools.get(e["id"])) is not None:
                 view.output = (view.output + e["text"])[-4000:]
         elif t == "tool_done":
+            if e["ok"] and (change := e.get("change")):
+                self.edits.append(change)
             if (operation := self.operations.pop(e["id"], None)) is not None:
                 operation.finish(e)
             if (view := self.tools.pop(e["id"], None)) is not None:

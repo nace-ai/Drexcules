@@ -76,7 +76,7 @@ def identity(rt: Runtime, width: int, *, demo: bool, phase: str, duration: int, 
     return aligned(brand, right, width)
 
 
-def hints(width: int, *, running: bool, view: str, demo: bool, landing: bool) -> Content:
+def hints(width: int, *, running: bool, view: str, demo: bool, landing: bool, edits: bool = False) -> Content:
     main = ("esc", "stop") if running else ("enter", "send")
     keys = [main, ("/", "commands"), ("F2", "trace"), ("ctrl+q", "quit")]
     if demo:
@@ -87,6 +87,8 @@ def hints(width: int, *, running: bool, view: str, demo: bool, landing: bool) ->
         keys.insert(1, ("shift+enter", "new line"))
     if landing and width >= 122:
         keys.insert(2, ("shift+tab", "effort"))
+    if edits and width >= 58:
+        keys.insert(-1, ("F3", "edits"))
     visible = []
     for key, name in keys:
         item = Content.assemble((f" {key} ", S_KEY), (f" {name}", MUTED))

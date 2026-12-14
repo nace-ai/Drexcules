@@ -509,3 +509,52 @@ Picker {
     border: none;
     scrollbar-size-vertical: 1;
 }
+
+/* A read-only snapshot of the edits already present in the conversation. */
+EditReview {
+    align: center middle;
+    background: $background 70%;
+}
+
+#review {
+    width: 118;
+    max-width: 96%;
+    height: auto;
+    max-height: 94%;
+    border: round $s2;
+    background: $surface;
+    padding: 0 1;
+}
+
+#review-scroll {
+    height: auto;
+    max-height: 69vh;
+    background: $surface;
+    scrollbar-size-vertical: 1;
+    scrollbar-gutter: stable;
+}
+
+#review-diff {
+    height: auto;
+    padding: 1 0;
+}
+
+#review-controls {
+    height: 1;
+    align-horizontal: center;
+    background: $wash;
+}
+
+#review-controls Static {
+    width: auto;
+    padding: 0 1;
+    color: $brand;
+}
+
+#review-controls Static:disabled {
+    color: $muted;
+}
+
+#review-controls Static:enabled:hover {
+    text-style: bold underline;
+}
