@@ -39,7 +39,7 @@ from pathlib import Path
 from callosum.environment import process_env
 from callosum.secret_files import secret
 from callosum.workspace import cache
-from callosum.workspace.extract import DOCUMENTS, INDEXED, Table, extract
+from callosum.workspace.extract import DOCUMENTS, INDEXED, Table, extract, retry_ocr
 from callosum.workspace.readers import Readers, first_page
 
 HOME = ".callosum_workspace"
@@ -176,18 +176,22 @@ def build(root: Path, first: list[str] | None = None, out=sys.stdout) -> None:
         "INSERT OR REPLACE INTO meta VALUES(?,?)",
         [("oversized", str(oversized)), ("capped", str(int(capped)))],
     )
-    known = {p: (s, m, state) for p, s, m, state in con.execute("SELECT path, size, mtime_ns, state FROM files")}
+    known = {
+        p: (s, m, state, note)
+        for p, s, m, state, note in con.execute("SELECT path, size, mtime_ns, state, note FROM files")
+    }
     for rel in set(known) - set(listed):
         _forget(con, home, rel)
     todo: list[str] = []
     # path is UNINDEXED in FTS5. Keep the row ID of each placeholder so updating
     # its preview or replacing it with full pages never scans the whole corpus.
     placeholders = {}
-    if any(state == "listed" for _, _, state in known.values()):
+    if any(state == "listed" for _, _, state, _ in known.values()):
         placeholders.update(con.execute("SELECT path,rowid FROM passages WHERE page=0"))
     for rel, st in listed.items():
-        size, mtime, state = known.get(rel, (None, None, None))
-        if (size, mtime) == (st.st_size, st.st_mtime_ns):
+        size, mtime, state, note = known.get(rel, (None, None, None, ""))
+        refresh = state == "indexed" and rel.lower().endswith(".pdf") and retry_ocr(note)
+        if (size, mtime) == (st.st_size, st.st_mtime_ns) and not refresh:
             if state == "started":  # the reader died on it last time: do not die on it again
                 con.execute("UPDATE files SET state='failed', note='the reader crashed on it' WHERE path=?", (rel,))
             elif state == "listed":
@@ -432,6 +436,8 @@ class Index:
                     "SELECT size, mtime_ns, state, pages, note, tables, titles FROM files WHERE path=?", (rel,)
                 ).fetchone()
                 if row is None or row[2] != "indexed" or not self._current(rel, row[0], row[1]):
+                    return None
+                if rel.lower().endswith(".pdf") and retry_ocr(row[4]):
                     return None
                 titles = json.loads(row[6])
                 if not isinstance(titles, list) or len(titles) != row[3] or not all(isinstance(t, str) for t in titles):

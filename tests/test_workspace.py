@@ -706,3 +706,59 @@ def test_document_page_ranges_are_bounded_by_the_file_length():
 
     assert _pages("1-999999999999", 2) == [1, 2]
     assert _pages("9" * 5000, 1) == []
+
+
+def mixed_pdf(path):
+    with pymupdf.open() as doc:
+        doc.new_page().insert_text((40, 40), "Short title")
+        doc.new_page()
+        page = doc.new_page()
+        page.insert_text((40, 40), "Annex")
+        page.draw_rect(pymupdf.Rect(40, 60, 100, 100), fill=(1, 0, 0))
+        doc.new_page().insert_text((40, 40), "The handbook says to use the west gate.")
+        doc.save(path)
+
+
+def test_ocr_failure_keeps_text_on_every_page(tmp_path, monkeypatch):
+    from callosum.workspace import extract as reader
+
+    path = tmp_path / "guide.pdf"
+    mixed_pdf(path)
+    attempted = []
+
+    def broken(self, page):
+        attempted.append(page.number)
+        raise ImportError("unavailable native library in a private path")
+
+    monkeypatch.setattr(reader, "ocr_available", lambda: True)
+    monkeypatch.setattr(reader.PageOcr, "_recognize", broken)
+    result = reader.extract(path, tmp_path, tmp_path / HOME)
+    assert attempted == [2]
+    assert result.pages == ["Short title", "", "Annex", "The handbook says to use the west gate."]
+    assert "OCR failed with ImportError" in result.note and "private path" not in result.note
+    assert not list((tmp_path / HOME).rglob("*.json"))
+
+
+def test_index_rechecks_only_skipped_scans_when_ocr_installed(tmp_path, monkeypatch):
+    from callosum.workspace import extract as reader
+
+    mixed_pdf(tmp_path / "guide.pdf")
+    pdf(tmp_path / "title.pdf", ["Summary"])
+    monkeypatch.setattr(reader, "ocr_available", lambda: False)
+    build(tmp_path, out=io.StringIO())
+    assert "OCR unavailable" in Index(tmp_path).entry("guide.pdf")["note"]
+    monkeypatch.setattr(reader, "ocr_available", lambda: True)
+    assert Index(tmp_path).entry("guide.pdf") is None
+    assert reader.retry_ocr("1 scanned: 1 have no text (install callosum[ocr])")
+    monkeypatch.setattr(reader.PageOcr, "_recognize", lambda self, page: [(0, 0, 40, 20, "Depot")])
+    out = io.StringIO()
+    build(tmp_path, out=out)
+    assert "listed 2 documents, 1 to read" in out.getvalue()
+    assert Index(tmp_path).search(["Depot"])[0].page == 3
+    assert Index(tmp_path).entry("guide.pdf")["pages"][2] == "Depot"
+    # A damaged cache record cannot block reading the rest of this file.
+    cache = next((tmp_path / HOME / "ocr").rglob("3.json"))
+    cache.write_text('[["incomplete"]]')
+    assert extract(tmp_path / "guide.pdf", tmp_path, tmp_path / HOME).pages[2] == "Depot"
+    monkeypatch.setattr(reader.PageOcr, "_recognize", lambda *_: pytest.fail("no need to re-read a cached page"))
+    assert extract(tmp_path / "guide.pdf", tmp_path, tmp_path / HOME).pages[2] == "Depot"

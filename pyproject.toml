@@ -52,8 +52,10 @@ workspace = [
 ]
 # OCR for scanned PDF pages, on top of `workspace`.
 ocr = [
+    "onnxruntime>=1.17",
     "opencv-python-headless>=4.9",
-    "rapidocr-onnxruntime>=1.4",
+    # These wheels bundle all three models. Keep the offline paths in workspace/extract.py in sync.
+    "rapidocr==3.10.1",
 ]
 
 [project.scripts]

@@ -32,7 +32,14 @@ INDEXED = DOCUMENTS | TABLE_FILES
 LIBRARIES = {"duckdb": "duckdb", "pymupdf": "pymupdf", "openpyxl": "openpyxl", "docx": "python-docx"}
 INSTALL = "uv tool install 'callosum[workspace]' (and [ocr] for scanned pages)"
 
-OCR_MIN_CHARS = 20  # a page with less text than this is a scan
+OCR_MIN_CHARS = 20
+OCR_MAX_SIDE = 4096
+OCR_MISSING = "OCR unavailable"
+OCR_MODELS = {
+    "Det.model_path": "PP-OCRv6_det_small.onnx",
+    "Rec.model_path": "PP-OCRv6_rec_small.onnx",
+    "Cls.model_path": "ch_ppocr_mobile_v2.0_cls_mobile.onnx",
+}
 OCR_DPI = 200
 PART_CHARS = 3000  # a Word document's "page": a part of about this many characters, cut at a heading when it can be
 HEAD_ROWS = 20
@@ -80,7 +87,12 @@ def missing() -> list[str]:
 def ocr_available() -> bool:
     import importlib.util
 
-    return all(importlib.util.find_spec(m) is not None for m in ("cv2", "rapidocr_onnxruntime"))
+    return all(importlib.util.find_spec(m) is not None for m in ("cv2", "rapidocr", "onnxruntime"))
+
+
+def retry_ocr(note: str) -> bool:
+    """Try again after installing the OCR extra, including indexes from earlier releases."""
+    return isinstance(note, str) and (OCR_MISSING in note or "install callosum[ocr]" in note) and ocr_available()
 
 
 def extract(path: Path, root: Path, home: Path) -> Doc:
@@ -108,9 +120,13 @@ def _pdf(path: Path, home: Path) -> Doc:
         for page in doc:
             words = page.get_text("words")
             text = lines([(float(w[0]), float(w[1]), float(w[2]), float(w[3]), str(w[4])) for w in words])
-            if len(text.strip()) < OCR_MIN_CHARS:
+            # A short title or an empty separator is not a scan. Keep any existing
+            # text layer if optional OCR is missing or fails to recognize a page.
+            if len(text.strip()) < OCR_MIN_CHARS and any(
+                kind not in ("fill-text", "stroke-text", "ignore-text") for kind, _ in page.get_bboxlog()
+            ):
                 scanned += 1
-                if (found := ocr(page)) is not None:
+                if found := ocr(page):
                     text, recognized = found, recognized + 1
             pages.append(text)
         toc = [(int(level), str(title).strip(), int(page)) for level, title, page in doc.get_toc() if page >= 1]
@@ -119,10 +135,12 @@ def _pdf(path: Path, home: Path) -> Doc:
         for n in range(first, len(pages) + 1):
             titles[n - 1] = f"page {n}: {title}"
     note = f"{len(pages)} pages"
-    if scanned:
-        note += f", {scanned} scanned: " + (
-            "OCR'd" if recognized == scanned else f"{scanned - recognized} have no text (install callosum[ocr])"
-        )
+    if recognized:
+        note += f", {recognized} OCR'd"
+    if missed := scanned - recognized:
+        note += f", {missed} possible scans without OCR text"
+        if ocr.problem:
+            note += f" ({ocr.problem})"
     return Doc(pages, titles, note=note)
 
 
@@ -134,12 +152,14 @@ class PageOcr:
         self.path, self.home = path, home
         self._folder: Path | None = None
         self._engine: Any = None
+        self.problem = ""
 
     @property
     def folder(self) -> Path:
         if self._folder is None:
-            digest = hashlib.sha1(self.path.read_bytes()).hexdigest()
-            self._folder = self.home / "ocr" / f"{digest}-{OCR_DPI}"
+            with self.path.open("rb") as source:
+                digest = hashlib.file_digest(source, "sha256").hexdigest()
+            self._folder = self.home / "ocr" / f"{digest}-ppocr6-{OCR_DPI}"
         return self._folder
 
     def __call__(self, page: Any) -> str | None:
@@ -147,33 +167,60 @@ class PageOcr:
         kept = cache.file(self.home, relative)
         try:
             boxes = [tuple(b) for b in json.loads(kept.read_text(encoding="utf-8"))]
+            if not all(
+                len(b) == 5 and isinstance(b[4], str) and all(isinstance(n, (int, float)) for n in b[:4]) for b in boxes
+            ):
+                raise ValueError("Incomplete OCR page")
         except (FileNotFoundError, ValueError, TypeError):
             if not ocr_available():
+                self.problem = f"{OCR_MISSING}, install callosum[workspace,ocr]"
                 return None
-            boxes = self._recognize(page)
+            try:
+                boxes = self._recognize(page)
+            except Exception as exc:
+                # An optional native engine may be installed but unusable. A
+                # failure on one page must not discard the rest of the PDF.
+                self.problem = f"OCR failed with {type(exc).__name__}"
+                return None
             cache.publish(self.home, relative, json.dumps(boxes))
         # The recognizer is Chinese-English: a full stop in a figure comes back as the ideographic one.
         return lines(boxes).replace("。", ".")  # type: ignore[arg-type]
 
     def _recognize(self, page: Any) -> list[Box]:
         import numpy as np
+        import pymupdf
 
         if self._engine is None:
             import cv2
-            from rapidocr_onnxruntime import RapidOCR
+            import rapidocr
 
+            directory = Path(rapidocr.__file__).parent / "models"
+            models = {key: str(directory / file) for key, file in OCR_MODELS.items()}
+            if not all(Path(model).is_file() for model in models.values()):
+                raise FileNotFoundError("Reinstall the rapidocr wheel with bundled models.")
             cv2.setNumThreads(1)
-            self._engine = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
-        pix = page.get_pixmap(dpi=OCR_DPI)
+            # Supply every path so the runtime cannot download missing weights.
+            self._engine = rapidocr.RapidOCR(
+                params={
+                    **models,
+                    "Global.log_level": "error",
+                    "EngineConfig.onnxruntime.intra_op_num_threads": 2,
+                    "EngineConfig.onnxruntime.inter_op_num_threads": 1,
+                }
+            )
+        scale = min(OCR_DPI / 72, OCR_MAX_SIDE / max(page.rect.width, page.rect.height))
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale))
         image = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.h, pix.w, pix.n)[:, :, :3]
         # Padded white to multiples of 32, so the detector's resize is the identity: OpenCV's resize segfaults on
         # some near-identity sizes.
         height, width = -(-pix.h // 32) * 32, -(-pix.w // 32) * 32
         padded = np.full((height, width, 3), 255, dtype=np.uint8)
         padded[: pix.h, : pix.w] = image if pix.n >= 3 else image[:, :, :1]
-        found, _ = self._engine(padded)
+        found = self._engine(padded)
         boxes: list[Box] = []
-        for box, text, _ in found or []:
+        if found.boxes is None or found.txts is None:
+            return boxes
+        for box, text in zip(found.boxes, found.txts, strict=True):
             xs, ys = [float(p[0]) for p in box], [float(p[1]) for p in box]
             boxes.append((min(xs), min(ys), max(xs), max(ys), str(text)))
         return boxes
