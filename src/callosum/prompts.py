@@ -4,10 +4,11 @@ ends on a cue: System 2 is never asked to "carry on", only for the one thing Sys
 from __future__ import annotations
 
 import datetime
-import os
 import platform
 import shutil
 from pathlib import Path
+
+from callosum.environment import scratch_hint
 
 # The rules are the same in every session and stand first, before anything of the session (the folder, the date): a
 # provider that caches prompt prefixes then reads them from its cache in every session after the first, instead of
@@ -205,15 +206,6 @@ BIG_STEPS = (
 PY_STEPS = " The `py` tool is made for this: one Python program with sh(), read(), write() and edit() to call."
 
 
-def private_temp() -> bool:
-    """Detect a restricted system temporary folder without probing it with a write."""
-    tmp = os.environ.get("TMPDIR")
-    if os.name != "posix" or not tmp or not os.path.isabs(tmp):
-        return False
-    mode = os.W_OK | os.X_OK
-    return not os.access("/tmp", mode) and os.path.isdir(tmp) and os.access(tmp, mode)
-
-
 def system_prompt(
     cwd: Path,
     thinking: bool = True,
@@ -237,9 +229,6 @@ def system_prompt(
     if shutil.which("python") is None and shutil.which("python3") is not None:
         local = "Local shell: use `python3`. There is no `python` on PATH here. "
         local += "Respect any separate project or container command for running tests.\n"
-    if private_temp():
-        local += (
-            "Local shell cannot write to /tmp. For scratch files and temporary backups use a fresh "
-            'directory under "$TMPDIR" or Python tempfile.TemporaryDirectory(). Keep these out of the project.\n'
-        )
+    if hint := scratch_hint():
+        local += hint + "\n"
     return [rules + extra, ENV.format(**facts, instructions=local + instructions(cwd)).rstrip("\n")]

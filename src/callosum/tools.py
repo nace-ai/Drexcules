@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Literal
 
 from callosum import changes
-from callosum.environment import process_env
+from callosum.environment import process_env, scratch_hint
 from callosum.images import image_part, images_in, is_image, unescape
 from callosum.llm.base import ToolSpec
 from callosum.llm.messages import ToolCall, ToolResult
@@ -566,6 +566,13 @@ class Toolbox:
             transport.close()
         code = proc.returncode
         body = bounded(job.output).rstrip() or "(no output)"
+        if (
+            code
+            and "/tmp/" in body
+            and re.search(r"permission denied|operation not permitted|read-only file system", body, re.I)
+            and (hint := scratch_hint())
+        ):
+            body += f"\n[callosum] {hint}"
         if code == 0 and not job.check and (missing := missing_command(command, body)):
             return _result(
                 job.call,

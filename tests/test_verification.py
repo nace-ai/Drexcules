@@ -40,6 +40,7 @@ def test_runner_summary(output, failed, detail):
 def test_interpreter_hint_only_describes_the_local_path(tmp_path, monkeypatch):
     from callosum import prompts
 
+    monkeypatch.delenv("TMPDIR", raising=False)
     monkeypatch.setattr(prompts.shutil, "which", lambda name: name if name == "python3" else None)
     rules, env = prompts.system_prompt(tmp_path)
     assert "Local shell: use `python3`" in env
@@ -51,17 +52,17 @@ def test_interpreter_hint_only_describes_the_local_path(tmp_path, monkeypatch):
 
 
 def test_local_private_tmp_hint_depends_on_actual_access(tmp_path, monkeypatch):
-    from callosum import prompts
+    from callosum import environment, prompts
 
     private = tmp_path / 'private "temp" $(ignore)'
     private.mkdir()
     writable = {str(private)}
 
     def access(name, mode):
-        assert mode & prompts.os.W_OK
+        assert mode & environment.os.W_OK
         return str(name) in writable
 
-    monkeypatch.setattr(prompts.os, "access", access)
+    monkeypatch.setattr(environment.os, "access", access)
     monkeypatch.setattr(prompts.shutil, "which", lambda name: name)
     monkeypatch.setenv("TMPDIR", str(private))
     rules, env = prompts.system_prompt(tmp_path)
@@ -77,3 +78,41 @@ def test_local_private_tmp_hint_depends_on_actual_access(tmp_path, monkeypatch):
     assert "$TMPDIR" not in prompts.system_prompt(tmp_path)[1]
     monkeypatch.delenv("TMPDIR")
     assert "$TMPDIR" not in prompts.system_prompt(tmp_path)[1]
+
+
+async def test_recover_from_an_unwritable_tmp_without_leaving_a_backup(
+    tmp_path, tmp_path_factory, monkeypatch, make_runtime
+):
+    import asyncio
+    import os
+
+    from conftest import bash, cue, say
+
+    private = tmp_path_factory.mktemp("temp files")
+    monkeypatch.setenv("TMPDIR", str(private))
+    access = os.access
+    monkeypatch.setattr(os, "access", lambda name, mode, **kw: str(name) != "/tmp" and access(name, mode, **kw))
+
+    def decide(name, state):
+        if name == "move":
+            return {"done": 1} if "has just written to the user" in state else {"run": 1}
+        return {"routine": 1, "yes": 0}
+
+    def script(messages, choice):
+        if len(provider.requests) == 1:
+            # Use the observed diagnostic without touching the machine's shared /tmp.
+            return bash("printf 'cp: /tmp/budget.bak.xlsx: Operation not permitted\\n' >&2; exit 1")
+        if len(provider.requests) == 2:
+            second = cue(messages)
+            assert "[exit 1]" in second and 'under "$TMPDIR"' in second
+            return bash('dir=$(mktemp -d "$TMPDIR/check.XXXXXX") && cp budget.xlsx "$dir/budget.bak.xlsx"')
+        return say("Backup made in the private directory.")
+
+    (tmp_path / "budget.xlsx").write_bytes(b"original")
+    rt, provider, _, events = make_runtime(decide, script, user_present=False)
+    rt.say("Make a temporary backup of budget.xlsx.")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    assert len(provider.requests) == 3
+    assert [e["ok"] for e in events if e["type"] == "tool_done"] == [False, True]
+    assert [p.read_bytes() for p in private.glob("*/budget.bak.xlsx")] == [b"original"]
+    assert {p.name for p in tmp_path.iterdir()} == {"budget.xlsx"}
