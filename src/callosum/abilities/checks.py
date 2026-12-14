@@ -77,6 +77,22 @@ def compare_example(request: str) -> bool:
     return bool(first and AGAIN.search(prose, first.end()))
 
 
+def requested_edges(request: str) -> bool:
+    """Did the user ask for a reproduction, a retest and boundary cases in prose?"""
+    if len(request) > 64_000:
+        return False
+    prose = "\n".join(request.split("```")[::2])
+    return bool(
+        re.search(r"\b(?:edge|corner|boundary)[ \-]?cases?\b", prose, re.I)
+        and RUN_EXAMPLE.search(prose)
+        and not SKIP.search(prose)
+        and not SKIP_EXAMPLE.search(prose)
+        and not re.search(r"\b(?:no|skip|avoid|ignore|without) (?:any )?(?:edge|corner|boundary)", prose, re.I)
+        and compare_example(request)
+        and not requested_example(request)
+    )
+
+
 def requested_example(request: str) -> bool:
     """Recognise a requested Python reproduction. Never turn its contents into a command."""
     if "```" not in request or len(request) > 64_000:
