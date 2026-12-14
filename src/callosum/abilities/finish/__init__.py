@@ -325,7 +325,7 @@ class Finish(Ability):
         Once a request: a second end stands, so a file the user wants that way cannot hold the work forever."""
         if self.gated or not self.settings.finish_gate or not self.rt.wrote:
             return False
-        broken = await asyncio.to_thread(gate.broken, self.cwd, list(await self.changed()))
+        broken = await asyncio.to_thread(gate.broken, self.cwd, list(await self.changed()), self.kept)
         if not broken:
             return False
         self.gated, self.rt.text_only, self.rt.text_only_streak = True, None, 0

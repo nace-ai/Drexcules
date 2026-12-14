@@ -25,8 +25,8 @@ def test_a_file_broken_before_the_change_is_not_the_changes_doing(tmp_path):
     subprocess.run(git, shell=True, cwd=tmp_path, check=True)
     (tmp_path / "sub" / "old.py").write_text("print 'still py2'\n")
     (tmp_path / "sub" / "new.py").write_text("x = (\n")
-    # git status names paths from the top of the work tree, whatever folder the agent works in
-    assert broken(tmp_path / "sub", ["sub/old.py", "sub/new.py"]) == ["sub/new.py: line 1: '(' was never closed"]
+    # The finish snapshot normalizes porcelain paths to the active directory before calling the gate.
+    assert broken(tmp_path / "sub", ["old.py", "new.py"]) == ["new.py: line 1: '(' was never closed"]
 
 
 def test_json_with_comments_is_read_as_such_and_plain_json_is_held_to_its_rules(tmp_path):

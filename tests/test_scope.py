@@ -77,3 +77,24 @@ async def test_git_review_never_reads_secrets_or_follows_untracked_symlinks(make
     diff = finish.diff()
     assert "+a = 2" in diff and "_secret" not in diff and "linked.py" not in diff
     assert gate.broken(tmp_path, ["credentials.json", "linked.py"]) == []
+
+
+async def test_finish_gate_uses_dirty_files_as_the_request_found_them(make_runtime, tmp_path):
+    fixed = tmp_path / "fixed.py"
+    broken = tmp_path / "broken.py"
+    fixed.write_text("bad = (\n")
+    broken.write_text("good = 0\n")
+    commit(tmp_path)
+    fixed.write_text("good = 1\n")
+    broken.write_text("bad = (\n")
+    finish = finish_for(make_runtime)
+    finish.before = finish.found()
+    fixed.write_text("was_good = (\n")
+    broken.write_text("still_bad = (\n")
+    changed = list(await finish.changed())
+    assert gate.broken(tmp_path, changed, finish.kept) == ["fixed.py: line 1: '(' was never closed"]
+
+
+def test_gate_skips_unresolved_paths(tmp_path):
+    (tmp_path / "parent").symlink_to("parent")
+    assert gate.broken(tmp_path, ["parent/file.py", "missing\0.py", "../outside.py"]) == []

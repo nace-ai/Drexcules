@@ -43,29 +43,30 @@ def problem(text: str, suffix: str) -> str | None:
     return None
 
 
-def broken(cwd: Path, paths: list[str]) -> list[str]:
+def broken(cwd: Path, paths: list[str], kept: dict[str, str] | None = None) -> list[str]:
     """Check only paths changed under the working directory, including in nested checkouts."""
     root, git = _top(cwd)
     out = []
     for rel in paths:
         path = cwd / rel
-        if path.suffix not in SUFFIXES or secret(rel) or path.is_symlink():
-            continue
-        if not path.resolve().is_relative_to(cwd.resolve()):
-            continue
         try:
+            if path.suffix not in SUFFIXES or secret(rel) or path.is_symlink():
+                continue
+            resolved = path.resolve()
+            if not resolved.is_relative_to(cwd.resolve()) or secret(resolved.as_posix()):
+                continue
             if not path.is_file() or path.stat().st_size > MAX_BYTES:
                 continue
             text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+        except (OSError, ValueError, RuntimeError):
             continue
         if (why := problem(text, path.suffix)) is None:
             continue
-        if (
-            git
-            and (before := _at_head(root, path.resolve().relative_to(root.resolve()).as_posix())) is not None
-            and problem(before, path.suffix) is not None
-        ):
+        # The user's uncommitted work takes precedence over HEAD in either direction.
+        before = kept.get(rel) if kept else None
+        if before is None and git and resolved.is_relative_to(root.resolve()):
+            before = _at_head(root, resolved.relative_to(root.resolve()).as_posix())
+        if before is not None and problem(before, path.suffix) is not None:
             continue
         if path.suffix == ".py" and _parses_with(_python(root, cwd), path):
             continue
