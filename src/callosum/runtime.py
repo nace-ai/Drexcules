@@ -847,6 +847,8 @@ class Runtime:
             self.finish_work()  # its latest step already answered the user
             return
         if kind == "done":
+            if not self.text_only and not decision.fallback and self.check.probe(changed, moment):
+                return
             await self.finish.end(decision)
             return
         self.launch(kind)

@@ -21,12 +21,14 @@ from callosum.abilities.checks import (
     SKIP,
     Plan,
     check_command,
+    checks_behavior,
     focused_tests,
     inventory,
     project_check,
     repeatable,
     requested_check,
 )
+from callosum.abilities.look.scout import CODE
 from callosum.abilities.wiring import declaration_only
 from callosum.decisions import Decision
 from callosum.ids import new_id
@@ -43,7 +45,7 @@ class Check(Ability):
         super().__init__(rt)
         self.last_ok = False  # the latest batch's calls all succeeded
         self.unchecked = False  # the latest change has had no command run after it
-        self.flagged = False
+        self.flagged = self.probed = False
         self.initial: set[str] = set()  # a project check, as distinct from a repeat
         self.tests: set[str] = set()
         self.since = 0.0
@@ -53,7 +55,7 @@ class Check(Ability):
 
     def new_request(self) -> None:
         self.last_ok = self.unchecked = self.rechecked = self.failed = False
-        self.flagged = False
+        self.flagged = self.probed = False
         self.tests.clear()
         self.initial.clear()
         self.nearby = self.verified = ""
@@ -92,6 +94,38 @@ class Check(Ability):
             "for the requested behavior before testing. If already handled elsewhere, leave it alone."
         )
         self.rt.launch("edit")
+        return True
+
+    def probe(self, changed: dict[str, str], moment: str) -> bool:
+        """Before accepting a smoke run for a multi-file change, request one check of actual behavior."""
+        if (
+            self.probed
+            or self.settings.checks != "s1"
+            or self.settings.end != "s1"
+            or self.unchecked
+            or not self.last_ok
+            or not self.rt.wrote
+            or SKIP.search(self.rt.request)
+            or CUSTOM_RUNNER.search(self.rt.request)
+        ):
+            return False
+        sources = [p for p, status in changed.items() if status != "D" and Path(p).suffix.lower() in CODE]
+        if len(sources) < 2:
+            return False
+        checks = [
+            j
+            for j in self.rt.jobs.values()
+            if j.started >= max(self.since, self.rt.request_at)
+            and j.number >= self.rt.finish.after
+            and check_command(j)
+        ]
+        if not checks or any(checks_behavior(j) for j in checks):
+            return False
+        self.probed = True
+        self.timeline.add("note", "The command ran. Check the interaction between the changed files once.")
+        self.emit(Decision("evidence", moment, "run", extra={"files": len(sources)}).event())
+        self.inbox.append(prompts.PROBE)
+        self.rt.launch("run")
         return True
 
     async def due(self) -> Plan | None:

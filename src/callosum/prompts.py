@@ -92,6 +92,12 @@ DOUBTED = (
     "again at what the request describes and shows: cover what the change misses, or go on if it is right."
 )
 # The run cue after a change no command has run since
+PROBE = (
+    "[callosum] The program ran, but several source files changed and no clear test of their interaction "
+    "is visible. Write one focused local check of the highest-risk unverified requirement, including a "
+    "boundary case. Assert expected results. Keep it short and leave project files untouched. "
+    "Respect the user's constraints. If no meaningful check is possible, say why."
+)
 UNCHECKED = (
     "[callosum · run] Your change has not been checked yet. Run a focused check of the requested behavior now. "
     "Use the specified runner if given. Where existing tests miss the change, exercise it directly with "

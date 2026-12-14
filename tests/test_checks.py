@@ -643,3 +643,34 @@ async def test_controller_follows_new_option_before_a_green_but_unrelated_suite(
     ]
     assert any(e.get("receipt") and "pytest" in e["text"] for e in events)
     check_thread(rt.thread)
+
+
+@pytest.mark.parametrize(
+    ("command", "other", "probe"),
+    [
+        ("python3 demo.py", "util.py", True),
+        ('python3 -c "from demo import x; assert x == 2"', "util.py", False),
+        ("python3 demo.py", "NOTES.md", False),
+    ],
+)
+async def test_check_interactions_once_after_a_smoke_run(make_runtime, command, other, probe):
+    edits = call("write", path="demo.py", content="x = 2\nprint(x)\n")
+    edits.tool_calls.extend(call("write", path=other, content="y = 1\n").tool_calls)
+    replies = iter([edits, bash(command), bash('python3 -c "from demo import x; print(x, x + 1)"'), say("done")])
+
+    def rule(name, state):
+        if name == "move":
+            if "#1 ended" not in state:
+                return {"edit": 1}
+            return {"done": 1} if "#3 ended" in state else {"run": 1}
+        return decide(name, state)
+
+    rt, provider, _, events = make_runtime(rule, lambda *_: next(replies), user_present=False)
+    rt.say("Add a small program and its companion file.")
+    await asyncio.wait_for(rt.wait_idle(), 10)
+    assert sum(e.get("name") == "evidence" for e in events) == int(probe)
+    assert len(provider.requests) == 2 + int(probe)
+    if probe:
+        assert "boundary case" in cue(provider.requests[-1][0])
+    assert any(e.get("receipt") for e in events)
+    check_thread(rt.thread)

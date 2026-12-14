@@ -15,7 +15,7 @@ from pathlib import Path
 
 from callosum.abilities.guard.shell import plainly_safe
 from callosum.tools import Job, LocalCheck, check_part, command_of, summary, writes
-from callosum.verification import INCIDENTAL, inline_check
+from callosum.verification import INCIDENTAL, RUNNER, inline_check
 from callosum.workspace.job import too_broad
 
 UV_ISOLATED = ("--isolated", "--offline", "--frozen")
@@ -72,6 +72,19 @@ def check_command(job: Job) -> str:
     if not command and job.call.name == "bash":
         return inline_check(command_of(job))
     return "" if INCIDENTAL.fullmatch(command) else command
+
+
+# Distinguish a run that checks expectations from simply launching the program.
+# Err on the side of leaving a custom runner alone. Never replay based on this.
+BEHAVIOR = re.compile(
+    r"\b(?:assert\w*|expect|test|tests|test_[\w.-]+|run_tests|runtests|verify|check|spec|rspec|jest|vitest)\b"
+    r"|\b[\w-]+[_.-](?:test|spec)\b"
+)
+
+
+def checks_behavior(job: Job) -> bool:
+    command = check_command(job)
+    return bool(command and (RUNNER.search(command) or BEHAVIOR.search(command)))
 
 
 def local_target(arg: str, cwd: Path) -> bool:
