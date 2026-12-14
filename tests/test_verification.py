@@ -48,3 +48,32 @@ def test_interpreter_hint_only_describes_the_local_path(tmp_path, monkeypatch):
     assert "Local shell" not in prompts.system_prompt(tmp_path)[1]
     monkeypatch.setattr(prompts.shutil, "which", lambda name: None)
     assert "Local shell" not in prompts.system_prompt(tmp_path)[1]
+
+
+def test_local_private_tmp_hint_depends_on_actual_access(tmp_path, monkeypatch):
+    from callosum import prompts
+
+    private = tmp_path / 'private "temp" $(ignore)'
+    private.mkdir()
+    writable = {str(private)}
+
+    def access(name, mode):
+        assert mode & prompts.os.W_OK
+        return str(name) in writable
+
+    monkeypatch.setattr(prompts.os, "access", access)
+    monkeypatch.setattr(prompts.shutil, "which", lambda name: name)
+    monkeypatch.setenv("TMPDIR", str(private))
+    rules, env = prompts.system_prompt(tmp_path)
+    assert '"$TMPDIR"' in env and "tempfile.TemporaryDirectory()" in env
+    assert str(private) not in env and "$TMPDIR" not in rules
+
+    writable.add("/tmp")
+    assert "$TMPDIR" not in prompts.system_prompt(tmp_path)[1]
+    writable.clear()
+    assert "$TMPDIR" not in prompts.system_prompt(tmp_path)[1]
+    monkeypatch.setenv("TMPDIR", ".")
+    writable.add(".")
+    assert "$TMPDIR" not in prompts.system_prompt(tmp_path)[1]
+    monkeypatch.delenv("TMPDIR")
+    assert "$TMPDIR" not in prompts.system_prompt(tmp_path)[1]
