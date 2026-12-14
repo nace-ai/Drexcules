@@ -331,3 +331,75 @@ async def test_uses_endpoint_rate_only_when_usage_has_no_charge(model, price, ch
     assert client.usage.output_tokens == 500_000
     assert client.usage.cost_usd == pytest.approx(charge)
     assert client.usage.unreported == partial
+
+
+@pytest.mark.parametrize("delay", ["60", "Wed, 01 Jan 2098 00:00:00 GMT"])
+async def test_capping_one_wait_does_not_shorten_the_shared_retry_window(delay, monkeypatch):
+    from callosum.system1 import protocol
+
+    monkeypatch.setattr(protocol, "RETRY_LONGEST_S", 0.02)
+    monkeypatch.setattr(protocol, "PACED_S", 0.001)
+    sent = []
+
+    async def busy(request):
+        sent.append(request)
+        return httpx.Response(429, headers={"retry-after": delay})
+
+    backend = backend_for(busy)
+    client = System1(backend, timeout_s=1, hedge_s=0.1)
+    questions = {"ok": NoulQuestion(instructions="Ready?")}
+    first = await client.ask("a", questions)
+    second = await client.ask("b", questions)
+    await client.aclose()
+    assert "retry window" in first.error and "retry window" in second.error
+    assert backend.backoff_s > 58 and backend.pacing
+    assert len(sent) == client.usage.requests == client.usage.rate_limited == 1
+    assert not client.usage.unreported and client.usage.failed == 2
+
+
+async def test_cancelled_searches_cannot_reserve_slots_during_a_rate_limit():
+    """A batch that times out before the server reopens should not delay the next move."""
+    sent = []
+
+    async def busy(request):
+        sent.append(request)
+        return httpx.Response(429, headers={"retry-after": "15"})
+
+    backend = backend_for(busy)
+    client = System1(backend, timeout_s=0.05, hedge_s=0.01)
+    ask = {"ok": NoulQuestion(instructions="Ready?")}
+    reply = await client.ask("a", ask)
+    assert "deadline" in reply.error
+    pending = [asyncio.create_task(backend.pace()) for _ in range(100)]
+    await asyncio.sleep(0)
+    assert not any(p.done() for p in pending)
+    for p in pending:
+        p.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)
+    await client.aclose()
+    assert backend._next_request == 0
+    assert len(sent) == client.usage.requests == 1
+
+
+async def test_rejected_hedge_cannot_discard_an_in_flight_success():
+    sent = []
+    second = asyncio.Event()
+
+    async def respond(request):
+        sent.append(request)
+        if len(sent) == 1:
+            await second.wait()
+            await asyncio.sleep(0.02)
+            return httpx.Response(
+                200, json={"answers": {"go": {"type": "noul", "noul": 0.9}}, "usage": {"input_tokens": 48}}
+            )
+        second.set()
+        return httpx.Response(429, headers={"retry-after": "60"})
+
+    s1 = System1(backend_for(respond), hedge_s=0.01, timeout_s=2)
+    result = await s1.ask("now?", {"go": NoulQuestion(instructions="Proceed?")})
+    await s1.aclose()
+    assert result.answers["go"].noul == 0.9
+    assert s1.usage.asks == s1.usage.rate_limited == 1
+    assert len(sent) == s1.usage.requests == 2
+    assert not s1.usage.failed and not s1.usage.unreported

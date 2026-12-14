@@ -12,6 +12,7 @@ from typing import Annotated, Literal, Protocol
 import httpx
 from pydantic import BaseModel, Field, SecretStr
 
+from callosum.llm.base import retry_after
 from callosum.names import USER_AGENT
 from callosum.system1.usage import DREX_USD_PER_MILLION, System1Usage
 
@@ -101,14 +102,6 @@ def _without_media(text: str) -> str:
     return MEDIA_DATA_URL.sub(lambda m: f"[base64 data URL of type {m[1]}, {len(m[2])} characters]", text)
 
 
-def _retry_after(response: httpx.Response, otherwise: float) -> float:
-    """Seconds the endpoint asks a refused request to wait; `otherwise` when it names none."""
-    try:
-        return min(max(float(response.headers["retry-after"]), 0.0), RETRY_LONGEST_S)
-    except (KeyError, ValueError):
-        return otherwise
-
-
 class DecisionRejected(RuntimeError):
     """No more attempts for this ask. Credentials failed or the endpoint exhausted its retry budget."""
 
@@ -152,12 +145,23 @@ class DecisionsApiBackend:
     def pacing(self) -> bool:
         return time.monotonic() < self._paced_until
 
+    @property
+    def backoff_s(self) -> float:
+        return max(0.0, self._retry_at - time.monotonic())
+
     async def pace(self) -> None:
-        """Returns when the next request may leave: at once, unless the endpoint refused one lately; then PACE_S
-        after the one before it, in the order they came."""
+        """Respect the shared Retry-After window, then space requests out during recovery."""
         while self.pacing:
+            # Cap this attempt's wait, never the server's cooldown. An ask can time out first.
+            # Reserve a send slot only once the endpoint can receive requests. Otherwise even
+            # cancelled searches can queue seconds of unused slots ahead of the next move.
+            if delay := self.backoff_s:
+                await asyncio.sleep(min(delay, RETRY_LONGEST_S))
+                if delay > RETRY_LONGEST_S:
+                    raise DecisionRejected("Decision API retry window exceeds the available wait.")
+                continue
             now = time.monotonic()
-            at = max(self._next_request, self._retry_at, now)
+            at = max(self._next_request, now)
             self._next_request = at + PACE_S
             await asyncio.sleep(at - now)
             if at >= self._retry_at:  # another request may have extended Retry-After while we slept
@@ -237,13 +241,15 @@ class DecisionsApiBackend:
                     if meter:
                         meter.rate_limited += 1
                     now = time.monotonic()
-                    self._paced_until = now + PACED_S
-                    if "retry-after" in response.headers:
-                        self._retry_at = max(self._retry_at, now + _retry_after(response, 0.0))
+                    delay = retry_after(response.headers.get("retry-after"))
+                    if delay is not None:
+                        self._retry_at = max(self._retry_at, now + delay)
+                    self._paced_until = max(now, self._retry_at) + PACED_S
                     if attempt < MAX_RETRIES:
                         if meter and meter.before_request:
                             meter.before_request()  # Avoid sleeping for a retry outside the session budget.
-                        await asyncio.sleep(_retry_after(response, RATE_LIMIT_RETRY_S * 2**attempt))
+                        if delay is None:  # pace() handles explicit Retry-After for all callers.
+                            await asyncio.sleep(RATE_LIMIT_RETRY_S * 2**attempt)
                 status = response.status_code
                 if last and status in RETRY_STATUSES:
                     raise DecisionRejected(f"Decision API still busy after retries (HTTP {status}).")

@@ -136,6 +136,8 @@ class System1:
             if running:
                 await asyncio.gather(*running, return_exceptions=True)
         self.usage.failed += 1
+        if error == "no answer" and isinstance(self.backend, DecisionsApiBackend) and self.backend.backoff_s:
+            error = "Decision API is busy. Its retry window exceeds this decision's deadline."
         return Asked({}, (time.monotonic() - started) * 1000, error)
 
 
