@@ -27,6 +27,7 @@ from callosum.abilities.checks import (
     project_check,
     repeatable,
     requested_check,
+    requested_example,
 )
 from callosum.abilities.look.scout import CODE
 from callosum.abilities.wiring import declaration_only
@@ -74,6 +75,13 @@ class Check(Ability):
             self.failed = False
         if SKIP.search(self.rt.request):
             self.unchecked = False
+
+    def first_step(self) -> None:
+        if self.settings.checks == "s1" and requested_example(self.rt.request):
+            self.rt.inbox.append(
+                "[callosum] The user asked to run an example. Check the full example in the requested "
+                "environment after the change. Existing tests can miss a later exception. Verify the final result."
+            )
 
     def observed(self, path: str) -> None:
         if PYTEST_FILE.fullmatch(Path(path).name):

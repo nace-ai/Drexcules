@@ -946,6 +946,8 @@ class Runtime:
         """Ask System 2 for one thing. The request ends on its cue, after what happened since the last one."""
         self.counts[kind] = self.counts.get(kind, 0) + 1
         if kind in WORK:
+            if self.trigger is None and kind in ("edit", "run") and not self.settings.inspect:
+                self.check.first_step()
             self.trigger = kind
             if not self.settings.inspect:
                 self.guard.checkpoint()

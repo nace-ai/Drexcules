@@ -6,6 +6,7 @@ project type, never shell text. Custom commands stay with the generator.
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 import shlex
@@ -50,6 +51,34 @@ CUSTOM_RUNNER = re.compile(
     r")",
     re.I,
 )
+
+
+EXAMPLE = r"(?:example|snippet|repro(?:ducer|duction|duce script|duction script)?|script)"
+RUN_EXAMPLE = re.compile(rf"\b(?:re-?run|run|execute|verify|check)\b[^\n.?!]{{0,50}}\b{EXAMPLE}\b", re.I)
+SKIP_EXAMPLE = re.compile(rf"\b(?:don['’]t|do not|never|avoid|skip|without)\b[^\n.?!]{{0,60}}\b{EXAMPLE}\b", re.I)
+
+
+def requested_example(request: str) -> bool:
+    """Recognise a requested Python reproduction. Never turn its contents into a command."""
+    if "```" not in request or len(request) > 64_000:
+        return False
+    parts = request.split("```")
+    prose = "\n".join(parts[::2])
+    if SKIP.search(prose) or SKIP_EXAMPLE.search(prose) or not RUN_EXAMPLE.search(prose):
+        return False
+    for block in parts[1:-1:2][:12]:
+        lang, _, code = block.partition("\n")
+        if lang.strip().lower() not in {"", "py", "python", "python3"} or len(code) > 8_000:
+            continue
+        if not re.search(r"(?m)^[ \t]*(?:from|import)\s+", code):
+            continue
+        try:
+            tree = ast.parse(code.strip())
+        except (SyntaxError, ValueError, RecursionError):
+            continue
+        if any(isinstance(node, ast.Call) for node in ast.walk(tree)):
+            return True
+    return False
 
 
 @dataclass(frozen=True)

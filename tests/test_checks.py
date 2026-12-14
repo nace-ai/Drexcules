@@ -781,3 +781,39 @@ def test_meaningful_check_is_preserved_inside_a_compound_command(command):
     from callosum.abilities.guard.shell import orientation_only
 
     assert not orientation_only(command)
+
+
+_REPRO = "```python\nfrom calc import add\nprint(add(2, 3))\n```"
+
+
+@pytest.mark.parametrize(
+    ("request_text", "expected"),
+    [
+        (f"Please rerun my example.\n{_REPRO}", True),
+        (f"{_REPRO}\nRun the reproduction script.", True),
+        (f"Explain the example.\n{_REPRO}", False),
+        (f"Don't run the script.\n{_REPRO}", False),
+        (f"Never rerun my example. Run tests.\n{_REPRO}", False),
+        (f"Run the example. Skip tests.\n{_REPRO}", False),
+        ("Run this snippet.\n```py\nfrom calc import add\nadd(\n```", False),
+        ("Run this snippet.\n```bash\npython test.py\n```", False),
+        ("```py\n# Run the example\nimport calc\ncalc.add()\n```", False),
+        (f"Run the script.\n{_REPRO[:-3]}", False),
+    ],
+)
+def test_detect_requested_reproduction(request_text, expected):
+    from callosum.abilities.checks import requested_example
+
+    assert requested_example(request_text) is expected
+
+
+async def test_example_adds_only_a_reminder(make_runtime, tmp_path, monkeypatch):
+    example(tmp_path, monkeypatch)
+    fix = call("edit", path="calc.py", old_text="a - b", new_text="a + b")
+    rt, provider, _, events = make_runtime(decide, lambda *_: fix, user_present=False)
+    rt.say(f"Fix addition. Rerun the example.\n{_REPRO}")
+    await asyncio.wait_for(rt.wait_idle(), 10)
+    assert len(provider.requests) == 1
+    assert "Check the full example" in cue(provider.requests[0][0])
+    checks = [e for e in events if e["type"] == "tool_start" and e.get("own")]
+    assert [e["summary"] for e in checks] == ["python3 -m pytest -q"]
