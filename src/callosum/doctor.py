@@ -14,7 +14,7 @@ from callosum.system1.client import from_env
 from callosum.system2 import DEFAULT_MODEL as DEFAULT_GENERATOR
 
 
-def inspect(cwd: Path, system1: str | None, model: str | None, web_search: bool) -> dict:
+def inspect(cwd: Path, system1: str | None, model: str | None, web_search: bool, *, walk: bool = False) -> dict:
     checks = []
 
     def add(name: str, detail: str, state: str = "ok") -> None:
@@ -56,6 +56,15 @@ def inspect(cwd: Path, system1: str | None, model: str | None, web_search: bool)
         add("Search", "Using the Python fallback. Install ripgrep for faster exact searches.", "info")
     if not shutil.which("git"):
         add("Changes", "Git is unavailable. Change tracking will use a folder snapshot where possible.", "info")
+    from callosum.abilities.search import walk_issue
+    from callosum.workspace.extract import missing, ocr_available
+
+    if issue := walk_issue():
+        add("Tree walk", issue if walk else "optional · install callosum[walk]", "error" if walk else "info")
+    else:
+        add("Tree walk", "enabled" if walk else "installed · opt in with --walk", "info")
+    add("Documents", "optional · install callosum[workspace]" if missing() else "installed", "info")
+    add("Scanned PDFs", "installed" if ocr_available() else "optional · install callosum[workspace,ocr]", "info")
     add("Web search", "key set" if web_search and os.getenv("TAVILY_API_KEY") else "off", "info")
     return {
         "version": __version__,
@@ -65,8 +74,10 @@ def inspect(cwd: Path, system1: str | None, model: str | None, web_search: bool)
     }
 
 
-def report(cwd: Path, system1: str | None, model: str | None, web_search: bool, *, as_json: bool) -> int:
-    result = inspect(cwd, system1, model, web_search)
+def report(
+    cwd: Path, system1: str | None, model: str | None, web_search: bool, *, as_json: bool, walk: bool = False
+) -> int:
+    result = inspect(cwd, system1, model, web_search, walk=walk)
     if as_json:
         print(json.dumps(result))
     else:

@@ -30,11 +30,8 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
-    { name = "networkx" },
-    { name = "numpy" },
     { name = "pillow" },
     { name = "pydantic" },
-    { name = "scipy" },
     { name = "textual" },
     { name = "tree-sitter" },
     { name = "tree-sitter-bash" },
@@ -58,6 +55,11 @@ ocr = [
     { name = "opencv-python-headless" },
     { name = "rapidocr" },
 ]
+walk = [
+    { name = "networkx" },
+    { name = "numpy" },
+    { name = "scipy" },
+]
 workspace = [
     { name = "duckdb" },
     { name = "openpyxl" },
@@ -68,7 +70,7 @@ workspace = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "callosum", extra = ["ocr", "workspace"] },
+    { name = "callosum", extra = ["ocr", "walk", "workspace"] },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
@@ -78,8 +80,8 @@ dev = [
 requires-dist = [
     { name = "duckdb", marker = "extra == 'workspace'", specifier = ">=1.2.2" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "networkx", specifier = ">=3.2" },
-    { name = "numpy", specifier = ">=1.26" },
+    { name = "networkx", marker = "extra == 'walk'", specifier = ">=3.2" },
+    { name = "numpy", marker = "extra == 'walk'", specifier = ">=1.26" },
     { name = "onnxruntime", marker = "extra == 'ocr'", specifier = ">=1.17" },
     { name = "opencv-python-headless", marker = "extra == 'ocr'", specifier = ">=4.9" },
     { name = "openpyxl", marker = "extra == 'workspace'", specifier = ">=3.1" },
@@ -88,7 +90,7 @@ requires-dist = [
     { name = "pymupdf", marker = "extra == 'workspace'", specifier = ">=1.24" },
     { name = "python-docx", marker = "extra == 'workspace'", specifier = ">=1.1" },
     { name = "rapidocr", marker = "extra == 'ocr'", specifier = "==3.10.1" },
-    { name = "scipy", specifier = ">=1.11" },
+    { name = "scipy", marker = "extra == 'walk'", specifier = ">=1.11" },
     { name = "textual", specifier = ">=8,<9" },
     { name = "tree-sitter", specifier = ">=0.25,<0.27" },
     { name = "tree-sitter-bash", specifier = ">=0.25" },
@@ -106,11 +108,11 @@ requires-dist = [
     { name = "tree-sitter-typescript", specifier = ">=0.23" },
     { name = "xlrd", marker = "extra == 'workspace'", specifier = ">=2.0" },
 ]
-provides-extras = ["workspace", "ocr"]
+provides-extras = ["walk", "workspace", "ocr"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "callosum", extras = ["workspace", "ocr"] },
+    { name = "callosum", extras = ["workspace", "ocr", "walk"] },
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-asyncio", specifier = ">=0.24" },
     { name = "ruff", specifier = ">=0.8" },

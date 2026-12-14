@@ -781,3 +781,15 @@ async def test_inspect_keeps_ui_and_actions_consistent(tmp_path: Path):
         await pilot.pause()
         assert app.rt.settings.inspect and not app.rt.settings.web_search
         assert not app.query_one("#starter-2").display
+
+
+async def test_missing_tree_walk_extra_preserves_bounded_search(tmp_path: Path, monkeypatch):
+    from callosum.abilities import search
+
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    monkeypatch.setattr(search, "walk_issue", lambda: "Install callosum[walk]")
+    async with app.run_test(size=(86, 26)) as pilot:
+        app.command("/s1_caps", "tree walk on")
+        await pilot.pause()
+        assert app.rt.settings.search and not app.rt.settings.walk
+        assert "callosum[walk]" in " ".join(str(n.render()) for n in app.query(".notice"))

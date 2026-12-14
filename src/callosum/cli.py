@@ -116,7 +116,7 @@ def parser() -> argparse.ArgumentParser:
         "--walk",
         action=argparse.BooleanOptionalAction,
         default=False,
-        help="also walk an indexed project tree when bounded code search is uncertain (off by default, "
+        help="walk an indexed project tree on uncertain searches (requires callosum[walk], off by default, "
         "can add hundreds of decisions and writes .callosum_code/). Toggle in /s1_caps",
     )
     p.add_argument("--scout-full", type=int, default=0, help=argparse.SUPPRESS)
@@ -372,6 +372,11 @@ RELOAD_ENV = "CALLOSUM_TUI_RELOAD"
 def validate(args: argparse.Namespace) -> None:
     if args.inspect and (args.demo or args.walk or args.py):
         raise ConfigError("--inspect cannot be combined with --demo, --walk or --py.")
+    if args.walk and not args.doctor:
+        from callosum.abilities.search import walk_issue
+
+        if issue := walk_issue():
+            raise ConfigError(issue)
     if args.max_requests is not None and args.max_requests < 1:
         raise ConfigError("--max-requests must be a positive integer.")
     if args.budget_usd is not None and (not math.isfinite(args.budget_usd) or args.budget_usd <= 0):
@@ -450,7 +455,14 @@ def run(args: argparse.Namespace, picks: dict) -> bool | None:
             from callosum.doctor import report
 
             sys.exit(
-                report(args.cwd, args.system1, args.model, args.web_search and not args.inspect, as_json=args.json)
+                report(
+                    args.cwd,
+                    args.system1,
+                    args.model,
+                    args.web_search and not args.inspect,
+                    as_json=args.json,
+                    walk=args.walk,
+                )
             )
         picked = resumed(args)
         if not args.cwd.is_dir() or not os.access(args.cwd, os.R_OK | os.X_OK):

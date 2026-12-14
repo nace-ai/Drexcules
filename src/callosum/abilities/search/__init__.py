@@ -12,6 +12,7 @@ before the next generation.
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import re
 import subprocess
 import time
@@ -38,6 +39,14 @@ from callosum.workspace.job import named_folders, too_broad
 if TYPE_CHECKING:
     from callosum.abilities.search.locate.index import Index
     from callosum.runtime import Runtime
+
+
+def walk_issue() -> str:
+    """A default install has every dependency for bounded search and exact lookups."""
+    if all(importlib.util.find_spec(name) is not None for name in ("networkx", "numpy", "scipy")):
+        return ""
+    return "Tree walks require the optional callosum[walk] extra. Install with '.[walk]' from the checkout or omit --walk for bounded search."
+
 
 IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff"})
 #: The tools after which files may differ from the index.
@@ -181,13 +190,16 @@ class Search(Ability):
         if self.settings.walk and self.git and not self.home and self.building is None:
             self.building = self.rt.spawn(self._build(self.cwd.resolve()))
 
-    def set_walk(self, on: bool) -> None:
-        """The walk switched on or off mid-session (`/s1_caps`): on, its index is built now."""
+    def set_walk(self, on: bool) -> str:
+        """Switch the walk mid-session. Explain an unavailable capability without changing the setting."""
         if self.settings.inspect:
-            return
+            return "Tree walks are disabled in inspection mode."
+        if on and (issue := walk_issue()):
+            return issue
         self.settings.walk = on
         if on:
             self._index()
+        return ""
 
     async def aim(self, text: str) -> None:
         """Before a request, or the user's answer to a question, where the working directory cannot be walked whole:

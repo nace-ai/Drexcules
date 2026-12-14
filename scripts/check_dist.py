@@ -76,6 +76,20 @@ def smoke(wheel: Path, folder: Path):
     status = json.loads(check(cli, "--doctor", "--json", expected=1))
     if not status["offline"] or status["ok"]:
         raise ValueError("Expected missing credentials in a fresh install")
+    if not any(row["name"] == "Tree walk" and "[walk]" in row["detail"] for row in status["checks"]):
+        raise ValueError("Unexpected tree walk dependencies in the base wheel")
+    check(
+        python,
+        "-I",
+        "-c",
+        "import asyncio, importlib.util, pathlib\n"
+        "from callosum.abilities.look.scout import scout\n"
+        "assert not any(importlib.util.find_spec(m) for m in ('numpy','scipy','networkx'))\n"
+        "pathlib.Path('demo.py').write_text('def silver_birch(): return 5')\n"
+        "found = asyncio.run(scout(pathlib.Path.cwd(), 'Find silver_birch', None))\n"
+        "assert any(c.path == 'demo.py' for c in found.chunks)\n"
+        "pathlib.Path('demo.py').unlink()",
+    )
     stream = check(python, "-I", "-m", "callosum", "--demo", "--json")
     events = [json.loads(line) for line in stream.splitlines()]
     ids = {e["id"] for e in events if e["type"] == "tool_start" and e.get("owner") == "check"}

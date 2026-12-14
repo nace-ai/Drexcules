@@ -1399,7 +1399,9 @@ class CallosumApp(App):
         setting, _ = S1_CAPS[name]
         on = (to == "on") if to else not getattr(self.rt.settings, setting)
         if setting == "walk":
-            self.rt.search.set_walk(on)
+            if issue := self.rt.search.set_walk(on):
+                self.notice(issue, AMBER)
+                return
         else:
             self.rt.settings.web_search = on
             if on and not self.rt.web.available:

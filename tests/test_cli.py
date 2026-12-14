@@ -245,3 +245,23 @@ def test_demo_enforces_the_request_limit_and_reports_a_nonzero_exit(invoke):
     assert [r["reason"] for r in records if r["type"] == "limit"] == ["max_requests"]
     last = records[-1]
     assert last["type"] == "finished" and last["limit_reached"] and last["model_requests"] == 1
+
+
+def test_tree_walk_extra_is_needed_only_when_requested(invoke, monkeypatch):
+    import json
+
+    from callosum.abilities import search
+
+    original = search.importlib.util.find_spec
+    monkeypatch.setattr(
+        search.importlib.util, "find_spec", lambda name, *a, **kw: None if name == "scipy" else original(name, *a, **kw)
+    )
+    monkeypatch.setenv("DREX_API_KEY", "fake")
+    args = "--doctor", "--json", "-m", "ollama/local-model"
+    for flag, code, state in [("--walk", 1, "error"), ("--no-walk", 0, "info")]:
+        status, out, _ = invoke(*args, flag)
+        assert status == code
+        row = next(r for r in json.loads(out)["checks"] if r["name"] == "Tree walk")
+        assert row["state"] == state and "callosum[walk]" in row["detail"]
+    status, out, err = invoke("--walk", "-p", "find a function")
+    assert status != 0 and "callosum[walk]" in err + out
