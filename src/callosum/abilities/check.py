@@ -23,6 +23,7 @@ from callosum.abilities.checks import (
     Plan,
     check_command,
     checks_behavior,
+    compare_example,
     focused_tests,
     inventory,
     project_check,
@@ -83,14 +84,18 @@ class Check(Ability):
         # Rerunning every pasted example can spend a step on unrelated verification.
         # A reported crash can mask a later one even if the ordinary tests pass.
         request = self.rt.request
-        if (
-            self.settings.checks == "s1"
-            and requested_example(request)
-            and re.search(r"\btraceback\s*\(most recent call last\)", request, re.I)
-        ):
+        if self.settings.checks != "s1" or not requested_example(request):
+            return
+        if re.search(r"\btraceback\s*\(most recent call last\)", request, re.I):
             self.rt.inbox.append(
                 "[callosum] Check the full example after the change in one focused command, as requested. "
                 "Verify the result even if the first exception disappears."
+            )
+        elif compare_example(request):
+            self.rt.inbox.append(
+                "[callosum] The user requested a before and after comparison. Reproduce the issue in the "
+                "specified environment before editing. Identify where the behavior first goes wrong. "
+                "Reuse the focused check after the change."
             )
 
     def observed(self, path: str) -> None:

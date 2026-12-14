@@ -56,6 +56,25 @@ CUSTOM_RUNNER = re.compile(
 EXAMPLE = r"(?:example|snippet|repro(?:ducer|duction|duce script|duction script)?|script)"
 RUN_EXAMPLE = re.compile(rf"\b(?:re-?run|run|execute|verify|check)\b[^\n.?!]{{0,50}}\b{EXAMPLE}\b", re.I)
 SKIP_EXAMPLE = re.compile(rf"\b(?:don['’]t|do not|never|avoid|skip|without)\b[^\n.?!]{{0,60}}\b{EXAMPLE}\b", re.I)
+FIRST = re.compile(
+    r"\b(?:before (?:you |the )?(?:edit|fix|patch|chang)\w*|reproduce (?:the |this |a )?"
+    r"(?:error|issue|failure|problem|bug)|first,? (?:run|execute|reproduce))\b",
+    re.I,
+)
+AGAIN = re.compile(
+    r"\b(?:re-?run\b|run (?:it|the (?:example|script|test|reproducer)) again\b|"
+    r"after (?:you |the )?(?:edit|fix|patch|chang)\w*\b)",
+    re.I,
+)
+
+
+def compare_example(request: str) -> bool:
+    """Did the user request evidence both before and after a fix? Ignore code as instructions."""
+    prose = "\n".join(request.split("```")[::2])
+    if re.search(r"\b(?:(?:don['’]t|do not|never|skip|without|avoid)\s+reproduc|only after|not before)", prose, re.I):
+        return False
+    first = FIRST.search(prose)
+    return bool(first and AGAIN.search(prose, first.end()))
 
 
 def requested_example(request: str) -> bool:
@@ -70,7 +89,7 @@ def requested_example(request: str) -> bool:
         lang, _, code = block.partition("\n")
         if lang.strip().lower() not in {"", "py", "python", "python3"} or len(code) > 8_000:
             continue
-        if not re.search(r"(?m)^[ \t]*(?:from|import)\s+", code):
+        if not lang.strip() and not re.search(r"(?m)^[ \t]*(?:from|import)\s+", code):
             continue
         try:
             tree = ast.parse(code.strip())
