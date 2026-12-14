@@ -90,3 +90,76 @@ def test_a_label_between_file_reads_does_not_make_it_a_check():
     assert only_looks('cat a.py; echo "tests"; grep -n charge tests')
     assert only_looks('rg "charge" . ; echo "exit: $?"')
     assert not only_looks('python -m pytest -q; echo "exit: $?"')
+    assert not only_looks('echo ok | tail -1')
+
+
+async def test_system1_follows_a_chain_without_a_generated_look(make_runtime, tmp_path):
+    (tmp_path / "entry.py").write_text("from policy import expires_at\n\ndef refresh():\n    return expires_at()\n")
+    (tmp_path / "policy.py").write_text("from config import DEFAULT_TTL\n\ndef expires_at():\n    return DEFAULT_TTL\n")
+    (tmp_path / "config.py").write_text("DEFAULT_TTL = 35\n")
+    (tmp_path / "other.py").write_text("def unrelated(): return 'wrong place'\n")
+
+    def rule(key, state):
+        if key == "move":
+            if "has just written to the user" in state:
+                return {"done": 1}
+            if "Candidate code" in state.split("NOW")[-1]:
+                return {"open": 1}
+            return {"answer": 1}
+        if key.startswith("open_"):
+            return {"yes": 0.97}
+        return {"yes": 0}
+
+    rt, provider, s1, events = make_runtime(rule, lambda *_: say("35"), scout_budget=3000)
+    rt.say("In entry.py how long does refresh live?")
+    await asyncio.wait_for(rt.wait_idle(), 10)
+    assert len(provider.requests) == 1
+    first = provider.requests[0][0]
+    check_thread(first)
+    assert all(code in cue(first) for code in ("return expires_at()", "return DEFAULT_TTL", "DEFAULT_TTL = 35"))
+    assert "wrong place" not in cue(first)
+    assert {e["type"] for e in events}.isdisjoint({"tool_start", "search"})
+    assert [e["action"] for e in events if e["type"] == "decision"] == ["open", "open", "answer", "done"]
+    # Candidates ride with the move, so the opens didn't spend a separate ranking request.
+    assert rt.s1.usage.asks == 4
+    assert "DEFAULT_TTL = 35" in [s for k, s in s1.asked if k == "move"][-2]
+
+
+async def test_declining_a_candidate_does_not_open_it_or_create_a_loop(make_runtime, tmp_path):
+    (tmp_path / "src.py").write_text("def parse_id(raw): return raw\n")
+    (tmp_path / "example.py").write_text("parse_id('unused example')\n")
+
+    def rule(key, state):
+        if key == "move":
+            if "has just written to the user" in state:
+                return {"done": 1}
+            return {"open": 1} if "Candidate code" in state else {"answer": 1}
+        return {"yes": 0}
+
+    rt, provider, _, events = make_runtime(rule, lambda *_: say("The input."), scout_budget=3000)
+    rt.say("What does parse_id in src.py return?")
+    await asyncio.wait_for(rt.wait_idle(), 10)
+    assert len(provider.requests) == 1
+    assert rt.s1.usage.asks == 3
+    assert "unused example" not in cue(provider.requests[0][0])
+    assert "example.py" not in rt.look.seen.spans
+    assert not [e for e in events if e["type"] == "error"]
+
+
+async def test_an_exact_miss_can_be_answered_without_a_tree_walk(make_runtime, tmp_path):
+    (tmp_path / "notes.txt").write_text("There is nothing to match here.")
+
+    def rule(key, state):
+        if key == "move":
+            if "has just written to the user" in state:
+                return {"done": 1}
+            if "deprecated_option — no exact identifier matches" in state:
+                return {"answer": 1}
+            return {"search": 1}
+        return {"yes": 0}
+
+    rt, provider, _, events = make_runtime(rule, lambda *_: say("No matches."), scout_budget=3000)
+    rt.say("Which files use deprecated_option?")
+    await asyncio.wait_for(rt.wait_idle(), 10)
+    assert "deprecated_option — no exact identifier matches" in cue(provider.requests[0][0])
+    assert not [e for e in events if e["type"] == "search"]

@@ -229,7 +229,9 @@ def only_looks(command: str) -> bool:
                 return False
             looks = True
         elif prog in LOOKERS:
-            looks = True
+            # A filter of a command's stdout (`echo ... | tail -1`) reads no project file.
+            if prog not in TRIMMERS or any(not a.startswith("-") for a in args):
+                looks = True
         elif prog not in TRIMMERS and prog not in {"cd", "echo", "printf", "pwd", "true", ":"}:
             return False
     return looks

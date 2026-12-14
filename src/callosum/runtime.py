@@ -39,6 +39,7 @@ from callosum.abilities.floor import Floor
 from callosum.abilities.forget import Forget
 from callosum.abilities.guard import Guard
 from callosum.abilities.look import Look
+from callosum.abilities.related import Related
 from callosum.abilities.search import Search
 from callosum.abilities.status import Status
 from callosum.abilities.watch import Watch
@@ -174,6 +175,7 @@ class Runtime:
         # state and reads the shared state above through this runtime.
         self.look = Look(self)
         self.search = Search(self)
+        self.related = Related(self)
         self.documents = Documents(self)
         self.web = Web(self)
         self.check = Check(self)
@@ -186,6 +188,7 @@ class Runtime:
         self.abilities = (
             self.look,
             self.search,
+            self.related,
             self.documents,
             self.web,
             self.check,
@@ -491,7 +494,8 @@ class Runtime:
         moment = f"step {self.steps}: {why}"
         if not self.text_only:
             await self.look.follow()  # System 1's own step: it opens the code the latest failure points at
-        if self.trigger in WORK and not self.unseen and not news and self.look.same_again():
+        related = await self.related.prepare() if not self.text_only else []
+        if self.trigger in WORK and not self.unseen and not news and not related and self.look.same_again():
             # A step that only asked to see more changes nothing about what comes next: System 2 is asked for the
             # same thing again, with what it needed now in view. A fact, so no ask.
             looked = self.look.in_a_row + 1
@@ -501,6 +505,8 @@ class Runtime:
             return
         check = None if self.text_only else self.check.due()
         mine = [*WORK, *(["check"] if check is not None else [])]  # the steps that carry the work on
+        if related:
+            mine.append("open")
         if self.web.offered and not self.text_only:
             mine.append("web")
         if self.search.offered and not self.text_only:
@@ -586,11 +592,19 @@ class Runtime:
         status = await self.status.text(changed) if "speak" in allowed else ""
         if status:
             extra["status"] = NoulQuestion(instructions=SPEAK_STATUS.format(status=status))
+        now += self.related.questions(related, extra)
         # System 1's likeliest option stands (threshold 0): the fallback is only for when it does not answer
         decision = await self.decide("move", allowed, fallback, now, moment=moment, extra=extra, threshold=0.0)
+        if self.related.open(related, decision) or decision.action == "open":
+            # The chosen code is in the shared session. It may itself point at a missing definition.
+            # Candidates are consumed even if an answer was missing, so this cannot spin on one set.
+            await self.step("System 1 checked the related code")
+            return
         kind, probs = decision.action, decision.probabilities
         p = probs.get(kind, 1.0)
-        own = [m for m in ("search", "documents", "web") if m in allowed and probs.get(m, 0.0) >= self.settings.search_bar]
+        own = [
+            m for m in ("search", "documents", "web") if m in allowed and probs.get(m, 0.0) >= self.settings.search_bar
+        ]
         if kind in WORK and own:
             # its own search first, where System 1 gives it this much: then the step it chose, with what it found
             mine_first = max(own, key=lambda m: probs[m])
@@ -601,7 +615,7 @@ class Runtime:
 
         def carry_on() -> str:
             """The step that carries the work on when System 1's first choice does not stand: its likeliest."""
-            ranked = sorted((k for k in mine if k in probs and k in allowed), key=lambda k: -probs[k])
+            ranked = sorted((k for k in mine if k != "open" and k in probs and k in allowed), key=lambda k: -probs[k])
             return ranked[0] if ranked else self._default(check)
 
         if kind == "answer" and self.text_only and why == JUST_SAID:
@@ -1044,7 +1058,9 @@ class Runtime:
                     content=prompts.DETACHED_RESULT.format(number=job.number),
                 )
             self.thread.append(ToolResultMessage(result=result))
-        if not all(j.call.id in self.search.own | self.web.own for j in self.batch):  # a search of System 1's own checks nothing
+        if not all(
+            j.call.id in self.search.own | self.web.own for j in self.batch
+        ):  # a search of System 1's own checks nothing
             self.check.settled(self.batch)
             self.guard.settled(self.batch)
             self.search.settled(self.batch)

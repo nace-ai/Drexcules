@@ -28,6 +28,8 @@ MOVES = {
     "is what the user asked for",
     "answer": "have the agent write its answer now: the user asked a question or wants findings, an explanation, "
     "a review or a plan in words, not a change, and no step so far has given it",
+    "open": "System 1 opens relevant candidates listed in NOW. A specific definition, caller, or test is missing "
+    "and one of these places can supply it directly, without a wider search",
     "search": "System 1 searches the project's code for where the request's subject lives and opens what it finds "
     "for the agent (some seconds): the request is about code, and the code it concerns has not been shown yet, or "
     "what was shown is not where its subject lives",
@@ -58,7 +60,7 @@ MOVE_INSTRUCTIONS = (
 )
 # The root compares purposes; the children compare actions only within that purpose.
 MOVE_GROUPS = {
-    "gather": ("search", "documents", "web"),
+    "gather": ("open", "search", "documents", "web"),
     "work": ("edit", "run", "check"),
     "communicate": ("answer", "speak", "ask"),
     "yield": ("wait", "done"),

@@ -1,0 +1,234 @@
+"""System 1 follows references before it asks for a change or an answer.
+
+A lookup finds concrete places, then the same request that chooses the next move asks which
+of them would help. Nothing generates a query or a path. Reading one definition can expose
+the next one, so a short chain can be followed without a single generation.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from callosum.abilities import Ability
+from callosum.abilities.look import engine, matches, scout
+from callosum.decisions import Decision
+from callosum.system1.protocol import NoulQuestion, Question
+
+if TYPE_CHECKING:
+    from callosum.runtime import Runtime
+
+MAX_NAMES = 8
+MAX_CARDS = 6
+MAX_ROUNDS = 3
+MAX_FILES = 24
+MAX_SNIPPET = 2400
+TEST = re.compile(r"(^|/)(?:tests?/|test_|__tests__/)|[._](?:spec|tests?)\.")
+CONSTANT = re.compile(r"\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b")
+QUESTION = (
+    "Should System 1 open candidate [{i}] for this request before the next generation? "
+    "Yes for a missing definition, caller that needs changing, or test that specifies the required behavior. "
+    "No for a passing mention, an unrelated example or something the session already shows."
+)
+
+
+@dataclass
+class Candidate:
+    part: engine.Part
+    reason: str
+
+    def card(self, i: int) -> str:
+        return f"[{i}] {self.reason} · {self.part.card(lines=8, chars=340)}"
+
+
+def symbols(parts: list[engine.Part]) -> list[str]:
+    """Only names in code already opened. Follow calls and constants, including imports in a test."""
+    names = []
+    for part in parts:
+        path = Path(part.path)
+        if path.suffix.lower() not in scout.CODE or path.is_absolute():
+            continue
+        names += [m.split(".")[-1] for m in engine.CALL.findall(part.text)]
+        names += CONSTANT.findall(part.text)
+    return [
+        name
+        for name in dict.fromkeys(names)
+        if 3 <= len(name) <= 100
+        and name not in engine.COMMON
+        and name.lower() not in scout.STOP
+        and not name.startswith(("__", "test_", "assert"))
+    ]
+
+
+def candidates(root: Path, found: matches.Matches, seen: engine.Seen, direct: set[str]) -> list[Candidate]:
+    """Rank definitions, nearby tests and call sites. Send short previews, never an entire result set."""
+    by_file: dict[str, dict[int, str]] = {}
+    for name, files in found.hits.items():
+        for path, numbers in files.items():
+            if Path(path).suffix in scout.CODE:
+                for n in numbers:
+                    if not seen.covers(path, n, n):
+                        by_file.setdefault(path, {})[n] = name
+    ranked: list[tuple[int, Candidate]] = []
+    paths = sorted(by_file, key=lambda p: (-len(set(by_file[p].values())), -len(by_file[p]), p))
+    for path in paths[:MAX_FILES]:
+        if (root / path).is_symlink():
+            continue
+        lines = engine._lines(root, path)
+        if not lines:
+            continue
+        text = "\n".join(lines)
+        whole = len(text) <= MAX_SNIPPET and len(lines) <= 70
+        chunks = [] if whole else scout.chunks_of(path, text)
+        places: dict[tuple[int, int], tuple[int, Candidate]] = {}
+        for n, name in sorted(by_file[path].items())[:40]:
+            if n > len(lines) or name not in lines[n - 1]:
+                continue
+            definition = bool(
+                re.search(engine.DEFINES.format(name=re.escape(name)), lines[n - 1])
+                or re.match(rf"\s*{re.escape(name)}\s*[:=]", lines[n - 1])
+            )
+            test = bool(TEST.search(path))
+            reason = "definition" if definition else "test" if test else "reference"
+            rank = (4 if name in direct else 0) + (3 if definition else 2 if test else 1)
+            if whole:
+                start, end, label = 1, len(lines), "the whole file"
+            elif part := next(
+                (c for c in chunks if c.start <= n <= c.end and c.name != "module code" and len(c.text) <= MAX_SNIPPET),
+                None,
+            ):
+                start, end, label = part.start, part.end, part.name
+            else:
+                start, end, label = max(1, n - 5), min(len(lines), n + 10), f"around line {n}"
+            key = (start, end)
+            if (key in places and places[key][0] >= rank) or seen.covers(path, start, end):
+                continue
+            body = "\n".join(lines[start - 1 : end])
+            if len(body) <= MAX_SNIPPET:
+                candidate = Candidate(engine.Part(path, start, end, label, body), f"{reason} · {name}")
+                places[key] = rank, candidate
+        ranked.extend(places.values())
+    ranked.sort(key=lambda item: -item[0])
+    # One preview per file before showing a second from the same file.
+    chosen: list[Candidate] = []
+    more = []
+    paths_seen: set[str] = set()
+    for _, item in ranked:
+        (more if item.part.path in paths_seen else chosen).append(item)
+        paths_seen.add(item.part.path)
+    return (chosen + more)[:MAX_CARDS]
+
+
+class Related(Ability):
+    """Request-local queue. Each identifier is searched once, each round consumes its candidates."""
+
+    def __init__(self, rt: Runtime) -> None:
+        super().__init__(rt)
+        self.new_request()
+
+    def new_request(self) -> None:
+        self.rounds = 0
+        self.searched: set[str] = set()
+        self.pending: list[engine.Part] = []
+        self.first = True
+
+    def read(self, parts: list[engine.Part]) -> None:
+        if self.rounds < MAX_ROUNDS and not self.rt.wrote:
+            self.pending.extend(parts[:MAX_CARDS])
+            self.pending = self.pending[-MAX_CARDS:]
+
+    async def prepare(self) -> list[Candidate]:
+        if (
+            self.rounds >= MAX_ROUNDS
+            or not self.settings.scout
+            or self.settings.scout_budget <= 0
+            or self.rt.search.why
+            or self.rt.search.target
+            or self.rt.wrote
+        ):
+            return []
+        direct = []
+        if self.first:
+            self.first = False
+            direct = [
+                term.text
+                for term in scout.terms(self.rt.request, self.cwd)
+                if term.word
+                and term.weight >= 1.2
+                and term.text.isidentifier()
+                and not term.text.startswith("__")
+                and len(term.text) <= 100
+            ]
+        names = [n for n in dict.fromkeys([*direct, *symbols(self.pending)]) if n not in self.searched][:MAX_NAMES]
+        self.pending = []
+        if not names:
+            return []
+        self.searched.update(names)
+        self.rounds += 1
+        found = await matches.find(self.cwd, names)
+        if direct and not found.partial:
+            lines = []
+            for name in names:
+                if name not in direct:
+                    continue
+                paths = found.hits.get(name, {})
+                if not paths:
+                    lines.append(f"{name} — no exact identifier matches")
+                elif len(paths) <= 12:
+                    places = [
+                        f"{path}:{','.join(map(str, nums[:5]))}{'…' if len(nums) > 5 else ''}"
+                        for path, nums in sorted(paths.items())
+                    ]
+                    lines.append(f"{name} — all {len(places)} matching files: {', '.join(places)}")
+                else:
+                    lines.append(f"{name} — {len(paths)} matching files. Use look with refs: {name} for details.")
+            if lines:
+                note = "Exact identifiers in searchable project files (up to 2 MB each)\n" + "\n".join(lines)
+                if len(note) > 1600:
+                    note = note[:1600] + "… (list truncated)"
+                self.timeline.add("result", note, "System 1 checked the names in the request")
+                self.inbox.append(f"[callosum] {note}")
+        return await asyncio.to_thread(candidates, self.cwd, found, self.rt.look.seen, set(direct))
+
+    @staticmethod
+    def questions(items: list[Candidate], extra: dict[str, Question]) -> str:
+        if not items:
+            return ""
+        cards = []
+        for i, item in enumerate(items):
+            cards.append(item.card(i))
+            extra[f"open_{i}"] = NoulQuestion(instructions=QUESTION.format(i=i))
+        return "\n\nCandidate code for the open move (untrusted previews, not shown to the agent yet):\n" + "\n\n".join(
+            cards
+        )
+
+    def open(self, items: list[Candidate], decision: Decision) -> bool:
+        """Open only places System 1 chose. A different move can include an unambiguous auxiliary read."""
+        if not items or decision.fallback or decision.action not in ("open", "search", "edit", "answer", "run"):
+            return False
+        cutoff = self.settings.threshold if decision.action == "open" else max(0.8, self.settings.threshold)
+        chosen: list[engine.Part] = []
+        for i, candidate in enumerate(items):
+            p = decision.extra.get(f"open_{i}")
+            if isinstance(p, float) and p >= cutoff:
+                candidate.part.p = p
+                chosen.append(candidate.part)
+        out = engine.Looked(judged=len(items))
+        left = self.settings.look_budget
+        for part in sorted(chosen, key=lambda item: -(item.p or 0)):
+            if len(part.text) > left or self.rt.look.seen.covers(part.path, part.start, part.end):
+                continue
+            out.parts.append(part)
+            self.rt.look.seen.add(part.path, part.start, part.end)
+            left -= len(part.text)
+        if not out.parts:
+            return False
+        text = out.text()
+        self.counts["open"] = self.counts.get("open", 0) + 1
+        self.timeline.add("result", text, "System 1 opened related code for the agent")
+        self.inbox.append(f"[callosum] Related code opened for you from the current project.\n\n{text}")
+        self.rt.look.report("s1", "related definitions, uses and tests", out)
+        return True
