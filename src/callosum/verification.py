@@ -20,3 +20,15 @@ FAILED_SUMMARY = re.compile(
     r"|^FAIL(?:\s|$)|^test result: FAILED\b|\bno tests ran\b)",
     re.M,
 )
+
+
+def outcome(output: str) -> tuple[bool, str]:
+    """Prefer the runner's summary to a trailing exit code or wrapper message."""
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    failed = next((line for line in reversed(lines) if FAILED_SUMMARY.search(line)), "")
+    tail = failed or (lines[-1] if lines else "")
+    if tail.startswith(("OK", "FAILED (")) and (ran := next((s for s in reversed(lines) if s.startswith("Ran ")), "")):
+        tail = f"{ran} · {tail}"
+    elif tail.startswith("[exit ") and len(lines) > 1:
+        tail = f"{lines[-2]} {tail}"
+    return bool(failed), tail

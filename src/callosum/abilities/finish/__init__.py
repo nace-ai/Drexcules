@@ -29,7 +29,7 @@ from callosum.llm.messages import AssistantMessage
 from callosum.secret_files import secret
 from callosum.system1.protocol import NoulAnswer, NoulQuestion
 from callosum.tools import summary
-from callosum.verification import FAILED_SUMMARY
+from callosum.verification import outcome
 from callosum.workspace.index import walk
 
 if TYPE_CHECKING:
@@ -362,14 +362,14 @@ class Finish(Ability):
             for j in sorted(mine, key=lambda j: j.number)
             if j.number >= last_edit and (command := check_command(j))
         ]
-        lines = ["Done. Changed: " + ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:12]) + "."]
+        files = ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:12])
+        remaining = f" and {len(changed) - 12} more" if len(changed) > 12 else ""
+        lines = [f"Changed {files}{remaining}."]
         if checks:
-            lines.append("\nChecks after the last change:")
+            lines.append("\nChecks after the last change")
             for j, command in checks[-3:]:
                 assert j.result is not None
-                output = [line.strip() for line in j.result.content.splitlines() if line.strip()]
-                failure = next((line for line in reversed(output) if FAILED_SUMMARY.search(line)), "")
-                tail = failure or (output[-1] if output else "")
+                failure, tail = outcome(j.result.content)
                 mark = "✓" if j.result.status == "ok" and not failure else "✗"
                 lines.append(f"- {mark} `{command[:120]}` → {tail[:160]}")
         elif any(j.number > last_edit and j.call.name in ("bash", "py") for j in mine):
@@ -380,9 +380,6 @@ class Finish(Ability):
             lines.append(f"\nSystem 1 read the change against the request: {self.reviewed[1]:.2f} that it resolves it.")
         if text := self.rt.status.latest_text():
             lines.append(f"\nThe agent's last note: {text[:400]}")
-        lines.append(
-            "\n(System 1 wrote this receipt from the changes and the checks; ask for details if you want them.)"
-        )
         return "\n".join(lines)
 
     async def end(self, decision: Decision) -> None:

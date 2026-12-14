@@ -25,6 +25,7 @@ in the thread: their results reach System 2 as notes.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 import traceback
@@ -122,6 +123,7 @@ class Runtime:
         self._retired: list[System1] = []
         self.settings = settings or Settings()
         self._emit = emit
+        self.display_error: str | None = None
         self.journal_path = journal
         self.journal = sessions.open_journal(journal) if journal else None
         self.thread: list[Message] = [
@@ -316,9 +318,10 @@ class Runtime:
         if not self.busy:  # mid-step the thread is half a step: the last state saved at a wait stands
             self.save()
         if self.journal:
-            self.journal.write(json.dumps({"type": "thread", "messages": [m.model_dump() for m in self.thread]}) + "\n")
-            self.journal.close()
-            self.journal = None
+            self._record({"type": "thread", "messages": [m.model_dump() for m in self.thread]})
+            if self.journal:
+                self.journal.close()
+                self.journal = None
 
     @property
     def busy(self) -> bool:
@@ -345,10 +348,31 @@ class Runtime:
     def emit(self, event: dict) -> None:
         event = {"t": round(time.monotonic() - self.timeline.start, 3), **event}
         if self.journal and event["type"] not in UNJOURNALED:
+            self._record(event)
+        if self._emit is None:
+            return
+        try:
+            self._emit(event)
+        except Exception as exc:
+            # Reporting an error through the same failed renderer must not kill the event loop
+            # or leave wait_idle() waiting forever. Send one diagnostic without recursion.
+            self.display_error = f"Cannot display {event['type']} ({type(exc).__name__})."
+            try:
+                self._emit({"t": event["t"], "type": "error", "text": self.display_error})
+            except Exception:
+                self._emit = None
+                self.interrupt("the display stopped responding")
+
+    def _record(self, event: dict) -> None:
+        assert self.journal is not None
+        try:
             self.journal.write(json.dumps(event, default=str) + "\n")
             self.journal.flush()
-        if self._emit:
-            self._emit(event)
+        except OSError as exc:
+            failed, self.journal = self.journal, None
+            with contextlib.suppress(OSError):
+                failed.close()
+            self.emit({"type": "error", "text": f"Cannot update the session journal ({exc})."})
 
     def _on_output(self, job: Job, text: str) -> None:
         self.emit({"type": "tool_output", "id": job.call.id, "text": text})
@@ -1255,7 +1279,7 @@ class Runtime:
         self.text_only, self.text_only_streak = None, 0
         stats, before = self.stats(), self.spent_at
         # the stats are the session's; a second request's finish read "S2 11 calls $0.1361" for its 1 call
-        this = {k: round(stats[k] - before.get(k, 0), 6) for k in ("s2_calls", "s2_cost_usd", "s1_asks", "s1_ms")}
+        this = {k: round(v - before.get(k, 0), 6) for k, v in stats.items() if isinstance(v, (int, float))}
         moves = {k: n - before.get("moves", {}).get(k, 0) for k, n in stats["moves"].items()}
         self.emit(
             {

@@ -146,3 +146,38 @@ async def test_stop_never_releases_a_queued_write(make_runtime, tmp_path):
     assert events[-1]["stopped"] and not (tmp_path / "late.txt").exists()
     assert [j.status for j in rt.jobs.values()] == ["killed", "killed"]
     check_thread([*rt.thread, UserMessage(content="continue")])
+
+
+@pytest.mark.parametrize("always", [False, True])
+async def test_broken_renderer_cannot_strand_the_session(make_runtime, always):
+    rt, _, _, events = make_runtime(rule, lambda *_: say("Ready."))
+
+    def failed(event):
+        if always or event["type"] == "finished":
+            raise ValueError("bad format")
+        events.append(event)
+
+    rt._emit = failed
+    rt.say("What's here?")
+    await asyncio.wait_for(rt.wait_idle(), 2)
+    assert rt.display_error and rt.phase == "idle"
+    if not always:
+        assert any(e["type"] == "error" and "finished" in e["text"] for e in events)
+
+
+async def test_journal_write_error_is_reported_once_without_breaking_work(make_runtime):
+    rt, _, _, events = make_runtime(rule, lambda *_: say("Ready."))
+
+    class FullDrive:
+        def write(self, *_):
+            raise OSError("disk full")
+
+        def close(self):
+            raise OSError("disk full")
+
+    rt.journal = FullDrive()
+    rt.say("What's here?")
+    await asyncio.wait_for(rt.wait_idle(), 2)
+    assert len([e for e in events if e["type"] == "error" and "disk full" in e["text"]]) == 1
+    assert any(event.get("text") == "Ready." and event["type"] == "agent" for event in events)
+    assert rt.journal is None

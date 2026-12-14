@@ -21,17 +21,7 @@ from callosum.llm.registry import ConfigError
 from callosum.runtime import Runtime, Settings
 from callosum.system1.client import from_env as system1_from_env
 from callosum.system2 import from_ref as system2_from_ref
-
-DIM, BOLD, CYAN, MAGENTA, GREEN, RED, YELLOW, RESET = (
-    "\033[2m",
-    "\033[1m",
-    "\033[36m",
-    "\033[35m",
-    "\033[32m",
-    "\033[31m",
-    "\033[33m",
-    "\033[0m",
-)
+from callosum.terminal import AnswerOnly, Printer
 
 
 def sure_at(text: str) -> float:
@@ -56,7 +46,14 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--doctor", action="store_true", help="check local setup and required keys without connecting")
     p.add_argument("prompt", nargs="?", help="a first message (the TUI sends it at start)")
     p.add_argument("-p", "--print", dest="headless", metavar="TASK", help="run TASK headless and print the session")
-    p.add_argument("--json", action="store_true", help="headless: print every event as a JSON line")
+    output = p.add_mutually_exclusive_group()
+    output.add_argument(
+        "--json", action="store_true", help="print every event as a JSON line, or the setup report as JSON"
+    )
+    output.add_argument("-q", "--quiet", action="store_true", help="with -p, print only the final answer on stdout")
+    output.add_argument(
+        "-v", "--verbose", action="store_true", help="include decisions, probabilities and timings in the transcript"
+    )
     p.add_argument("--model", "-m", help="System 2, as provider/model (default $CALLOSUM_SYSTEM2 or Claude Sonnet 5.5)")
     p.add_argument("--system1", help="System 1 decision model on the console (default drex-latest)")
     p.add_argument(
@@ -238,106 +235,6 @@ def build(args: argparse.Namespace, emit, journal: Path | None = None) -> Runtim
     )
 
 
-class Printer:
-    """The headless view: the conversation, System 2's steps and System 1's decisions, one line each."""
-
-    def __init__(self, color: bool) -> None:
-        self.color = color
-        self.streaming: str | None = None
-
-    def c(self, code: str, text: str) -> str:
-        return f"{code}{text}{RESET}" if self.color else text
-
-    def __call__(self, e: dict) -> None:
-        t = e["type"]
-        out = None
-        if t == "demo":
-            out = self.c(BOLD, e["text"])
-        elif t == "user":
-            out = self.c(BOLD, f"you › {e['text']}")
-        elif t == "decision":
-            probs = " ".join(f"{k} {v:.2f}" for k, v in sorted(e["probabilities"].items(), key=lambda kv: -kv[1]))
-            tag = " (fallback)" if e["fallback"] else ""
-            out = self.c(MAGENTA, f"  S1 {e['name']:<5} → {e['action']}{tag}  [{probs}] {e['latency_ms']:.0f}ms")
-        elif t == "look":
-            shown = ", ".join(f"{c['path']}:{c['start']}-{c['end']}" for c in e["shown"]) or e.get("error") or "none"
-            who = "for S2" if e["by"] == "s2" else "opened"
-            out = self.c(
-                MAGENTA, f"  S1 look  → {who}: {shown}  [{e.get('what', '')[:60]}, {e.get('seconds', 0):.1f}s]"
-            )
-        elif t == "scout":
-            shown = (
-                ", ".join(f"{c['path']}:{c['start']} ({c['p']:.2f})" for c in e["shown"]) or e.get("error") or "none"
-            )
-            out = self.c(
-                MAGENTA, f"  S1 read  → {shown}  [{e.get('judged', 0)} parts judged, {e.get('seconds', 0):.1f}s]"
-            )
-        elif t == "forget":
-            out = self.c(
-                MAGENTA,
-                f"  S1 forgot → {e['put_away']} of {e['judged']} old outputs ({e['chars']:,} characters) and the "
-                f"reasoning of {e['reasoning_steps']} steps, at {e['prompt_tokens']:,} tokens  [{e['seconds']:.1f}s]",
-            )
-        elif t == "doc_scout":
-            shown = (
-                ", ".join(f"{c['path']}{f' p{c["page"]}' if c.get('page') else ''} ({c['p']:.2f})" for c in e["shown"])
-                or e.get("error")
-                or "none"
-            )
-            out = self.c(
-                MAGENTA,
-                f"  S1 docs{'+' if e.get('again') else ' '} → {shown}  "
-                f"[{e.get('judged', 0)} passages judged, {e.get('seconds', 0):.1f}s]",
-            )
-        elif t in ("index_start", "index_done"):
-            out = self.c(DIM, f"  index: {e.get('folder') or e.get('killed') or e.get('line')}")
-        elif t == "indexing" and (e.get("finished") or e.get("error")):
-            done = f"{e.get('total')} files, {e.get('read')} read, {(e.get('duration_ms') or 0) / 1000:.1f}s"
-            out = self.c(DIM, f"  code index: {e.get('error') or done}")
-        elif t == "search":  # the places themselves are on the look line that follows
-            found = f"{len(e.get('shown', []))} places opened, {e.get('also', 0)} named"
-            cost = f"{e.get('asks', 0)} asks, ${e.get('cost_usd', 0):.4f}, {e.get('seconds', 0):.1f}s"
-            how = "find" if e.get("tier") == "keywords" else "walk"  # the cheap search stood in for the walk
-            out = self.c(MAGENTA, f"  S1 {how}  → {e.get('error') or found}  [{cost}]")
-        elif t == "s2_done" and e["kind"] in ("edit", "run", "answer", "last") and e["calls"] and e["text"].strip():
-            out = self.c(CYAN, f"  S2 {e['kind']}: {e['text'].strip()[:300]}")
-        elif t == "tool_start":
-            out = self.c(
-                DIM,
-                f"     #{e['number']} {e['name']} {e['summary'][:140]}"
-                + (" [held]" if e["held"] else "")
-                + (" [System 1's own]" if e.get("own") else ""),
-            )
-        elif t == "tool_done":
-            mark = {"done": "✓" if e["ok"] else "✗", "killed": "■ killed", "refused": "⊘ held"}[e["status"]]
-            out = self.c(DIM, f"     {mark} {e['elapsed']:.1f}s")
-        elif t == "tool_detached":
-            out = self.c(YELLOW, f"     ↷ #{e['number']} moved to the background")
-        elif t == "agent":
-            out = self.c(
-                GREEN if e["kind"] != "error" else RED,
-                f"agent ({e['kind']}{', System 1' if e.get('status') or e.get('receipt') else ''}) › {e['text'].strip()}",
-            )
-        elif t == "s2_cancelled":
-            out = self.c(YELLOW, "  S2 generation cancelled")
-        elif t == "error":
-            out = self.c(RED, f"error: {e['text']}")
-        elif t == "s1_error":
-            out = self.c(RED, f"  {e['text']}")
-        elif t == "finished":
-            r = e.get("this_request", e)
-            # asks run side by side (a walk is 60-280 of them): their sum read "S1 149 asks 187.3s" in a 16 s run
-            each = f", {r['s1_ms'] / r['s1_asks'] / 1000:.1f}s each" if r["s1_asks"] else ""
-            s1 = f"S1 {r['s1_asks']} asks{each}"
-            out = self.c(
-                DIM,
-                f"── {'stopped' if e['stopped'] else 'finished'} in {e['elapsed']:.1f}s: {e['steps']} "
-                f"steps, S2 {r['s2_calls']} calls ${r['s2_cost_usd']:.4f}, {s1}, moves {r['moves']}",
-            )
-        if out:
-            print(out, flush=True)
-
-
 PIPED_CHARS = 100_000  # shortcut: longer input is cut, not kept in a file System 2 could search; upgrade if logs come
 
 
@@ -378,11 +275,14 @@ def with_piped(task: str, stdin: TextIO | None = None, wait_s: float = 3.0) -> s
 
 
 async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> int:
-    show = (
-        (lambda e: print(json.dumps(e, default=str), flush=True))
-        if args.json
-        else Printer(sys.stdout.isatty() and not os.getenv("NO_COLOR"))
-    )
+    if args.json:
+
+        def show(event: dict) -> None:
+            print(json.dumps(event, default=str), flush=True)
+    elif args.quiet:
+        show = AnswerOnly()
+    else:
+        show = Printer(sys.stdout.isatty() and not os.getenv("NO_COLOR"), verbose=args.verbose)
     unread = asyncio.Event()
     failed = False
 
@@ -430,7 +330,7 @@ async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> i
         await runtime.close()
     if not unread.is_set():
         run.result()  # an error in the run is raised here, as before
-        return 1 if failed else 0
+        return 1 if failed or runtime.display_error else 0
     devnull = os.open(os.devnull, os.O_WRONLY)  # Python flushes stdout as it exits, and would report the pipe again
     os.dup2(devnull, sys.stdout.fileno())
     os.close(devnull)
@@ -452,6 +352,10 @@ def validate(args: argparse.Namespace) -> None:
         args.doctor or args.headless or args.prompt or args.continue_ or args.resume or args.session or args.say
     ):
         raise ConfigError("--demo runs its own offline example. Omit other tasks, sessions and setup checks.")
+    if args.quiet and not args.headless:
+        raise ConfigError("--quiet needs a task with -p.")
+    if args.verbose and not (args.headless or args.demo):
+        raise ConfigError("--verbose needs a task with -p or --demo.")
     if ((args.json and not (args.doctor or args.demo)) or args.say) and not args.headless:
         raise ConfigError("--json and --say need a task with -p. --doctor also accepts --json.")
     for item in args.say:
@@ -473,7 +377,7 @@ def main() -> None:
             validate(args)
         except ConfigError as e:
             parser().error(str(e))
-        if args.json or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        if args.json or args.verbose or not (sys.stdin.isatty() and sys.stdout.isatty()):
             args.headless = TASK
         else:
             args.prompt = TASK

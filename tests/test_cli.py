@@ -170,3 +170,27 @@ def test_demo_rejects_live_requests_and_sessions(invoke):
     for argv in (["-p", "other"], ["--session", "foo"], ["--say", "1:stop"], ["--doctor"], ["custom prompt"]):
         status, _, err = invoke("--demo", *argv)
         assert status == 2 and "offline" in err
+
+
+def test_demo_transcript_is_compact_and_decisions_can_be_expanded(invoke):
+    status, out, _ = invoke("--demo")
+    assert status == 0 and "S2 1 generation" in out
+    assert "AssertionError: 55 != 50" in out and "Ran 3 tests" in out
+    assert "+    return 0 if subtotal >=" in out and "1.00" not in out
+    status, out, _ = invoke("--demo", "--verbose")
+    assert status == 0 and "check 1.00" in out
+
+
+def test_quiet_output_keeps_only_the_answer_and_strips_terminal_controls(capsys):
+    from callosum.terminal import AnswerOnly
+
+    printer = AnswerOnly()
+    printer({"type": "user", "text": "Question"})
+    printer({"type": "agent", "kind": "speak", "text": "Still working"})
+    printer({"type": "agent", "kind": "answer", "text": "A draft"})
+    printer({"type": "s1_error", "text": "Connection failed"})
+    printer({"type": "agent", "kind": "done", "text": "Final answer\x1b[0m\x07"})
+    printer({"type": "finished"})
+    out, err = capsys.readouterr()
+    assert out.startswith("Final answer") and "\x1b" not in out and "\x07" not in out
+    assert err == "Connection failed\n"
