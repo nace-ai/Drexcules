@@ -158,14 +158,19 @@ timer covers the first page of every readable PDF. The full timer includes that 
 
 | Agent | First pages | Full index | PDFs indexed | Passages |
 |---|---:|---:|---:|---:|
-| Callosum | 3.7 s | 117.4 s | 866/867 | 17,646 |
-| Previous | 8.6 s | 228.8 s | 866/867 | 17,646 |
+| Callosum | 4.5 s | 131.9 s | 866/867 | 17,646 |
+| Previous | 8.6 s | 232.3 s | 866/867 | 17,646 |
 
-The full indexes matched by SHA-256 on every run. The same zero-byte file (`2601.18832v2.pdf`)
-failed each time. We used an Apple M4 Pro with 48 GiB RAM, macOS 26.5.1, Python 3.12.12 and PyMuPDF
-2.2. The operating system had cached files. [Reproduce the timing](reproduce.md) with the paper manifest
-and the same extractor. Indexing alone makes zero model calls. The paper question results include
-agent startup and waiting for the evidence it used.
+Each version produced the same SHA-256 three times. The versions differ on [12 scanned pages](index-deltas.csv)
+across two papers. All 17,646 passage titles matched. The release uses RapidOCR 3.10.1 in place of
+rapidocr-onnxruntime 1.4.4. We measured extraction time and compared text but have no transcriptions
+to score OCR accuracy. The [earlier candidate](index-candidate.csv) used the previous OCR package.
+Its three full builds took a median 117.4 s and matched the previous text exactly. The same zero-byte
+file (`2601.18832v2.pdf`) failed every time.
+
+We used an Apple M4 Pro with 48 GiB RAM, macOS 26.5.1, Python 3.12.12 and PyMuPDF 2.2. The operating
+system had cached files. [Reproduce the timing and text comparison](reproduce.md#timing-a-paper-index).
+Indexing makes zero model calls. Paper question timings include agent startup and waiting for evidence.
 
 ## Run integrity
 

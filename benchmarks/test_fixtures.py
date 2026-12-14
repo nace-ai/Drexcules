@@ -90,21 +90,64 @@ class Fixtures(unittest.TestCase):
     def test_index_timings(self):
         from statistics import median
 
-        with (HERE / "index.csv").open() as source:
-            runs = list(csv.DictReader(source))
-        a, b = "current", "baseline"
-        self.assertEqual([r["arm"] for r in runs], [a, b, b, a, a, b])
-        self.assertEqual([int(r["order"]) for r in runs], list(range(1, 7)))
-        self.assertEqual(len({r["sha256"] for r in runs}), 1)
-        for r in runs:
-            self.assertRegex(r["sha256"], r"^[a-f0-9]{64}$")
-            self.assertEqual([int(r[k]) for k in ("first", "indexed", "failed", "passages")], [866, 866, 1, 17646])
-            self.assertTrue(0 < float(r["first_s"]) < float(r["full_s"]))
-        for arm, first, full in ((a, 3.7, 117.445), (b, 8.6, 228.830)):
-            for key, expected in (("first_s", first), ("full_s", full)):
-                self.assertEqual(median(float(r[key]) for r in runs if r["arm"] == arm), expected)
+        for file, arm, hashes, times in [
+            ("index.csv", "current", 2, ((4.5, 131.939), (8.6, 232.286))),
+            ("index-candidate.csv", "candidate", 1, ((3.7, 117.445), (8.6, 228.830))),
+        ]:
+            with self.subTest(file=file), (HERE / file).open() as source:
+                runs = list(csv.DictReader(source))
+                a, b = arm, "baseline"
+                self.assertEqual([r["arm"] for r in runs], [a, b, b, a, a, b])
+                self.assertEqual([int(r["order"]) for r in runs], list(range(1, 7)))
+                self.assertEqual(len({r["sha256"] for r in runs}), hashes)
+                for r in runs:
+                    self.assertRegex(r["sha256"], r"^[a-f0-9]{64}$")
+                    self.assertEqual(
+                        [int(r[k]) for k in ("first", "indexed", "failed", "passages")], [866, 866, 1, 17646]
+                    )
+                    self.assertTrue(0 < float(r["first_s"]) < float(r["full_s"]))
+                for name, (first, full) in zip((a, b), times, strict=True):
+                    sample = [r for r in runs if r["arm"] == name]
+                    self.assertEqual(len({r["sha256"] for r in sample}), 1)
+                    self.assertEqual(median(float(r["first_s"]) for r in sample), first)
+                    self.assertEqual(median(float(r["full_s"]) for r in sample), full)
+        with (HERE / "index-deltas.csv").open() as source:
+            changes = list(csv.DictReader(source))
+        self.assertEqual(len({(r["paper"], r["page"]) for r in changes}), 12)
+        self.assertEqual(len({r["paper"] for r in changes}), 2)
+        self.assertTrue(all(r["changed_title"] == "0" and r["before_sha256"] != r["after_sha256"] for r in changes))
+        self.assertEqual([sum(int(r[f"{key}_chars"]) for r in changes) for key in ("before", "after")], [45667, 48699])
+
+    def test_index_deltas_require_matching_passages_and_omit_contents(self):
+        import hashlib
+        import sqlite3
+        from contextlib import closing
+
+        from time_index import changes
+
+        left, right = self.root / "old", self.root / "new"
+        for path, word in [(left, "old text"), (right, "new text")]:
+            home = path / ".callosum_workspace"
+            home.mkdir(parents=True)
+            with closing(sqlite3.connect(home / "index.sqlite")) as con, con:
+                con.executescript("""
+                    CREATE TABLE files(state);
+                    CREATE TABLE passages(path, page, title, body);
+                    INSERT INTO passages VALUES ('a.pdf', 2, '', 'same');
+                """)
+                con.execute("INSERT INTO passages VALUES ('a.pdf',1,?,?)", [word, word])
+        self.assertEqual(changes(left, left), [])
+        (diff,) = changes(left, right)
+        self.assertEqual((diff["paper"], diff["page"], diff["changed_title"]), ("a.pdf", 1, 1))
+        self.assertEqual(diff["after_sha256"], hashlib.sha256(b"new text").hexdigest())
+        self.assertNotIn("text", str(diff))
+        with closing(sqlite3.connect(home / "index.sqlite")) as con, con:
+            con.execute("UPDATE passages SET page=3 WHERE page=1")
+        with self.assertRaisesRegex(ValueError, "alignment"):
+            changes(left, right)
 
     def test_index_hash_preserves_page_boundaries_and_ignores_previews(self):
+        import hashlib
         import sqlite3
         from contextlib import closing
 
@@ -124,6 +167,8 @@ class Fixtures(unittest.TestCase):
             initial = inspect_index(home.parent)
             self.assertEqual(initial["states"], {"failed": 1, "indexed": 1})
             self.assertEqual(initial["passages"], 2)
+            expected = b'["a",1,"","ab"]\n["a",2,"","c"]\n'
+            self.assertEqual(initial["sha256"], hashlib.sha256(expected).hexdigest())
             con.executescript("UPDATE passages SET body='new' WHERE page=0;")
             self.assertEqual(initial, inspect_index(home.parent))
             con.executescript("UPDATE passages SET body='a' WHERE page=1; UPDATE passages SET body='bc' WHERE page=2;")

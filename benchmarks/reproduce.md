@@ -164,6 +164,8 @@ python -m callosum.workspace /path/to/papers
 python benchmarks/prepare.py bighw_q1 "$runs/warm" --source /path/to/papers
 ```
 
+### Timing a paper index
+
 To time a standalone build, install both revisions in separate environments with the workspace extra.
 Run the following command for each revision, substituting its Python executable.
 
@@ -178,6 +180,11 @@ application index with a warm operating system file cache. We alternate paired r
 current/previous, previous/current, current/previous. No model call is needed. The SHA-256 covers each
 extracted passage after the preview stage, ordered by path, page and row ID. Each entry is a UTF-8 JSON
 array of path, page, title and body with compact separators, followed by a newline.
+
+To identify changed pages, add `--compare-with /path/to/previous/bin/python` to the timing command.
+Use the release interpreter for `--python`. This builds two independent indexes and reports the
+character counts and SHA-256 hashes of changed bodies, plus a flag for changed titles. The comparison
+fails if passage keys are misaligned. [Recorded differences](index-deltas.csv) contain no paper text.
 
 ## Run and grade one local attempt
 
