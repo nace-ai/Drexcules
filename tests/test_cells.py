@@ -40,14 +40,23 @@ def test_only_document_edits_pay_for_the_extended_schema():
     def args(tools):
         return next(s.parameters["properties"] for s in tools if s.name == "edit")
 
-    assert {"tab", "cell"} <= args(SPECS).keys()
-    assert not {"tab", "cell"} & args(CODE_SPECS).keys()
+    assert {"tab", "cell", "row_label", "column_label"} <= args(SPECS).keys()
+    assert not {"tab", "cell", "row_label", "column_label"} & args(CODE_SPECS).keys()
 
 
 async def test_patch_one_numeric_cell_preserving_everything_else(tmp_path):
     path = book(tmp_path)
     before = unpack(path)
-    job, r = await execute(tmp_path, "edit", path=path.name, tab="West", cell="b2", old_text="300", new_text="375")
+    job, r = await execute(
+        tmp_path,
+        "edit",
+        path=path.name,
+        tab="West",
+        cell="b2",
+        row_label="Cocoa & milk",
+        old_text="300",
+        new_text="375",
+    )
     assert r.status == "ok" and "West!B2" in r.content
     assert "300" in job.change.preview and "375" in job.change.preview
     assert job.change.verified and "West!B2" in job.change.verified
@@ -122,7 +131,9 @@ async def test_system_one_can_report_the_verified_cell_after_one_generation(make
         return {"receipt": 1, "yes": 0}
 
     def script(messages, choice):
-        return call("edit", path=path.name, tab="West", cell="B2", old_text="300", new_text="375")
+        return call(
+            "edit", path=path.name, tab="West", cell="B2", row_label="Cocoa & milk", old_text="300", new_text="375"
+        )
 
     rt, provider, _, events = make_runtime(choose, script)
     rt.say("In the rates.xlsx workbook, set the West cocoa count to 375.")
@@ -136,7 +147,16 @@ async def test_system_one_can_report_the_verified_cell_after_one_generation(make
 async def test_verified_cell_does_not_clear_an_outstanding_code_check(tmp_path, make_runtime):
     path = book(tmp_path)
     rt, _, _, _ = make_runtime(lambda *_: {}, lambda *_: None)
-    cell, _ = await execute(tmp_path, "edit", path=path.name, tab="West", cell="B2", old_text="300", new_text="375")
+    cell, _ = await execute(
+        tmp_path,
+        "edit",
+        path=path.name,
+        tab="West",
+        cell="B2",
+        row_label="Cocoa & milk",
+        old_text="300",
+        new_text="375",
+    )
     code, _ = await execute(tmp_path, "write", path="main.py", content="n=375")
     rt.batch = [code, cell]
     rt.check.note_unchecked()
@@ -144,3 +164,42 @@ async def test_verified_cell_does_not_clear_an_outstanding_code_check(tmp_path, 
     rt.batch = [cell]
     rt.check.note_unchecked()
     assert rt.check.unchecked
+
+
+async def test_old_value_in_two_rows_requires_independent_labels_even_with_an_address(tmp_path):
+    path = book(tmp_path)
+    before = path.read_bytes()
+    base = dict(path=path.name, tab="West", old_text="300", new_text="400")
+    for selector in (
+        {"cell": "C3"},
+        {"row_label": "Cocoa & milk", "cell": "C3"},
+        {"row_label": "Soda", "column_label": "Count"},
+    ):
+        job, r = await execute(tmp_path, "edit", **base, **selector)
+        assert r.status == "error" and not job.changed and path.read_bytes() == before
+    job, r = await execute(tmp_path, "edit", **base, row_label="Cocoa & milk", column_label="Count")
+    assert r.status == "ok" and "West!B2" in job.change.verified
+    wb = openpyxl.load_workbook(path)
+    assert wb["West"]["B2"].value == 400 and wb["West"]["C3"].value == 300
+    wb.close()
+
+
+async def test_match_by_labels_in_a_sheet_with_a_caption_and_two_identical_old_values(tmp_path):
+    path = tmp_path / "book.xlsx"
+    wb = openpyxl.Workbook()
+    sheet = wb.active
+    sheet.append(["Quarterly prices"])
+    sheet.append([])
+    sheet.append(["Item", "First", "Second"])
+    sheet.append(["Coffee", 42, 42])
+    sheet.append(["Tea", 42, 42])
+    wb.save(path)
+    wb.close()
+    args = dict(path=path.name, tab="Sheet", row_label="Tea", old_text="42", new_text="50")
+    _, r = await execute(tmp_path, "edit", **args)
+    assert r.status == "error"
+    job, r = await execute(tmp_path, "edit", **args, column_label="Second")
+    assert r.status == "ok" and "Sheet!C5" in job.change.verified
+    wb = openpyxl.load_workbook(path)
+    assert list(wb.active.values)[-2:] == [("Coffee", 42, 42), ("Tea", 42, 50)]
+    wb.close()

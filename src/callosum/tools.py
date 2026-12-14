@@ -130,9 +130,11 @@ CODE_SPECS = [SPECS[0], LOOK, *SPECS[2:4]]
 SPECS[3] = SPECS[3].model_copy(deep=True)
 SPECS[3].description += (
     " For one existing .xlsx number or inline string, supply tab, old_text and new_text as plain values. "
-    "Add cell (A1 address) if ambiguous. This checks the result automatically. Only change requested cells."
+    "Use the exact row_label and column_label for repeated values. An optional cell (A1 address) must agree. "
+    "Only change requested cells. The result is verified automatically."
 )
-SPECS[3].parameters["properties"].update(tab={"type": "string"}, cell={"type": "string"})
+WORKBOOK_FIELDS = ("tab", "cell", "row_label", "column_label")
+SPECS[3].parameters["properties"].update({name: {"type": "string"} for name in WORKBOOK_FIELDS})
 # Code mode: one program for a whole piece of work, so a System 2 round is not spent on each command.
 PY = ToolSpec(
     name="py",
@@ -160,7 +162,7 @@ def validate_call(call: ToolCall, specs: list[ToolSpec]) -> str | None:
     if not spec:
         return f"[callosum] {call.name!r} is unavailable. Available tools: {', '.join(t.name for t in specs)}."
     if call.name in ("edit", "write") and any(
-        k in call.arguments and k not in spec.parameters["properties"] for k in ("tab", "cell")
+        k in call.arguments and k not in spec.parameters["properties"] for k in WORKBOOK_FIELDS
     ):
         return "[callosum] Workbook fields are available only on a document edit. No action taken."
     for name in spec.parameters["required"]:
@@ -463,7 +465,11 @@ class Toolbox:
                     call, "error", "The target of this path changed. Check it before trying again.", job.started
                 )
             try:
-                if "tab" in a or "cell" in a or path.suffix.lower() == ".xlsx" or target.suffix.lower() == ".xlsx":
+                if (
+                    any(k in a for k in WORKBOOK_FIELDS)
+                    or path.suffix.lower() == ".xlsx"
+                    or target.suffix.lower() == ".xlsx"
+                ):
                     if call.name != "edit":
                         raise changes.Conflict(
                             "Use edit for existing workbook cells. A text write cannot create a workbook."

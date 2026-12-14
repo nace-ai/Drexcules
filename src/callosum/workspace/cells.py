@@ -24,7 +24,7 @@ from callosum.secret_files import secret
 
 NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-CELL = re.compile(r"[A-Z]{1,3}[1-9][0-9]{0,6}")
+CELL = re.compile(r"([A-Z]{1,3})([1-9][0-9]{0,6})")
 NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[Ee][+-]?[0-9]{1,3})?")
 MAX_BYTES = 8 << 20
 
@@ -62,30 +62,42 @@ def _literal(cell: ET.Element) -> ET.Element | None:
     return None
 
 
-def _match(sheet: ET.Element, address: str, old: str) -> tuple[str, ET.Element]:
+def _match(sheet: ET.Element, address: str, old: str, row_label: str, column_label: str) -> tuple[str, ET.Element]:
+    """A table preview can omit title and spacer rows. Never trust inferred coordinates to break a tie."""
     if sheet.find(NS + "sheetProtection") is not None:
         raise Conflict("This worksheet is protected.")
+    rows: set[int] = set()
+    headers: dict[str, int] = {}
     places = []
     for cell in sheet.iter(NS + "c"):
         at = cell.get("r", "")
-        if address and at != address:
-            continue
+        position = CELL.fullmatch(at)
         value = _literal(cell)
-        if value is None or not value.text or len(value) or not CELL.fullmatch(at):
+        if value is None or not value.text or len(value) or not position:
             continue
+        col, row = position[1], int(position[2])
+        if value.text == row_label:
+            rows.add(row)
+        if value.text == column_label:
+            headers[col] = min(headers.get(col, row), row)
         numeric = value.tag == NS + "v" and NUMBER.fullmatch(old) and NUMBER.fullmatch(value.text)
         if old == value.text or (numeric and Decimal(old) == Decimal(value.text)):
-            places.append((at, value))
-    if not places:
+            places.append((at, value, col, row))
+    matches = [
+        (at, value)
+        for at, value, col, row in places
+        if (not row_label or row in rows) and (not column_label or headers.get(col, row) < row)
+    ]
+    if not matches:
         raise Conflict(
-            "No matching plain number or inline text on this tab. Check tab, cell and old_text. "
+            "No matching plain number or inline text with those labels. Check the exact row, column, tab and old_text. "
             "Formula and shared-string cells need a workbook-aware script."
         )
-    if len(places) != 1:
-        raise Conflict(
-            "That value occurs more than once. Specify cell using one of " + ", ".join(at for at, _ in places[:8])
-        )
-    return places[0]
+    if len(matches) != 1:
+        raise Conflict("That value occurs more than once. Supply the exact row_label and column_label from the table.")
+    if address and address != matches[0][0]:
+        raise Conflict("The supplied address disagrees with the matching cell. Check the labels and old_text.")
+    return matches[0]
 
 
 def _replace(raw: bytes, sheet: ET.Element, value: ET.Element, new: str) -> bytes:
@@ -128,7 +140,9 @@ def _replace(raw: bytes, sheet: ET.Element, value: ET.Element, new: str) -> byte
     return patched
 
 
-def _prepare(target: Path, tab: str, cell: str, old: str, new: str) -> tuple[os.stat_result, bytes, str]:
+def _prepare(
+    target: Path, tab: str, cell: str, old: str, new: str, row: str, column: str
+) -> tuple[os.stat_result, bytes, str]:
     info = target.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES or not os.access(target, os.W_OK):
         raise Conflict("Use a writable local workbook up to 8 MiB.")
@@ -152,7 +166,7 @@ def _prepare(target: Path, tab: str, cell: str, old: str, new: str) -> tuple[os.
             part = _sheet(book, tab)
             raw = book.read(part)
             sheet = _xml(raw)
-            at, value = _match(sheet, cell, old)
+            at, value = _match(sheet, cell, old, row, column)
             if value.text == new:
                 return info, b"", at
             updated = _replace(raw, sheet, value, new)
@@ -179,7 +193,9 @@ def _prepare(target: Path, tab: str, cell: str, old: str, new: str) -> tuple[os.
 
 
 async def edit(root: Path, path: Path, target: Path, args: dict) -> tuple[str, Change | None]:
-    tab, cell, old, new = (args.get(k, "") for k in ("tab", "cell", "old_text", "new_text"))
+    tab, cell, old, new, row, column = (
+        args.get(k, "") for k in ("tab", "cell", "old_text", "new_text", "row_label", "column_label")
+    )
     if (
         path.suffix.lower() != ".xlsx"
         or target.suffix.lower() != ".xlsx"
@@ -187,7 +203,7 @@ async def edit(root: Path, path: Path, target: Path, args: dict) -> tuple[str, C
         or secret(str(path))
         or secret(str(target))
         or args.get("replace_all")
-        or not all(isinstance(v, str) for v in (tab, cell, old, new))
+        or not all(isinstance(v, str) for v in (tab, cell, old, new, row, column))
         or not tab
         or not old
         or not new
@@ -196,7 +212,7 @@ async def edit(root: Path, path: Path, target: Path, args: dict) -> tuple[str, C
     ):
         raise Conflict("To edit one .xlsx cell, give its tab, exact old_text and new_text, and optional A1 cell.")
     # No writes on the worker thread. A stop during validation leaves the file alone.
-    info, data, at = await asyncio.to_thread(_prepare, target, tab, cell.upper(), old, new)
+    info, data, at = await asyncio.to_thread(_prepare, target, tab, cell.upper(), old, new, row, column)
     label = f"{tab}!{at}"
     if not data:
         return f"unchanged {path} ({label} already identical)", None

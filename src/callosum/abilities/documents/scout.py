@@ -104,7 +104,7 @@ class DocScouted:
         if self.workbook:
             tools += (
                 " For .xlsx value changes, use edit with path, tab, old_text and new_text. "
-                "Add a cell address only if known. Each edit checks the saved value. "
+                "Use row_label and column_label from the table, not a guessed address. Each edit verifies the value. "
                 "Leave other cells alone unless requested."
             )
             if importlib.util.find_spec("openpyxl"):
