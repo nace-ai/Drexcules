@@ -138,6 +138,7 @@ class Runtime:
         self.display_error: str | None = None
         self.journal_path = journal
         self.journal = sessions.open_journal(journal) if journal else None
+        project_rules = prompts.instructions(cwd)
         self.thread: list[Message] = [
             SystemMessage(content=part)
             for part in prompts.system_prompt(
@@ -146,6 +147,7 @@ class Runtime:
                 big_steps=self.settings.big_steps,
                 py=self.settings.py,
                 checks=self.settings.checks,
+                project_rules=project_rules,
             )
         ]
         if self.settings.inspect:
@@ -205,7 +207,7 @@ class Runtime:
         self.related = Related(self)
         self.documents = Documents(self)
         self.web = Web(self)
-        self.check = Check(self)
+        self.check = Check(self, project_rules)
         self.finish = Finish(self)
         self.status = Status(self)
         self.floor = Floor(self)

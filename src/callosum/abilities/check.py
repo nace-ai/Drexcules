@@ -42,8 +42,11 @@ if TYPE_CHECKING:
 
 
 class Check(Ability):
-    def __init__(self, rt: Runtime) -> None:
+    def __init__(self, rt: Runtime, project_rules: str) -> None:
         super().__init__(rt)
+        # Share the exact project guidance shown to the writer. It can rule out
+        # the conventional runner, but never supply a command to execute.
+        self.custom_project = bool(CUSTOM_RUNNER.search(project_rules) or SKIP.search(project_rules))
         self.last_ok = False  # the latest batch's calls all succeeded
         self.unchecked = False  # the latest change has had no command run after it
         self.flagged = self.probed = False
@@ -135,6 +138,8 @@ class Check(Ability):
             return None
         try:
             if self.rt.steps == 0:
+                if self.custom_project:
+                    return None
                 return await asyncio.to_thread(requested_check, self.cwd, self.rt.request)
             if not (self.unchecked and self.last_ok) or CUSTOM_RUNNER.search(self.rt.request):
                 return None
@@ -173,7 +178,7 @@ class Check(Ability):
             if latest.check is not None:
                 return Plan(shlex.join(latest.check.argv), latest, directory=latest.check.directory)
             return Plan(command_of(latest), latest)
-        if not changed:
+        if self.custom_project or not changed:
             return None
         tests = focused_tests(changed, self.tests, self.rt.request)
         return project_check(self.cwd, changed, tests)

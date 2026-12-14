@@ -237,3 +237,32 @@ async def test_a_failed_last_stream_keeps_already_billed_work():
     result = await s2.generate([], [], "auto")
     assert result.stop == "error"
     assert result.usage.input_tokens == 2000 and s2.usage.cost_usd == 0.01
+
+
+def test_project_guidance_is_bounded_and_uses_local_aliases(tmp_path):
+    from callosum import prompts
+
+    guide = tmp_path / "contributing.md"
+    guide.write_text("ñ" * prompts.RULE_CHARS + "extra")
+    (tmp_path / "AGENTS.md").symlink_to(guide)
+    (tmp_path / "CLAUDE.md").write_text("fallback")
+    read = prompts.instructions(tmp_path)
+    assert read.count("ñ") == prompts.RULE_CHARS and "truncated" in read
+    assert "fallback" not in read and "extra" not in read
+    guide.write_text("line 1\x00line 2")
+    assert prompts.instructions(tmp_path).endswith("fallback")
+
+
+def test_rules_cannot_redirect_the_automatic_read_to_sensitive_or_external_files(tmp_path):
+    from callosum import prompts
+
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "CLAUDE.md").write_text("fallback")
+    link = root / "AGENTS.md"
+    for target in (tmp_path / "elsewhere.md", root / ".env", root / "keys.pem", root / "AGENTS.md"):
+        if target != link:
+            target.write_text("private contents")
+        link.symlink_to(target)
+        assert prompts.instructions(root) == "\n# Project instructions (CLAUDE.md)\n\nfallback"
+        link.unlink()

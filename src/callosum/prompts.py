@@ -9,6 +9,7 @@ import shutil
 from pathlib import Path
 
 from callosum.environment import scratch_hint
+from callosum.secret_files import secret
 
 # The rules are the same in every session and stand first, before anything of the session (the folder, the date): a
 # provider that caches prompt prefixes then reads them from its cache in every session after the first, instead of
@@ -175,12 +176,26 @@ GATE = (
 )
 
 
+RULE_CHARS = 20_000
+
+
 def instructions(cwd: Path) -> str:
-    """AGENTS.md (or CLAUDE.md) from the working directory, the way coding agents share project rules."""
+    """Read one bounded, local rules file. An alias must also be safe to open by its real name."""
     for name in ("AGENTS.md", "CLAUDE.md"):
-        path = cwd / name
-        if path.is_file():
-            return f"\n# Project instructions ({name})\n\n{path.read_text(errors='replace')[:20_000]}"
+        try:
+            target = (cwd / name).resolve(strict=True)
+            relative = target.relative_to(cwd.resolve(strict=True))
+            if secret(relative.as_posix()) or not target.is_file():
+                continue
+            with target.open(encoding="utf-8", errors="replace") as source:
+                body = source.read(RULE_CHARS + 1)
+        except (OSError, ValueError, RuntimeError):
+            continue
+        if "\x00" in body:
+            continue
+        if len(body) > RULE_CHARS:
+            body = body[:RULE_CHARS] + "\n[Project instructions truncated]"
+        return f"\n# Project instructions ({name})\n\n{body}"
     return ""
 
 
@@ -212,6 +227,7 @@ def system_prompt(
     big_steps: bool = False,
     py: bool = False,
     checks: str = "s1",
+    project_rules: str | None = None,
 ) -> list[str]:
     """The system prompt's parts, in order: the rules (the same in every session), then the session's own facts."""
     os_name = platform.system()
@@ -231,4 +247,6 @@ def system_prompt(
         local += "Respect any separate project or container command for running tests.\n"
     if hint := scratch_hint():
         local += hint + "\n"
-    return [rules + extra, ENV.format(**facts, instructions=local + instructions(cwd)).rstrip("\n")]
+    if project_rules is None:
+        project_rules = instructions(cwd)
+    return [rules + extra, ENV.format(**facts, instructions=local + project_rules).rstrip("\n")]

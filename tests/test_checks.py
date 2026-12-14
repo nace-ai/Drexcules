@@ -720,3 +720,24 @@ async def test_an_actual_heredoc_change_still_needs_checking(make_runtime):
     assert rt.wrote and not rt.check.unchecked
     assert "not been checked yet" in cue(provider.requests[1][0])
     assert any(e.get("receipt") and "inline assertions" in e["text"] for e in events)
+
+
+@pytest.mark.parametrize("guide", ["Run tests in the devcontainer.", "Use `make test`.", "Never run pytest."])
+async def test_conventional_checks_respect_the_project_runner(tmp_path, monkeypatch, make_runtime, guide):
+    from callosum.changes import Change
+    from callosum.llm.messages import ToolResult
+
+    example(tmp_path, monkeypatch)
+    (tmp_path / "AGENTS.md").write_text(guide)
+    rt, _, _, _ = make_runtime(decide, lambda *_: say("stop"), user_present=False)
+    assert guide in rt.thread[1].content
+    rt.request = "Run the tests and fix the failure."
+    assert await rt.check.due() is None
+    job = Job(call("edit", path="calc.py", old_text="a - b", new_text="a + b").tool_calls[0], 1)
+    job.change = Change("calc.py", False)
+    job.finish("done", ToolResult(call_id=job.call.id, tool_name="edit", status="ok", content="edited"))
+    rt.jobs[job.call.id] = job
+    rt.steps = 1
+    rt.check.last_ok = rt.check.unchecked = True
+    assert await rt.check.due() is None
+    assert rt.check.unchecked
