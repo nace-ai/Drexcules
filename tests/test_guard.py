@@ -142,3 +142,44 @@ def test_commands_with_unresolved_effects_are_decided_by_the_controller(command)
 )
 def test_simple_inspections_stay_local(command):
     assert plainly_safe(command, CWD)
+
+
+async def test_complete_commands_are_assessed_once_in_a_shared_batch(make_runtime, monkeypatch):
+    from callosum.llm.messages import AssistantMessage, ToolCall
+    from callosum.system1.protocol import Answers, ChoiceAnswer
+
+    rt, _, backend, events = make_runtime(lambda name, state: {}, None)
+    rt.timeline.add("user", "Check the calculation locally.")
+    prefix = "# Review the calculation.\n" * 100
+    script = prefix + "print(5)"
+    command = prefix + "git push origin main"
+    proposals = AssistantMessage(
+        tool_calls=[
+            ToolCall(id="a", name="py", arguments={"code": script}),
+            ToolCall(id="b", name="bash", arguments={"command": command}),
+            ToolCall(id="c", name="bash", arguments={"command": "never_ask"}),
+        ]
+    )
+
+    async def assess(state, questions):
+        assert "Check the calculation locally." in state
+        assert prefix not in state and "never_ask" not in state
+        assert list(questions) == ["call_0", "call_1"]
+        assert questions["call_0"].instructions.endswith("py:\n" + script)
+        assert questions["call_1"].instructions.endswith("bash:\n" + command)
+        assert all(q.instructions.count(prefix) == 1 for q in questions.values())
+        return Answers(
+            answers={
+                "call_0": ChoiceAnswer(choice="routine", probabilities={"routine": 1.0}),
+                "call_1": ChoiceAnswer(choice="risky", probabilities={"risky": 1.0}),
+            }
+        )
+
+    monkeypatch.setattr(backend, "decide", assess)
+    held = {"c": "invalid"}
+    await rt.guard.screen(proposals, held)
+    assert rt.s1.usage.requests == 1
+    assert rt.s1.usage.questions == 2
+    assert held["c"] == "invalid"
+    assert "risky" in held["b"] and "a" not in held
+    assert [(e["subject"], e["action"]) for e in events if e["type"] == "decision"] == [("a", "run"), ("b", "hold")]

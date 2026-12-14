@@ -122,10 +122,10 @@ class Guard(Ability):
         `held` (call id -> the result it gets instead of running)."""
         risky = [c for c in msg.tool_calls if c.id not in held and self.needs(c)]
         if risky:
-            questions = {
-                f"call_{i}": question("guard", call=f"{c.name}: {summary(c)[:1500]}") for i, c in enumerate(risky)
-            }
-            now = "The agent is about to run:\n" + "\n".join(f"- {c.name}: {summary(c)[:1500]}" for c in risky)
+            # Keep the session shared across the batch and put the full command
+            # only in its own question. A preview can hide the final operation.
+            now = "The agent is about to make these calls. Assess each proposed call independently."
+            questions = {f"call_{i}": question("guard", call=f"{c.name}:\n{summary(c)}") for i, c in enumerate(risky)}
             asked = await self.s1.ask(self.timeline.render(now, recent=BRIEF), questions)
             for i, c in enumerate(risky):
                 answer = asked.answers.get(f"call_{i}")
