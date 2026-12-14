@@ -7,7 +7,7 @@ import unittest
 from dataclasses import astuple, fields, replace
 from pathlib import Path
 
-from accounting import Request, active, audit, load, reconcile
+from accounting import Request, active, audit, load, rate_effects, reconcile
 from results import expected
 from test_report import trial
 
@@ -47,6 +47,29 @@ class TestLedger(unittest.TestCase):
         report = "\n".join(audit([self.t], {self.t.key: self.rows}))
         self.assertIn("$0.0000400", report)
         self.assertIn("4 gateway POSTs", report)
+
+    def test_limits_remove_pairs_without_leaking_between_agents_or_tasks(self):
+        rows = [
+            trial(
+                arm,
+                rep=rep,
+                task=task,
+                seconds=60 if rep == 1 else 10,
+                rate_limited=5 if arm == "baseline" and task == "status" and rep == 1 else 0,
+            )
+            for task in ("status", "steer")
+            for rep in (1, 2)
+            for arm in ("current", "baseline", "pi")
+        ]
+        all_rows, quiet, complete = list(rate_effects(rows))
+        self.assertEqual(all_rows[2:6], ["Previous", "All", 2, "4/4 vs 4/4"])
+        self.assertEqual(quiet[4:6], [2, "3/3 vs 3/3"])
+        self.assertEqual(quiet[-1], "26.7 vs 26.7")
+        self.assertEqual(complete[4:6], [1, "2/2 vs 2/2"])
+        self.assertEqual(complete[-1], "35.0 vs 35.0")
+        self.assertEqual(list(rate_effects(rows[:3]))[-1][-1], "— vs —")
+        with self.assertRaises(ValueError):
+            list(rate_effects(rows[1:]))
 
     def test_inclusive_input_is_priced_once_for_messages(self):
         sonnet = replace(self.rows[-1], route="sonnet", effort="medium", cache_write=5000, reported_usd=0)

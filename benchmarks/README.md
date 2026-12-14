@@ -71,6 +71,8 @@ in the plan. Supplementary attempts never enter the main comparisons.
   of whether the agent finishes. One Drex request can carry several typed questions. The report gives
   both counts. A response without usage after cancellation is reconciled against the generation receipt
   when available. Error responses without usage contribute a request and zero observed tokens.
+  The [rate limit analysis](routing.md#rate-limits-and-matched-latency) also compares matching attempts
+  and whole tasks where neither arm received a 429. Those subsets can favor easier tasks.
 * Costs are USD for model inference. We apply the [Drex console rate](https://console.nace.ai/docs/drex/reference/pricing)
   of $0.04 per million input tokens to every Callosum version. Output tokens are recorded separately. For
   DeepSeek we use reported request charges. For Sonnet, where the stream can report zero cost, we use

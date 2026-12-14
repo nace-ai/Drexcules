@@ -10,8 +10,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, fields
 from pathlib import Path
 
-from report import LABEL, table
-from results import ARMS, DREX, HERE, Trial, expected, read
+from report import LABEL, SUITES, by_model, score, table
+from results import ARMS, DREX, HERE, Trial, expected, group, read
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +143,35 @@ def load(path: Path, trials: list[Trial]):
     return result
 
 
+def rate_effects(trials):
+    """Show both the full comparison and the selected pairs that never saw a 429."""
+    for title, model, trials_for_model in by_model(trials, SUITES):
+        for other in ARMS[1:]:
+            names = ("current", other)
+            selected = [t for t in trials_for_model if t.arm in names]
+            if not any(t.rate_limited for t in selected):
+                continue
+            pairs = group(selected, "panel", "task", "rep")
+            if any(len(pair) != 2 or {t.arm for t in pair} != set(names) for pair in pairs.values()):
+                raise ValueError(f"Unmatched rate limit observations in {title}")
+            quiet = [p for p in pairs.values() if not any(t.rate_limited for t in p)]
+            affected = {(t.panel, t.task) for t in selected if t.rate_limited}
+            all_reps = [p for p in quiet if (p[0].panel, p[0].task) not in affected]
+            for subset, groups in (
+                ("All", list(pairs.values())),
+                ("No 429 in pair", quiet),
+                ("No 429 on task", all_reps),
+            ):
+                if subset == "No 429 on task" and all_reps == quiet:
+                    continue
+                row = [title, model, LABEL[other], subset, len({(p[0].panel, p[0].task) for p in groups})]
+                results = []
+                for arm in names:
+                    attempts = [t for p in groups for t in p if t.arm == arm]
+                    results.append(score(attempts)[:4] if attempts else ["—"] * 4)
+                yield row + [f"{a} vs {b}" for a, b in zip(*results, strict=True)]
+
+
 def audit(trials, data):
     rows = [item for t in trials for item in data[t.key]]
     yield "# Model request audit"
@@ -207,6 +236,32 @@ def audit(trials, data):
                 ]
 
         yield from table(["Panel", "Task", "Rep", "Generator", "Agent", "Route", "Gateway s", "Possible USD"], gaps())
+    if any(t.rate_limited for t in trials):
+        yield "## Rate limits and matched latency"
+        yield ""
+        yield "For each agent we count attempts with at least one HTTP 429, then individual rate-limited requests by system. The main results include all of them. Overlapping requests and retry delays mean that subtracting time spent on 429 responses would give a misleading estimate."
+        yield ""
+        yield from table(
+            ["Agent", "Affected attempts", "S1 429s", "S2 429s"],
+            (
+                [
+                    LABEL[arm],
+                    f"{sum(t.rate_limited > 0 for t in subset)}/{len(subset)}",
+                    *(
+                        sum(p.status == 429 and (p.route == "drex") == is_drex for t in subset for p in data[t.key])
+                        for is_drex in (True, False)
+                    ),
+                ]
+                for arm in ARMS
+                if (subset := [t for t in trials if t.arm == arm])
+            ),
+        )
+        yield "Read each cell as **Callosum vs the named comparator**. The first filter removes both attempts if either saw a 429 on that repetition. The stricter filter removes all repetitions of any affected task. We omit unchanged comparisons and identical filters. USD and seconds are means per attempt. The filters can select easier tasks or shorter runs, especially when one policy generates more requests. These subsets cannot tell us what would have happened without rate limits."
+        yield ""
+        yield from table(
+            ["Workload", "Generator", "Against", "Selection", "Tasks", "Pass", "Pass/$", "USD", "Wall s"],
+            rate_effects(trials),
+        )
     yield "## Reading the file"
     yield ""
     yield "`attempt` is the one-based position in `results.expected()`, the ordered [plan](plan.toml). Within an attempt, `number` counts requests by start time. `body` identifies the first identical payload in that attempt. It does not distinguish a retry from an intentional repeat. Times are microseconds relative to the first gateway request. `status` 0 means no response. Active time counts overlapping intervals once per system and can extend beyond the client’s exit. It differs from task wall time."
