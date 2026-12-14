@@ -364,6 +364,36 @@ dedicated test bridge. This allows the harness to trust that executable. Keep al
 unrelated local services, test answers and container management sockets outside both the agent
 and the test environment. The worker provides no access controls of its own.
 
+### Comparing initial reads after grading
+
+The [lookup diagnostic](verified.md#did-the-first-lookup-reach-the-reference-change) uses an
+agent’s initial file excerpts. Save the JSONL before grading and keep the dataset away from the
+worker. After the run, use the pinned split and the event log in a **separate** analysis directory.
+For example, from the checkout with DuckDB installed, run
+
+```sh
+PYTHONPATH=benchmarks python - /path/to/test.parquet /path/to/events.jsonl django__django-11740 <<'PYTHON'
+import json, sys, duckdb
+from verified import initial_reads, reference_lines, overlap
+
+split, log, task = sys.argv[1:]
+with open(log) as events:
+    reads = list(initial_reads(map(json.loads, events)))
+patch, = duckdb.execute(
+    "SELECT patch FROM read_parquet(?) WHERE instance_id = ?", [split, task]
+).fetchone()
+target = reference_lines(patch)
+opened = {r["path"].removeprefix("./") for r in reads}
+print("file", bool(opened.intersection(target)), "line", overlap(reads, target))
+PYTHON
+```
+
+The [ledger](verdicts.csv) retains a line match flag and issue-local file IDs. We sort the union of
+opened, submitted and reference paths per issue, then number them from `p1`. The published tables
+can be checked offline from this ledger. Recreating the line match itself requires the original
+event stream, which can contain private inputs, and the dataset. The
+[standalone search experiment](locations.md) uses a separate query and broader ranges.
+
 ### Replay a compaction
 
 Save a complete Callosum JSON event stream from a task you are allowed to share with the decision

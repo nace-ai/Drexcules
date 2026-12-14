@@ -48,6 +48,48 @@ class TestVerified(unittest.TestCase):
         ]
         self.assertEqual(before_generation(events), {"lib/a.py", "lib/b.py"})
 
+    def test_reference_overlap_is_on_old_lines_and_excludes_surrounding_context(self):
+        from verified import overlap, reference_lines
+
+        lines = reference_lines("""diff --git a/lib/a.py b/lib/a.py
+--- a/lib/a.py
++++ b/lib/a.py
+@@ -12,4 +12,3 @@
+ context
+-first
+-second
++new
+ last
+@@ -33,2 +32,3 @@
+ above
++added
+ below
+diff --git a/lib/new.py b/lib/new.py
+--- /dev/null
++++ b/lib/new.py
+@@ -0,0 +1 @@
++cannot be read yet
+diff --git a/lib/b.py b/lib/b.py
+--- a/lib/b.py
++++ b/lib/b.py
+@@ -2,0 +3 @@
++insert
+""")
+        self.assertEqual(lines, {"lib/a.py": {13, 14, 33, 34}, "lib/b.py": {2, 3}})
+        self.assertFalse(overlap([{"path": "lib/a.py", "start": 15, "end": 32}], lines))
+        self.assertFalse(overlap([{"path": "lib/b.py", "start": 12, "end": 34}], lines))
+        self.assertTrue(overlap([{"path": "./lib/a.py", "start": 14, "end": 16}], lines))
+        self.assertTrue(overlap([{"path": "lib/a.py", "start": 21, "end": 33}], lines))
+        self.assertFalse(overlap([], lines))
+
+    def test_unseen_reference_cannot_count_as_an_initial_hit(self):
+        match = replace(self.row, reference=file_ids("p3"), hit=True)
+        match.validate()
+        with self.assertRaises(ValueError):
+            replace(match, reference=file_ids("p2")).validate()
+        text = "\n".join(audit([match]))
+        self.assertIn("| Sonnet | Frozen | 1 | 1 | 1 | 0 | 1 | 0 | 0 |", text)
+
     def test_strict_subsets_are_distinct_from_alternative_fixes(self):
         row = self.row
         more = file_ids("p1 p2")

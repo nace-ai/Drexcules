@@ -11,15 +11,55 @@ from report import LEDGER_LABEL, SUITES, table
 from results import ALL_ARMS, FOLLOWUP, HERE, Trial, measured, read
 
 
-def before_generation(events):
+def initial_reads(events):
     """Explicit controller excerpts, excluding names in search lists and later generator-directed reads."""
-    paths = set()
     for e in events:
         if e["type"] == "s2_start":
             break
         if e["type"] == "scout" or (e["type"] == "look" and e.get("by") == "s1"):
-            paths.update(r["path"].removeprefix("./") for r in e.get("shown", []))
-    return paths
+            yield from e.get("shown", [])
+
+
+def before_generation(events):
+    return {r["path"].removeprefix("./") for r in initial_reads(events)}
+
+
+def reference_lines(patch: str) -> dict[str, set[int]]:
+    """After grading only. Map a Verified unified diff to original line numbers, excluding context."""
+    lines = defaultdict(set)
+    path = None
+    for line in patch.split("\n"):
+        if line.startswith("diff --git "):
+            path = None
+            continue
+        if path is None:
+            if line.startswith("--- a/"):
+                path = line[6:]
+                old = None
+            continue
+        if line.startswith("@@ "):
+            hunk = re.match(r"@@ -(\d+)(?:,(\d+))? \+", line)
+            if not hunk:
+                raise ValueError("Expected a unified diff hunk")
+            old = int(hunk[1]) + (hunk[2] == "0")
+            replacing = False
+        elif old is not None:
+            if line.startswith("-"):
+                lines[path].add(old)
+                replacing = True
+            elif line.startswith(" "):
+                replacing = False
+            if line.startswith("+") and not replacing:
+                # Insertions fall between lines. Either neighbour is sufficient.
+                lines[path].update((max(1, old - 1), old))
+            elif line.startswith((" ", "-")):
+                old += 1
+    return dict(lines)
+
+
+def overlap(reads, lines: dict[str, set[int]]) -> bool:
+    """An added line can be adjacent to an excerpt. A matching filename alone is insufficient."""
+    return any(r["start"] <= line <= r["end"] for r in reads for line in lines.get(r["path"].removeprefix("./"), ()))
 
 
 def test_path(path: str) -> bool:
@@ -51,8 +91,12 @@ class Submission:
     unfixed: int
     regressions: int
     tests: frozenset[str] = frozenset()
+    reference: frozenset[str] = frozenset()
+    hit: bool = False
 
     def validate(self):
+        if self.hit and not self.opened & self.reference:
+            raise ValueError("Source overlap requires a matching file")
         if not self.tests <= self.changed:
             raise ValueError("Test paths missing from the submission")
         if self.trial.arm == "pi" and self.opened:
@@ -66,11 +110,15 @@ class Submission:
 def load(path: Path, trials):
     remaining = {t.key: t for t in trials if t.panel.startswith("swe-")}
     rows = []
+    references = {}
     with path.open(encoding="utf8", newline="") as f:
         for line in csv.DictReader(f):
             key = line["panel"], line["task"], line["model"], line["arm"], int(line["rep"])
             if key not in remaining or line["applied"] not in ("0", "1"):
                 raise ValueError(f"Unknown or duplicate grade {key}")
+            target = file_ids(line["reference"])
+            if line["hit"] not in ("0", "1") or references.setdefault(key[1], target) != target:
+                raise ValueError(f"Inconsistent reference metadata for {key}")
             row = Submission(
                 remaining.pop(key),
                 file_ids(line["changed"]),
@@ -79,6 +127,8 @@ def load(path: Path, trials):
                 int(line["fail_to_pass_failed"]),
                 int(line["pass_to_pass_failed"]),
                 file_ids(line["test_files"]),
+                target,
+                line["hit"] == "1",
             )
             row.validate()
             rows.append(row)
@@ -143,7 +193,7 @@ def audit(rows, rechecked=None):
             solved[row.trial.task, row.trial.model].append(row.changed)
     yield "# Diagnosing Verified failures"
     yield ""
-    yield "A passing local check can miss required behavior. These [grader summaries](verdicts.csv) cover every primary and follow-up Verified attempt. Frozen is `e5003e8`. Callosum is the later build used in the README. They use submitted paths and official outcomes. No reference solution enters the analysis."
+    yield "A passing local check can miss required behavior. These [grader summaries](verdicts.csv) cover every primary and follow-up Verified attempt. Frozen is `e5003e8`. Callosum is the later build used in the README. The first comparisons use submitted paths and official outcomes. A separate check at the end compares initial reads with the reference change after grading."
     yield ""
     if rechecked:
         yield "## Grader startup failures"
@@ -259,6 +309,36 @@ def audit(rows, rechecked=None):
     )
     yield "This measures overlap with what the agent eventually changed. It cannot measure recall of a correct solution. New files cannot be opened in advance. File IDs in the CSV are local to one issue. The same path has the same ID across all its attempts. `opened` uses [before_generation](verified.py), and `changed` comes from the grader's patch headers."
     yield ""
+
+    yield ""
+    yield "## Did the first lookup reach the reference change?"
+    yield ""
+    yield "After grading we compared the same early excerpts with the existing files in the dataset’s `patch` column. The agent never receives that patch. We count a hit when an excerpt includes a removed or replaced line or touches either side of a pure insertion in the original source. Unchanged context alone does not count. The test patch is excluded."
+    yield ""
+    yield "All attempts count, including empty submissions. File and line counts are attempts with at least one matching path or line. The last two columns separate passing and failing attempts with no initial line match. pi has no System 1 lookup."
+    yield ""
+
+    def overlaps():
+        for labels, part in rows_by_panel(rows):
+            if part[0].trial.arm == "pi":
+                continue
+            yield [
+                *labels,
+                len(part),
+                sum(bool(r.opened & r.reference) for r in part),
+                sum(r.hit for r in part),
+                *(
+                    sum(r.trial.passed == passed and r.hit == hit for r in part)
+                    for hit in (True, False)
+                    for passed in (1, 0)
+                ),
+            ]
+
+    yield from table(
+        ["Panel", "Model", "Agent", "Attempts", "File", "Line", "Hit, pass", "Hit, fail", "Miss, pass", "Miss, fail"],
+        overlaps(),
+    )
+    yield "A successful repair can take a different approach, or obtain the relevant code later. Problems with distinctive names may also be easier to solve. These counts describe where the search landed, without establishing the effect of search on success. [Recompute from traces](reproduce.md#comparing-initial-reads-after-grading)."
 
 
 def main():
