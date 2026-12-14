@@ -65,6 +65,41 @@ clean agent directory. Use a different request label per trial at the gateway. P
 for retries, cancellations, cache pricing and missing usage. The harness’s own final event can be
 absent at a timeout, so it cannot serve as the only billing record.
 
+### Reconcile costs at the gateway
+
+[accounting.py](accounting.py) reads [requests.csv.gz](requests.csv.gz). For a repeat, record one
+row per outbound POST, including retries and pi cache warmups. Keep unrounded token counts and charges.
+Use the worker’s unique trial label to assign an `attempt` number in [plan order](results.py). Within
+each attempt, number requests from 1 in order of start time. Use the number of the earliest request
+with an identical body for `body`. This can be done locally without saving request text. Use relative
+start and duration in microseconds and the HTTP status, or 0 if the gateway saw no response.
+
+* For Drex count the submitted questions and read `input_tokens` and `output_tokens`. Record the model
+  from the response in `backend`. Keep `reported_usd` at zero and apply the input rate in [results.py](results.py).
+* For Messages, add fresh input, cache creation and cache reads to get inclusive input. For chat
+  completions use `prompt_tokens` directly. `cached_tokens` is already included. Record the provider
+  from each response and the requested effort. Accumulate the latest value for each usage field in
+  the stream. A cumulative count in two chunks must be counted once.
+* For stopped streams check the provider receipt using the request ID in private logs. Use `recovered=1`
+  when it replaces missing stream counts. Only publish numerical usage. If the generator charge is absent
+  for Sonnet, use the cache-aware rate card. DeepSeek calls with tokens require a charge.
+
+A small example prints trial IDs and generator charges from the bundled ledger offline.
+
+```sh
+cd benchmarks
+python - <<'PY'
+from accounting import load
+from results import HERE, read
+trials = read()
+requests = load(HERE / "requests.csv.gz", trials)
+for trial in trials[:4]:
+    rows = requests[trial.key]
+    print(trial.key, sum(p.usd for p in rows if p.route != "drex"))
+PY
+cd ..
+```
+
 ## Build a task
 
 `prepare.py` constructs a fresh `work/` and writes `request.json` and `check.sh` alongside it.
@@ -252,7 +287,7 @@ separately.
   Allow 3,600 seconds for the agent. Preserve directory traversal for the verifier user. Record full
   reward and the reported fraction of tests passed separately. A high fraction can still be a failure.
 
-On Verified set `CALLOSUM_ALLOW=swe-exec` for both Callosum builds only inside the sandbox with the
+On Verified set `CALLOSUM_ALLOW=swe-exec` for all Callosum builds only inside the sandbox with the
 dedicated test bridge. This allows the harness to trust that executable. Keep all credentials,
 unrelated local services, test answers and container management sockets outside both the agent
 and the test environment. The worker provides no access controls of its own.

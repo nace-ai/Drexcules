@@ -19,7 +19,7 @@ balance of quick questions and long engineering tasks would dominate it.
 
 All Callosum revisions keep the guard enabled. On Verified, they trust `swe-exec`, the bridge to
 the project’s test environment. No other workflow setting is overridden. Each attempt has a new workspace
-and session. The generator, reasoning effort and provider route are held equal across all four configurations.
+and session. We use the same generator, initial reasoning effort and OpenRouter API route for all four. The [gateway audit](routing.md) records the upstream providers and effort actually used.
 
 * The everyday, code location, drive, editing and paper tasks reuse the previous fixtures and checkers. Each
   prompt runs three times, except the papers, which run twice from each starting state. Three reworded prompts
@@ -193,6 +193,7 @@ The measurement reports run offline with Python 3.12 or later. The replay tests 
 uv run --frozen python -m unittest discover -s benchmarks
 python benchmarks/time_search.py
 python benchmarks/report.py --check
+python benchmarks/accounting.py --check
 python benchmarks/experiments.py --check
 python benchmarks/context_report.py --check
 python benchmarks/source_report.py --check
