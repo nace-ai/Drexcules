@@ -28,7 +28,7 @@ from callosum.images import image_part, images_in, is_image, unescape
 from callosum.llm.base import ToolSpec
 from callosum.llm.messages import ToolCall, ToolResult
 from callosum.secret_files import secret
-from callosum.verification import FAILED_SUMMARY, RUNNER
+from callosum.verification import RUNNER, outcome
 from callosum.workspace.tools import SQL_ROWS, SqlSession, is_document, read_document, table_folder
 
 HEAD_CHARS = 8_000
@@ -537,9 +537,11 @@ class Toolbox:
             transport.close()
         code = proc.returncode
         body = bounded(job.output).rstrip() or "(no output)"
-        if code == 0 and runner and FAILED_SUMMARY.search(body):
-            return _result(
-                job.call, "error", f"{body}\n[the shell exited 0 but the test summary reports failure]", job.started
-            )
+        if code == 0 and runner:
+            failed, detail = outcome(body)
+            if failed:
+                return _result(
+                    job.call, "error", f"{body}\n[exit 0, verification incomplete: {detail[:160]}]", job.started
+                )
         status: Literal["ok", "error"] = "ok" if code == 0 else "error"
         return _result(job.call, status, f"{body}\n[exit {code}]" if code else body, job.started)

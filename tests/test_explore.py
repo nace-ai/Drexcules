@@ -39,7 +39,7 @@ async def test_a_py_program_does_a_whole_piece_of_work_in_one_step(make_runtime)
 async def test_end_s2_system1_never_ends_the_work(make_runtime):
     """System 1 would say done after each step; with end=s2 that is only noted (with a fingerprint of the change so
     far), and System 2's own answer ends the work."""
-    replies = iter([bash("echo one > a.txt"), bash("echo two"), bash("echo three"), say("Both ran.")])
+    replies = iter([bash("echo one > a.txt"), bash("wc -l a.txt"), bash("wc -c a.txt"), say("Both ran.")])
     rule = lambda name, state: {"done": 0.99, "run": 0.01, "routine": 1.0, "yes": 0.0}  # noqa: E731
     runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), end="s2", user_present=False)
     runtime.say("run both")
@@ -56,7 +56,7 @@ async def test_end_s2_system1_never_ends_the_work(make_runtime):
 async def test_done_sure_system1_ends_unfinished_work_only_when_sure(make_runtime):
     """System 1 says done at 0.7 after each step: with done_sure 0.9 System 2 works on until it answers itself; its
     answer then ends the work at the usual bar."""
-    replies = iter([bash("echo one > one.txt"), bash("echo two"), say("Both ran.")])
+    replies = iter([bash("echo one > one.txt"), bash("wc -l one.txt"), say("Both ran.")])
     rule = lambda name, state: {"done": 0.7, "run": 0.3, "routine": 1.0, "yes": 0.0}  # noqa: E731
     runtime, provider, _, events = make_runtime(rule, lambda m, c: next(replies), done_sure=0.9, user_present=False)
     runtime.say("run both")
@@ -66,7 +66,7 @@ async def test_done_sure_system1_ends_unfinished_work_only_when_sure(make_runtim
     assert [e["action"] for e in events if e["type"] == "decision" and e["name"] == "sure"] == ["run"]
     assert events[-1]["type"] == "finished" and events[-1]["steps"] == 3
 
-    work = iter([bash("echo one > one.txt"), bash("echo two")])
+    work = iter([bash("echo one > one.txt"), bash("wc -l one.txt")])
     sure = lambda name, state: {"done": 0.95, "run": 0.05, "compose": 1.0, "routine": 1.0, "yes": 0.0}  # noqa: E731
     runtime, provider, _, events = make_runtime(
         sure, lambda m, c: say("One ran.") if c == "none" else next(work), done_sure=0.9, user_present=False

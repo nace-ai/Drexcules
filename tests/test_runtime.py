@@ -911,7 +911,9 @@ async def test_headless_system1_ends_the_work_only_past_a_next_step_that_finds_n
         if choice == "none":
             return say("Done: fixed, and a fuzz run found nothing.")
         results = sum(isinstance(m, ToolResultMessage) for m in messages)
-        return [bash("echo fixed > fix.txt"), bash("echo fuzz ok"), bash("echo fixed > fix.txt")][min(results, 2)]
+        return [bash("echo fixed > fix.txt"), bash("test -s fix.txt && echo fuzz ok"), bash("echo fixed > fix.txt")][
+            min(results, 2)
+        ]
 
     def rule(name, state):
         if name == "more":
@@ -922,7 +924,7 @@ async def test_headless_system1_ends_the_work_only_past_a_next_step_that_finds_n
     runtime.say("fix it")
     await asyncio.wait_for(runtime.wait_idle(), 10)
     ran = [e["summary"] for e in events if e["type"] == "tool_start"]
-    assert ran == ["echo fixed > fix.txt", "echo fuzz ok"]
+    assert ran == ["echo fixed > fix.txt", "test -s fix.txt && echo fuzz ok"]
     assert "[callosum · last]" in cue(provider.requests[2][0])  # asked outright, not started on a guess
     assert [e["text"] for e in events if e["type"] == "agent"][-1] == "Done: fixed, and a fuzz run found nothing."
 

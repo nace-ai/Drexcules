@@ -245,7 +245,20 @@ async def test_runner_failures_are_visible_to_both_systems(make_runtime, tmp_pat
     check_thread(provider.requests[1][0])
 
 
-@pytest.mark.parametrize("command", ["pwd", "git status --short", "git log -1", "which python", "date"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "pwd",
+        "git status --short",
+        "git log -1",
+        "which python",
+        "date",
+        "echo ok",
+        "true",
+        "printf success",
+        "git diff --stat",
+    ],
+)
 async def test_incidental_commands_are_not_checks(make_runtime, tmp_path, monkeypatch, command):
     example(tmp_path, monkeypatch)
     if command.startswith("git "):
@@ -433,3 +446,21 @@ async def test_do_not_replay_a_sibling_packages_check_for_an_unrelated_edit(make
         "cd web && python3 -m pytest -q",
         "cd worker && python3 -m pytest -q",
     ]
+
+
+async def test_empty_node_project_cannot_verify_a_change_even_with_exit_zero(make_runtime, tmp_path, monkeypatch):
+    (tmp_path / "package.json").write_text('{"scripts":{"test":"node --test"}}')
+    (tmp_path / "fees.js").write_text("const fee = 1\n")
+    runner = tmp_path / "node"
+    runner.write_text("#!/bin/sh\necho 'ℹ tests 0\nℹ pass 0\nℹ fail 0\nℹ duration_ms 0.9'\n")
+    runner.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.getenv('PATH')}")
+    edit = call("edit", path="fees.js", old_text="fee = 1", new_text="fee = 2")
+    replies = iter([edit, say("The suite has no tests.")])
+    runtime, provider, _, events = make_runtime(decide, lambda *_: next(replies), max_steps=3)
+    runtime.say("Change the fee and run tests.")
+    await asyncio.wait_for(runtime.wait_idle(), 5)
+    assert [e["ok"] for e in events if e["type"] == "tool_done"] == [True, False]
+    assert "No tests ran" in cue(provider.requests[1][0])
+    assert runtime.check.unchecked and not runtime.check.verified
+    assert "✗ `node --test` → No tests ran." in await runtime.finish.receipt()

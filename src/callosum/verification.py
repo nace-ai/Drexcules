@@ -11,24 +11,59 @@ RUNNER = re.compile(
     r"node\s+--test|(?:go|cargo|npm|pnpm|yarn)\s+test)\b"
 )
 INCIDENTAL = re.compile(
-    r"(?:pwd|date|hostname|whoami|true|:|(?:which|type|git\s+(?:status|log|rev-parse|branch|ls-files))"
-    r"(?:\s+[^;&|]+)?)$"
+    r"(?:pwd|date|hostname|whoami|true|:|(?:echo|printf|which|type|git\s+(?:status|log|rev-parse|branch|ls-files))"
+    r"(?:\s+[^;&|]+)?|git\s+diff(?!.*--check)(?:\s+[^;&|]+)?)$"
 )
-# Counts must be positive. A traceback in successful test output can be intentional.
-FAILED_SUMMARY = re.compile(
-    r"(?:\b[1-9]\d* (?:failed|errors?)\b|^FAILED \((?:failures|errors)="
-    r"|^FAIL(?:\s|$)|^test result: FAILED\b|\bno tests ran\b)",
-    re.M,
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# Limit matches to summary lines. A traceback or an expected error printed during a passing test is data.
+FAILED = re.compile(
+    r"^(?:FAILED \((?:failures|errors)=|FAIL(?:\s|$)|test result: FAILED\b|"
+    r"(?:=+ *)?(?:no tests ran\b|(?:Tests?:\s*|Test Files\s+|Tests\s+)?(?:\d+ [\w-]+,\s*)*"
+    r"[1-9]\d* (?:failed|errors?)(?:,| in \d| +[=(]|$)))"
 )
+NODE = re.compile(r"^[#ℹ]\s+(tests|pass|fail|cancelled|skipped|todo)\s+(\d{1,12})$")
+GO = re.compile(r"^ok\s+\S+\s+(?:\d+(?:\.\d+)?s|\(cached\))$")
+CARGO = re.compile(r"^test result: ok\. (\d{1,12}) passed; \d+ failed\b")
+EMPTY = "No tests ran."
+
+
+def _node(counts: dict[str, int]) -> tuple[bool, str]:
+    counts = {"passed": counts["pass"], "failed": counts["fail"], **counts}
+    detail = ", ".join(
+        f"{counts[k]} {k}" for k in ("passed", "failed", "cancelled", "skipped", "todo") if counts.get(k)
+    )
+    if not counts["tests"] or not (counts["pass"] or counts["fail"] or counts.get("cancelled")):
+        return True, f"{EMPTY} {detail}".strip()
+    return bool(counts["fail"] or counts.get("cancelled")), detail
 
 
 def outcome(output: str) -> tuple[bool, str]:
-    """Prefer the runner's summary to a trailing exit code or wrapper message."""
-    lines = [line.strip() for line in output.splitlines() if line.strip()]
-    failed = next((line for line in reversed(lines) if FAILED_SUMMARY.search(line)), "")
-    tail = failed or (lines[-1] if lines else "")
-    if tail.startswith(("OK", "FAILED (")) and (ran := next((s for s in reversed(lines) if s.startswith("Ran ")), "")):
-        tail = f"{ran} · {tail}"
-    elif tail.startswith("[exit ") and len(lines) > 1:
+    """Prefer the runner's summary to timing, wrapper messages and trailing empty packages.
+
+    The first value flags a reported failure or an empty suite. The process exit status
+    is checked separately. A passing summary can never override a nonzero exit.
+    """
+    lines = [clean for line in output.splitlines() if (clean := ANSI.sub("", line).strip())]
+    failures = [line for line in lines if FAILED.match(line)]
+    if failures:
+        tail = failures[-1]
+        if tail == "FAIL" and len(failures) > 1:
+            tail = failures[-2]
+        return True, tail
+    ran = [line for line in lines if re.match(r"Ran \d+ tests? in ", line)]
+    if ran and "OK" in lines:
+        ran_tests = [s for s in ran if not s.startswith("Ran 0 ")]
+        return not ran_tests, (f"{ran_tests[-1]} · OK" if ran_tests else ran[-1])
+    node = {m[1]: int(m[2]) for line in lines if (m := NODE.fullmatch(line))}
+    if {"tests", "pass", "fail"} <= node.keys():
+        return _node(node)
+    if packages := [line for line in lines if GO.fullmatch(line)]:
+        return False, packages[-1] if len(packages) == 1 else f"{len(packages)} packages passed"
+    if any(re.match(r"^\?\s+\S+\s+\[no test files\]$", line) for line in lines):
+        return True, EMPTY
+    if cargo := [int(m[1]) for line in lines if (m := CARGO.match(line))]:
+        return (False, f"{sum(cargo)} passed") if sum(cargo) else (True, EMPTY)
+    tail = lines[-1] if lines else ""
+    if tail.startswith("[exit ") and len(lines) > 1:
         tail = f"{lines[-2]} {tail}"
-    return bool(failed), tail
+    return False, tail
