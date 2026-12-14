@@ -5,7 +5,7 @@ Start with the [plan](plan.toml), [cost and timing definitions](README.md) and
 
 | What you can repeat | Inputs |
 |---|---|
-| Every table and interval | Python 3.12 or later and the trial CSV. No models or private repositories. |
+| Every table and interval | Python 3.12 or later and the bundled ledgers. No models or private repositories. |
 | The 14 everyday tasks, 46 drive tasks, 16 cold or warm paper cases and one reworded question | [Prompts and checks](cases.toml), [input builder](prepare.py) and [worker](worker.py). Bring a matching Django checkout and the paper corpus for those cases. |
 | The Verified and Terminal-Bench panels | Public pinned tasks, [exact prompt builder](benchmark_request.py), [worker](worker.py), official graders and the model settings below. Our orchestration service is private. Other runners can differ in the prompt wrapper, sandbox, caches, hardware and timing. |
 
@@ -69,8 +69,9 @@ absent at a timeout, so it cannot serve as the only billing record.
 
 [accounting.py](accounting.py) reads [requests.csv.gz](requests.csv.gz). For a repeat, record one
 row per outbound POST, including retries and pi cache warmups. Keep unrounded token counts and charges.
-Use the worker’s unique trial label to assign an `attempt` number in [plan order](results.py). Within
-each attempt, number requests from 1 in order of start time. Use the number of the earliest request
+Use the worker’s unique trial label to assign an `attempt` number in [plan order](results.py). Number the
+original attempts first, then the follow-up attempts, as in `results.measured_keys()`. Within each
+attempt, number requests from 1 in order of start time. Use the number of the earliest request
 with an identical body for `body`. This can be done locally without saving request text. Use relative
 start and duration in microseconds and the HTTP status, or 0 if the gateway saw no response.
 
@@ -96,18 +97,21 @@ output and cache read counts. The dollar column is `upstream_inference_cost` for
 `total_cost` for chat completions. A recovered call has a matching receipt and `recovered=1`
 in the ledger. A recovered call cannot independently confirm the price calculation.
 
-A small example prints trial IDs and generator charges from the bundled ledger offline.
+To check both systems offline, print two initial attempts and two follow-up attempts. The last three
+columns give System 1 cost, System 2 cost and total cost in USD.
 
 ```sh
 cd benchmarks
 python - <<'PY'
 from accounting import load
-from results import HERE, read
-trials = read()
+from results import HERE, measured
+trials = measured()
 requests = load(HERE / "requests.csv.gz", trials)
-for trial in trials[:4]:
+for trial in trials[:2] + trials[-2:]:
     rows = requests[trial.key]
-    print(trial.key, sum(p.usd for p in rows if p.route != "drex"))
+    decision = sum(p.usd for p in rows if p.route == "drex")
+    generation = sum(p.usd for p in rows if p.route != "drex")
+    print(trial.key, decision, generation, decision + generation)
 PY
 cd ..
 ```

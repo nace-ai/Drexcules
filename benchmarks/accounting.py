@@ -1,4 +1,4 @@
-"""Reconcile primary attempts with individual gateway requests, including retries and cancelled calls."""
+"""Reconcile primary and follow-up attempts with individual gateway requests, including retries and cancelled calls."""
 
 import argparse
 import csv
@@ -17,7 +17,7 @@ from usage import Receipt
 
 @dataclass(frozen=True, slots=True)
 class Request:
-    # 1-based index into results.expected(). No provider IDs or absolute timestamps.
+    # 1-based index into results.measured_keys(). No provider IDs or absolute timestamps.
     attempt: int
     number: int
     body: int  # First request with this body, within this attempt only.

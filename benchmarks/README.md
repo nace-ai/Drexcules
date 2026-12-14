@@ -292,6 +292,9 @@ python benchmarks/experiments.py --check
 python benchmarks/context_report.py --check
 python benchmarks/source_report.py --check
 python benchmarks/pilots.py --check
+python benchmarks/synchronized.py --check
+python benchmarks/constraints.py --check
+python benchmarks/citations.py --check
 ```
 
 The reader checks the graded task × model × repetition × agent keys from the plan and its cutoff list.
