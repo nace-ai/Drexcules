@@ -307,3 +307,47 @@ class TestPilots(unittest.TestCase):
         ):
             with self.subTest(msg=msg), self.assertRaisesRegex(ValueError, msg):
                 validate(sample)
+
+
+class TestSignals(unittest.TestCase):
+    def test_pi_arguments_only_and_both_log_formats(self):
+        from signals import control
+
+        path = "/path/to/node_modules/@earendil-works/pi-coding-agent/README.md"
+        for e in [
+            {"type": "tool_start", "summary": f"cd {path}"},
+            {"type": "tool_execution_start", "args": {"path": path}},
+        ]:
+            self.assertEqual(control([e, e], True)["pi_package"], 1)
+        self.assertEqual(control([{"type": "tool_done", "content": path}], True)["pi_package"], 0)
+        self.assertEqual(control([{"type": "tool_start", "summary": "cat node_modules/a/b"}], True)["pi_package"], 0)
+
+    def test_count_edit_misses_and_match_only_the_next_request(self):
+        from signals import control
+
+        event = {"type": "forget", "prompt_tokens": 90001, "chars": 18320, "reasoning_steps": 3}
+        after = {
+            "type": "s2_done",
+            "usage": {"input_tokens": 63800, "cache_read_tokens": 4358, "cache_write_tokens": 7000},
+        }
+        got = control(
+            [
+                {"type": "s2_start", "kind": "edit"},
+                {"type": "decision", "name": "cue", "action": "off", "moment": "step 2: edit"},
+                {"type": "decision", "name": "cue", "action": "off", "moment": "step 5: answer"},
+                event,
+                after,
+                after,
+                event,
+            ],
+            False,
+        )
+        self.assertEqual((got["off_edit"], got["edit_cues"], got["off_cue"]), (1, 1, 2))
+        self.assertEqual((got["next_prompts"], got["compactions"]), (1, 2))
+        self.assertEqual((got["before_input"], got["after_input"]), (90001, 63800))
+        self.assertEqual((got["after_cached"], got["after_written"]), (4358, 7000))
+        self.assertEqual((got["removed_chars"], got["removed_steps"]), (36640, 6))
+        trial(**got).validate()
+        for wrong in [{"off_edit": 2}, {"after_input": 0}, {"pi_package": 1}, {"compactions": 0}]:
+            with self.assertRaises(ValueError):
+                trial(**(got | wrong)).validate()

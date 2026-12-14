@@ -54,6 +54,18 @@ class Trial:
     s2_reads: int
     s1_checks: int
     receipts: int
+    edit_cues: int
+    off_cue: int
+    off_edit: int
+    pi_package: int
+    compactions: int
+    removed_chars: int
+    removed_steps: int
+    next_prompts: int
+    before_input: int
+    after_input: int
+    after_cached: int
+    after_written: int
     first_generation_s: float | None
     move_s: float
     watch_s: float
@@ -102,6 +114,18 @@ class Trial:
             raise ValueError(f"Unknown model or cache accounting for {self.key}")
         if self.first_confident not in (0, 1) or self.first_confident > self.confident:
             raise ValueError(f"Inconsistent search route for {self.key}")
+        if self.pi_package not in (0, 1) or (self.arm != "pi" and self.pi_package):
+            raise ValueError(f"Unexpected package path for {self.key}")
+        if self.off_edit > min(self.off_cue, self.edit_cues):
+            raise ValueError(f"Inconsistent edit cues for {self.key}")
+        if (
+            self.next_prompts > self.compactions
+            or (not self.compactions and (self.removed_chars or self.removed_steps))
+            or bool(self.next_prompts) != bool(self.before_input)
+            or bool(self.next_prompts) != bool(self.after_input)
+            or self.after_cached + self.after_written > self.after_input
+        ):
+            raise ValueError(f"Inconsistent context data for {self.key}")
         if self.arm == "pi" and any(
             (
                 self.s1_requests,
@@ -118,6 +142,9 @@ class Trial:
                 self.s2_reads,
                 self.s1_checks,
                 self.receipts,
+                self.edit_cues,
+                self.off_cue,
+                self.compactions,
                 self.first_generation_s,
                 self.move_s,
                 self.search_s,

@@ -181,3 +181,96 @@ def additional(data, table, labels, paired):
             for row in matched_by_route(data, name, panels, routes, labels, reference="current")
         ),
     )
+    yield "## When the generator chooses a different tool"
+    yield ""
+    yield "An edit cue asks for an edit or a write. A tool batch with a different action and neither of those tools counts as off cue. A pure lookup can supply missing evidence and keeps the cue. The denominator includes all edit cues, including replies with no tool."
+    yield ""
+    yield from table(
+        ["Workload", "Model", "Harness", "Off cue on edits", "Off cue on any step", "Held lookups", "Other holds"],
+        (
+            [
+                title,
+                labels[model],
+                labels[arm],
+                f"{sum(t.off_edit for t in r)}/{sum(t.edit_cues for t in r)}",
+                sum(t.off_cue for t in r),
+                sum(t.held_lookups for t in r),
+                sum(t.held_actions for t in r),
+            ]
+            for title, panels in [
+                ("Coding", ("code",)),
+                ("Location", ("locr", "loc2")),
+                ("Verified 36", ("swe-24", "swe-12")),
+                ("Verified 13", ("swe-light",)),
+                ("Verified 24", ("swe-extra",)),
+                ("Terminal-Bench", ("tb-fast", "tb-ext")),
+            ]
+            for (model, arm), r in group(
+                [t for t in data if t.panel in panels and t.arm != "pi"], "model", "arm"
+            ).items()
+        ),
+    )
+    yield "## Package paths in pi’s tool calls"
+    yield ""
+    yield "An explicit path under `node_modules/@earendil-works/pi-*` in a tool argument is evidence that pi referred to its own installation. This count misses indirect references. It cannot tell whether the file was opened successfully. The three follow-ups rephrase `loc2_q05`, `loc2_q01` and `qa_watch`, in that order."
+    yield ""
+    yield from table(
+        ["Wording", "Model", "Passed", "Package reference", "Misses with that reference"],
+        (
+            [
+                title,
+                labels[model],
+                f"{sum(t.passed for t in r)}/{len(r)}",
+                sum(t.pi_package for t in r),
+                sum(t.pi_package and not t.passed for t in r),
+            ]
+            for title, test in [
+                ("Location A", lambda t: t.panel == "locr"),
+                ("Original three", lambda t: t.task in ("loc2_q05", "loc2_q01", "qa_watch")),
+                ("Rephrased three", lambda t: t.panel == "reword"),
+            ]
+            for (model,), r in group([t for t in data if t.arm == "pi" and test(t)], "model").items()
+        ),
+    )
+    yield "## Live context compaction on Terminal-Bench"
+    yield ""
+    yield "Each row sums changes across attempts. Before is the last input plus its generated output. After is the next recorded input, including any new tool results. The two token columns use only events with a subsequent measured prompt. Removing reasoning from replay affects older steps. Previous charges stand. Prompt cache writes and reads overlap ordinary work, so these numbers alone cannot establish a dollar saving."
+    yield ""
+    yield from table(
+        [
+            "Model",
+            "Harness",
+            "Runs affected",
+            "Events",
+            "Tool chars removed",
+            "Reasoning steps removed",
+            "Matched events",
+            "Before",
+            "After",
+            "After cached",
+            "After written",
+        ],
+        (
+            [
+                labels[model],
+                labels[arm],
+                f"{sum(t.compactions > 0 for t in r)}/{len(r)}",
+                *(
+                    sum(getattr(t, name) for t in r)
+                    for name in (
+                        "compactions",
+                        "removed_chars",
+                        "removed_steps",
+                        "next_prompts",
+                        "before_input",
+                        "after_input",
+                        "after_cached",
+                        "after_written",
+                    )
+                ),
+            ]
+            for (model, arm), r in group(
+                [t for t in data if t.panel.startswith("tb-") and t.arm != "pi"], "model", "arm"
+            ).items()
+        ),
+    )

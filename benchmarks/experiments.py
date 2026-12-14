@@ -90,6 +90,14 @@ def render(data: list[Trial]) -> Iterable[str]:
         arms = group(rows, "arm")
         ordered = [(a, arms[(a,)]) for a in spec["arms"]]
         yield f"## {spec['title']} · {NAMES[model]}"
+        if panel == "wording":
+            pi = arms[("pi",)]
+            yield ""
+            yield (
+                f"On the original wording, {sum(t.pi_package for t in pi)}/{len(pi)} pi attempts "
+                "mentioned an installed pi package path in tool arguments. "
+                f"Of those, {sum(t.pi_package and not t.passed for t in pi)} missed the answer check."
+            )
         yield ""
         flags = [f"{NAMES[a]} uses `{' '.join(PLAN['variants'][a])}`" for a, _ in ordered if PLAN["variants"][a]]
         if flags:
