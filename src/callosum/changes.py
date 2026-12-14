@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import difflib
+import hashlib
 import os
 import re
 import secrets
@@ -93,7 +94,27 @@ def _preview(path: str, old: str, new: str, created: bool, private: bool) -> Cha
     return Change(path, created, added, removed, "\n".join(body)[:MAX_PREVIEW])
 
 
-def commit(path: Path, info: os.stat_result | None, content: str | bytes) -> None:
+Fingerprint = tuple[int, bytes]
+
+
+def fingerprint(data: bytes) -> Fingerprint:
+    return len(data), hashlib.sha256(data).digest()
+
+
+def matches(path: Path, expected: Fingerprint) -> bool:
+    """Check the bytes even when a concurrent save kept size and modification time."""
+    size, digest = expected
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size != size:
+            return False
+        with path.open("rb") as source:
+            return hashlib.file_digest(source, "sha256").digest() == digest
+    except OSError:
+        return False
+
+
+def commit(path: Path, info: os.stat_result | None, content: str | bytes, *, expected: Fingerprint | None) -> None:
     """Commit only after a complete write, in the same directory, to the file we read."""
     tmp = path.with_name(f".callosum-{secrets.token_hex(10)}")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600 if info else 0o666)
@@ -104,8 +125,10 @@ def commit(path: Path, info: os.stat_result | None, content: str | bytes) -> Non
             os.link(tmp, path)  # fail rather than clobber a file created concurrently
             return
         tmp.chmod(stat.S_IMODE(info.st_mode) & 0o777)
-        now = path.stat(follow_symlinks=False)
-        if not os.path.samestat(info, now) or (info.st_mtime_ns, info.st_size) != (now.st_mtime_ns, now.st_size):
+        if expected is None or not matches(path, expected):
+            raise Conflict("The file changed during the edit. Read the new version before trying again.")
+        now = path.lstat()
+        if not os.path.samestat(info, now) or (info.st_mtime_ns, info.st_mode) != (now.st_mtime_ns, now.st_mode):
             raise Conflict("The file changed during the edit. Read the new version before trying again.")
         os.replace(tmp, path)
     finally:
@@ -139,11 +162,15 @@ def apply(root: Path, path: Path, target: Path, tool: str, args: dict) -> tuple[
     if info is not None:
         if not stat.S_ISREG(info.st_mode) or not os.access(target, os.W_OK):
             raise Conflict(f"Not a writable regular file: {path}")
-        before = target.read_bytes().decode("utf-8")
+        data = target.read_bytes()
+        expected = fingerprint(data)
+        before = data.decode("utf-8")
+        del data
         if "\0" in before:
             raise Conflict(f"Refusing to overwrite a binary file: {path}")
     else:
         before = ""
+        expected = None
     if tool == "edit":
         if info is None:
             raise Conflict(f"no file at {path}")
@@ -157,5 +184,5 @@ def apply(root: Path, path: Path, target: Path, tool: str, args: dict) -> tuple[
         return f"unchanged {path} (already identical)", None
     change = _preview(relative, before, after, info is None, private)
     target.parent.mkdir(parents=True, exist_ok=True)
-    commit(target, info, after)
+    commit(target, info, after, expected=expected)
     return note, change

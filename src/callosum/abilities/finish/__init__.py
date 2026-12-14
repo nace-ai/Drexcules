@@ -20,7 +20,7 @@ import stat
 import subprocess
 from typing import TYPE_CHECKING
 
-from callosum import prompts, worktree
+from callosum import changes, prompts, worktree
 from callosum.abilities import Ability
 from callosum.abilities.checks import check_command
 from callosum.abilities.finish import gate
@@ -35,6 +35,7 @@ from callosum.workspace.index import walk
 
 if TYPE_CHECKING:
     from callosum.runtime import Runtime
+    from callosum.tools import Job
 
 # Files a run leaves behind that no one means as a change: caches and build output, when no .gitignore hides them.
 SEEN = "\t"  # in a git snapshot, between what git says of a file and its content (`changes`)
@@ -341,6 +342,20 @@ class Finish(Ability):
         self.inbox.append(prompts.DOUBTED.format(p=p))
         return True
 
+    def verified(self, jobs: list[Job]) -> list[str]:
+        """A cell check describes the workbook that was committed. A later save can supersede it."""
+        notes = []
+        for job in reversed(jobs):
+            if not job.change or not job.change.verified or not job.verified_content:
+                continue
+            path = self.cwd / job.change.path
+            with contextlib.suppress(OSError, RuntimeError):
+                if path.resolve().is_relative_to(self.cwd.resolve()) and changes.matches(path, job.verified_content):
+                    notes.append(job.change.verified)
+                    if len(notes) == 5:
+                        break
+        return notes[::-1]
+
     async def receipt(self, current: dict[str, str] | None = None) -> str:
         """System 1's end of the work, from facts only: what changed in this request and the checks run since."""
         if current is None:
@@ -358,8 +373,8 @@ class Finish(Ability):
         files = ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:12])
         remaining = f" and {len(changed) - 12} more" if len(changed) > 12 else ""
         lines = [f"Changed {files}{remaining}."]
-        verified = [j.change.verified for j in mine if j.change and j.change.verified]
-        lines.extend(f"- Verified {detail}" for detail in verified[-5:])
+        verified = await asyncio.to_thread(self.verified, mine) if any(j.verified_content for j in mine) else []
+        lines.extend(f"- Verified {detail}" for detail in verified)
         if checks:
             lines.append("\nChecks after the last change")
             for j, command in checks[-3:]:

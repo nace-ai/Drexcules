@@ -310,6 +310,7 @@ class Job:
     owner: Owner | None = None
     check: LocalCheck | None = None
     change: changes.Change | None = None
+    verified_content: changes.Fingerprint | None = None
     target: Path | None = None
     nearby: list[tuple[str, int, int]] = field(default_factory=list)
     started: float = field(default_factory=time.monotonic)
@@ -476,7 +477,7 @@ class Toolbox:
                         )
                     from callosum.workspace import cells
 
-                    note, job.change = await cells.edit(self.cwd.resolve(), path, target, a)
+                    note, job.change, job.verified_content = await cells.edit(self.cwd.resolve(), path, target, a)
                 else:
                     note, job.change = changes.apply(self.cwd, path, target, call.name, a)
             except changes.Conflict as error:

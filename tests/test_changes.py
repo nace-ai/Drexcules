@@ -49,6 +49,26 @@ async def test_a_rename_failure_preserves_the_original_and_cleans_up(tmp_path, m
     assert list(tmp_path.iterdir()) == [source] and source.read_text() == "original"
 
 
+def test_concurrent_same_size_edit_is_not_overwritten_even_when_dates_match(tmp_path, monkeypatch):
+    from callosum import changes
+
+    source = tmp_path / "notes.txt"
+    source.write_bytes(b"before")
+    info = source.stat()
+    original = changes._preview
+
+    def editing(*args):
+        source.write_bytes(b"theirs")
+        os.utime(source, ns=(info.st_atime_ns, info.st_mtime_ns))
+        return original(*args)
+
+    monkeypatch.setattr(changes, "_preview", editing)
+    with pytest.raises(changes.Conflict, match="changed during"):
+        changes.apply(tmp_path, source, source, "edit", {"old_text": "before", "new_text": "mine"})
+    assert source.read_bytes() == b"theirs"
+    assert list(tmp_path.iterdir()) == [source]
+
+
 async def test_no_op_changes_leave_the_file_and_verification_state_alone(make_runtime, tmp_path):
     source = tmp_path / "app.py"
     source.write_text("x = 0\n")

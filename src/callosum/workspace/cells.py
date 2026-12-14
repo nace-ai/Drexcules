@@ -19,7 +19,7 @@ from xml.etree import ElementTree as ET
 from xml.parsers import expat
 from xml.sax.saxutils import escape
 
-from callosum.changes import Change, Conflict, commit
+from callosum.changes import Change, Conflict, Fingerprint, commit, fingerprint
 from callosum.secret_files import secret
 
 NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
@@ -142,13 +142,15 @@ def _replace(raw: bytes, sheet: ET.Element, value: ET.Element, new: str) -> byte
 
 def _prepare(
     target: Path, tab: str, cell: str, old: str, new: str, row: str, column: str
-) -> tuple[os.stat_result, bytes, str]:
+) -> tuple[os.stat_result, Fingerprint, bytes, str]:
     info = target.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES or not os.access(target, os.W_OK):
         raise Conflict("Use a writable local workbook up to 8 MiB.")
     result = io.BytesIO()
     try:
-        with zipfile.ZipFile(io.BytesIO(target.read_bytes())) as book:
+        original = target.read_bytes()
+        expected = fingerprint(original)
+        with zipfile.ZipFile(io.BytesIO(original)) as book:
             parts = book.infolist()
             if (
                 len(parts) > 1024
@@ -168,7 +170,7 @@ def _prepare(
             sheet = _xml(raw)
             at, value = _match(sheet, cell, old, row, column)
             if value.text == new:
-                return info, b"", at
+                return info, expected, b"", at
             updated = _replace(raw, sheet, value, new)
             with zipfile.ZipFile(result, "w") as out:
                 out.comment = book.comment
@@ -177,7 +179,7 @@ def _prepare(
         with zipfile.ZipFile(result) as check:
             if check.read(part) != updated:
                 raise Conflict("Unable to verify the updated worksheet.")
-        return info, result.getvalue(), at
+        return info, expected, result.getvalue(), at
     except Conflict:
         raise
     except (
@@ -192,7 +194,7 @@ def _prepare(
         raise Conflict("Could not validate this workbook. No changes made.") from e
 
 
-async def edit(root: Path, path: Path, target: Path, args: dict) -> tuple[str, Change | None]:
+async def edit(root: Path, path: Path, target: Path, args: dict) -> tuple[str, Change | None, Fingerprint | None]:
     tab, cell, old, new, row, column = (
         args.get(k, "") for k in ("tab", "cell", "old_text", "new_text", "row_label", "column_label")
     )
@@ -212,14 +214,14 @@ async def edit(root: Path, path: Path, target: Path, args: dict) -> tuple[str, C
     ):
         raise Conflict("To edit one .xlsx cell, give its tab, exact old_text and new_text, and optional A1 cell.")
     # No writes on the worker thread. A stop during validation leaves the file alone.
-    info, data, at = await asyncio.to_thread(_prepare, target, tab, cell.upper(), old, new, row, column)
+    info, expected, data, at = await asyncio.to_thread(_prepare, target, tab, cell.upper(), old, new, row, column)
     label = f"{tab}!{at}"
     if not data:
-        return f"unchanged {path} ({label} already identical)", None
-    commit(target, info, data)
+        return f"unchanged {path} ({label} already identical)", None, None
+    commit(target, info, data, expected=expected)
     relative = target.relative_to(root).as_posix()
     report = (
         f"{label} changed from {old[:100]!r} to {new[:100]!r}. Other cells preserved. Formulas were not recalculated."
     )
     preview = f"@@ {label} @@\n-{old[:240]!r}\n+{new[:240]!r}"
-    return f"Verified {report}", Change(relative, False, preview=preview, verified=report)
+    return f"Verified {report}", Change(relative, False, preview=preview, verified=report), fingerprint(data)

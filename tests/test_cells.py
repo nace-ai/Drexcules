@@ -118,7 +118,8 @@ async def test_invalid_book_and_non_xlsx_files_are_left_alone(tmp_path):
         assert path.read_bytes() == b"amount = 120"
 
 
-async def test_system_one_can_report_the_verified_cell_after_one_generation(make_runtime, tmp_path):
+@pytest.mark.parametrize("later_save", [False, True])
+async def test_system_one_can_report_the_verified_cell_after_one_generation(make_runtime, tmp_path, later_save):
     import asyncio
 
     from test_loop import call
@@ -127,6 +128,11 @@ async def test_system_one_can_report_the_verified_cell_after_one_generation(make
 
     def choose(name, state):
         if name == "move":
+            if later_save and "West!B2 changed" in state:
+                wb = openpyxl.load_workbook(path)
+                wb["West"]["B2"] = 911
+                wb.save(path)
+                wb.close()
             return {"done" if "West!B2 changed" in state else "edit": 1}
         return {"receipt": 1, "yes": 0}
 
@@ -140,8 +146,45 @@ async def test_system_one_can_report_the_verified_cell_after_one_generation(make
     await asyncio.wait_for(rt.wait_idle(), 10)
     assert len(provider.requests) == 1 and rt.wrote and not rt.check.unchecked
     receipt = next(e["text"] for e in events if e.get("receipt"))
-    assert "West!B2" in receipt and "375" in receipt
+    if later_save:
+        assert "375" not in receipt and "Verified" not in receipt
+    else:
+        assert "West!B2" in receipt and "375" in receipt
     assert not any(e.get("type") == "tool_start" and e.get("name") == "bash" for e in events)
+
+
+async def test_concurrent_workbook_save_between_validation_and_commit_is_preserved(tmp_path, monkeypatch):
+    from callosum.workspace import cells
+
+    path = book(tmp_path)
+    with zipfile.ZipFile(path, "a") as z:
+        z.comment = b"pending"
+    info = path.stat()
+    original = path.read_bytes()
+    prepare = cells._prepare
+
+    def simultaneous(*args):
+        result = prepare(*args)
+        # Another process changes the ZIP comment after the edited copy has been validated.
+        with zipfile.ZipFile(path, "a") as z:
+            z.comment = b"updated"
+        os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+        return result
+
+    monkeypatch.setattr(cells, "_prepare", simultaneous)
+    job, result = await execute(
+        tmp_path,
+        "edit",
+        path=path.name,
+        tab="West",
+        cell="B2",
+        row_label="Cocoa & milk",
+        old_text="300",
+        new_text="375",
+    )
+    assert job.change is None and result.status == "error"
+    assert "changed during" in result.content
+    assert path.read_bytes() == original.removesuffix(b"pending") + b"updated"
 
 
 async def test_verified_cell_does_not_clear_an_outstanding_code_check(tmp_path, make_runtime):

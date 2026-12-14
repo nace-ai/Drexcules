@@ -65,7 +65,9 @@ An explicit instruction such as “keep the tests unchanged” also affects [whi
 
 The [message handler](../src/callosum/abilities/floor.py) decides how to incorporate new user input while work is running. The [watcher](../src/callosum/abilities/watch.py) can wait, move a job to the background or stop it. A long computation and a hang can look alike. CPU activity and elapsed time affect that decision.
 
-The [finish gate](../src/callosum/abilities/finish/) checks supported syntax and distinguishes changes made in this request from existing work. A receipt can describe observed changes and successful checks after the last edit. It cannot prove that hidden tests pass, that external state changed correctly or that the solution meets every requirement. An explanation still needs generation. Budget exhaustion or a loop with no new evidence can end with work incomplete.
+Before committing a text or workbook edit, Callosum [compares the original bytes](../src/callosum/changes.py) with the file on disk. A mismatch stops the edit. This narrows the window for a concurrent save to be overwritten. Another process can still write between that check and the rename. Shell commands use their own file handling.
+
+The [finish gate](../src/callosum/abilities/finish/) checks supported syntax and distinguishes changes made in this request from existing work. A receipt can describe observed changes and successful checks after the last edit. A newer file version seen during the final decision invalidates earlier checks. A workbook value appears only if the workbook still matches the bytes that Callosum verified. It cannot prove that hidden tests pass, that external state changed correctly or that the solution meets every requirement. An explanation still needs generation. Budget exhaustion or a loop with no new evidence can end with work incomplete.
 
 Read [the operating limits](guide.md#what-can-leave-your-machine) before using the agent on unfamiliar code. Tool guards and confidence scores alone cannot isolate a command from its environment.
 
