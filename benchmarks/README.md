@@ -187,6 +187,23 @@ a six-second time limit between files. A miss does not establish that a symbol i
 order under concurrent load. They exclude query extraction, model decisions and editing. They cannot
 predict end-to-end success or time. [Reproduce the comparison](reproduce.md#timing-local-code-search).
 
+### Repeated identifiers
+
+We found a local cost in the tracking of previously read files. Ranking a reference checked the
+file fingerprint once per match, sometimes hundreds of times. System 1 now checks each file once
+per ranking pass and rechecks selected excerpts after the model replies.
+
+| Django file | Matches | Fingerprints before → after | Ranking before → after |
+|---|---:|---:|---:|
+| `django/db/models/base.py` | 354 | 598 → 1 | 135.9 → 9.5 ms |
+| `tests/invalid_models_tests/test_models.py` | 522 | 661 → 1 | 139.4 → 9.2 ms |
+| `tests/migrations/test_operations.py` | 544 | 779 → 1 | 299.4 → 20.5 ms |
+
+These are [five paired runs](related.csv) per file, with alternating order. Median times cover
+only the local ranking step with the first 100 lines already in context. All six ordered excerpts
+per file matched byte for byte across every run. These three files deliberately stress repeated
+names. The [comparison](reproduce.md#timing-repeated-identifiers) does not measure full task latency.
+
 ### Optional code index
 
 Django's pinned example has 6,525 tracked files. The optional tree index covered 4,588 files

@@ -87,6 +87,29 @@ class Fixtures(unittest.TestCase):
         with self.assertRaises(ValueError):
             request(dataset, sorted(VERIFIED)[1])
 
+    def test_ranking_reuses_one_fingerprint_without_changing_the_candidates(self):
+        from statistics import median
+
+        with (HERE / "related.csv").open() as source:
+            rows = list(csv.DictReader(source))
+        self.assertEqual(len(rows), 30)
+        for name, hits, checks, old, new in [
+            ("base.py", 354, 598, 135.9, 9.5),
+            ("test_models.py", 522, 661, 139.4, 9.2),
+            ("test_operations.py", 544, 779, 299.4, 20.5),
+        ]:
+            group = [r for r in rows if Path(r["path"]).name == name]
+            self.assertEqual([int(r["order"]) for r in group], list(range(1, 11)))
+            self.assertEqual({int(r["hits"]) for r in group}, {hits})
+            self.assertEqual({int(r["selected"]) for r in group}, {6})
+            self.assertEqual(len({r["sha256"] for r in group}), 1)
+            self.assertRegex(group[0]["sha256"], r"^[a-f0-9]{64}$")
+            for arm, count, millis in [("before", checks, old), ("after", 1, new)]:
+                subset = [r for r in group if r["arm"] == arm]
+                self.assertEqual(len(subset), 5)
+                self.assertEqual({int(r["checks"]) for r in subset}, {count})
+                self.assertEqual(round(median(float(r["seconds"]) * 1000 for r in subset), 1), millis)
+
     def test_optional_tree_measurements(self):
         from statistics import median
 

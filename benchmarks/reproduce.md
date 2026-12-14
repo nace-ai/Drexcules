@@ -240,6 +240,28 @@ python benchmarks/time_search.py --run /path/to/test.parquet "$snapshots" > /tmp
 python benchmarks/time_search.py --file /tmp/search-repeat.csv
 ```
 
+### Timing repeated identifiers
+
+Use the same prepared Django tree and Python environment for both revisions. Run the current
+driver against the two archived source directories from a full Git checkout. No model is called.
+
+```sh
+comparison="$(mktemp -d)"
+for revision in a7ec93dc436f7c07f1b2d02241f871b581b8bde1 c5b3f41499a5af9bc14d7eef0260bd19c6578561
+do
+    mkdir "$comparison/$revision"
+    git archive "$revision" src/callosum | tar -x -C "$comparison/$revision"
+    PYTHONPATH="$comparison/$revision/src" .venv/bin/python benchmarks/time_search.py --related "$runs/router/work"
+done
+```
+
+For [the recorded comparison](related.csv), we ran this pair five times, reversing the order on
+pairs two and four. `before` is `a7ec93d` and `after` is `c5b3f41`. Prefix each output line with
+the launch order and build. The remaining columns give the path, matching line and name pairs,
+number of returned candidates, SHA-256 of the ordered candidate objects, number of file fingerprint
+checks and wall seconds. The timer excludes finding matches, populating the session and hashing the
+results. This isolates a change during development. Both builds already include the content check.
+
 ### Measuring the optional code index
 
 Use the `qa_router` work directory from the local setup above. Run the following once per

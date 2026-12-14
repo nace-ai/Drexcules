@@ -5,12 +5,14 @@ import asyncio
 import csv
 import hashlib
 import importlib.util
+import json
 import math
 import os
 import re
 import subprocess
 import sys
 import tempfile
+from dataclasses import asdict
 from pathlib import Path
 from statistics import median
 from time import perf_counter
@@ -109,14 +111,61 @@ def summary(source: Path):
         print(f"{identical}/{len(CASES)} identical ordered lists")
 
 
+def django_tree(source: Path):
+    revision = git(source, "rev-parse", "--verify", "HEAD^{tree}")
+    if revision != "d62cf932ec2f41050c64ceae57b862c1b83a277d":
+        raise ValueError("Expected the Django work directory built by prepare.py qa_router")
+    return revision
+
+
+def related(source: Path):
+    """Time ranking of many references in one file with the first 100 lines already in context."""
+    from callosum.abilities.look.engine import Seen
+    from callosum.abilities.look.matches import Matches
+    from callosum.abilities.related import candidates
+
+    class Observed(Seen):
+        checks = 0
+
+        def _stamp(self, path):
+            self.checks += 1
+            return super()._stamp(path)
+
+    cases = {
+        "django/db/models/base.py": ["Field", "models", "field", "fields"],
+        "tests/invalid_models_tests/test_models.py": ["models"],
+        "tests/migrations/test_operations.py": ["models", "operations", "fields"],
+    }
+    revision = django_tree(source)
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        for path, terms in cases.items():
+            contents = subprocess.check_output(["git", "-C", source, "show", f"{revision}:{path}"])
+            (work / path).parent.mkdir(parents=True, exist_ok=True)
+            (work / path).write_bytes(contents)
+            found = Matches()
+            lines = contents.decode().splitlines()
+            for term in terms:
+                pattern = re.compile(rf"\b{term}\b")
+                for n, line in enumerate(lines, 1):
+                    if pattern.search(line):
+                        found.record(term, path, n)
+            seen = Observed(work)
+            seen.add(path, 1, 100)
+            seen.checks = 0
+            start = perf_counter()
+            items = candidates(work, found, seen, set(terms), {})
+            elapsed = perf_counter() - start
+            digest = hashlib.sha256(json.dumps([asdict(item) for item in items], sort_keys=True).encode()).hexdigest()
+            print(path, found.count, len(items), digest, seen.checks, f"{elapsed:.6f}", sep=",")
+
+
 def tree(source: Path):
     """Time the index written by an explicit tree walk, in a disposable copy of the local Django case."""
     from callosum.abilities.search.locate import index
     from callosum.abilities.search.locate.lexical import Lexical
 
-    revision = git(source, "rev-parse", "--verify", "HEAD^{tree}")
-    if revision != "d62cf932ec2f41050c64ceae57b862c1b83a277d":
-        raise ValueError("Expected the Django work directory built by prepare.py qa_router")
+    revision = django_tree(source)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp) / "django"
         snapshot(source, revision, work)
@@ -156,6 +205,7 @@ if __name__ == "__main__":
     mode.add_argument(
         "--tree", type=Path, metavar="WORK", help="measure the optional index on a copy of the qa_router fixture"
     )
+    mode.add_argument("--related", type=Path, metavar="WORK", help="time related code ranking on qa_router")
     mode.add_argument(
         "--run", nargs=2, type=Path, metavar=("VERIFIED_PARQUET", "SNAPSHOTS"), help="time both builds and emit CSV"
     )
@@ -163,6 +213,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.tree:
         tree(args.tree)
+    elif args.related:
+        related(args.related)
     elif args.run:
         with tempfile.TemporaryDirectory() as tmp:
             asyncio.run(run(args.run[0], args.run[1].resolve(), Path(tmp)))
