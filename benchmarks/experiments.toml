@@ -1,0 +1,59 @@
+# Supplementary comparisons reuse matched primary rows where indicated. Never count
+# them twice in the main report. Historical variants use the current executable.
+[variants]
+current = []
+baseline = []
+pi = []
+walk = ["--walk"]
+early = ["--done-sure", "0.5"]
+never = ["--done-sure", "1.01"]
+next = ["--end", "next"]
+
+[experiments.walk]
+title = "Optional tree walk on the 36 original issues"
+panels = ["swe-24", "swe-12"]
+models = ["sonnet"]
+repetitions = 1
+arms = ["current", "walk"]
+
+[experiments.light]
+title = "Stopping confidence on 13 Verified issues"
+panels = ["swe-light"]
+models = ["ds"]
+repetitions = 2
+arms = ["current", "early"]
+
+[experiments.stop]
+title = "Alternative stopping policies"
+tasks = ["session-window-debug", "mvcc-lsm-compaction", "embedding-drift-monitor", "react-lead-form"]
+models = ["ds"]
+repetitions = 3
+arms = ["current", "baseline", "pi", "early", "never", "next"]
+reuse_primary = true
+
+[experiments.harder]
+title = "Stopping confidence on four more Terminal-Bench tasks"
+tasks = ["bun-sourcemap-leak", "nextjs-performance", "roy-polymorph-cn", "gsea-proteomics"]
+models = ["ds"]
+repetitions = 2
+arms = ["current", "baseline", "pi", "early"]
+reuse_primary = true
+
+[experiments.images]
+title = "Image inputs on Terminal-Bench"
+tasks = ["cad-model", "music-harmony"]
+models = ["sonnet"]
+repetitions = 3
+arms = ["current", "baseline", "pi"]
+reuse_primary = true
+
+[experiments.wording]
+title = "Code location A with the original wording"
+tasks = [
+    "loc_q01", "loc_q02", "loc_q03", "loc_q04", "loc_q05",
+    "loc_q06", "loc_q07", "loc_q08", "loc_q09", "loc_q10",
+    "loc_q11", "loc_q12", "loc_q13", "loc_q14", "loc_q15",
+]
+models = ["ds", "sonnet"]
+repetitions = 3
+arms = ["current", "baseline", "pi"]
