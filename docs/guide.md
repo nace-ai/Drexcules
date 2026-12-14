@@ -129,6 +129,12 @@ The workspace extra handles PDF, Word, workbooks, CSV and Parquet. It includes t
 
 Callosum indexes a selected folder in the background and stores extracted text under `.callosum_workspace/` there. Use a project folder with only the materials you intend to share. System 1 can select passages before indexing finishes. A failed search in a large folder can mean indexing is incomplete. System 2 can request a page or sheet, write a query over tabular data or propose a cell change. Check formulas, formats and sheet names after an edit.
 
+## Keep the tests unchanged
+
+When you need a source-only repair, say “Keep the tests unchanged.” To allow new tests, say “Keep existing tests unchanged and add a regression test.” Callosum checks common paths such as `tests/`, `test_*.py` and `*.spec.ts` and can hold a proposed change before it runs. The guard recognizes some literal writes in shell and Python commands. An unusual filename, indirect write or command with a computed path can escape detection. Review the diff or use a read-only mount for files that must stay unchanged.
+
+An exit code of zero can come from the last command in a pipeline. Callosum also checks recognizable test summaries for failures and empty suites. A passing check only covers what the command exercised. Use **F2** to inspect the command and its output.
+
 ## What can leave your machine
 
 System 1 receives the request, decision context and selected excerpts. System 2 receives instructions, the conversation, evidence and tool results. Local search and local OCR do not keep those excerpts off the model endpoints. Provider selection and API URL overrides change where data goes. The optional web action uses a separate provider.

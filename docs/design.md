@@ -59,6 +59,10 @@ System 1 sees a compact timeline, pending work and relevant evidence. System 2 s
 
 The [check planner](../src/callosum/abilities/checks.py) recognizes supported project layouts, user constraints and commands that are safe to repeat under its rules. It can choose a focused test or request a custom command. Pasted examples are evidence. Their text never becomes an automatically selected shell command.
 
+A check can fail even if a shell wrapper exits successfully. System 1 [looks for a test runner](../src/callosum/verification.py) and a recognizable failure or empty suite summary. A command that only displays a log should leave the evidence unchanged. A successful run tells us which command passed. It can still exercise the wrong input or miss other callers.
+
+An explicit instruction such as “keep the tests unchanged” also affects [which edits are available](../src/callosum/abilities/guard/scope.py). System 1 checks proposed paths before dispatch, including recognizable literal writes in a command. It can hold one edit while allowing independent work in the same batch. After a failing test, a reminder travels with the next generation. This costs no separate inference. The [scope experiment](../benchmarks/constraints.md) counts official grades and passes with no test-file changes separately.
+
 The [message handler](../src/callosum/abilities/floor.py) decides how to incorporate new user input while work is running. The [watcher](../src/callosum/abilities/watch.py) can wait, move a job to the background or stop it. A long computation and a hang can look alike. CPU activity and elapsed time affect that decision.
 
 The [finish gate](../src/callosum/abilities/finish/) checks supported syntax and distinguishes changes made in this request from existing work. A receipt can describe observed changes and successful checks after the last edit. It cannot prove that hidden tests pass, that external state changed correctly or that the solution meets every requirement. An explanation still needs generation. Budget exhaustion or a loop with no new evidence can end with work incomplete.

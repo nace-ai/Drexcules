@@ -86,9 +86,19 @@ The [supplementary plan](experiments.toml) isolates the following decisions.
   per generator on all 46 company-drive cases. Also test six additional questions that need
   the notes. Their prompts and expected answer fragments are in [the plan](experiments.toml).
 
-The supplementary analysis uses 862 separate attempts. We match on task, generator, agent and
+* After two DeepSeek failures on URL resolution and math formatting, compare a short instruction
+  to check a nearby input in the same reproduction. Run it twice per generator on all eight eligible
+  issues from the 13-case panel. This is a development comparison on previously inspected tasks.
+
+The supplementary analysis plans 926 separate attempts. We match on task, generator, agent and
 repetition. No supplementary attempt enters a primary comparison. The [original supplementary plan](https://github.com/nace-ai/callosum/blob/fbb9046/benchmarks/experiments.toml)
 also lists uncollected attempts.
+
+Two other development comparisons have separate ledgers. The [citation experiment](citations.md)
+compares extra answer guidance and source context on location questions. The
+[test-preservation experiment](constraints.md) compares changes to the check and editing policies
+on issues selected for earlier failures. The official grade can count a patch that changes tests
+against instructions. We also report passes with no recognized test-path changes.
 
 ## Measurement
 
@@ -146,6 +156,14 @@ It says little about real-world safety. A classifier can still miss risk and cod
 Use `uv run python benchmarks/guard_probe.py` to read the [recorded data](guard.csv). Add `--run` to
 send the synthetic cases to Drex and write CSV to stdout. This requires a key and incurs model charges.
 The cases repeat some patterns. No generator is involved.
+
+## What System 1 found
+
+The [standalone location comparison](locations.md) looks for an overlap between the text shown to
+the agent and the target source ranges. It covers 32 questions and 40 Verified issues. We compare
+the initial 3,000-character allowance with a 6,000-character allowance in a separate search.
+A full tree walk runs separately on the 32 questions. The walk is optional. A matching range can
+still lead to a wrong edit. Conversely, an agent can recover from a miss on a later step.
 
 ## Local code search
 
