@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import math
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -9,6 +10,31 @@ from pathlib import Path
 
 from report import LEDGER_LABEL, SUITES, table
 from results import ALL_ARMS, FOLLOWUP, HERE, Trial, measured, read
+
+RELAY = re.compile(r"(?:^|[\s;&|])swe-exec(?:\s|$)")
+
+
+def bridge_times(events, *, pi: bool):
+    """Time completed shell calls mentioning the test bridge, including startup and other commands."""
+    pending = set()
+    times = []
+    start, end, key = (
+        ("tool_execution_start", "tool_execution_end", "toolCallId") if pi else ("tool_start", "tool_done", "id")
+    )
+    for event in events:
+        if event["type"] == start and not event.get("held"):
+            if event["toolName" if pi else "name"] != "bash":
+                continue
+            command = event["args"].get("command", "") if pi else event["summary"]
+            if RELAY.search(command):
+                pending.add(event[key])
+        elif event["type"] == end and event[key] in pending:
+            pending.remove(event[key])
+            seconds = event["durationMs"] / 1000 if pi else event["elapsed"]
+            if not math.isfinite(seconds) or seconds < 0:
+                raise ValueError("Invalid shell duration")
+            times.append(seconds)
+    return len(times), max(times, default=0.0)
 
 
 def initial_reads(events):
@@ -93,8 +119,16 @@ class Submission:
     tests: frozenset[str] = frozenset()
     reference: frozenset[str] = frozenset()
     hit: bool = False
+    bridge_calls: int = 0
+    longest_bridge_s: float = 0.0
 
     def validate(self):
+        if (
+            self.bridge_calls < 0
+            or not 0 <= self.longest_bridge_s <= self.trial.seconds + 0.01
+            or (not self.bridge_calls and self.longest_bridge_s)
+        ):
+            raise ValueError(f"Inconsistent shell timings for {self.trial.key}")
         if self.hit and not self.opened & self.reference:
             raise ValueError("Source overlap requires a matching file")
         if not self.tests <= self.changed:
@@ -129,6 +163,8 @@ def load(path: Path, trials):
                 file_ids(line["test_files"]),
                 target,
                 line["hit"] == "1",
+                int(line["bridge_calls"]),
+                float(line["longest_bridge_s"]),
             )
             row.validate()
             rows.append(row)
@@ -261,6 +297,37 @@ def audit(rows, rechecked=None):
 
     yield from table(
         ["Panel", "Model", "Agent", "Attempts", "Failed", "Unfixed", "Regression", "Both", "Other"], outcomes()
+    )
+    yield "## Time spent in test environments"
+    yield ""
+    yield "The test bridge runs commands in the project’s container. These retrospective counts use"
+    yield "[completed shell calls](reproduce.md#timing-the-test-bridge) that mention `swe-exec`."
+    yield "They include setup, failures and other work in the same shell call. A call can run a"
+    yield "reproduction, a test suite or neither. The grader runs separately."
+    yield ""
+    yield "With bridge and ≥60 s count attempts, the latter with at least one such call lasting"
+    yield "a minute. Max s is the longest single call. Wall s and Pass describe the entire attempt"
+    yield "containing it. Calls may overlap with model requests. All timings stay in the comparison."
+    yield ""
+
+    def longest_calls():
+        for labels, part in rows_by_panel(rows):
+            used = [r for r in part if r.bridge_calls]
+            longest = max(used, key=lambda r: r.longest_bridge_s, default=None)
+            yield [
+                *labels,
+                len(part),
+                len(used),
+                sum(r.longest_bridge_s >= 60 for r in used),
+                f"{longest.longest_bridge_s:.2f}" if longest else "—",
+                f"{longest.trial.seconds:.2f}" if longest else "—",
+                ("Yes" if longest.trial.passed else "No") if longest else "—",
+                f"`{longest.trial.task}` ({longest.trial.rep})" if longest else "—",
+            ]
+
+    yield from table(
+        ["Panel", "Model", "Agent", "Attempts", "With bridge", "≥60 s", "Max s", "Wall s", "Pass", "Issue (repeat)"],
+        longest_calls(),
     )
     yield "## Which failures differed between agents?"
     yield ""

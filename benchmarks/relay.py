@@ -1,14 +1,12 @@
 """Did the controller see a test command finish before dispatching an edit and schedule another afterwards?"""
 
 import csv
-import re
 from typing import NamedTuple
 
-from verified import test_path
+from verified import RELAY, test_path
 
 COLUMNS = ["panel", "task", "model", "arm", "rep", "cue", "edits", "calls", "before", "after"]
 INSTRUCTION = "The user requested a before and after comparison."
-RELAY = re.compile(r"(?:^|[\s;&|])swe-exec(?:\s|$)")
 
 
 class Sequence(NamedTuple):

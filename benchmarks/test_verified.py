@@ -82,6 +82,42 @@ diff --git a/lib/b.py b/lib/b.py
         self.assertTrue(overlap([{"path": "lib/a.py", "start": 21, "end": 33}], lines))
         self.assertFalse(overlap([], lines))
 
+    def test_bridge_calls_use_both_time_units_and_ignore_unrelated_tools(self):
+        from verified import bridge_times
+
+        start = {"type": "tool_start", "name": "bash", "summary": "cd main && swe-exec 'pytest -q'"}
+        finish = {"type": "tool_done", "elapsed": 1.5}
+        self.assertEqual(
+            bridge_times(
+                [
+                    {**start, "id": 1, "held": True},
+                    {**start, "id": 2, "name": "edit"},
+                    {**start, "id": 3, "summary": "other-swe-exec list"},
+                    {**start, "id": 4},
+                    {**start, "id": 5},
+                    {**start, "id": 6},
+                    {**finish, "id": 5, "ok": False, "elapsed": 2.75},
+                    *[{**finish, "id": i, "elapsed": 99} for i in (1, 2, 3, 5)],
+                    {**finish, "id": 4},
+                ],
+                pi=False,
+            ),
+            (2, 2.75),
+        )
+        pi = [
+            {"type": "tool_execution_start", "toolCallId": "a", "toolName": "bash", "args": {"command": "swe-exec ls"}},
+            {"type": "tool_execution_end", "toolCallId": "a", "durationMs": 2500},
+        ]
+        self.assertEqual(bridge_times(pi, pi=True), (1, 2.5))
+        self.assertEqual(bridge_times(pi[:1], pi=True), (0, 0.0))
+        with self.assertRaises(ValueError):
+            bridge_times([pi[0], {**pi[1], "durationMs": -1}], pi=True)
+
+    def test_shell_durations_fit_inside_the_attempt(self):
+        for calls, peak in [(-1, 0), (0, 1), (1, float("nan")), (2, self.row.trial.seconds + 1)]:
+            with self.assertRaisesRegex(ValueError, "Inconsistent shell"):
+                replace(self.row, bridge_calls=calls, longest_bridge_s=peak).validate()
+
     def test_unseen_reference_cannot_count_as_an_initial_hit(self):
         match = replace(self.row, reference=file_ids("p3"), hit=True)
         match.validate()

@@ -497,6 +497,16 @@ Keep the prediction and grader input when retrying a grader failure. We checked 
 against nine saved submissions from grader retries. The patch strings and parsed grader inputs
 matched all nine.
 
+### Timing the test bridge
+
+To reproduce the last two columns of [verdicts.csv](verdicts.csv), feed the ordered events
+of one agent to [`bridge_times`](verified.py). Use `pi=True` for the original pi JSONL and
+`pi=False` for DREXON. Match each completed Bash call to its start by tool ID, skipping held
+commands. Search the command text in pi’s arguments or DREXON’s start summary for a separate
+`swe-exec` token. Count matching calls and take the longest `durationMs / 1000` for pi or
+`elapsed` in seconds for DREXON. Record zero when no call qualifies. This includes failures.
+A shell alias or a truncated summary may hide a call. A quoted example can count as a match.
+
 ### Comparing initial reads after grading
 
 The [lookup diagnostic](verified.md#did-the-first-lookup-reach-the-reference-change) uses an
