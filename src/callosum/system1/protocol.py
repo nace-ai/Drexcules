@@ -12,6 +12,8 @@ from typing import Annotated, Literal, Protocol
 import httpx
 from pydantic import BaseModel, Field, SecretStr
 
+from callosum.names import USER_AGENT
+
 
 class ChoiceQuestion(BaseModel):
     type: Literal["choice"] = "choice"
@@ -185,7 +187,11 @@ class DecisionsApiBackend:
             timeout = httpx.USE_CLIENT_DEFAULT if last else httpx.Timeout(self._timeout_s)
             try:
                 request = {"model": model, "state": state, "questions": payload}
-                headers = {"Authorization": f"Bearer {self._key.get_secret_value()}"}
+                headers = {
+                    "Authorization": f"Bearer {self._key.get_secret_value()}",
+                    "X-Nace-Client": USER_AGENT,
+                    "User-Agent": USER_AGENT,
+                }
                 await self.pace()
                 response = await client.post(self._url, headers=headers, json=request, timeout=timeout)
                 for attempt in range(MAX_RETRIES):
