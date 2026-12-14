@@ -29,13 +29,14 @@ wheels can change. The reference installer commands below assume a full Git clon
 
 ```sh
 git worktree add --detach ../measured-current e5003e8046d675852b2da47dc0667c630a5a41b1
+git worktree add --detach ../measured-revised "$(python3 -c 'import tomllib; print(tomllib.load(open("benchmarks/plan.toml","rb"))["followup"]["revision"])')"
 git worktree add --detach ../measured-candidate 4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b
 git worktree add --detach ../measured-previous e1661695a1680e5b9a90b16fa206a7f8029837a9
-for version in current candidate previous
+for version in current revised candidate previous
 do
     source_dir="../measured-$version"
     pins=macos-previous
-    if [ "$version" = current ]; then pins=macos-current; fi
+    case "$version" in current|revised) pins=macos-current ;; esac
     uv build --wheel "$source_dir" --out-dir "$source_dir/dist"
     uv venv --python 3.12 "$source_dir/.venv"
     uv pip install --python "$source_dir/.venv/bin/python" \
@@ -48,9 +49,11 @@ npm ci --prefix ../measured-pi --ignore-scripts --no-audit --no-fund
 ```
 
 The macOS environments include the workspace and OCR dependencies and support both search settings.
-The previous and candidate versions have identical dependency lists. The release changed OCR libraries.
-For Terminal-Bench, install each bare wheel with the shared `linux.txt` dependencies and no document
-extras. This keeps the graph dependencies installed in all three containers even when a walk is disabled.
+The previous and candidate versions have identical dependency lists. The two later revisions
+share a second set of pins, including a newer OCR package. `measured-revised` is the final build
+and `measured-current` is the earlier frozen one. For Terminal-Bench we used only `current`,
+`candidate` and `previous` with the shared `linux.txt` dependencies and no document extras.
+All three containers included the graph dependencies even when the walk was disabled.
 We used pi 1.5.2 throughout. Its two lockfiles capture different transitive versions. Use `pi-linux` and
 Node 22.23.5 for Terminal-Bench, `pi-macos` and Node 26.7.0 for the host. Cache the historical project
 dependencies for offline `uv run` on the three tasks that use it. Start each trial with a fresh agent
@@ -293,7 +296,7 @@ mkdir "$sources/httpx_repo" "$sources/rich_repo"
 uv pip install --target "$sources/packages" --no-deps httpx==0.28.1 rich==15.0.0
 cp -R "$sources/packages/httpx" "$sources/httpx_repo/"
 cp -R "$sources/packages/rich" "$sources/rich_repo/"
-python=../measured-current/.venv/bin/python
+python=../measured-revised/.venv/bin/python
 "$python" benchmarks/locate.py plain "$sources" --default-budget > /tmp/plain-initial.jsonl
 "$python" benchmarks/locate.py plain "$sources" > /tmp/plain.jsonl
 "$python" benchmarks/locate.py plain "$sources" --walk > /tmp/plain-walk.jsonl

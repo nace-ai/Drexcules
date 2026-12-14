@@ -8,29 +8,41 @@ balance of quick questions and long engineering tasks would dominate it.
 
 ## What runs
 
-[The plan](plan.toml) fixes the tasks, models and repetitions. The design assigns four configurations to each combination. Terminal-Bench stopped before every group could run. The earlier candidate stays in the data so you can see how iteration changed results, including any regressions.
+[The plan](plan.toml) fixes the tasks, models and repetitions. Start with the
+[matched tables](measurements.md) for the latest results. Use the [version comparison](measurements.md#what-changed-since-the-frozen-run)
+to see how the last round of changes affected the same workload.
 
-| Agent | Revision | Configuration |
+| Name in the report | Revision | What ran |
 |---|---|---|
-| Callosum | [`e5003e8`](https://github.com/nace-ai/callosum/commit/e5003e8046d675852b2da47dc0667c630a5a41b1) | Release defaults. System 1 directs search, checks and stopping. No extra workflow flags. |
-| Candidate | [`4d1904b`](https://github.com/nace-ai/callosum/commit/4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b) | Default controller, checks and stopping policy. Tree walk available via `--walk`. |
+| Callosum | [Revised defaults](plan.toml) | System 1 directs search, checks and stopping. Rerun on every panel except Terminal-Bench. |
+| Frozen | [`e5003e8`](https://github.com/nace-ai/callosum/commit/e5003e8046d675852b2da47dc0667c630a5a41b1) | First release build. Used for the Callosum row on Terminal-Bench, which stopped early. |
+| Candidate | [`4d1904b`](https://github.com/nace-ai/callosum/commit/4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b) | Earlier controller, checks and stopping policy. Tree walk available via `--walk`. |
 | Previous | [`e166169`](https://github.com/nace-ai/callosum/commit/e1661695a1680e5b9a90b16fa206a7f8029837a9) | Starting point `5fefebc` plus the required client headers. Original defaults, including the tree walk. |
-| pi | `@earendil-works/pi-coding-agent@1.5.2` | Fresh configuration, skills, extensions, prompt templates, MCP and context files disabled. `--no-approve`. |
+| pi | `@earendil-works/pi-coding-agent@1.5.2` | Fresh configuration. Skills, extensions, prompt templates, MCP and context files disabled. `--no-approve`. |
 
-All Callosum revisions keep the guard enabled. On Verified, they trust `swe-exec`, the bridge to
-the project’s test environment. No other workflow setting is overridden. Each attempt has a new workspace
-and session. We use the same generator, initial reasoning effort and OpenRouter API route for all four. The [gateway audit](routing.md) records the upstream providers and effort actually used.
+The [original ledger](trials.csv) calls the frozen build `current`. The [second ledger](followup.csv)
+calls the revision `revised`. Each matched table uses **one whole build** per workload, including its
+failures. Both comparisons use the same Previous, Candidate and pi attempts. The
+[request ledger](requests.csv.gz) covers both builds, including the unmatched Terminal-Bench grades.
 
-* After freezing the release, we changed how the terminal displays searches and edits. We also
-  [bounded malformed argument nesting](https://github.com/nace-ai/callosum/commit/1618544) after
-  Python 3.14 accepted 10,000 nested lists that our previous interpreter rejected. The primary runs
-  use the frozen Python 3.12 build. A later [file tracking fix](https://github.com/nace-ai/callosum/commit/e2b969c)
-  checks a content fingerprint for ordinary project text. On Linux we saw two same-sized edits with the
-  same timestamp, causing a resumed session to skip a changed file. The primary trials all used fresh
-  sessions and predate this fix. We also [corrected the decision client's retry handling](https://github.com/nace-ai/callosum/commit/47a2015).
-  It recognizes HTTP dates, respects server pauses longer than 30 seconds and no longer reserves
-  slots for requests that expire during the pause. The primary timings use the original retry behavior.
-  None of these changes adjusts the workflow settings.
+Every Callosum build uses its default workflow with the guard enabled. On Verified, it trusts
+`swe-exec`, the bridge to the project’s test environment. Each attempt has a new workspace and session.
+We set the same generator, initial reasoning effort and OpenRouter API route within each comparison.
+The [gateway audit](routing.md) records the upstream providers and effort actually used.
+
+### What changed after the first run
+
+The revised build [recognizes failed checks behind shell wrappers](constraints.md) and respects
+explicit requests to leave tests alone when directly editing recognized test paths. We also fixed
+[stale source references](https://github.com/nace-ai/callosum/commit/e0a70e4),
+[repeated reads of unchanged files](#local-code-search), [rate-limit backoff](https://github.com/nace-ai/callosum/commit/47a2015)
+and [deeply nested tool arguments](https://github.com/nace-ai/callosum/commit/1618544).
+The [file tracking fix](https://github.com/nace-ai/callosum/commit/e2b969c) catches same-sized edits
+that share a timestamp on Linux. All scored attempts used fresh sessions. The terminal interface
+changed too. Runs here use the noninteractive interface.
+
+### Which attempts count
+
 * The everyday, code location, drive, editing and paper tasks reuse the previous fixtures and checkers. Each
   prompt runs three times, except the papers, which run twice from each starting state. Three reworded prompts
   stay separate. A preindexed folder starts with the same index for every agent.
@@ -57,10 +69,10 @@ infrastructure separately. A diagnostic rerun never replaces a scored attempt.
 
 We specified a separate control for the difference in timing between the primary runs. It covers the
 86 local prompts other than the papers, with one fresh launch of Callosum, the previous build and pi
-together per prompt and generator. Before collecting any of these attempts we updated the revision in
-the [plan](plan.toml) from `164df74` to `47a2015` to include the file tracking and retry fixes above.
-The panel membership and scoring rules stayed the same. This control has its own ledger and does not
-enter the primary results.
+together per prompt and generator. We updated the planned Callosum revision before the first
+synchronized launch, first to include retry and file tracking fixes, then to use the same revision
+as the full rerun. We kept the same tasks and scoring rules. This [control](synchronized.md)
+has its own ledger and does not enter the primary results.
 
 ## Single-setting comparisons
 
@@ -78,14 +90,11 @@ The [supplementary plan](experiments.toml) isolates the following decisions.
   both compacted context with DeepSeek. Three of five planned pairs completed. Each setting starts
   fresh, so the extra context can change later actions. The [paired replay](context.md) holds 14
   input traces fixed. It predates the cutoff and covers a subset of the eligible traces.
-
 * After a regression on Matplotlib 24177, compare one instruction about reproduction on ten
   previously inspected issues. Two additional pairs on that issue stay separate.
-
 * Combine up to four short notes with an already scheduled decision. Compare both builds once
   per generator on all 46 company-drive cases. Also test six additional questions that need
   the notes. Their prompts and expected answer fragments are in [the plan](experiments.toml).
-
 * After two DeepSeek failures on URL resolution and math formatting, compare a short instruction
   to check a nearby input in the same reproduction. Run it twice per generator on all eight eligible
   issues from the 13-case panel. This is a development comparison on previously inspected tasks.
@@ -128,7 +137,7 @@ against instructions. We also report passes with no recognized test-path changes
   previous build, candidate and pi. In the everyday suites those three started each group together.
   Paper trials ran one at a time to limit disk contention. The larger benchmarks queue one issue
   per panel at a time with limited parallelism. The final build generally ran later on the same
-  machine and routes. The new 24-issue panel rotates all four. Matching on task, model and repetition
+  machine and routes. The new 24-issue panel rotates all five. Matching on task, model and repetition
   leaves possible effects from provider routing, cache state, time of day and machine load.
 * A 95% paired bootstrap interval samples task IDs with replacement inside each panel, keeping all of
   each task’s repetitions and all agents together. We use 5,000 draws with seed `20261214`. The reported
@@ -310,7 +319,7 @@ including the replay tests that import Callosum, run `uv sync --locked` and then
 
 The reader checks the graded task × model × repetition × agent keys from the plan and its cutoff list.
 It rejects extra, duplicate or missing attempts. The matched reports restrict the ledger to tasks completed
-by all four configurations.
+by Callosum and all three controls. The version comparison additionally requires both Callosum builds.
 
 [Reproduce the workloads](reproduce.md) describes the 77 public local cases, required external data,
 pinned benchmark revisions, grader limitations and the 25 private questions.
