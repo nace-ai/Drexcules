@@ -112,10 +112,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--checks",
         choices=["s2", "s1", "off"],
-        default="s2",
+        default="s1",
         help=(
-            "verification after changes. s2 also asks the generator to check its work (default), s1 lets the controller "
-            "choose, off disables automatic checks. Local tests execute project code."
+            "System 1 selects checks by default. s2 also asks the generator to check its work. "
+            "off disables automatic checks. Local tests execute project code."
         ),
     )
     p.add_argument("--scout-lean", action="store_true", help=argparse.SUPPRESS)  # 16 parts of 20 lines, one ask

@@ -169,13 +169,12 @@ THINK_IN_WRITING = (
 )
 
 
-# Checks on System 1's call (--checks s1, with --review): System 2 is not told to check its change. System 1 reads
-# the change, ends the work when it is sure of it, and otherwise has System 2 run a check (the UNCHECKED note).
-# --checks off: System 2 is not told to check, and nobody asks it to (as pi's prompt, which asks for none).
+# The default asks for a single change. The controller chooses how to verify it.
 CHECK_RULE = ", and check it (run it, test it) before you call it done."  # how SYSTEM's last line ends
 S1_CHECKS = (
-    ". System 1 reads each change you make against the request: it ends the work when the change settles it, and "
-    "tells you when it wants a check run. After a change, run no check of your own before it does."
+    ". System 1 chooses how to verify the change and runs known checks itself. "
+    "When asked for a change, make the edits together and stop. Only write a verification command "
+    "when System 1 asks you for a command."
 )
 BIG_STEPS = (
     "\nEach step you take costs the user a round trip of seconds, so make every step as large as it can be. Put "
@@ -191,7 +190,7 @@ def system_prompt(
     thinking: bool = True,
     big_steps: bool = False,
     py: bool = False,
-    checks: str = "s2",
+    checks: str = "s1",
 ) -> list[str]:
     """The system prompt's parts, in order: the rules (the same in every session), then the session's own facts."""
     os_name = platform.system()

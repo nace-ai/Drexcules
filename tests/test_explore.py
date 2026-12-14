@@ -181,7 +181,8 @@ async def test_with_checks_off_a_change_alone_can_end_the_work(make_runtime):
     System 1's done ends the work on its receipt, which says no command ran."""
     from callosum import prompts
 
-    assert "check it (run it, test it)" in prompts.system_prompt(Path("."))[0]
+    assert "System 1 chooses how to verify" in prompts.system_prompt(Path("."))[0]
+    assert "check it (run it, test it)" in prompts.system_prompt(Path("."), checks="s2")[0]
     assert "check" not in prompts.system_prompt(Path("."), checks="off")[0].split("Work like a careful")[1]
     rule = lambda name, state: {"move": {"done": 0.9}}.get(name, {"routine": 1.0, "receipt": 1.0, "yes": 0.0})  # noqa: E731
     replies = iter([bash("echo fixed > notes.txt"), say("unused")])
