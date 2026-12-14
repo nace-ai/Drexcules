@@ -125,13 +125,13 @@
     <div id="tasks"></div>
   </section>
   <p class="reading">Pass counts appear for both agents. Each bar shows the mean per-attempt difference, Callosum minus the comparator. Open a row to compare attempts.</p>
-  <footer><p>Callosum e5003e8 · Previous e166169 · Candidate 4d1904b · pi 1.5.2</p><p>Claude Sonnet 5.5 at medium effort and DeepSeek V4.1 Flash at high effort. Both use OpenRouter. System 1 uses Drex on the Nace console.</p><br>All summaries include failures and timeouts. Filters affect only the task list. Cost includes both models and excludes local compute and grading. Input counts include cache reads and writes. The request totals include retries. Repeated attempts share tests. These task samples are small. See benchmarks/measurements.md for paired intervals and benchmarks/README.md for conditions.</footer>
+  <footer><p><span id="version"></span> · Previous e166169 · Candidate 4d1904b · pi 1.5.2</p><p>Claude Sonnet 5.5 at medium effort and DeepSeek V4.1 Flash at high effort. Both use OpenRouter. System 1 uses Drex on the Nace console.</p><br>All summaries include failures and timeouts. Filters affect only the task list. Cost includes both models and excludes local compute and grading. Input counts include cache reads and writes. The request totals include retries. Repeated attempts share tests. These task samples are small. See benchmarks/measurements.md for paired intervals and benchmarks/README.md for conditions.</footer>
 </main>
 <script type="application/json" id="data"><!-- MEASUREMENTS --></script>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const { suites, arms, labels, columns, trials } = JSON.parse($("data").textContent);
+const { suites, arms, labels, columns, trials, version } = JSON.parse($("data").textContent);
 const rows = trials.map((values) => Object.fromEntries(columns.map((name, i) => [name, values[i]])));
 const number = (n, d = 0) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const money = (n) => "$" + number(n, 5);
@@ -173,15 +173,21 @@ function refresh() {
     ["sonnet", "ds"].filter((k) => panel.some((t) => t.model === k)),
   );
   const series = panel.filter((t) => t.model === $("model").value);
+  setup(
+    "arm",
+    arms.filter((a) => a !== "current" && series.some((r) => r.arm === a)),
+  );
   agent = series.filter((t) => t.arm === "current");
   control = series.filter((t) => t.arm === $("arm").value);
   const tasks = new Set(agent.map((r) => r.task)).size;
   const note =
-    agent[0].panel === "swe-extra"
-      ? "Reserved sample, one attempt per agent."
-      : ["locr", "loc2", "reword"].includes(agent[0].panel)
-        ? "Includes questions on private source code."
-        : "Earlier trials informed development.";
+    agent[0].panel.startsWith("tb-")
+      ? "Stopped early. Only frozen build e5003e8 is available for Callosum. These tasks are a small, nonrandom subset."
+      : agent[0].panel === "swe-extra"
+        ? "Reserved sample, one attempt per agent."
+        : ["locr", "loc2", "reword"].includes(agent[0].panel)
+          ? "Includes questions on private source code."
+          : "Earlier trials informed development.";
   $("context").textContent =
     tasks +
     (tasks === 1 ? " task" : " tasks") +
@@ -189,7 +195,7 @@ function refresh() {
     agent.length +
     " attempts per agent · " +
     note +
-    " The release generally ran later.";
+    (agent[0].panel.startsWith("tb-") ? "" : " Callosum " + version + " generally ran later.");
   const name = labels[$("arm").value],
     price = $("rates").value;
   $("other").textContent = name;
@@ -338,10 +344,7 @@ function draw() {
     $("tasks").append(row);
   }
 }
-setup(
-  "arm",
-  arms.filter((a) => a !== "current"),
-);
+$("version").textContent = "Callosum " + version + (arms.includes("frozen") ? " · Frozen e5003e8" : "");
 setup(
   "suite",
   Object.keys(suites).filter((s) => rows.some((t) => suites[s].includes(t.panel))),

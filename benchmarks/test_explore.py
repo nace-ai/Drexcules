@@ -28,3 +28,20 @@ class TestExplorer(unittest.TestCase):
             self.assertEqual(item["passed"], t.passed)
             for field in ("usd", "fixed_usd", "legacy_usd"):
                 self.assertEqual(item[field], getattr(t, field))
+
+    def test_frozen_agent_is_an_extra_comparator_only_for_rerun_tasks(self):
+        from explore import display
+
+        primary = [trial(a) for a in ARMS]
+        terminal = [trial(a, panel="tb-ext") for a in ARMS]
+        revised = trial("revised", passed=0)
+        rows = [*primary, *terminal, revised]
+        view = list(display(rows))
+        self.assertEqual(len(view), 9)
+        self.assertEqual([r.passed for r in view if r.panel == "code" and r.arm == "current"], [0])
+        self.assertEqual([r.passed for r in view if r.arm == "frozen"], [1])
+        self.assertEqual([r for r in view if r.panel == "tb-ext"], terminal)
+        with self.assertRaises(ValueError):
+            list(display([*rows, trial("revised", panel="tb-ext")]))
+        with self.assertRaises(ValueError):
+            list(display([*rows, *(trial(a, rep=2) for a in ARMS)]))

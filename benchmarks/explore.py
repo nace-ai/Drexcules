@@ -1,11 +1,12 @@
-"""Write a standalone, offline comparison of the matched primary attempts."""
+"""Write a standalone, offline comparison of the matched benchmark attempts."""
 
 import argparse
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from report import LABEL, SUITES
-from results import ARMS, HERE, comparable, group, read
+from results import ALL_ARMS, ARMS, FOLLOWUP, HERE, comparable, group, measured
 
 COLUMNS = (
     "panel",
@@ -36,17 +37,32 @@ COLUMNS = (
 )
 
 
+def display(trials):
+    """Show the frozen build as an extra comparator only where a later trial exists."""
+    revised = any(t.arm == "revised" for t in trials)
+    for key, same in group(trials, "panel", "task", "model", "rep").items():
+        has_new = revised and key[0] not in FOLLOWUP["exclude"]
+        expected = ALL_ARMS if has_new else ARMS
+        if sorted(t.arm for t in same) != sorted(expected):
+            raise ValueError(f"Incomplete comparison for {key}")
+        for t in same:
+            if has_new and t.arm in {"revised", "current"}:
+                yield replace(t, arm="current" if t.arm == "revised" else "frozen")
+            else:
+                yield t
+
+
 def page(trials) -> str:
     template = (HERE / "explorer.html.in").read_text(encoding="utf-8")
     if not trials:
         raise ValueError("No trials")
-    for key, same in group(trials, "panel", "task", "model", "rep").items():
-        if sorted(t.arm for t in same) != sorted(ARMS):
-            raise ValueError(f"Incomplete comparison for {key}")
+    trials = list(display(trials))
+    revised = any(t.arm == "frozen" for t in trials)
     payload = {
         "suites": SUITES,
-        "labels": LABEL,
-        "arms": ARMS,
+        "labels": {**LABEL, "frozen": "Frozen"},
+        "arms": [*ARMS, "frozen"] if revised else ARMS,
+        "version": FOLLOWUP["revision"][:7] if revised else "e5003e8",
         "columns": COLUMNS,
         "trials": [[getattr(t, k) for k in COLUMNS] for t in trials],
     }
@@ -63,7 +79,7 @@ def main():
     args = p.parse_args()
     if args.destination.suffix != ".html" or args.destination.exists():
         p.error("Choose a new path ending in .html")
-    html = page(comparable(read()))
+    html = page(comparable(measured()))
     with args.destination.open("x", encoding="utf-8") as out:
         out.write(html)
     print(f"Open {args.destination.resolve().as_uri()} in a browser.")
