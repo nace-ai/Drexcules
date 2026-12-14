@@ -20,6 +20,9 @@ NOTES = {
     "held": "These four issues had at least five held lookups with Sonnet in earlier logs. A held lookup is a proposed search that the controller handles internally. The second build can resolve more literal alternatives and local subdirectories.",
     "heldds": "These three issues had at least two held lookups with DeepSeek in earlier logs. This targeted experiment overrepresents cases where more search evidence might help.",
     "view": "Both builds ran on the same 26 code questions. Only `inspect` disables writing files and running commands.",
+    "batch": "The next three panels cover the four tasks where a generated command or change also received auxiliary reads in an earlier trace. The second build consumes the excerpts immediately. Both preserve the option for the controller to open files and decide again.",
+    "pace": "On three Terminal-Bench tasks an earlier DeepSeek trial used at least 50 steps. The second build can add a reminder during command-heavy work and near the step limit. Each attempt still gets up to 120 work steps.",
+    "scratch": "These four spreadsheet tasks and the next two groups of issues saw denied writes to /tmp in earlier trials. The second build reports an available local $TMPDIR when /tmp is unwritable. Shell commands in a separate test container can have different permissions.",
     "short": "Both use `--inspect`. The second build asks for a concise answer and a specific description of any evidence still needed.",
 }
 UNRELIABLE = {"folder", "proof", "confirm"}

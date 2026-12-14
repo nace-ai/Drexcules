@@ -132,3 +132,52 @@ arms = ["whole", "held"]
 models = ["ds"]
 repetitions = 2
 tasks = ["matplotlib__matplotlib-24149", "scikit-learn__scikit-learn-14629", "sympy__sympy-13551"]
+
+[batch]
+title = "Using auxiliary reads in the same step on an everyday task"
+arms = ["scan", "batch"]
+models = ["ds", "sonnet"]
+repetitions = 3
+tasks = ["fix_guard"]
+
+[batchswe]
+title = "Using auxiliary reads in the same step on two Verified issues"
+arms = ["scan", "batch"]
+models = ["sonnet"]
+repetitions = 2
+tasks = ["sympy__sympy-13615", "sympy__sympy-17630"]
+
+[batchds]
+title = "Using auxiliary reads in the same step on an uncertain search"
+arms = ["scan", "batch"]
+models = ["ds"]
+repetitions = 2
+tasks = ["matplotlib__matplotlib-24149"]
+
+[pace]
+title = "Budget reminders on long command sequences"
+arms = ["batch", "pace"]
+models = ["ds"]
+repetitions = 2
+tasks = ["fin-saccr-rwa", "gsea-proteomics", "music-harmony"]
+
+[scratch]
+title = "Describing the local temporary folder for spreadsheets"
+arms = ["pace", "tempenv"]
+models = ["ds"]
+repetitions = 4
+tasks = ["doc3_owner", "doc3_utilities", "doc4_remove_training", "doc5_utilities_q4"]
+
+[tempenv]
+title = "Describing the local temporary folder on four Verified issues"
+arms = ["pace", "tempenv"]
+models = ["sonnet"]
+repetitions = 2
+tasks = ["astropy__astropy-14995", "pydata__xarray-6938", "scikit-learn__scikit-learn-14629", "sympy__sympy-17630"]
+
+[tempds]
+title = "Describing the local temporary folder on an uncertain search"
+arms = ["pace", "tempenv"]
+models = ["ds"]
+repetitions = 2
+tasks = ["sympy__sympy-13551"]
