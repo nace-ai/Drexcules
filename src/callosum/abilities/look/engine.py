@@ -20,6 +20,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
+from itertools import islice
 from pathlib import Path
 
 from callosum import worktree
@@ -362,6 +363,20 @@ def exact_requests(root: Path, text: str) -> list[str]:
     return list(dict.fromkeys(requests))[:3]
 
 
+def _plain_names(root: Path) -> set[str]:
+    """Match bare words by spelling even on a case-insensitive volume.
+
+    A single bounded listing avoids a stat per word and keeps ordinary instructions
+    like "install the changes" from opening INSTALL and CHANGES. Quoted names and
+    paths still use normal filesystem lookup in very large directories.
+    """
+    try:
+        with os.scandir(root) as entries:
+            return {e.name for e in islice(entries, 4096) if "." not in e.name}
+    except OSError:
+        return set()
+
+
 def named(root: Path, text: str, most: int = 4) -> list[str]:
     """What a text names outright in the project, as lines of a look: its places (`shop/cart.py:120`, a traceback's
     frames) and the files it names by their paths (`README.md`, `tests/test_cart.py`), in order. No search and no
@@ -373,9 +388,19 @@ def named(root: Path, text: str, most: int = 4) -> list[str]:
         if " " in raw and (path := resolve(root, raw)) and path not in held:
             held.add(path)
             out.append(path)
+    plain = None
     for token in PLACE.sub(" ", text).split():
+        if len(out) >= most:
+            break
         bare = token.strip("`'\"()[]{}<>:;,!?").rstrip(".")
-        if ("/" in bare or "." in bare or _is_file(root / bare)) and (path := resolve(root, bare)) and path not in held:
+        if not bare:
+            continue
+        if "/" not in bare and "." not in bare and not QUOTED.fullmatch(token.rstrip(".,;:!?")):
+            if plain is None:
+                plain = _plain_names(root)
+            if bare not in plain:
+                continue
+        if (path := resolve(root, bare)) and path not in held:
             held.add(path)
             out.append(path)
     return out[:most]

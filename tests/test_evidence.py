@@ -364,3 +364,31 @@ async def test_imported_helpers_outrank_same_name_decoys_without_extra_requests(
     assert "src/billing/policy.py" not in rt.look.seen.spans
     assert any("imported definition" in state for key, state in s1.asked if key == "move")
     assert len(provider.requests) == 1
+
+
+def test_bare_words_must_match_the_on_disk_spelling_even_on_insensitive_volumes(tmp_path, monkeypatch):
+    for name in ("INSTALL", "CHANGES", "README", "Makefile", "run", "README.md"):
+        (tmp_path / name).write_text("source")
+    # Reproduce a case-insensitive filesystem in a Linux test too.
+    resolve = engine.resolve
+    exact = {p.name.lower(): p.name for p in tmp_path.iterdir()}
+
+    def insensitive(root, token, folder=False):
+        return resolve(root, exact.get(token.lower(), token), folder)
+
+    monkeypatch.setattr(engine, "resolve", insensitive)
+    assert engine.named(tmp_path, "Please install the changes.") == []
+    assert engine.named(tmp_path, "Compare INSTALL and CHANGES with README.") == ["INSTALL", "CHANGES", "README"]
+    assert engine.named(tmp_path, "Read Makefile and run then update README.md") == ["Makefile", "run", "README.md"]
+    assert engine.named(tmp_path, "What does `install` do?") == ["INSTALL"]
+
+
+def test_normal_prose_costs_one_directory_scan_and_no_per_word_stat(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    scan = Mock(wraps=engine._plain_names)
+    monkeypatch.setattr(engine, "_plain_names", scan)
+    monkeypatch.setattr(engine, "_is_file", lambda *a: pytest.fail("stat for a word"))
+    monkeypatch.setattr(engine, "resolve", lambda *a: pytest.fail("lookup for a word"))
+    assert not engine.named(tmp_path, " ".join(f"example{i}" for i in range(10000)))
+    scan.assert_called_once_with(tmp_path)
