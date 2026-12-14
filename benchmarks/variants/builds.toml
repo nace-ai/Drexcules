@@ -1,0 +1,131 @@
+# Pilot packages only. The primary revisions and flags are in the measurement guide.
+
+[v1]
+revision = "800b48eb422b9c7dd609641f047a4d2c18186530"
+sha256 = "ea20abf08964bcb595f3974e26636699a253ce55569438699203557e9a2e70ca"
+
+[envfix]
+revision = "800b48eb422b9c7dd609641f047a4d2c18186530"
+take = "602c5725345fb9da8b7d11f9c813f62cf9f805f0"
+files = ["src/callosum/abilities/check.py", "src/callosum/abilities/checks.py"]
+sha256 = "b60a6454633eaa8c826bcc0fa09665e154e9bd1abc8d6e0927ccb2765b6e0387"
+
+[longdoc]
+revision = "5161416b6652f453609e245afa8230ec4588195b"
+sha256 = "758dd0ed3b623126d5452c48ecb8fcc20992e99c011a99d63ef52ed5c77d86d3"
+
+[excerpts]
+revision = "5d82847d95be6996b84b2fd150a8e2835d9d001b"
+sha256 = "0deaca4a39a0019d65a534538fa6c6cc4ad9318643a013f0e4b0f047da279ddc"
+
+[folder]
+revision = "800b48eb422b9c7dd609641f047a4d2c18186530"
+take = "52b6dae8ffeba5bc4e70c2a207ee1a3703870434"
+files = ["src/callosum/abilities/search/folder.py", "src/callosum/abilities/search/__init__.py"]
+sha256 = "dab60af45955ece22a1f0716595b6bf4cdd51f6c752567b90c93e5fe6f6678cf"
+
+[scope]
+revision = "52b6dae8ffeba5bc4e70c2a207ee1a3703870434"
+sha256 = "b28ccb2c16755ac5bb871c2c4764eb575687acfa90ae7c233ef80724d03ef3ef"
+
+[uvcheck]
+revision = "e35f583159a998eb15e5ce9621a6a37c6caccc10"
+sha256 = "80aff583718e7bd2759fc6a7968275787a2ff99c9d04cb551bf6c4cb901a3fa8"
+
+[focus]
+revision = "a8b6ef7e60e3c1a49eb3ef13e1cfceaf29c08bf6"
+sha256 = "3a00cfb63ef79a01c87690386bad826acef06afa3a28ae1b73aab007c8e0df58"
+
+[cues]
+revision = "c3a062670341e0515cb9d07100364c25fb055a4f"
+sha256 = "ff9d921a320e8974459915f0c9ed0cff03745dfe96935189e1c949f5fd5dc323"
+
+[brief]
+revision = "733853ecaf7647a528cc5ca3dd1ecebb77a65380"
+sha256 = "1f96d53f5949e4ba9d9eaa4389886e83a95461d3f854aa09e19d3331eaf5246d"
+
+[wire]
+revision = "c1179d090d2a30970f056197716f4ea9f261411b"
+sha256 = "11b64ec6c87ddc491dbea7aae330c46a2cefeca1a2b0e876555898f5e0338816"
+
+[proof]
+revision = "252d79cbfac69053722ca9870e055145aa86523c"
+sha256 = "e65aa65140e40bfb1323268295e2e6775481d2e7080c4d980785729da6c476db"
+
+[highev]
+revision = "863956443dc28042bea9d33425eff2663b186716"
+sha256 = "7d69a85b394d632589fc9bb36f5b9f607e6a574f910e57f26a52f3d59c710bd4"
+
+[anyev]
+revision = "c55f010fbecbdf9453f770cbe88a169c5768a550"
+sha256 = "a231ad7e107de74ef3cd8137ce99d65e3c2c0dee13139899ff6a07c90049b884"
+
+[aux]
+revision = "7f1f9445feff152e193dfc30621edb111978b3cc"
+sha256 = "ed07763656c4330c7ea753062f895e293d8c9fad94feec19897d5af558c525fc"
+
+[nav]
+revision = "095cc46d2bd4ac0eed2dfbe1f70b2ed1f9ff6f4d"
+sha256 = "0d60bb6d706ba129c3b8c2bbdb240ff90b22d1b0c4751906bad7e059f40054ec"
+
+[guided]
+revision = "c16d816daa8d373fe732b82c1516292463ce230f"
+sha256 = "7d610153cb397be227a1d43c612286511b7fd87c9ef3cdc59b5bb70e2fdf5f8c"
+
+[metered]
+revision = "09987e484c489e55f8042a88e3b3a432eb8148a6"
+sha256 = "a3547569d408bc7d40771de07d24ea26d1d9b8a2492b3bc131d64bb1a95d15f7"
+
+[cells]
+revision = "3777020d59cb5cadc17b1c6202661885117a8856"
+sha256 = "287fdbc659adf67d94e3effe4b91d3c3248c2bd18c4f045af3fd54f8c8f44e5a"
+
+[cellcue]
+revision = "cf5f9051f347ec2f198961ed5c23e90273f35dbd"
+sha256 = "61f8c3be9eacd28e7fc5b6ceaec21e39a1ea48649ed88f5f85b6739f2e4fd9d8"
+
+[labels]
+revision = "17f38573f240ef7bc319910fcb57b0c81d1622c4"
+sha256 = "d32f18726d6cae185ea40c00bff3067566547415398501ca7f16a37a069d28b8"
+
+[v2]
+revision = "73ce6aa38da3f82471940d9db849b5ff2c320b5e"
+sha256 = "57895a843b87698ab155b06374bd48cc9b3a04f667cb679642ef7a41063623d8"
+
+[cite]
+revision = "73ce6aa38da3f82471940d9db849b5ff2c320b5e"
+patch = "cite.patch"
+sha256 = "d532264e1ff9519846782e4fe49b36184d8c63fe945f321e6aa03404fffacb2b"
+
+[v3]
+revision = "4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b"
+sha256 = "1b86008ce75285ac62e686aa614bcc074a921045af8cb2651f2f9be9e6d7a414"
+
+[spelling]
+revision = "4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b"
+sha256 = "1b86008ce75285ac62e686aa614bcc074a921045af8cb2651f2f9be9e6d7a414"
+
+[exactcase]
+revision = "4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b"
+take = "9eb4647c6eaf5401b59bbb6f6d5d25f2170c4431"
+files = ["src/callosum/abilities/look/engine.py"]
+sha256 = "e5ae9a7d738e909de46c64dbaa4b462ecbfb102ac5f6f6223f4c5d4d31ecf59a"
+
+[runner]
+revision = "4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b"
+patch = "runner.patch"
+sha256 = "d3b8fc200f082a67ac3fd075b3ef8382b2e7b8f7ea09e2a684218efd1583abd4"
+
+[viewing]
+revision = "8dd8dc518e38ddef69497787294c9c95d013c8d2"
+sha256 = "af655f47e4cdfae6ec59d7e1804da46a472c75cf82031d19db60318d83080e11"
+
+[inspect]
+revision = "8dd8dc518e38ddef69497787294c9c95d013c8d2"
+flags = ["--inspect"]
+sha256 = "af655f47e4cdfae6ec59d7e1804da46a472c75cf82031d19db60318d83080e11"
+
+[succinct]
+revision = "899e026f8ea54c6d20be1af508317e045285c7e1"
+flags = ["--inspect"]
+sha256 = "c7a6d13a587e26512030c81b98df4dc8f19579dae3770e7621f0429bac6958ff"

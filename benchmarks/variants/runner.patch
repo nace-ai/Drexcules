@@ -1,0 +1,48 @@
+--- a/src/callosum/abilities/check.py
++++ b/src/callosum/abilities/check.py
+@@ -8,6 +8,8 @@
+ from __future__ import annotations
+
+ import asyncio
++import os
++import re
+ import shlex
+ import time
+ from pathlib import Path
+@@ -178,6 +180,25 @@
+         tests = focused_tests(changed, self.tests, self.rt.request)
+         return project_check(self.cwd, changed, tests)
+
++    def runner_note(self) -> str:
++        """In a managed project, carry the requested test environment across the search."""
++        request = self.rt.request
++        if self.settings.checks != "s1" or self.rt.steps or not CUSTOM_RUNNER.search(request) or SKIP.search(request):
++            return ""
++        runners = [
++            name.strip()
++            for name in os.environ.get("CALLOSUM_ALLOW", "").split(",")
++            if re.fullmatch(r"[a-zA-Z][\w.-]{1,63}", name.strip())
++            and f"`{name.strip()}`" in request
++        ]
++        if len(runners) != 1:
++            return ""
++        return (
++            f"[callosum] The request specifies a project environment via `{runners[0]}`. "
++            "Use it as instructed to reproduce and check changes against this checkout. Work from the local "
++            "sources without looking up an existing solution. Keep one-off probes out of the final change."
++        )
++
+     def says(self, plan: Plan | None) -> str:
+         """Show System 1 exactly which command the check move would run."""
+         if self.observation:
+--- a/src/callosum/runtime.py
++++ b/src/callosum/runtime.py
+@@ -901,6 +901,8 @@
+         self.look.in_a_row, self.check.failed = 0, False
+         cue = prompts.UNCHECKED if kind == "run" and self.check.unchecked else prompts.CUES[kind]
+         choice = prompts.TOOL_CHOICE[kind]
++        if kind in ("run", "edit") and (note := self.check.runner_note()):
++            self.inbox.append(note)
+         content = "\n\n".join([*self.inbox, cue])
+         # A cue for a step of the work rides in the latest tool result, with the notes: the thread then grows as a
+         # plain agent's, so a provider that drops earlier reasoning after each user turn (Anthropic, DeepSeek) keeps
