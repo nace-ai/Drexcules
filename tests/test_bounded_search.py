@@ -131,7 +131,8 @@ def test_folder_shortcut_declines_large_ambiguous_or_external_scopes(tmp_path):
     assert modules(project, "Fix the module in lib/ and tests/.", seen, 2000) is None
     assert modules(project, "Fix a library", seen, 2000) is None
     assert modules(project, f"Look under `{tmp_path}/`", seen, 2000) is None
-    assert modules(project, "Fix a library in lib/", seen, 10) is None
+    # Both files together must fit in the same allowance as a normal lookup.
+    assert modules(project, "Fix a library in lib/", seen, 140) is None
     assert not seen.spans
     (folder / "more.py").write_bytes(b"x\x00y")
     assert modules(project, "Fix lib/", seen, 2000) is None

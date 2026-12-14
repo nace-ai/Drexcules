@@ -51,7 +51,7 @@ def modules(root: Path, text: str, seen: engine.Seen, budget: int) -> engine.Loo
         if len(files) < 2:
             return None
         out = engine.Looked(method="folder")
-        remaining = min(MAX_BYTES, 2 * budget)
+        remaining = min(MAX_BYTES, budget)
         for path in sorted(files):
             file = root / path
             if file.resolve() != file or secret(str(file)) or file.stat().st_size > MAX_BYTES:

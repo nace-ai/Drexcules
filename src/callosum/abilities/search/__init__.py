@@ -456,11 +456,9 @@ class Search(Ability):
         if found is None:
             # the walk did not finish: what the request names and its words find, as a look by keywords would
             found = await engine.look(self.cwd, question, None, seen, self.settings.look_budget)
-        elif found.method == "folder":
-            # The folder already excludes seen files. A single operation can supply at most two reads.
-            found.fit(2 * self.settings.look_budget, seen)
         else:
-            found.parts = [p for p in found.parts if not seen.covers(p.path, p.start, p.end)]
+            if found.method != "folder":  # a folder already excludes seen files
+                found.parts = [p for p in found.parts if not seen.covers(p.path, p.start, p.end)]
             found.fit(self.settings.look_budget, seen)
         self.rt.look.report("s1", f"search: {question}", found)
         self.shown = bool(found.parts)
