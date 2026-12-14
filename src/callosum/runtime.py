@@ -452,7 +452,9 @@ class Runtime:
             decision = Decision(name, moment, allowed[0], subject=subject)
         else:
             # the watch is about the running command, not the whole work: a brief state (a third of the tokens)
-            state = self.timeline.render(now, recent=BRIEF if name == "watch" else None)
+            # A new batch of indexed pages needs the earlier retrieval history too.
+            gathering = name == "move" and "done" not in allowed and not self.documents.fresh
+            state = self.timeline.render(now, recent=BRIEF if name == "watch" else None, gathering=gathering)
             questions = move_questions(allowed) if name == "move" else {name: question(name, allowed)}
             asked = await self.s1.ask(state, {**questions, **(extra or {})})
             self.s1_missed = self.s1_missed + 1 if asked.error else 0
@@ -700,7 +702,8 @@ class Runtime:
             now += f"\nFiles this request has changed so far: {listed or 'none'}."
         extra: dict[str, Question] = {}
         if "done" in allowed:
-            extra["finish"] = question("finish")
+            if not self.text_only or self.bare:  # a written answer already stands when System 1 ends here
+                extra["finish"] = question("finish")
             if self.text_only is None and self.status.latest_text():
                 extra["promise"] = NoulQuestion(instructions=PROMISE)
             if self.text_only is None and not changed:

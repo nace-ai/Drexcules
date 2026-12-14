@@ -88,3 +88,25 @@ async def test_runtime_batches_tree_and_extra_questions_and_records_path(make_ru
     assert rt.s1.usage.asks == 1
     assert events[-1]["extra"]["path"] == "work → edit"
     await rt.close()
+
+
+async def test_early_moves_shorten_evidence_only_until_stopping_is_possible(make_runtime):
+    rt, _, s1, _ = make_runtime(lambda *_: {"edit": 1.0}, lambda *_: None)
+    rt.timeline.add("user", "first request " + "z" * 2800 + " last requirement")
+    for i in range(20):
+        rt.timeline.add("result", f"evidence-{i:02d} " + "x" * 200)
+    rt.timeline.add("user", "use the other runner", "steer")
+    rt.timeline.add("result", "current answer")
+    for moves in (["edit", "run"], ["edit", "run", "done"]):
+        await rt.decide("move", moves, "edit", "next?", "step")
+    rt.documents.fresh = "the index build finished"
+    await rt.decide("move", ["edit", "run", "documents"], "edit", "next?", "step")
+    early, final, indexed = (state for name, state in s1.asked if name == "move")
+    assert indexed == final
+    assert "z" * 2800 in early and "last requirement" in early
+    assert early.count("use the other runner") == 1 and "USER message 2 above" in early
+    assert early.index("USER message 2 above") < early.index("current answer")
+    assert "evidence-00" not in early and "evidence-00" in final
+    assert "evidence-19 " + "x" * 200 in early
+    assert len(rt.timeline.entries) == 23
+    await rt.close()

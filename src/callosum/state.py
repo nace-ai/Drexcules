@@ -11,6 +11,10 @@ from dataclasses import dataclass, field
 # characters of each as with 24 and 900.
 FULL_ENTRIES = 12
 SHOWN_ENTRIES = 30  # older ones are not shown: the same endings on the replayed runs, a quarter fewer tokens an ask
+# Until finishing is an option, the move needs the request and the latest evidence.
+# Preserve the complete log so the completion decision gets its usual longer view.
+GATHER_FULL = 3
+GATHER_SHOWN = 16
 FULL_PREVIEW = 500
 SHORT_PREVIEW = 160
 MAX_CHARS = 60_000  # about 15k tokens; drex reads 131k+, but less is faster and as accurate for these choices
@@ -79,7 +83,7 @@ class Timeline:
         if self.on_add is not None:
             self.on_add(entry)
 
-    def render(self, now: str, recent: int | None = None) -> str:
+    def render(self, now: str, recent: int | None = None, *, gathering: bool = False) -> str:
         """The state for an ask. `recent`: only that many latest entries and the start of the user's messages, for a
         question about the moment (a running command, a call about to run) rather than about the whole work."""
         users = [e for e in self.entries if e.kind == "user"][-6:]
@@ -90,9 +94,19 @@ class Timeline:
         lines: list[str] = []
         size = 0
         shown = 0
+        limit = GATHER_SHOWN if gathering else SHOWN_ENTRIES
+        full = GATHER_FULL if gathering else FULL_ENTRIES
         for i, entry in enumerate(reversed(self.entries[-recent:] if recent else self.entries)):
-            text = entry.render(self.start, full=i < FULL_ENTRIES)
-            if size + len(text) > MAX_CHARS or i >= SHOWN_ENTRIES:
+            if i >= limit:
+                break
+            if gathering and entry.kind == "user" and entry in users:
+                if entry is self.entries[0]:
+                    shown += 1
+                    continue  # already at the top of the state
+                text = f"[{clock(entry.t - self.start)}] USER message {users.index(entry) + 1} above"
+            else:
+                text = entry.render(self.start, full=i < full)
+            if size + len(text) > MAX_CHARS:
                 break
             lines.append(text)
             size += len(text) + 1
