@@ -7,7 +7,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from report import LABEL, SUITES, table
+from report import LEDGER_LABEL, SUITES, table
 from results import ALL_ARMS, FOLLOWUP, HERE, Trial, measured, read
 
 
@@ -115,7 +115,7 @@ def rows_by_panel(rows):
             for arm in ALL_ARMS:
                 group = [r for r in part if r.trial.model == model and r.trial.arm == arm]
                 if group:
-                    yield [title, LABEL[model], LABEL[arm]], group
+                    yield [title, LEDGER_LABEL[model], LEDGER_LABEL[arm]], group
 
 
 def regrades(path: Path, ledgers: dict[str, list[Trial]]):
@@ -143,7 +143,7 @@ def audit(rows, rechecked=None):
             solved[row.trial.task, row.trial.model].append(row.changed)
     yield "# Diagnosing Verified failures"
     yield ""
-    yield "A passing local check can miss required behavior. These [grader summaries](verdicts.csv) cover every primary and follow-up Verified attempt. Callosum is the frozen build and Revised is the follow-up used in the README. They use submitted paths and official outcomes. No reference solution enters the analysis."
+    yield "A passing local check can miss required behavior. These [grader summaries](verdicts.csv) cover every primary and follow-up Verified attempt. Frozen is `e5003e8`. Callosum is the later build used in the README. They use submitted paths and official outcomes. No reference solution enters the analysis."
     yield ""
     if rechecked:
         yield "## Grader startup failures"

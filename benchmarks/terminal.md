@@ -2,9 +2,9 @@
 
 Collection stopped by request at 2026-12-14T16:39:52Z after **92 of 192** primary attempts received grades. The four-way comparison contains **40 attempts on 3 tasks**. The queues ran in different orders. This intersection is a small, nonrandom sample. It cannot establish overall benchmark performance.
 
-The [original plan](plan.toml) includes all 16 tasks. The cutoff section records exactly which builds finished each. Every reported build completed both generators and all planned repetitions of that task. The table combines generators only to show coverage. Each entry is passes over attempts. A dash means there was no grade. The [matched report](measurements.md#terminal-bench-partial-credit) separates generators and includes the verifier fractions.
+The [original plan](plan.toml) includes all 16 tasks. The cutoff section records exactly which builds finished each. Every reported build completed both generators and all planned repetitions of that task. Frozen refers to `e5003e8`. There are no measurements of the later build. The table combines generators only to show coverage. Each entry is passes over attempts. A dash means there was no grade. The [matched report](measurements.md#terminal-bench-partial-credit) separates generators and includes the verifier fractions.
 
-| Task | Compared | Callosum | Previous | pi | Candidate |
+| Task | Compared | Frozen | Previous | pi | Candidate |
 | --- | --- | --- | --- | --- | --- |
 | `bun-sourcemap-leak` | No | — | — | — | — |
 | `embedding-drift-monitor` | No | — | — | — | — |
@@ -36,8 +36,8 @@ Three [interrupted attempts](interrupted.csv) have no verifier result. We count 
 
 | Group | Task | Agent | Repeat | Observed s | S1 requests | S2 requests | Model USD |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| additional | roy-polymorph-cn | Callosum 0.5 | 1 | 8.531 | 6 | 4 | 0.0010466 |
-| additional | roy-polymorph-cn | Callosum 0.5 | 2 | 9.979 | 6 | 4 | 0.0009429 |
+| additional | roy-polymorph-cn | Frozen 0.5 | 1 | 8.531 | 6 | 4 | 0.0010466 |
+| additional | roy-polymorph-cn | Frozen 0.5 | 2 | 9.979 | 6 | 4 | 0.0009429 |
 | primary | cad-model | Candidate | 1 | 416.225 | 47 | 32 | 0.0559370 |
 
 Interrupted work cost $0.057926. None enters a pass rate or cost comparison. We also kept the [completed experiments](ablations.md) on the earlier candidate’s stopping policies and three pairs with and without context compaction. The proposed image and extended stopping panels did not complete. [Pilot results](development.md) stay separate.

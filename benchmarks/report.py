@@ -19,6 +19,9 @@ LABEL = {
     "ds": "DeepSeek",
     "sonnet": "Sonnet",
 }
+# The wide comparison uses latest() and keeps the frozen Terminal-Bench results.
+# Reports reading raw ledgers must distinguish the two revisions even when both occur.
+LEDGER_LABEL = {**LABEL, "current": "Frozen", "revised": "Callosum"}
 DRAWS = 5_000
 SEED = 20261214
 SUITES = {

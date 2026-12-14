@@ -6,13 +6,13 @@ from collections.abc import Iterable
 from statistics import mean
 
 import relay
-from report import LABEL, avg, paired, score, table, total
+from report import LEDGER_LABEL, avg, paired, score, table, total
 from results import HERE, PANELS, Trial, group, read
 
 PLAN = tomllib.loads((HERE / "experiments.toml").read_text(encoding="utf-8"))
 EXPERIMENTS = PLAN["experiments"]
 NAMES = {
-    **LABEL,
+    **LEDGER_LABEL,
     "control": "Control",
     "separate": "Separate request",
     "batched": "Batched",
@@ -102,7 +102,7 @@ def render(data: list[Trial], relay_counts=None) -> Iterable[str]:
         "Test share averages reported verifier fractions and gives the sample count in parentheses. "
         "Requests count HTTP attempts. Input tokens include cache reads. The walk and stop conditions change "
         "only the indicated flags on the same build. Previous uses the earlier Callosum build with its own defaults. "
-        "Here Callosum refers to the frozen `e5003e8` build. pi uses the same generator with its own agent loop."
+        "Frozen is the `e5003e8` build. pi uses the same generator with its own agent loop."
     )
     yield ""
     yield (

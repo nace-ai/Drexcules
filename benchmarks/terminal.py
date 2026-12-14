@@ -4,7 +4,7 @@ import argparse
 import csv
 import math
 
-from report import LABEL, table, total
+from report import LEDGER_LABEL, table, total
 from results import ARMS, DREX, HERE, PLAN, TERMINAL, comparable, expected, group, planned, read
 
 
@@ -70,12 +70,12 @@ def report(data, interrupted):
     yield (
         "The [original plan](plan.toml) includes all 16 tasks. The cutoff section records exactly which builds "
         "finished each. Every reported build completed both generators and all planned repetitions of that task. "
-        "The table combines generators only to show coverage. Each entry is passes over attempts. "
+        "Frozen refers to `e5003e8`. There are no measurements of the later build. The table combines generators only to show coverage. Each entry is passes over attempts. "
         "A dash means there was no grade. The [matched report](measurements.md#terminal-bench-partial-credit) "
         "separates generators and includes the verifier fractions."
     )
     yield ""
-    yield from table(["Task", "Compared", *(LABEL[a] for a in ARMS)], coverage(trials))
+    yield from table(["Task", "Compared", *(LEDGER_LABEL[a] for a in ARMS)], coverage(trials))
     yield "## Accounting for the cutoff"
     yield ""
     yield "All graded primary attempts stay in the [trial ledger](trials.csv) and [gateway audit](routing.md). Only complete four-way groups contribute to performance comparisons. Summed wall seconds can overlap."
@@ -124,7 +124,7 @@ def report(data, interrupted):
             [
                 r["group"],
                 r["task"],
-                LABEL.get(r["arm"], "Callosum 0.5"),
+                LEDGER_LABEL.get(r["arm"], "Frozen 0.5"),
                 r["rep"],
                 r["observed_s"],
                 r["s1_requests"],

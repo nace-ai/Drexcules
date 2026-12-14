@@ -10,7 +10,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, fields
 from pathlib import Path
 
-from report import LABEL, SUITES, by_model, score, table
+from report import LEDGER_LABEL, SUITES, by_model, score, table
 from results import ALL_ARMS, ARMS, DREX, HERE, Trial, comparable, group, measured, measured_keys
 from usage import Receipt
 
@@ -167,7 +167,7 @@ def rate_effects(trials, reference="current"):
             ):
                 if subset == "No 429 on task" and all_reps == quiet:
                     continue
-                row = [title, model, LABEL[other], subset, len({(p[0].panel, p[0].task) for p in groups})]
+                row = [title, model, LEDGER_LABEL[other], subset, len({(p[0].panel, p[0].task) for p in groups})]
                 results = []
                 for arm in names:
                     attempts = [t for p in groups for t in p if t.arm == arm]
@@ -201,7 +201,7 @@ def audit(trials, data, receipts=None):
     yield ""
     yield f"The [request ledger](requests.csv.gz) contains {len(rows):,} gateway POSTs across {len(trials):,} primary and follow-up attempts. Recomputing the token counts, model costs, request counts, error counts and active times from these rows matches [trials.csv](trials.csv) and [followup.csv](followup.csv) within rounding. Attempts retain failed calls. No trial relies on a final agent cost summary."
     yield ""
-    yield "The Callosum column here is the frozen run. Revised is the later build used for the README outside Terminal-Bench. Both use the same baseline and pi controls."
+    yield "Frozen is `e5003e8`. Callosum is the later build used for the README outside Terminal-Bench. Both use the same baseline and pi controls."
     yield ""
     yield "## Generator routing"
     yield ""
@@ -219,8 +219,8 @@ def audit(trials, data, receipts=None):
                 summary = ", ".join(f"{n:,} {k}" for k, n in levels.most_common()) or "0"
                 top = providers.most_common(3)
                 yield [
-                    LABEL[route],
-                    LABEL[arm],
+                    LEDGER_LABEL[route],
+                    LEDGER_LABEL[arm],
                     len(subset),
                     effort,
                     summary,
@@ -242,7 +242,7 @@ def audit(trials, data, receipts=None):
                 matched = [p for p in rows if p.route == route and (p.attempt, p.number) in receipts]
                 independent = [p for p in matched if not p.recovered]
                 yield [
-                    LABEL[route],
+                    LEDGER_LABEL[route],
                     len(independent),
                     len(matched) - len(independent),
                     f"{math.fsum(p.usd for p in independent):.6f}",
@@ -275,8 +275,8 @@ def audit(trials, data, receipts=None):
                     t.panel,
                     t.task,
                     t.rep,
-                    LABEL[t.model],
-                    LABEL[t.arm],
+                    LEDGER_LABEL[t.model],
+                    LEDGER_LABEL[t.arm],
                     r.route,
                     f"{r.duration_us / 1e6:.1f}",
                     f"${twin.usd:.7f}" if twin else "unknown",
@@ -292,7 +292,7 @@ def audit(trials, data, receipts=None):
             ["Agent", "Affected attempts", "S1 429s", "S2 429s"],
             (
                 [
-                    LABEL[arm],
+                    LEDGER_LABEL[arm],
                     f"{sum(t.rate_limited > 0 for t in subset)}/{len(subset)}",
                     *(
                         sum(p.status == 429 and (p.route == "drex") == is_drex for t in subset for p in data[t.key])
@@ -303,14 +303,14 @@ def audit(trials, data, receipts=None):
                 if (subset := [t for t in trials if t.arm == arm])
             ),
         )
-        yield "Read each cell as **Callosum vs the named comparator**. The first filter removes both attempts if either saw a 429 on that repetition. The stricter filter removes all repetitions of any affected task. We omit unchanged comparisons and identical filters. USD and seconds are means per attempt. The filters can select easier tasks or shorter runs, especially when one policy generates more requests. These subsets cannot tell us what would have happened without rate limits."
+        yield "Read each cell as **Frozen vs the named comparator**. The first filter removes both attempts if either saw a 429 on that repetition. The stricter filter removes all repetitions of any affected task. We omit unchanged comparisons and identical filters. USD and seconds are means per attempt. The filters can select easier tasks or shorter runs, especially when one policy generates more requests. These subsets cannot tell us what would have happened without rate limits."
         yield ""
         yield from table(
             ["Workload", "Generator", "Against", "Selection", "Tasks", "Pass", "Pass/$", "USD", "Wall s"],
             rate_effects(comparable(trials)),
         )
         if any(t.arm == "revised" for t in trials):
-            yield "The same filters below use **Revised vs the named comparator**. Only non-terminal tasks have a later measurement."
+            yield "The same filters below use **Callosum vs the named comparator**. The later build has no Terminal-Bench measurements."
             yield ""
             yield from table(
                 ["Workload", "Generator", "Against", "Selection", "Tasks", "Pass", "Pass/$", "USD", "Wall s"],

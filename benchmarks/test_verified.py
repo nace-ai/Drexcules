@@ -61,8 +61,8 @@ class TestVerified(unittest.TestCase):
         good = replace(self.row, trial=replace(self.row.trial, model="ds", passed=1), unfixed=0)
         other = replace(good, trial=replace(good.trial, task="different", model="sonnet"))
         text = "\n".join(audit([self.row, good, other]))
-        self.assertIn("| Sonnet | Callosum | 1 | 0 | 1 | 0 | 0 | 0 |", text)
-        self.assertIn("| Sonnet | Callosum | 2 | 2 | 2 | 1 |", text)
+        self.assertIn("| Sonnet | Frozen | 1 | 0 | 1 | 0 | 0 | 0 |", text)
+        self.assertIn("| Sonnet | Frozen | 2 | 2 | 2 | 1 |", text)
 
     def test_sensitivity_keeps_official_pass_and_all_costs(self):
         from verified import test_path
@@ -74,7 +74,7 @@ class TestVerified(unittest.TestCase):
         good = replace(self.row, trial=replace(self.row.trial, passed=1), unfixed=0)
         other = replace(good, tests=good.changed)
         text = "\n".join(audit([good, other, self.row]))
-        self.assertIn("| Sonnet | Callosum | 3 | 1 | 1 | 2 | 1 |", text)
+        self.assertIn("| Sonnet | Frozen | 3 | 1 | 1 | 2 | 1 |", text)
         with self.assertRaises(ValueError):
             replace(other, tests=file_ids("p2")).validate()
 

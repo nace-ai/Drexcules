@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass, fields
 from statistics import median
 
-from report import LABEL, table
+from report import LEDGER_LABEL, table
 from results import DREX, HERE, PLAN, read
 
 POLICIES = ("current", "baseline")
@@ -100,7 +100,7 @@ def summary(pairs):
         rows = [p[policy] for p in pairs.values()]
         tokens = sum(r.input for r in rows)
         yield [
-            LABEL[policy],
+            LEDGER_LABEL[policy],
             *(
                 f"{sum(getattr(r, attr) for r in rows):,}"
                 for attr in (
@@ -127,7 +127,7 @@ def report(pairs):
     traces = [p["current"] for p in pairs.values()]
     count = len(traces)
     yield (
-        f"We replayed {count} Terminal-Bench prefixes under both policies. Each is the first compaction "
+        f"We replayed {count} Terminal-Bench prefixes under the Frozen (`e5003e8`) and Previous policies. Each is the first compaction "
         "in a primary run of Previous or Candidate. These were the available traces when the replay batch ran. "
         "Later traces were never replayed because [collection stopped](terminal.md). "
         "The [cutoff list](plan.toml) names the sources. Both policies see the same events through that point. "
@@ -170,7 +170,7 @@ def report(pairs):
     yield from table(
         ["Source of trace", "Traces", "More characters saved by current", "Same", "Fewer"],
         (
-            [LABEL[origin], len(delta), sum(d > 0 for d in delta), delta.count(0), sum(d < 0 for d in delta)]
+            [LEDGER_LABEL[origin], len(delta), sum(d > 0 for d in delta), delta.count(0), sum(d < 0 for d in delta)]
             for origin in ("current", "candidate", "baseline")
             if (delta := [p["current"].saved - p["baseline"].saved for k, p in pairs.items() if k[0] == origin])
         ),

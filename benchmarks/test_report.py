@@ -292,7 +292,7 @@ class TestExperiments(unittest.TestCase):
             trial("current", s1_requests=7),
         ]
         groups = list(walk_pairs(rows))
-        self.assertEqual(groups[0][:5], ["Callosum", "Yes", "1/1", 1, 7])
+        self.assertEqual(groups[0][:5], ["Frozen", "Yes", "1/1", 1, 7])
         self.assertEqual(groups[1][:5], ["With walk", "Yes", "0/1", 0, 77])
         self.assertEqual(groups[2][:4], ["Candidate", "No", "0/1", 0])
         self.assertEqual(groups[3][:4], ["Candidate with walk", "No", "1/1", 1])
