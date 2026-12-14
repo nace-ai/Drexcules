@@ -82,7 +82,11 @@ The [supplementary plan](experiments.toml) isolates the following decisions.
 * After a regression on Matplotlib 24177, compare one instruction about reproduction on ten
   previously inspected issues. Two additional pairs on that issue stay separate.
 
-The supplementary analysis uses 654 separate attempts. We match on task, generator, agent and
+* Combine up to four short notes with an already scheduled decision. Compare both builds once
+  per generator on all 46 company-drive cases. Also test six additional questions that need
+  the notes. Their prompts and expected answer fragments are in [the plan](experiments.toml).
+
+The supplementary analysis uses 862 separate attempts. We match on task, generator, agent and
 repetition. No supplementary attempt enters a primary comparison. The [original supplementary plan](https://github.com/nace-ai/callosum/blob/fbb9046/benchmarks/experiments.toml)
 also lists uncollected attempts.
 

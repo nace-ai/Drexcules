@@ -2,6 +2,8 @@
 # The Terminal-Bench sections describe only the groups completed at the cutoff.
 # Original design before stopping: fbb9046, benchmarks/experiments.toml.
 [variants]
+separate = []
+batched = []
 control = []
 compare = []
 current = []
@@ -98,3 +100,34 @@ models = ["sonnet"]
 first = 3
 repetitions = 2
 arms = ["control", "compare"]
+
+# Same synthetic company drive. Separate the original panel from extra
+# questions deliberately chosen to require facts in the small text files.
+[note_builds]
+separate = "8aab5c4776e55e52323d67d5bd35033647ad3a57"
+batched = "a3fe32d2341663c268431d597585097f130c8608"
+
+[experiments.notes]
+title = "Batch short text matches with a move on all company drive tasks"
+reference = "batched"
+panels = ["doc", "doc2", "edits"]
+models = ["ds", "sonnet"]
+repetitions = 1
+arms = ["separate", "batched"]
+
+[experiments.note_queries]
+title = "Questions requiring facts from notes"
+reference = "batched"
+tasks = ["note_budget", "note_forecast", "note_hiring", "note_it", "note_pipeline", "note_msa"]
+models = ["ds", "sonnet"]
+repetitions = 1
+arms = ["separate", "batched"]
+
+# Check the last answer with checks/answer_check.py, ignoring case.
+[note_checks]
+note_budget = ["In the October 2 ops meeting notes, which group asked for more budget, and for what?", "marketing", "conference"]
+note_forecast = ["Who is responsible for circulating the Q4 forecast according to the operations meeting notes?", "wen"]
+note_hiring = ["How many job offers were out and for which team, according to the October 16 ops meeting notes?", "two|2", "data science"]
+note_it = ["What hardware was IT planning to refresh for which team, and in what month? Use the meeting notes.", "laptop", "sales", "nov"]
+note_pipeline = ["From the October 16 meeting notes, how many pipeline incidents did Brightline have that month?", "one|1"]
+note_msa = ["Which two options did the last October ops meeting consider for the Brightline pipeline?", "renew|extend", "in-house|in house|internal|insourc"]

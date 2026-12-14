@@ -14,6 +14,8 @@ EXPERIMENTS = PLAN["experiments"]
 NAMES = {
     **LABEL,
     "control": "Control",
+    "separate": "Separate request",
+    "batched": "Batched",
     "compare": "Before and after",
     "candidate_walk": "Candidate with walk",
     "candidate_early": "Candidate 0.5",
@@ -115,6 +117,17 @@ def render(data: list[Trial], relay_counts=None) -> Iterable[str]:
         arms = group(rows, "arm")
         ordered = [(a, arms[(a,)]) for a in spec["arms"]]
         yield f"## {spec['title']} · {NAMES[model]}"
+        if panel.startswith("note"):
+            base, changed = PLAN["note_builds"].values()
+            yield ""
+            yield (
+                f"[Separate request](https://github.com/nace-ai/callosum/commit/{base}) and "
+                f"[Batched](https://github.com/nace-ai/callosum/commit/{changed}) differ only in "
+                "when short plain-text matches are ranked. The latter can ask up to four relevance "
+                "questions alongside the next move. Both use the same 104-file drive."
+            )
+            if panel == "note_queries":
+                yield "These six extra cases use simple [answer fragments](experiments.toml) and can accept a wrong explanation. They test specifically for loss of evidence from notes."
         if panel.startswith("before"):
             yield ""
             if panel == "before":
