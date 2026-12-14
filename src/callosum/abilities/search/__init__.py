@@ -24,6 +24,7 @@ from callosum.abilities.look import engine
 from callosum.abilities.look.outline import Allowance
 from callosum.abilities.look.scout import scout
 from callosum.abilities.search.client import DecisionClient
+from callosum.abilities.search.folder import modules
 from callosum.abilities.search.locate.index import DOCUMENT_SUFFIXES, TooManyFiles, default_processors, sample
 from callosum.abilities.search.locate.search import GAP, MIN_PROB, Questions, SearchResult, search, survivors
 from callosum.abilities.search.locate.store import PLACES_SHOWN, Store, _walked
@@ -338,7 +339,7 @@ class Search(Ability):
             self.emit(
                 {
                     **event,
-                    "tier": "keywords",
+                    "tier": "folder" if out.method == "folder" else "keywords",
                     "method": out.method,
                     "batches_left": self.allowance.remaining,
                     "sure": sure,
@@ -400,6 +401,10 @@ class Search(Ability):
             within, where, scope = scope, root, None
         if self.settings.search_sure > 1:
             return None, False
+        if not asked and not scope and not within and not self.settings.walk and not self.home:
+            folder = await asyncio.to_thread(modules, root, question, self.rt.look.seen, budget)
+            if folder is not None:
+                return folder, True
         ask = {"question": engine.ASKED, "lead": "The agent asks to see"} if asked else {}
         try:
             found = await asyncio.wait_for(
@@ -451,6 +456,9 @@ class Search(Ability):
         if found is None:
             # the walk did not finish: what the request names and its words find, as a look by keywords would
             found = await engine.look(self.cwd, question, None, seen, self.settings.look_budget)
+        elif found.method == "folder":
+            # The folder already excludes seen files. A single operation can supply at most two reads.
+            found.fit(2 * self.settings.look_budget, seen)
         else:
             found.parts = [p for p in found.parts if not seen.covers(p.path, p.start, p.end)]
             found.fit(self.settings.look_budget, seen)

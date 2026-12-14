@@ -88,3 +88,54 @@ async def test_scout_never_opens_an_aliased_private_file(tmp_path):
     for name in ["harmless.py", "vault.pem", "../vault.pem"]:
         result = await scout(tmp_path, "where is billing_secret?", None, within=name)
         assert not result.pool
+
+
+async def test_search_opens_the_remaining_modules_in_one_named_directory(make_runtime, tmp_path):
+    import subprocess
+
+    folder = tmp_path / "billing"
+    folder.mkdir()
+    await asyncio.to_thread(subprocess.run, ["git", "init", "-q", tmp_path], check=True)
+    (tmp_path / ".gitignore").write_text("billing/generated.py\n")
+    (tmp_path / "decoy.py").write_text("outside = True")
+    for n in ("rates", "charges", "invoices", "generated", ".hidden"):
+        (folder / f"{n}.py").write_text("def " + n.strip(".") + "():\n    pass\n")
+    (folder / "linked.py").symlink_to(tmp_path / "decoy.py")
+    (folder / "input.csv").write_text("personal record")
+    runtime, _, _, events = make_runtime(lambda *_: {"yes": 1}, lambda *_: say("ok"), walk=False)
+    await runtime.search.open()
+    seen = runtime.look.seen
+    seen.add("billing/rates.py", 1, 2)
+    text = await runtime.search.asked("Fix the amount owed in `billing/`.")
+    assert "def invoices()" in text and "def charges()" in text
+    for forbidden in ["def rates()", "outside", "hidden", "generated", "linked", "personal record"]:
+        assert forbidden not in text
+    assert seen.covers("billing/charges.py", 1, 2)
+    assert runtime.s1.usage.asks == 0 and runtime.search.allowance.remaining == Allowance().remaining
+    event = next(e for e in events if e.get("type") == "search")
+    assert event["method"] == "folder" and event["asks"] == 0
+
+
+def test_folder_shortcut_declines_large_ambiguous_or_external_scopes(tmp_path):
+    from callosum.abilities.look.engine import Seen
+    from callosum.abilities.search.folder import modules
+
+    project = tmp_path / "project"
+    folder = project / "lib"
+    folder.mkdir(parents=True)
+    (project / "tests").mkdir()
+    seen = Seen(project)
+    for n in ("rates", "invoices"):
+        (folder / f"{n}.py").write_text("def " + n + "():\n    pass\n")
+    assert modules(project, f"Diagnose `{folder}/`.", seen, 2000) is not None
+    assert modules(project, "Fix the module in lib/ and tests/.", seen, 2000) is None
+    assert modules(project, "Fix a library", seen, 2000) is None
+    assert modules(project, f"Look under `{tmp_path}/`", seen, 2000) is None
+    assert modules(project, "Fix a library in lib/", seen, 10) is None
+    assert not seen.spans
+    (folder / "more.py").write_bytes(b"x\x00y")
+    assert modules(project, "Fix lib/", seen, 2000) is None
+    (folder / "more.py").unlink()
+    for n in range(20):
+        (folder / f"many{n}.py").write_text("print(42)")
+    assert modules(project, "Fix lib/", seen, 6000) is None
