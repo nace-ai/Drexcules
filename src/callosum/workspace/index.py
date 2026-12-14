@@ -38,6 +38,7 @@ from pathlib import Path
 
 from callosum.environment import process_env
 from callosum.secret_files import secret
+from callosum.workspace import cache
 from callosum.workspace.extract import DOCUMENTS, INDEXED, Table, extract
 from callosum.workspace.readers import Readers, first_page
 
@@ -116,11 +117,17 @@ def needs_index(root: Path) -> bool:
     return any(Path(rel).suffix.lower() in DOCUMENTS for rel in sample(root))
 
 
+def database(home: Path) -> Path:
+    for suffix in ("-wal", "-shm", "-journal"):
+        cache.file(home, DB + suffix)
+    return cache.file(home, DB)
+
+
 def connect(root: Path) -> sqlite3.Connection:
     home = root / HOME
-    home.mkdir(parents=True, exist_ok=True)
-    (home / ".gitignore").write_text("*\n")  # out of git status, and of ripgrep, like a tool cache
-    con = sqlite3.connect(home / DB, timeout=10)
+    cache.ensure(home)
+    con = sqlite3.connect(database(home), timeout=10)
+    con.execute("PRAGMA trusted_schema=OFF")
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript(
         """
@@ -217,6 +224,13 @@ def build(root: Path, first: list[str] | None = None, out=sys.stdout) -> None:
     )
 
 
+def _publish_text(home: Path, rel: str, body: str) -> None:
+    # The extra text copy is for grep. A path too long for a .txt suffix
+    # or a redirected cache directory need not break the searchable index.
+    with contextlib.suppress(OSError):
+        cache.publish(home, f"text/{rel}.txt", body)
+
+
 def _read_all(
     con: sqlite3.Connection,
     root: Path,
@@ -238,13 +252,13 @@ def _read_all(
             con.commit()
             print(f"failed {n}/{len(todo)} {rel}: {type(e).__name__}", file=out, flush=True)
             continue
-        text = home / "text" / f"{rel}.txt"
-        text.parent.mkdir(parents=True, exist_ok=True)
-        text.write_text(
+        _publish_text(
+            home,
+            rel,
             "\n\n".join(
                 f"{PAGE_MARK.format(n=i, title=t)}\n{p}"
                 for i, (p, t) in enumerate(zip(doc.pages, doc.titles, strict=True), 1)
-            )
+            ),
         )
         con.execute("DELETE FROM passages WHERE rowid=? AND path=?", (placeholders.get(rel), rel))
         con.executemany(
@@ -284,9 +298,7 @@ def _glimpse(
         con.execute(
             "UPDATE passages SET body=? WHERE rowid=? AND path=? AND page=0", (first, placeholders.get(rel), rel)
         )
-        text = home / "text" / f"{rel}.txt"
-        text.parent.mkdir(parents=True, exist_ok=True)
-        text.write_text(f"{PAGE_MARK.format(n=1, title=GLIMPSE_TITLE)}\n{first}\n")
+        _publish_text(home, rel, f"{PAGE_MARK.format(n=1, title=GLIMPSE_TITLE)}\n{first}\n")
         n += 1
         if n % 50 == 0:
             con.commit()
@@ -299,7 +311,7 @@ def _forget(con: sqlite3.Connection, home: Path, rel: str) -> None:
     con.execute("DELETE FROM files WHERE path=?", (rel,))
     con.execute("DELETE FROM passages WHERE path=?", (rel,))
     with contextlib.suppress(OSError):
-        (home / "text" / f"{rel}.txt").unlink()
+        cache.file(home, f"text/{rel}.txt").unlink()
 
 
 # ------------------------------------------------------------------ reading
@@ -356,10 +368,16 @@ class Index:
         self.path = self.root / HOME / DB
 
     def exists(self) -> bool:
-        return self.path.exists()
+        try:
+            return database(self.path.parent).is_file()
+        except OSError:
+            return False
 
     def _con(self) -> sqlite3.Connection:
-        return sqlite3.connect(f"{self.path.as_uri()}?mode=ro", uri=True, timeout=5)
+        path = database(self.path.parent)
+        con = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=5)
+        con.execute("PRAGMA trusted_schema=OFF")
+        return con
 
     def coverage(self) -> Coverage:
         if self.exists():
@@ -450,7 +468,7 @@ class Index:
 def find_home(path: Path) -> Path | None:
     """The folder whose index covers `path`: the nearest one up with a `.callosum_workspace`."""
     for folder in [path, *path.parents]:
-        if (folder / HOME / DB).exists():
+        if Index(folder).exists():
             return folder
     return None
 

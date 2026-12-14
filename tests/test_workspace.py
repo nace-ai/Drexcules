@@ -542,3 +542,68 @@ async def test_docs_lookup_handles_missing_or_empty_index(make_runtime, tmp_path
     build(folder, out=io.StringIO())
     assert "supply words" in (await rt.look.asked("docs:   "))[1]
     assert "No matches" in (await rt.look.asked("docs: zeppelin"))[1]
+
+
+@pytest.mark.parametrize("redirect", ["", ".gitignore", "index.sqlite", "index.sqlite-wal", "index.sqlite-shm"])
+def test_index_rejects_redirected_cache_files(tmp_path, redirect):
+    root = tmp_path / "project"
+    root.mkdir()
+    home = root / HOME
+    if redirect:
+        home.mkdir()
+        outside = tmp_path / "untouched"
+        outside.write_text("private")
+        (home / redirect).symlink_to(outside)
+    else:
+        outside = tmp_path / "folder"
+        outside.mkdir()
+        home.symlink_to(outside, target_is_directory=True)
+    with pytest.raises(OSError):
+        build(root, out=io.StringIO())
+    assert not Index(root).exists()
+    if redirect:
+        assert outside.read_text() == "private"
+    else:
+        assert list(outside.iterdir()) == []
+
+
+def test_cache_never_publishes_a_partial_file_or_follows_redirects(tmp_path):
+    from callosum.workspace import cache
+
+    home = tmp_path / HOME
+    cache.publish(home, "ocr/page.json", "complete")
+    target = home / "ocr" / "page.json"
+    with pytest.raises(ValueError), cache.writer(home, "ocr/page.json") as out:
+        out.write("partial")
+        assert target.read_text() == "complete"
+        raise ValueError("reader stopped")
+    assert list(target.parent.iterdir()) == [target]
+    with cache.writer(home, "ocr/page.json") as out:
+        out.write("new")
+        assert target.read_text() == "complete"
+    assert target.read_text() == "new"
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    for folder in ("text", "tables"):
+        (home / folder).symlink_to(outside, target_is_directory=True)
+        with pytest.raises(OSError):
+            cache.publish(home, f"{folder}/nested/tab.csv", "data")
+    assert not list(outside.iterdir())
+    with pytest.raises(OSError):
+        cache.publish(home, "../outside/other", "data")
+    other = tmp_path / "alias"
+    other.hardlink_to(target)
+    with pytest.raises(OSError):
+        cache.publish(home, "ocr/page.json", "data")
+    assert other.read_text() == "new"
+
+
+def test_stale_record_cannot_remove_a_file_outside_the_cache(tmp_path):
+    target = tmp_path / "keep.txt"
+    target.write_text("safe")
+    build(tmp_path, out=io.StringIO())
+    with sqlite3.connect(Index(tmp_path).path) as con:
+        con.execute("INSERT INTO files(path,size,mtime_ns,state) VALUES('../../keep',0,0,'indexed')")
+    build(tmp_path, out=io.StringIO())
+    assert target.read_text() == "safe"

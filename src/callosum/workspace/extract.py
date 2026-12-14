@@ -21,6 +21,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from callosum.workspace import cache
+
 #: Binary office files grep cannot read: what makes a folder worth an index.
 DOCUMENTS = frozenset({".pdf", ".docx", ".xlsx", ".xlsm", ".xls", ".parquet"})
 WORKBOOKS = frozenset({".xlsx", ".xlsm", ".xls"})
@@ -141,15 +143,15 @@ class PageOcr:
         return self._folder
 
     def __call__(self, page: Any) -> str | None:
-        kept = self.folder / f"{page.number + 1}.json"
-        if kept.exists():
-            boxes = [tuple(b) for b in json.loads(kept.read_text())]
-        elif not ocr_available():
-            return None
-        else:
+        relative = self.folder.relative_to(self.home) / f"{page.number + 1}.json"
+        kept = cache.file(self.home, relative)
+        try:
+            boxes = [tuple(b) for b in json.loads(kept.read_text(encoding="utf-8"))]
+        except (FileNotFoundError, ValueError, TypeError):
+            if not ocr_available():
+                return None
             boxes = self._recognize(page)
-            kept.parent.mkdir(parents=True, exist_ok=True)
-            kept.write_text(json.dumps(boxes))
+            cache.publish(self.home, relative, json.dumps(boxes))
         # The recognizer is Chinese-English: a full stop in a figure comes back as the ideographic one.
         return lines(boxes).replace("。", ".")  # type: ignore[arg-type]
 
@@ -326,7 +328,7 @@ def _workbook(path: Path, root: Path, home: Path) -> Doc:
             continue
         name = table_name(rel, title)
         staged = home / "tables" / f"{rel}.{n}.csv"
-        caption = _stage(rows, staged)
+        caption = _stage(rows, home, staged)
         where = staged.relative_to(root).as_posix() if staged.is_relative_to(root) else str(staged)
         select = (
             f"SELECT * FROM read_csv({literal(where)}, header=true, delim=',', "
@@ -377,13 +379,12 @@ def _header_row(rows: list[list[Any]]) -> int:
     return 0
 
 
-def _stage(rows: list[list[Any]], staged: Path) -> str:
+def _stage(rows: list[list[Any]], home: Path, staged: Path) -> str:
     """A tab's rows as a CSV with its header first; returns the rows above the header as a caption."""
     at = _header_row(rows)
     caption = " ".join(str(v).strip() for r in rows[:at] for v in r if v is not None)[:200]
     header = [" ".join(str(v).split()) if v is not None else f"col{i}" for i, v in enumerate(rows[at], 1)]
-    staged.parent.mkdir(parents=True, exist_ok=True)
-    with staged.open("w", newline="") as f:
+    with cache.writer(home, staged.relative_to(home)) as f:
         writer = csv.writer(f)
         writer.writerow(header)
         writer.writerows(rows[at + 1 :])
