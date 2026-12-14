@@ -12,6 +12,8 @@ PLAN = tomllib.loads((HERE / "experiments.toml").read_text(encoding="utf-8"))
 EXPERIMENTS = PLAN["experiments"]
 NAMES = {
     **LABEL,
+    "control": "Control",
+    "compare": "Before and after",
     "candidate_walk": "Candidate with walk",
     "candidate_early": "Candidate 0.5",
     "candidate_never": "Candidate 1.01",
@@ -112,6 +114,24 @@ def render(data: list[Trial]) -> Iterable[str]:
         arms = group(rows, "arm")
         ordered = [(a, arms[(a,)]) for a in spec["arms"]]
         yield f"## {spec['title']} · {NAMES[model]}"
+        if panel.startswith("before"):
+            yield ""
+            if panel == "before":
+                base, changed = (PLAN["comparison"][arm] for arm in spec["arms"])
+                yield (
+                    f"We compared [the control](https://github.com/nace-ai/callosum/commit/{base}) and "
+                    f"[one extra instruction](https://github.com/nace-ai/callosum/commit/{changed}) in the "
+                    "first scheduled generation. The cue asks for a focused check before and after editing. "
+                    "The ten issues are the cases from the original 49 with an explicit request for both steps, "
+                    "a parseable Python example containing a call, and no Python traceback. The original "
+                    "instruction required a traceback and an import statement. These are development cases."
+                )
+            else:
+                yield (
+                    "Matplotlib 24177 regressed during development. We reserved two further attempts per setting "
+                    "on this issue alone. We keep them separate from the ten-issue comparison. Repeats on one "
+                    "case cannot estimate variation across issues."
+                )
         if panel == "compaction":
             yield ""
             yield "We chose five tasks with a live DeepSeek compaction in both Previous and Candidate before the release runs. Three completed both settings before the cutoff. Both settings use fresh runs. The model can take a different path and never reach the threshold. All attempts count."
@@ -167,6 +187,8 @@ def render(data: list[Trial]) -> Iterable[str]:
                 for a, r in ordered
             ),
         )
+        if panel == "before_repeat":
+            continue
         yield from table(
             ["Reference", "Alternative", "Pass Δ (points)", "Passes/$ Δ", "Cost Δ (%)", "Time Δ (%)"],
             (

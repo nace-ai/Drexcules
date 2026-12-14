@@ -256,7 +256,10 @@ class TestExperiments(unittest.TestCase):
 
         extras = self.records()
         plan = list(design())
-        self.assertEqual(len(plan), 610)
+        self.assertEqual(len(plan), 654)
+        self.assertIn(("before", "matplotlib__matplotlib-24177", "sonnet", "compare", 2), plan)
+        self.assertIn(("before_repeat", "matplotlib__matplotlib-24177", "sonnet", "control", 3), plan)
+        self.assertNotIn(("before", "matplotlib__matplotlib-24177", "sonnet", "compare", 3), plan)
         self.assertIn(("stop", "session-window-debug", "ds", "candidate_next", 2), plan)
         self.assertNotIn(("stop", "session-window-debug", "ds", "current", 2), plan)
         self.assertIn(("stop_controls", "session-window-debug", "ds", "candidate", 3), plan)
@@ -299,8 +302,9 @@ class TestExperiments(unittest.TestCase):
 
         with patch("experiments.paired", side_effect=lambda r, a, **kw: paired(r, a, draws=50, **kw)):
             text = "\n".join(render(assemble(self.records())))
-        self.assertEqual(text.count("## "), 7)
-        self.assertEqual(text.count("Passes/$ Δ"), 7)
+        self.assertEqual(text.count("## "), 9)
+        self.assertEqual(text.count("Passes/$ Δ"), 8)
+        self.assertIn("Two more attempts on the Matplotlib regression", text)
         self.assertIn("With walk", text)
         self.assertIn("`--done-sure 1.01`", text)
         self.assertIn("45/45", text)

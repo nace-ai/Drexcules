@@ -79,7 +79,10 @@ The [supplementary plan](experiments.toml) isolates the following decisions.
   fresh, so the extra context can change later actions. The [paired replay](context.md) holds 14
   input traces fixed. It predates the cutoff and covers a subset of the eligible traces.
 
-The supplementary analysis uses 610 separate attempts. We match on task, generator, agent and
+* After a regression on Matplotlib 24177, compare one instruction about reproduction on ten
+  previously inspected issues. Two additional pairs on that issue stay separate.
+
+The supplementary analysis uses 654 separate attempts. We match on task, generator, agent and
 repetition. No supplementary attempt enters a primary comparison. The [original supplementary plan](https://github.com/nace-ai/callosum/blob/fbb9046/benchmarks/experiments.toml)
 also lists uncollected attempts.
 

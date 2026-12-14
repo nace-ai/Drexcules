@@ -2,6 +2,8 @@
 # The Terminal-Bench sections describe only the groups completed at the cutoff.
 # Original design before stopping: fbb9046, benchmarks/experiments.toml.
 [variants]
+control = []
+compare = []
 current = []
 candidate = []
 candidate_walk = ["--walk"]
@@ -62,3 +64,37 @@ tasks = ["fin-saccr-rwa", "glycan-ms2-elucidation", "roy-polymorph-cn"]
 models = ["ds"]
 repetitions = 1
 arms = ["current", "retain"]
+
+# After observing a drop on Matplotlib 24177, hold both builds fixed and
+# compare on all applicable examples in the existing 49 Verified issues.
+[comparison]
+control = "ae661c01655c3a383ab3416c369ae77f63acf8fc"
+compare = "73e42b0ba4983bcbc6744400efc8c8e1c2e8c684"
+
+[experiments.before]
+title = "Reproduce before editing on ten Verified issues"
+reference = "compare"
+tasks = [
+    "matplotlib__matplotlib-24177",
+    "scikit-learn__scikit-learn-14629",
+    "pydata__xarray-6938",
+    "pytest-dev__pytest-5262",
+    "matplotlib__matplotlib-25287",
+    "sphinx-doc__sphinx-9591",
+    "matplotlib__matplotlib-25960",
+    "sympy__sympy-21379",
+    "matplotlib__matplotlib-23314",
+    "astropy__astropy-14539",
+]
+models = ["sonnet"]
+repetitions = 2
+arms = ["control", "compare"]
+
+[experiments.before_repeat]
+title = "Two more attempts on the Matplotlib regression"
+reference = "compare"
+tasks = ["matplotlib__matplotlib-24177"]
+models = ["sonnet"]
+first = 3
+repetitions = 2
+arms = ["control", "compare"]
