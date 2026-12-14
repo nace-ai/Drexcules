@@ -92,7 +92,11 @@ DOUBTED = (
     "again at what the request describes and shows: cover what the change misses, or go on if it is right."
 )
 # The run cue after a change no command has run since
-UNCHECKED = "[callosum · run] Your change has not been checked yet: run its check now."
+UNCHECKED = (
+    "[callosum · run] Your change has not been checked yet. Run a focused check of the requested behavior now. "
+    "Use the specified runner if given. Where existing tests miss the change, exercise it directly with "
+    "assertions on the expected result and a relevant edge case. Keep the output short."
+)
 LOOK_HELD = (
     "[callosum] Not run: this command only searches or reads files, and looking is not a step of yours. Call look "
     "with what you need to see (a path, a place such as path:line, names, or a few words): it is found and opened "
@@ -173,8 +177,8 @@ THINK_IN_WRITING = (
 CHECK_RULE = ", and check it (run it, test it) before you call it done."  # how SYSTEM's last line ends
 S1_CHECKS = (
     ". System 1 chooses how to verify the change and runs known checks itself. "
-    "When asked for a change, make the edits together and stop. Only write a verification command "
-    "when System 1 asks you for a command."
+    "When asked for a change, make the related edits together, including all wiring needed for the "
+    "requested behavior, then stop. Only write a verification command when System 1 asks you for one."
 )
 BIG_STEPS = (
     "\nEach step you take costs the user a round trip of seconds, so make every step as large as it can be. Put "
