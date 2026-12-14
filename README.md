@@ -107,8 +107,8 @@ requests. It is off by default. [Follow a repair through the code](docs/design.m
 
 We compare **DREXON and pi 1.5.2** on [everyday coding and documents](benchmarks/cases.toml)
 and SWE-bench Verified. We measured the [default workflow](https://github.com/nace-ai/DREXON/commit/97559787bce8dd7f9219a82ede2d73442a3b6901) with Drex as
-System 1 before renaming the package. The decision policy, generator prompts and model defaults are
-unchanged. For each comparison we set both agents to the same generator, initial reasoning effort
+System 1 before renaming the package. The [release check](benchmarks/reproduce.md#checking-the-rename)
+compares the decision policy, generator prompts and defaults. For each comparison we set both agents to the same generator, initial reasoning effort
 and OpenRouter route. Each attempt starts with a fresh session and workspace.
 
 **Passes per dollar** divides successes by the model cost of all attempts, including failures.

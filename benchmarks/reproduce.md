@@ -34,6 +34,19 @@ wheels used [the installed versions](environments/), which differ from the devel
 pins describe Apple silicon on macOS and Linux arm64 in the task containers. Versions and platform
 wheels can change. The reference installer commands below assume a full Git clone and new directories.
 
+### Checking the rename
+
+From a full Git clone, run `uv run --frozen python benchmarks/defaults.py`.
+[The check](defaults.py) verifies the measured source fingerprint, compares the syntax trees of
+43 modules including the decision rules and prompt literals, and builds both headless configurations
+with dummy credentials. All 40 settings and both model defaults matched at the
+[rename](https://github.com/nace-ai/DREXON/commit/f0062f8554487e4b4846ac2f89f22567d798eb85).
+It ignores docstrings and the package name in imports. The check excludes the UI, client identity,
+paths, environment handling and other packaging changes. It does not establish identical timings
+or model responses across installations.
+
+### Installing the measured builds
+
 ```sh
 git worktree add --detach ../measured-current e5003e8046d675852b2da47dc0667c630a5a41b1
 git worktree add --detach ../measured-revised 97559787bce8dd7f9219a82ede2d73442a3b6901
