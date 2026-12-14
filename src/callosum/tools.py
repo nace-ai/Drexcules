@@ -52,7 +52,8 @@ SPECS = [
         name="read",
         description="Read a document: a PDF, Word document, workbook or Parquet file is shown as text, page by "
         "page (a workbook's tabs, a Word document in parts): use pages, or tab for a workbook. An image (png, jpg, "
-        "gif, webp) is shown as the image. Not for code or text files: call look for those.",
+        "gif, webp) is shown as the image. Use look for code and text files. For matching indexed document "
+        "passages use look with `docs: search terms`.",
         parameters={
             "type": "object",
             "properties": {

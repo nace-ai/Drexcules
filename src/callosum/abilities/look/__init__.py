@@ -242,7 +242,9 @@ class Look(Ability):
     async def asked(self, what: str) -> tuple[bool, str]:
         """What System 2 asked to see, found and opened by System 1 (the `look` tool's whole body)."""
         find = self.rt.search.looked  # a line of words: searched as System 1's own search is
-        found = await engine.look(self.cwd, what, self.s1, self.seen, self.settings.look_budget, find)
+        found = await engine.look(
+            self.cwd, what, self.s1, self.seen, self.settings.look_budget, find, documents=self.rt.documents.folder
+        )
         self.report("s2", what, found)
         text = found.text() or f'Nothing found for "{what[:200]}".'
         if found.unsure or not (found.parts or found.notes):

@@ -96,9 +96,9 @@ class DocScouted:
         if self.limits:
             state += ". The index is incomplete. Do not infer absence from these results."
         tools = (
-            '`read` shows any document by page (pages="3-5"; tab= for a workbook), `sql` queries every spreadsheet '
-            "tab, CSV and Parquet file as a table, and the text of each document read so far is in "
-            f"{prefix}.callosum_workspace/text/<path>.txt (page-marked) for rg: grep cannot read a PDF or a workbook."
+            "For more matches, use `look` with `docs: search terms` to search indexed pages. "
+            'Use `read` with pages="3-5" or tab= for complete pages or tabs, and `sql` for spreadsheet tabs, '
+            "CSV and Parquet tables."
         )
         if importlib.util.find_spec("openpyxl"):  # the system's python often has no openpyxl: workbooks got unzipped
             tools += f" To change a workbook, use openpyxl with {shlex.quote(sys.executable)}, which has it."
@@ -134,6 +134,33 @@ def query_terms(task: str, root: Path) -> list[str]:
         words.append(word + ("*" if term.plain else ""))
     words += re.findall(r"(?<![A-Za-z0-9])[a-zA-Z]*\d[\da-zA-Z]*", task.replace(str(root), " "))
     return list(dict.fromkeys(words))[:32]
+
+
+def lookup(folder: Path, query: str, prefix: str) -> str:
+    """Look up further terms in the selected folder. No new index, generated command or model request."""
+    index = Index(folder)
+    if not index.exists():
+        return "No document index is available yet. Use read for a known document."
+    # Literal tokens only. Keep reference numbers and non-English words.
+    words = list(dict.fromkeys(re.findall(r"[^\W_]{2,}", query)))[:32]
+    if not words:
+        return "After docs: supply words or identifiers of at least two characters."
+    coverage = index.coverage()
+    state = f"{coverage.read} of {coverage.listed} indexed{coverage.limits()}"
+    if not coverage.done:
+        state += ", indexing incomplete"
+    hits = index.search(words, limit=MAX_SHOWN + 1)
+    if not hits:
+        return f"No matches in the current index ({state}). A changed or unindexed file may still match."
+    lines = [f"Top indexed matches for any of these terms ({state}). Use read for complete pages."]
+    for hit in hits[:MAX_SHOWN]:
+        title = hit.title.removeprefix(_name_words(hit.path)).strip()
+        where = Passage(hit, title, 0).where(prefix)
+        snippet = hit.snippet.strip() or hit.body[:CARD_CHARS].strip()
+        lines.append(f"{where}\n{snippet[:CARD_CHARS]}" if snippet else where)
+    if len(hits) > MAX_SHOWN:
+        lines.append("More matches exist. Use more specific terms.")
+    return "\n\n".join(lines)
 
 
 async def scout_documents(

@@ -588,8 +588,19 @@ def _listed_folder(root: Path, line: str) -> str | None:
     return resolve(root, raw.strip("<>"), folder=True)
 
 
-async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Looked, find: Find | None = None) -> None:
+async def _one(
+    root: Path, line: str, s1: System1 | None, budget: int, out: Looked, find: Find | None, documents: Path | None
+) -> None:
     """One line of a look call."""
+    if line.lower().startswith("docs:"):
+        from callosum.abilities.documents.scout import lookup
+
+        if documents is None:
+            out.notes.append("No document folder is selected for this request.")
+        else:
+            prefix = "" if documents == root else f"{documents}/"
+            out.notes.append(await asyncio.to_thread(lookup, documents, line[5:].strip(), prefix))
+        return
     if line.lower().startswith("git:"):
         if match := worktree.SCOPE.fullmatch(line):
             out.notes.append((await worktree.inspect(root, match[1].lower(), budget, match[2])).text)
@@ -712,7 +723,14 @@ def _codelike(word: str) -> bool:
 
 
 async def look(
-    root: Path, what: str, s1: System1 | None, seen: Seen, budget: int = BUDGET, find: Find | None = None
+    root: Path,
+    what: str,
+    s1: System1 | None,
+    seen: Seen,
+    budget: int = BUDGET,
+    find: Find | None = None,
+    *,
+    documents: Path | None = None,
 ) -> Looked:
     """What System 2 asked to see, found and opened. `find`: the walk of the project's tree, for a line of words
     (question, scope, budget); it answers None when no walk can run, and the search by keywords runs instead."""
@@ -723,7 +741,7 @@ async def look(
         if len(line) > 4096 or "\x00" in line:
             out.notes.append("Invalid lookup. Use a short symbol, phrase or location.")
             continue
-        await _one(root, line, s1, budget, out, find)
+        await _one(root, line, s1, budget, out, find, documents)
     if len(lines) > REQUESTS:
         out.notes.append(f"Only the first {REQUESTS} locations were processed. Ask for the rest separately.")
     out.fit(budget, seen)

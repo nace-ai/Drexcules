@@ -286,7 +286,9 @@ async def test_the_receipt_off_git_names_what_a_command_changed_and_moved(make_r
     assert "`done/a.txt` (moved from a.txt)" in final["text"] and "`notes.md` (M)" in final["text"]
 
 
-async def test_system2_learns_where_the_documents_text_is_even_when_system1_finds_nothing(make_runtime, tmp_path):
+async def test_system2_can_ask_system1_for_other_matches_even_when_the_first_search_finds_nothing(
+    make_runtime, tmp_path
+):
     office(tmp_path)
     runtime, provider, _, _ = make_runtime(
         lambda name, state: {"move": SEARCH_DOCS}.get(name, {"routine": 1.0}),
@@ -296,7 +298,7 @@ async def test_system2_learns_where_the_documents_text_is_even_when_system1_find
     runtime.say("Is there anything about quarterly zeppelin maintenance?")
     await asyncio.wait_for(runtime.wait_idle(), 15)
     first = " ".join(m.content for m in provider.requests[0][0] if isinstance(m, UserMessage))
-    assert ".callosum_workspace/text/" in first and "grep cannot read a PDF" in first
+    assert "docs: search terms" in first and "grep" not in first
 
 
 async def test_system2_is_told_a_python_that_can_edit_a_workbook(make_runtime, tmp_path):
@@ -514,3 +516,29 @@ def test_document_terms_keep_quarters_and_find_related_word_forms(tmp_path):
 
     terms = query_terms("Show quarterly expenses for Q4 and the policy for working remotely", tmp_path)
     assert "Q4" in terms and "remote*" in terms
+
+
+async def test_docs_lookup_runs_inside_the_named_folder_without_a_new_model_call(make_runtime, tmp_path):
+    folder = office(tmp_path / "archive")
+    build(folder, out=io.StringIO())
+    rt, _, _, _ = make_runtime(lambda *_: {"routine": 1}, lambda *_: say("ok"))
+    assert "No document folder" in (await rt.look.asked("docs: parking"))[1]
+    await rt.documents.aim(folder)
+    before = rt.s1.usage.asks
+    _, text = await rt.look.asked("docs: parking\ndocs: invoices")
+    assert f"{folder}/policies/handbook.pdf page 2" in text and "lot C" in text
+    assert "contracts/supply.docx" in text and "45 days" in text
+    (folder / "policies/handbook.pdf").write_bytes(b"edited")
+    assert "lot C" not in (await rt.look.asked("docs: parking"))[1]
+    assert rt.s1.usage.asks == before
+
+
+async def test_docs_lookup_handles_missing_or_empty_index(make_runtime, tmp_path):
+    folder = office(tmp_path)
+    rt, _, _, _ = make_runtime(lambda *_: {"routine": 1}, lambda *_: say("ok"))
+    await rt.documents.aim(folder)
+    assert "No document index" in (await rt.look.asked("docs: returns"))[1]
+    assert not (folder / HOME).exists()
+    build(folder, out=io.StringIO())
+    assert "supply words" in (await rt.look.asked("docs:   "))[1]
+    assert "No matches" in (await rt.look.asked("docs: zeppelin"))[1]

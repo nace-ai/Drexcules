@@ -5,7 +5,7 @@ searches them, as a move of its own (`documents`, beside `search` for the code i
 the folder the request is about holds documents or data files, and chosen by System 1 with the whole state in view,
 not by a rule. The first time it is chosen the folder is indexed by a process of its own (`callosum.workspace`), which
 System 1 watches, and the search runs on what is read so far; as more is read, the move is offered again. What it
-finds goes into System 2's next request, with how to read the rest (`read`, `sql`, the text for grep).
+finds goes into System 2's next request, with how to read the rest (`read`, `sql`, `look` with `docs:`).
 
 Until 21 Nov 2026 a rule decided instead: a working directory whose files were half documents was a folder of
 documents, so its index was built at the first request and every request was searched, whatever it asked. A repository
