@@ -101,6 +101,10 @@ used during optimization. “Defaults” refers to the agent’s workflow. We se
 effort and API route explicitly for each comparison. Sonnet and DeepSeek ran through OpenRouter.
 The release generally ran later. Cache hits, upstream providers and machine load vary.
 
+**Terminal-Bench stopped early.** The four-way rows cover [three of 16 tasks](benchmarks/terminal.md)
+with five attempts per generator per agent. This small, nonrandom subset cannot establish performance
+on Terminal-Bench as a whole. The ledger keeps all 92 graded attempts, including 52 outside the comparison.
+
 [Explore individual tasks offline](benchmarks/README.md#explore-individual-tasks) · [Measurement plan](benchmarks/README.md) · [Development experiments](benchmarks/development.md) · [Reproduction guide](benchmarks/reproduce.md)
 
 <!-- scores:start -->

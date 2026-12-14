@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from report import LABEL, SUITES
-from results import ARMS, HERE, group, read
+from results import ARMS, HERE, comparable, group, read
 
 COLUMNS = (
     "panel",
@@ -63,7 +63,7 @@ def main():
     args = p.parse_args()
     if args.destination.suffix != ".html" or args.destination.exists():
         p.error("Choose a new path ending in .html")
-    html = page(read())
+    html = page(comparable(read()))
     with args.destination.open("x", encoding="utf-8") as out:
         out.write(html)
     print(f"Open {args.destination.resolve().as_uri()} in a browser.")

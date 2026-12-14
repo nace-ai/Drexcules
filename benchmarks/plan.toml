@@ -307,3 +307,32 @@ panels = ["code", "locr", "loc2", "doc", "doc2", "edits", "reword"]
 arms = ["current", "baseline", "pi"]
 repetitions = 1
 revision = "164df74c2575a6bc135d6b17f5c49f0bf986b7ef"
+
+# All primary attempts that had received a grade when the Terminal-Bench run stopped.
+# A listed build completed both generators and all repetitions of that task.
+[terminal_cutoff]
+requested_utc = "2026-12-14T16:39:40Z"
+stopped_utc = "2026-12-14T16:39:52Z"
+
+[terminal_cutoff.completed]
+bun-sourcemap-leak = []
+embedding-drift-monitor = []
+interleaved-vigenere = []
+session-window-debug = []
+react-lead-form = []
+mvcc-lsm-compaction = ["baseline", "pi", "candidate"]
+fin-saccr-rwa = ["current", "baseline", "pi", "candidate"]
+roy-polymorph-cn = ["current", "baseline", "pi", "candidate"]
+glycan-ms2-elucidation = ["current", "baseline", "pi", "candidate"]
+gsea-proteomics = ["baseline", "pi", "candidate"]
+music-harmony = ["baseline", "pi", "candidate"]
+foodstuff-beta-activity = ["baseline", "pi", "candidate"]
+nextjs-performance = ["baseline", "pi", "candidate"]
+mp-checkpoint-consolidation = ["baseline", "pi", "candidate"]
+intrastat-meldung = ["baseline", "pi", "candidate"]
+cad-model = ["baseline", "pi"]
+
+# Replays ran in an earlier batch, on the compacted traces available at that time.
+[terminal_cutoff.replays]
+baseline = ["fin-saccr-rwa", "glycan-ms2-elucidation", "gsea-proteomics", "music-harmony", "roy-polymorph-cn"]
+candidate = ["fin-saccr-rwa", "glycan-ms2-elucidation", "gsea-proteomics", "mp-checkpoint-consolidation", "music-harmony", "roy-polymorph-cn"]

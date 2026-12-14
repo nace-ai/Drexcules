@@ -8,7 +8,7 @@ from collections.abc import Iterable, Iterator
 from statistics import mean, median
 
 from breakdown import additional
-from results import ARMS, HERE, PANELS, Trial, group, read
+from results import ARMS, HERE, PANELS, Trial, comparable, group, read
 
 LABEL = {
     "current": "Callosum",
@@ -31,7 +31,7 @@ SUITES = {
     "Verified, original 36": ("swe-24", "swe-12"),
     "Verified, 13 harder searches": ("swe-light",),
     "Verified, additional 24": ("swe-extra",),
-    "Terminal-Bench 4.1": ("tb-fast", "tb-ext"),
+    "Terminal-Bench 4.1, partial": ("tb-fast", "tb-ext"),
 }
 
 
@@ -151,11 +151,12 @@ def interactions(data):
 
 
 def report(data: list[Trial]) -> Iterable[str]:
+    data = comparable(data)
     yield "# Trial measurements"
     yield ""
     yield "Rebuild with `python benchmarks/report.py`. See the [method](README.md) and [individual attempts](trials.csv)."
     yield ""
-    yield "Callosum uses the final defaults. Previous uses the starting defaults. Candidate is the earlier experimental build run alongside Previous and pi. All four ran every case. The release rerun generally came later, so provider and load changes can affect the comparisons."
+    yield "Callosum uses the final defaults. Previous uses the starting defaults. Candidate is the earlier experimental build run alongside Previous and pi. Every comparison requires all four builds on the same task, model and repetition. [Terminal-Bench stopped early](terminal.md). The three completed tasks are a small, nonrandom subset. The other graded attempts remain in the ledger. The release rerun generally came later, so provider and load changes can affect the comparisons."
     yield ""
     yield "## Outcomes"
     yield ""

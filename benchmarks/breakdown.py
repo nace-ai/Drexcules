@@ -359,7 +359,9 @@ def terminal_checks(data, table, labels):
         "We reconstructed the earlier README’s outliers from the largest increases in cost relative to pi "
         "by task on the historical runs. DeepSeek includes `interleaved-vigenere` and `music-harmony`. "
         "Sonnet adds `cad-model`, `intrastat-meldung` and `mp-checkpoint-consolidation`. "
-        "The full results above include all tasks. Fraction, cost, wall time and requests are means per attempt. "
+        "No outlier had all four builds at the cutoff, so the matched report cannot estimate "
+        "their effect. The [coverage table](terminal.md) lists all available results. "
+        "Fraction, cost, wall time and requests are means per attempt. "
         "The fraction uses only submissions with verifier data."
     )
     yield ""

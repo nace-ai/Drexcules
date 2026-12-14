@@ -3,7 +3,7 @@
 import unittest
 from dataclasses import replace
 
-from context_report import Replay, matched, report
+from context_report import Replay, matched, replayed, report
 from test_report import trial
 
 
@@ -39,6 +39,12 @@ class ReplayTest(unittest.TestCase):
         self.current = replay("current")
         self.previous = replay("baseline")
         self.source = trial("candidate", task="a", panel="tb-ext", compactions=3)
+
+    def test_replay_batch_excludes_later_builds_and_tasks(self):
+        first = replace(self.source, task="fin-saccr-rwa")
+        late = replace(first, arm="current")
+        other = replace(first, task="cad-model")
+        self.assertEqual(replayed([first, late, other]), [first])
 
     def test_select_one_prefix_per_eligible_run(self):
         traces = [

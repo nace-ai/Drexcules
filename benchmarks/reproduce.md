@@ -264,6 +264,10 @@ offline with `python benchmarks/source_report.py`.
 
 ## Larger benchmarks
 
+The [Terminal-Bench cutoff](terminal.md) records the graded attempts. To repeat only the matched
+subset, use `fin-saccr-rwa`, `roy-polymorph-cn` and `glycan-ms2-elucidation` with the repetitions
+from the [plan](plan.toml). The trial and request ledgers also retain completed but unmatched attempts.
+
 The [request builder](benchmark_request.py) produces the same `request.json` format as the local cases.
 Run it **outside** the agent, with the pinned test split or a checkout of the pinned task set. Only
 the resulting JSON goes to the worker. The Parquet reader requires DuckDB and selects only the problem
@@ -317,6 +321,8 @@ python benchmarks/replay_context.py trial.jsonl --score
 ```
 
 Use the prefix ending at the first actual `forget` event in each eligible Terminal-Bench trace.
+The available replay set is defined by `terminal_cutoff.replays` in the [plan](plan.toml). Only
+previous and candidate traces from that batch had been replayed before the cutoff.
 Match completed results to generated calls by ID and ignore independent controller work. The
 threshold uses the last generation's input **plus** output tokens. The JSON stream carries at most
 the last 4,000 characters of a result and omits internal notes and images. The comparison is over

@@ -3,7 +3,7 @@
 import argparse
 
 from report import LABEL, SUITES, avg, interactions, score, table
-from results import HERE, group, read
+from results import HERE, comparable, group, read
 
 START = "<!-- scores:start -->"
 END = "<!-- scores:end -->"
@@ -104,7 +104,7 @@ def main():
     args = p.parse_args()
     path = HERE.parent / "README.md"
     doc = path.read_text(encoding="utf8")
-    latest = update(doc, read())
+    latest = update(doc, comparable(read()))
     if args.check:
         if doc != latest:
             raise SystemExit("Stale README. Run python benchmarks/readme.py")

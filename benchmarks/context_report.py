@@ -7,7 +7,7 @@ from dataclasses import dataclass, fields
 from statistics import median
 
 from report import LABEL, table
-from results import DREX, HERE, read
+from results import DREX, HERE, PLAN, read
 
 POLICIES = ("current", "baseline")
 
@@ -60,6 +60,12 @@ class Replay:
             raise ValueError(f"Too many batches {self.key}")
         if self.policy == "baseline" and self.judged != self.considered:
             raise ValueError(f"Missing question {self.key}")
+
+
+def replayed(trials):
+    """The one replay batch finished before the cutoff. Do not infer any later traces."""
+    selected = PLAN["terminal_cutoff"]["replays"]
+    return [r for r in trials if r.panel.startswith("tb-") and r.task in selected.get(r.arm, ())]
 
 
 def matched(rows, trials):
@@ -122,8 +128,9 @@ def report(pairs):
     count = len(traces)
     yield (
         f"We replayed {count} Terminal-Bench prefixes under both policies. Each is the first compaction "
-        "in a primary Callosum run, across all three builds and both generators. A trace enters the "
-        "comparison only if it reached that event. Every policy sees the same events through that point. "
+        "in a primary run of Previous or Candidate. These were the available traces when the replay batch ran. "
+        "Later traces were never replayed because [collection stopped](terminal.md). "
+        "The [cutoff list](plan.toml) names the sources. Both policies see the same events through that point. "
         "No commands or generator requests run in this replay."
     )
     yield ""
@@ -180,7 +187,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
-    body = "\n".join(report(matched(load(HERE / "context.csv"), read()))) + "\n"
+    body = "\n".join(report(matched(load(HERE / "context.csv"), replayed(read())))) + "\n"
     doc = HERE / "context.md"
     if args.check:
         if doc.read_text(encoding="utf-8") != body:

@@ -8,7 +8,7 @@ balance of quick questions and long engineering tasks would dominate it.
 
 ## What runs
 
-[The plan](plan.toml) fixes the tasks, models and repetitions. For every combination we run four configurations. The earlier candidate stays in the data so you can see how iteration changed results, including any regressions.
+[The plan](plan.toml) fixes the tasks, models and repetitions. The design assigns four configurations to each combination. Terminal-Bench stopped before every group could run. The earlier candidate stays in the data so you can see how iteration changed results, including any regressions.
 
 | Agent | Revision | Configuration |
 |---|---|---|
@@ -34,8 +34,10 @@ and session. We use the same generator, initial reasoning effort and OpenRouter 
 * The 36 SWE-bench Verified issues in the original comparison have two or four trials each. The 13 additional
   search cases run twice per model. In the measured runs, agents are restricted to the model gateway and
   the test relay. The project container has no network. The official grader tests the patch in the project's own environment.
-* Terminal-Bench 4.1 has two attempts on eight tasks and one on eight more per model. Each attempt gets
-  60 minutes. Success requires the full verifier reward. The fraction of tests passed is a separate metric.
+* Terminal-Bench 4.1 [stopped early](terminal.md) after 92 of 192 primary attempts. The original design
+  used two attempts on eight tasks and one on eight more per model. Three tasks have grades for all four
+  agents. We compare only those 40 attempts. The 52 other grades stay in the raw data. Each attempt
+  had 60 minutes. Success requires full verifier reward. Test fraction is a separate metric.
 * An additional SWE-bench Verified sample has 24 issues and one attempt per arm with Sonnet. We fixed the
   sample before running those issues. The selection uses only IDs from the pinned 500-task dataset. Remove
   the [133 IDs](excluded.txt) identifiable in the existing panels, search experiments and local evaluation
@@ -54,19 +56,20 @@ The [supplementary plan](experiments.toml) isolates the following decisions.
 
 * Enable the full tree walk after uncertain searches on the original 36 issues. Each setting gets one
   fresh attempt per issue. The previous build differs in several ways and cannot by itself isolate the walk.
-* Change the confidence required to end ongoing work from 0.90 to 0.50. On four Terminal-Bench tasks
-  also try 1.01, which disables that early exit, and `--end next`, which requests one more generated step.
-  These settings affect work the generator has yet to finish.
-* Repeat two image tasks with Sonnet and replay the original wording of 15 location questions.
-  The image comparison tests current agent behavior on those tasks. All builds can already show images.
-* Run both default and disabled compaction on five long tasks where the previous and candidate builds
-  both compacted context with DeepSeek. Each setting starts fresh. This test measures whole trajectories
-  where the extra context can change later actions. The [matched replay](reproduce.md#replay-a-compaction)
-  holds tool results fixed.
+* On the 13 Verified search cases, change the confidence required to end ongoing work from 0.90 to
+  0.50. On four Terminal-Bench tasks the earlier candidate also ran with 1.01, which disables early
+  exit, and `--end next`, which requests one more generated step. Only the third repetition has
+  separate controls across all four tasks. The corresponding release comparison did not run.
+* Test the original wording of 15 code location questions. The planned extra runs for two image
+  tasks did not complete.
+* Run both default and disabled compaction on long tasks where the previous and candidate builds
+  both compacted context with DeepSeek. Three of five planned pairs completed. Each setting starts
+  fresh, so the extra context can change later actions. The [paired replay](context.md) holds 14
+  input traces fixed. It predates the cutoff and covers a subset of the eligible traces.
 
-The supplementary analysis adds 686 trials. The other 64 observations are the matching primary attempts
-on Terminal-Bench. We match on task, generator, agent and repetition and reuse only the trials specified
-in the plan. Supplementary attempts never enter the main comparisons.
+The supplementary analysis uses 610 separate attempts. We match on task, generator, agent and
+repetition. No supplementary attempt enters a primary comparison. The [original supplementary plan](https://github.com/nace-ai/callosum/blob/fbb9046/benchmarks/experiments.toml)
+also lists uncollected attempts.
 
 ## Measurement
 
@@ -223,6 +226,7 @@ The measurement reports run offline with Python 3.12 or later. The replay tests 
 uv run --frozen python -m unittest discover -s benchmarks
 python benchmarks/time_search.py
 python benchmarks/report.py --check
+python benchmarks/terminal.py --check
 python benchmarks/readme.py --check
 python benchmarks/verified.py --check
 python benchmarks/accounting.py --check
@@ -232,8 +236,9 @@ python benchmarks/source_report.py --check
 python benchmarks/pilots.py --check
 ```
 
-The reader checks the expected task × model × repetition × agent keys from the plan and rejects duplicate
-or missing attempts. Run the report commands without `--check` to regenerate the tables.
+The reader checks the graded task × model × repetition × agent keys from the plan and its cutoff list.
+It rejects extra, duplicate or missing attempts. The matched reports restrict the ledger to tasks completed
+by all four configurations. Run the report commands without `--check` to regenerate the tables.
 
 [Reproduce the workloads](reproduce.md) describes the 77 public local cases, required external data,
 pinned benchmark revisions, grader limitations and the 25 private questions.

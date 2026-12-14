@@ -74,7 +74,19 @@ class TestAccounting(unittest.TestCase):
 class TestDesign(unittest.TestCase):
     def test_fixed_panel_and_additional_sample(self):
         rows = list(expected())
-        self.assertEqual(len(rows), 3200)
+        from collections import Counter
+
+        from results import TERMINAL, comparable, planned
+
+        self.assertEqual(len(list(planned())), 3200)
+        self.assertEqual(len(rows), 3100)
+        self.assertEqual(set(TERMINAL), {task for panel, task, *_ in planned() if panel.startswith("tb-")})
+        terminal = [trial(a, panel=p, task=t, model=m, rep=r) for p, t, m, a, r in rows if p.startswith("tb-")]
+        self.assertEqual(Counter(t.arm for t in terminal), {"baseline": 28, "pi": 28, "candidate": 26, "current": 10})
+        kept = comparable(terminal)
+        self.assertEqual(len(kept), 40)
+        self.assertEqual({t.task for t in kept}, {"fin-saccr-rwa", "glycan-ms2-elucidation", "roy-polymorph-cn"})
+        self.assertEqual({t.key for t in kept}, {t.key for t in comparable(replace(t, passed=0) for t in terminal)})
         self.assertEqual(len(set(rows)), len(rows))
         self.assertCountEqual(PANELS, [p for subset in SUITES.values() for p in subset])
         excluded = set((HERE / "excluded.txt").read_text().splitlines())
@@ -85,6 +97,18 @@ class TestDesign(unittest.TestCase):
         self.assertTrue(excluded.isdisjoint(tasks))
         prefix = PLAN["selection_prefix"]
         self.assertEqual(tasks, sorted(tasks, key=lambda task: hashlib.sha256((prefix + task).encode()).digest()))
+
+    def test_unmatched_terminal_attempts_still_enter_the_ledger(self):
+        from terminal import report, stopped
+
+        rows = [trial(a, panel=p, task=t, model=m, rep=r) for p, t, m, a, r in expected() if p.startswith("tb-")]
+        aborted = stopped(HERE / "interrupted.csv")
+        doc = "\n".join(report(rows, aborted))
+        self.assertIn("Matched | 40 |", doc)
+        self.assertIn("Unmatched | 52 |", doc)
+        self.assertIn("`cad-model` | No | — | 2/2 | 2/2 | —", doc)
+        with self.assertRaisesRegex(ValueError, "cutoff"):
+            list(report(rows[:-1], aborted))
 
     def test_each_verified_round_contains_the_same_36_issues(self):
         from breakdown import verified_rounds
@@ -225,37 +249,31 @@ class TestExperiments(unittest.TestCase):
             panel, task, model, arm, rep = key
             return trial(arm, panel=panel, task=task, model=model, rep=rep)
 
-        controls = [make(key) for key in expected()]
-        extras = [make(k) for k, reuse in design().items() if not reuse]
-        return controls, extras
+        return [make(k) for k in design()]
 
     def test_match_on_all_dimensions(self):
         from experiments import assemble, design
 
-        controls, extras = self.records()
-        plan = design()
-        self.assertEqual(len(plan), 750)
-        self.assertEqual(len(extras), 686)
-        key = ("stop", "session-window-debug", "ds", "current", 2)
-        self.assertEqual(plan[key], ("tb-fast", *key[1:]))
-        self.assertIsNone(plan[(*key[:-1], 3)])
-        self.assertIsNone(plan[("light", PANELS["swe-light"]["tasks"][0], "ds", "current", 1)])
-        rows = assemble(controls, list(reversed(extras)))
-        self.assertEqual([r.key for r in rows], list(plan))
-        self.assertEqual(len({v for v in plan.values() if v}), 64)
+        extras = self.records()
+        plan = list(design())
+        self.assertEqual(len(plan), 610)
+        self.assertIn(("stop", "session-window-debug", "ds", "candidate_next", 2), plan)
+        self.assertNotIn(("stop", "session-window-debug", "ds", "current", 2), plan)
+        self.assertIn(("stop_controls", "session-window-debug", "ds", "candidate", 3), plan)
+        self.assertIn(("light", PANELS["swe-light"]["tasks"][0], "ds", "current", 1), plan)
+        rows = assemble(reversed(extras))
+        self.assertEqual([r.key for r in rows], plan)
 
     def test_extra_data_cannot_replace_missing_controls(self):
         from experiments import assemble
 
-        controls, extras = self.records()
-        with self.assertRaisesRegex(ValueError, "Missing primary"):
-            assemble([], extras)
+        extras = self.records()
         with self.assertRaisesRegex(ValueError, "Missing additional"):
-            assemble(controls, extras[1:])
+            assemble(extras[1:])
         with self.assertRaisesRegex(ValueError, "Duplicate additional"):
-            assemble(controls, [*extras, extras[1]])
+            assemble([*extras, extras[1]])
         with self.assertRaisesRegex(ValueError, "Unexpected additional"):
-            assemble(controls, [*extras, trial()])
+            assemble([*extras, trial()])
 
     def test_walk_split_is_paired_within_the_same_revision(self):
         from experiments import walk_pairs
@@ -280,9 +298,9 @@ class TestExperiments(unittest.TestCase):
         from experiments import assemble, render
 
         with patch("experiments.paired", side_effect=lambda r, a, **kw: paired(r, a, draws=50, **kw)):
-            text = "\n".join(render(assemble(*self.records())))
-        self.assertEqual(text.count("## "), 8)
-        self.assertEqual(text.count("Passes/$ Δ"), 8)
+            text = "\n".join(render(assemble(self.records())))
+        self.assertEqual(text.count("## "), 7)
+        self.assertEqual(text.count("Passes/$ Δ"), 7)
         self.assertIn("With walk", text)
         self.assertIn("`--done-sure 1.01`", text)
         self.assertIn("45/45", text)

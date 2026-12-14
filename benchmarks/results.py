@@ -172,14 +172,30 @@ class Trial:
             raise ValueError(f"Unexpected Sonnet price for {self.key}")
 
 
-def expected():
-    """A matched task, model and attempt on every arm, in the order fixed in the plan."""
+TERMINAL = PLAN["terminal_cutoff"]["completed"]
+
+
+def planned():
+    """The original launch plan, including attempts that never ran."""
     for panel, spec in PANELS.items():
         for task in spec["tasks"]:
             for model in spec["models"]:
                 for rep in range(1, spec["repetitions"] + 1):
                     for arm in ARMS:
                         yield panel, task, model, arm, rep
+
+
+def expected():
+    """Every graded primary attempt, in plan order. Unmatched results stay in the ledger."""
+    for key in planned():
+        panel, task, _, arm, _ = key
+        if not panel.startswith("tb-") or arm in TERMINAL[task]:
+            yield key
+
+
+def comparable(rows: Iterable[Trial]) -> list[Trial]:
+    """Only tasks completed by all four agents. The cutoff is independent of the scores."""
+    return [r for r in rows if not r.panel.startswith("tb-") or set(TERMINAL[r.task]) == set(ARMS)]
 
 
 def read(path: Path = HERE / "trials.csv", *, check_plan: bool = True) -> list[Trial]:

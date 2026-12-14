@@ -1,5 +1,6 @@
-# Supplementary comparisons reuse matched primary rows where indicated. Never count
-# them twice in the main report. Candidate variants use the earlier experimental build.
+# Supplementary comparisons use separate attempts, never primary scores.
+# The Terminal-Bench sections describe only the groups completed at the cutoff.
+# Original design before stopping: fbb9046, benchmarks/experiments.toml.
 [variants]
 current = []
 candidate = []
@@ -12,8 +13,6 @@ baseline = []
 pi = []
 walk = ["--walk"]
 early = ["--done-sure", "0.5"]
-never = ["--done-sure", "1.01"]
-next = ["--end", "next"]
 
 [experiments.walk]
 title = "Optional tree walk on the 36 original issues"
@@ -30,28 +29,21 @@ repetitions = 2
 arms = ["current", "early"]
 
 [experiments.stop]
-title = "Alternative stopping policies"
+title = "Candidate stopping policies, first two repetitions"
 tasks = ["session-window-debug", "mvcc-lsm-compaction", "embedding-drift-monitor", "react-lead-form"]
 models = ["ds"]
-repetitions = 3
-arms = ["current", "baseline", "pi", "early", "never", "next", "candidate", "candidate_early", "candidate_never", "candidate_next"]
-reuse_primary = true
-
-[experiments.harder]
-title = "Stopping confidence on four more Terminal-Bench tasks"
-tasks = ["bun-sourcemap-leak", "nextjs-performance", "roy-polymorph-cn", "gsea-proteomics"]
-models = ["ds"]
 repetitions = 2
-arms = ["current", "baseline", "pi", "early", "candidate"]
-reuse_primary = true
+arms = ["candidate_early", "candidate_never", "candidate_next"]
+reference = "candidate_early"
 
-[experiments.images]
-title = "Image inputs on Terminal-Bench"
-tasks = ["cad-model", "music-harmony"]
-models = ["sonnet"]
-repetitions = 3
-arms = ["current", "baseline", "pi", "candidate"]
-reuse_primary = true
+[experiments.stop_controls]
+title = "Candidate stopping policies, third repetition with controls"
+tasks = ["session-window-debug", "mvcc-lsm-compaction", "embedding-drift-monitor", "react-lead-form"]
+models = ["ds"]
+first = 3
+repetitions = 1
+arms = ["candidate", "candidate_early", "candidate_never", "candidate_next", "baseline", "pi"]
+reference = "candidate"
 
 [experiments.wording]
 title = "Code location A with the original wording"
@@ -65,8 +57,8 @@ repetitions = 3
 arms = ["current", "baseline", "pi", "candidate"]
 
 [experiments.compaction]
-title = "Keeping full context on five long tasks"
-tasks = ["fin-saccr-rwa", "music-harmony", "gsea-proteomics", "glycan-ms2-elucidation", "roy-polymorph-cn"]
+title = "Keeping full context on three long tasks"
+tasks = ["fin-saccr-rwa", "glycan-ms2-elucidation", "roy-polymorph-cn"]
 models = ["ds"]
 repetitions = 1
 arms = ["current", "retain"]

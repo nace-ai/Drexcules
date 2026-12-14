@@ -11,7 +11,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 
 from report import LABEL, SUITES, by_model, score, table
-from results import ARMS, DREX, HERE, Trial, expected, group, read
+from results import ARMS, DREX, HERE, Trial, comparable, expected, group, read
 from usage import Receipt
 
 
@@ -280,7 +280,7 @@ def audit(trials, data, receipts=None):
     if any(t.rate_limited for t in trials):
         yield "## Rate limits and matched latency"
         yield ""
-        yield "For each agent we count attempts with at least one HTTP 429, then individual rate-limited requests by system. The main results include all of them. Overlapping requests and retry delays mean that subtracting time spent on 429 responses would give a misleading estimate."
+        yield "For each agent we count attempts with at least one HTTP 429, then individual rate-limited requests by system. The gateway ledger includes all graded attempts, including unmatched Terminal-Bench work. The comparison below uses only matched tasks and keeps rate-limited attempts in the unfiltered rows. Overlapping requests and retry delays mean that subtracting time spent on 429 responses would give a misleading estimate."
         yield ""
         yield from table(
             ["Agent", "Affected attempts", "S1 429s", "S2 429s"],
@@ -301,7 +301,7 @@ def audit(trials, data, receipts=None):
         yield ""
         yield from table(
             ["Workload", "Generator", "Against", "Selection", "Tasks", "Pass", "Pass/$", "USD", "Wall s"],
-            rate_effects(trials),
+            rate_effects(comparable(trials)),
         )
     yield "## Reading the file"
     yield ""

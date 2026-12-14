@@ -1,0 +1,4 @@
+group,task,model,arm,rep,observed_s,s1_requests,s2_requests,s1_input,s1_output,s2_input,s2_output,s2_usd
+additional,roy-polymorph-cn,ds,early,1,8.531,6,4,9936,933,12393,1313,0.00064914
+additional,roy-polymorph-cn,ds,early,2,9.979,6,4,9610,932,15752,1508,0.00055848
+primary,cad-model,ds,candidate,1,416.225,47,32,96811,8929,864055,58663,0.052064574
