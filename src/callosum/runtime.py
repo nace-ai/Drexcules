@@ -276,6 +276,11 @@ class Runtime:
             self.drop()
             self.journal_path, self.journal = journal, sessions.open_journal(journal)
         self.thread = list(state.thread)
+        # Continue against the full session spend. Explicit per-limit overrides take precedence.
+        if self.settings.max_requests is None:
+            self.settings.max_requests = state.max_requests
+        if self.settings.budget_usd is None:
+            self.settings.budget_usd = state.budget_usd
         if state.inspect or self.settings.inspect:
             self.settings = self.settings.for_inspection()
             end = int(bool(self.thread) and isinstance(self.thread[0], SystemMessage))

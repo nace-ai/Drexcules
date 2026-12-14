@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
+import math
 import os
 import re
 import tempfile
@@ -91,6 +92,8 @@ class State:
     usage: dict[str, Any] = field(default_factory=dict)  # what both systems have spent, and System 2's calls
     counts: dict[str, int] = field(default_factory=dict)  # the moves made
     inspect: bool = False
+    max_requests: int | None = None
+    budget_usd: float | None = None
 
 
 def save(rt: Runtime, path: Path) -> None:
@@ -106,6 +109,8 @@ def save(rt: Runtime, path: Path) -> None:
         "inbox": rt.inbox,
         "stamps": rt.look.seen.stamps,
         "inspect": rt.settings.inspect,
+        "max_requests": rt.settings.max_requests,
+        "budget_usd": rt.settings.budget_usd,
         "documents": None if rt.specs is None else any(s.name == "sql" for s in rt.specs),
         "elapsed": round(time.monotonic() - start, 3),
         "thread": [m.model_dump() for m in rt.thread],
@@ -202,7 +207,14 @@ def load(journal: Path) -> State:
     path = state_path(journal)
     if path.is_file():
         raw = json.loads(path.read_text())
+        requests, budget = raw.get("max_requests"), raw.get("budget_usd")
+        if requests is not None and (type(requests) is not int or requests < 1):
+            raise ValueError("Invalid request limit in saved session")
+        if budget is not None and (type(budget) not in (int, float) or not 0 < budget < math.inf):
+            raise ValueError("Invalid dollar budget in saved session")
         return State(
+            max_requests=requests,
+            budget_usd=budget,
             cwd=Path(raw["cwd"]),
             thread=_messages.validate_python(raw["thread"]),
             timeline=raw["timeline"],

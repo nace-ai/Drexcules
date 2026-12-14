@@ -179,3 +179,55 @@ def test_seen_merges_ranges_and_forgets_replaced_files(tmp_path):
     assert seen.spans == {"app.py": [(2, 3)]}
     source.unlink()
     assert not seen.covers("app.py", 2, 3)
+
+
+@pytest.mark.parametrize("limit", ["requests", "dollars"])
+async def test_saved_limits_apply_before_the_first_resumed_call(tmp_path, home, limit):
+    journal = home / "with-limits.jsonl"
+    provider = FakeProvider(lambda m, c: say("unexpected"))
+    first = runtime(tmp_path, journal, provider)
+    first.settings.max_requests, first.settings.budget_usd = 3, 0.05
+    if limit == "requests":
+        first.s1.usage.requests, first.s2.calls = 2, 1
+    else:
+        first.s1.usage.cost_usd, first.s2.usage.cost_usd = 0.01, 0.04
+    first.start()
+    await first.close()
+    state = sessions.load(journal)
+    second = runtime(tmp_path, journal, provider)
+    second.resume(state, journal)
+    assert (second.settings.max_requests, second.settings.budget_usd) == (3, 0.05)
+    second.start()
+    second.say("continue")
+    await asyncio.wait_for(second.wait_idle(), 3)
+    await second.close()
+    assert second.limit_reached and not provider.requests
+    assert second.s1.usage.requests == first.s1.usage.requests
+    # Explicitly increasing one limit leaves the other in force.
+    third = runtime(tmp_path, journal, provider)
+    third.settings.max_requests = 10
+    third.resume(sessions.load(journal), journal)
+    assert (third.settings.max_requests, third.settings.budget_usd) == (10, 0.05)
+    third.start()
+    await third.close()
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("max_requests", True),
+        ("max_requests", 1.5),
+        ("budget_usd", 0),
+        ("budget_usd", float("inf")),
+        ("budget_usd", "off"),
+    ],
+)
+async def test_invalid_saved_limits_do_not_silently_unlock_the_session(tmp_path, home, key, value):
+    journal = home / "invalid-budget.jsonl"
+    rt = runtime(tmp_path, journal, FakeProvider(lambda m, c: say("unexpected")))
+    rt.start()
+    await rt.close()
+    path = sessions.state_path(journal)
+    path.write_text(json.dumps({**json.loads(path.read_text()), key: value}))
+    with pytest.raises(ValueError, match="saved session"):
+        sessions.load(journal)

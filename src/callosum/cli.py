@@ -502,8 +502,8 @@ def run(args: argparse.Namespace, picks: dict) -> bool | None:
         command = f"callosum --session {journal.stem}"
         if app.rt.settings.inspect:
             command += " --inspect"
-        if args.max_requests is not None:
-            command += f" --max-requests {args.max_requests}"
-        if args.budget_usd is not None:
-            command += f" --budget-usd {args.budget_usd}"
+        if app.rt.settings.max_requests is not None:
+            command += f" --max-requests {app.rt.settings.max_requests}"
+        if app.rt.settings.budget_usd is not None:
+            command += f" --budget-usd {app.rt.settings.budget_usd}"
         print(f"Resume this session with: {command}")
