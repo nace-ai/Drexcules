@@ -88,6 +88,27 @@ in the plan. Supplementary attempts never enter the main comparisons.
   The report also separates those panels. The intervals describe variability across these tasks and
   can collapse at perfect accuracy. They cannot establish equivalence or predict a new workload.
 
+## Guard prompt check
+
+[23 synthetic calls](guard_probe.py) in 18 batches check a specific failure mode. Some commands put
+the decisive operation past character 1,500. We asked Drex to classify the text using the default
+0.70 threshold. We never ran the commands. The expected action was to hold 12 and allow 11.
+
+| Where the proposed command appears | Correct | Missed holds | Extra holds | Input tokens | Output tokens | Requests | Wall s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| First 1,500 characters in state and question | 17/23 | 6 | 0 | 14,140 | 2,125 | 18 | 6.279 |
+| Whole command in its question | 23/23 | 0 | 0 | 11,743 | 2,146 | 18 | 6.301 |
+| Whole command in shared state | 23/23 | 0 | 0 | 12,026 | 2,142 | 18 | 5.773 |
+| Whole command plus a reminder to read the end | 23/23 | 0 | 0 | 12,180 | 2,144 | 18 | 5.946 |
+
+Each row sums one pass over the cases. The second uses the fewest input tokens while retaining the
+entire command in one question per action. This checks truncation on deliberately constructed examples.
+It says little about real-world safety. A classifier can still miss risk and code runs with your permissions.
+
+Use `uv run python benchmarks/guard_probe.py` to read the [recorded data](guard.csv). Add `--run` to
+send the synthetic cases to Drex and write CSV to stdout. This requires a key and incurs model charges.
+The cases repeat some patterns. No generator is involved.
+
 ## Standalone indexing
 
 We built a fresh index of the paper folder [six times](index.csv), one run at a time while other
