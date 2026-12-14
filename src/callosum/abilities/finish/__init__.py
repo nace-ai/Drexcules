@@ -200,6 +200,20 @@ class Finish(Ability):
         mine = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and j.result is not None]
         return {str(j.call.arguments["path"]): "edited" for j in mine if j.change is not None}
 
+    async def for_move(self) -> dict[str, str]:
+        """Don't attribute unrelated edits to a question answered entirely through reads.
+
+        Any command might write, including an older background job still running
+        during this request. Unknown tool types also get a full check.
+        """
+        if self.rt.wrote or any(
+            j.call.name not in {"look", "read", "search", "web_search"}
+            and (j.ended is None or j.ended >= self.rt.request_at)
+            for j in self.rt.jobs.values()
+        ):
+            return await self.changed()
+        return {}
+
     def marks(self, changed: dict[str, str]) -> dict[str, str]:
         """The changed files with their size and mtime: a file changed again still reads "M" (or "A") off git."""
         out = {}
@@ -298,13 +312,15 @@ class Finish(Ability):
             )
         return p
 
-    async def held(self) -> bool:
+    async def held(self, current: dict[str, str] | None = None) -> bool:
         """The finish gate (`gate.py`): the work is to end and a file this request changed no longer parses. System 2
         goes back to it, told what does not parse and what the request was (Mingbird re-reads the task at its gate).
         Once a request: a second end stands, so a file the user wants that way cannot hold the work forever."""
         if self.gated or not self.settings.finish_gate or not self.rt.wrote:
             return False
-        broken = await asyncio.to_thread(gate.broken, self.cwd, list(await self.changed()), self.kept)
+        if current is None:
+            current = await self.changed()
+        broken = await asyncio.to_thread(gate.broken, self.cwd, list(current), self.kept)
         if not broken:
             return False
         self.gated, self.rt.text_only, self.rt.text_only_streak = True, None, 0
@@ -324,9 +340,11 @@ class Finish(Ability):
         self.inbox.append(prompts.DOUBTED.format(p=p))
         return True
 
-    async def receipt(self) -> str:
+    async def receipt(self, current: dict[str, str] | None = None) -> str:
         """System 1's end of the work, from facts only: what changed in this request and the checks run since."""
-        changed = await asyncio.to_thread(self.counted, await self.changed())  # a diff of each file: not on the loop
+        if current is None:
+            current = await self.changed()
+        changed = await asyncio.to_thread(self.counted, current)
         mine = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and j.result is not None]
         if not changed:
             return ""
@@ -360,11 +378,14 @@ class Finish(Ability):
 
     async def end(self, decision: Decision) -> None:
         """System 1 ends the work: with its receipt when it chose one and there is one, else System 2's answer."""
-        if await self.held():
-            return
         finish = decision.extra.get("finish")
         by_receipt = isinstance(finish, dict) and finish.get("receipt", 0) >= self.settings.threshold
-        if by_receipt and (receipt := await self.receipt()):
+        # Refresh after the decision. Check and report the same set of files,
+        # without doing another git status or directory walk in between.
+        current = await self.changed() if by_receipt else None
+        if await self.held(current):
+            return
+        if current and (receipt := await self.receipt(current)):
             self.by_receipt(receipt)
             return
         self.rt.launch("done")

@@ -124,3 +124,64 @@ async def test_non_git_receipt_tracks_hidden_files_without_indexing_them(make_ru
     receipt = await finish.receipt()
     assert "data/.backup.xlsx" in receipt and ".editorconfig" in receipt
     assert "private" not in receipt and ".env" not in receipt
+
+
+async def test_pure_lookups_cannot_claim_a_concurrent_user_edit(make_runtime, tmp_path):
+    from callosum.llm.messages import ToolCall
+    from callosum.tools import Job
+
+    source = tmp_path / "README.md"
+    source.write_text("Original.")
+    commit(tmp_path)
+    finish = finish_for(make_runtime)
+    finish.before = finish.found()
+    source.write_text("Written by someone else.")
+    jobs = finish.rt.jobs
+    jobs["a"] = Job(ToolCall(id="a", name="look"), 1)
+    assert not await finish.for_move()
+    jobs["b"] = Job(ToolCall(id="b", name="bash", arguments={"command": "make"}), 2)
+    jobs["b"].started = finish.rt.request_at - 10
+    jobs["b"].attached = False
+    assert await finish.for_move() == {"README.md": "M +1 -1"}
+    jobs["b"].ended = finish.rt.request_at - 1
+    assert not await finish.for_move()
+
+
+async def test_gate_and_receipt_share_one_final_snapshot(make_runtime, tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from callosum.decisions import Decision
+
+    source = tmp_path / "test.py"
+    source.write_text("value = 1")
+    commit(tmp_path)
+    finish = finish_for(make_runtime)
+    finish.before = finish.found()
+    finish.rt.wrote = True
+    source.write_text("value = 2")
+    snapshot = AsyncMock(wraps=finish.changed)
+    monkeypatch.setattr(finish, "changed", snapshot)
+    receipts = []
+    monkeypatch.setattr(finish, "by_receipt", receipts.append)
+    await finish.end(Decision("move", "after work", "done", extra={"finish": {"receipt": 1.0}}))
+    snapshot.assert_awaited_once()
+    assert receipts and "test.py" in receipts[0] and "+1 -1" in receipts[0]
+
+
+async def test_no_receipt_choice_when_a_command_made_no_change(make_runtime):
+    import asyncio
+
+    from conftest import bash
+
+    steps = iter([bash("echo ready"), say("ready")])
+
+    def decide(name, state):
+        if name == "move":
+            return {"done": 1} if "ready" in state else {"run": 1}
+        return {"routine": 1, "yes": 0}
+
+    rt, _, s1, events = make_runtime(decide, lambda *_: next(steps))
+    rt.say("Run the command and tell me what it prints.")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    assert not any(name == "finish" for name, _ in s1.asked)
+    assert any(e.get("type") == "agent" and e.get("text") == "ready" for e in events)
