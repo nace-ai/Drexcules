@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from callosum import prompts
 from callosum.abilities import Ability
+from callosum.abilities.guard.progress import missing_output
 from callosum.abilities.guard.shell import plainly_safe
 from callosum.decisions import Decision, question
 from callosum.llm.messages import AssistantMessage
@@ -39,6 +40,8 @@ class Guard(Ability):
     def __init__(self, rt: Runtime) -> None:
         super().__init__(rt)
         self.recent: list[int] = []
+        self.last_input = 0
+        self.redirected = 0
         self.previous: dict[str, str] | None = None
         self.unchanged = 0
         self.failed_calls: dict[str, str] = {}  # the previous step's failed calls, nothing changed since: why each
@@ -46,6 +49,37 @@ class Guard(Ability):
     def user_wrote(self) -> None:
         self.reset_progress()
         self.failed_calls = {}  # "I started the database, try again": the same call is worth making
+
+        self.last_input = self.rt.steps if self.rt.phase != "idle" else 0
+        self.redirected = 0
+
+    async def redirect(self, moment: str) -> bool:
+        """Even distinct, successful commands can consume the budget without producing the requested file.
+
+        Redirect an existing generation slot at most twice. Preserve the full
+        budget for investigation and verification, and never synthesize a file.
+        """
+        elapsed = self.rt.steps - self.last_input
+        if elapsed not in (6, 18) or self.redirected == self.rt.steps or not self.settings.repeat_block:
+            return False
+        if REPETITION_REQUESTED.search(self.rt.request) or any(j.status == "running" for j in self.rt.jobs.values()):
+            return False
+        recent = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and not j.owner]
+        if sum(j.call.name in ("bash", "py") and j.status == "done" for j in recent[-6:]) < 4:
+            return False
+        if not (path := await asyncio.to_thread(missing_output, self.cwd, self.rt.request)):
+            return False
+        self.redirected = self.rt.steps
+        note = f"The requested output {path} is still absent after {elapsed} steps."
+        self.timeline.add("note", note)
+        self.emit(Decision("progress", moment, "edit", extra={"missing": path}).event())
+        self.inbox.append(
+            f"[callosum] {note} Turn the evidence into a working implementation there now. "
+            "Consolidate the experiments into reusable code that can be tested and improved. "
+            "If blocked, identify the specific missing information."
+        )
+        self.rt.launch("edit")
+        return True
 
     def reset_progress(self) -> None:
         self.recent.clear()

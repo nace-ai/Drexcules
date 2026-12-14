@@ -241,3 +241,50 @@ async def test_actual_progress_or_requested_repetition_is_not_interrupted(make_r
     assert not events[-1]["stopped"]
     assert len(provider.requests) == 7
     assert not any("repeating" in cue(m) for m, _ in provider.requests)
+
+
+@pytest.mark.parametrize(
+    ("task", "path"),
+    [
+        ("Build a Python command-line tool at `src/tool.py` that sorts rows.", "src/tool.py"),
+        ("Write a tool named fetch.js.", "fetch.js"),
+        ("Create ./hello.py", "hello.py"),
+        ("Implement an algorithm in app/main.rs", "app/main.rs"),
+        ("Create tests for src/tool.py", None),
+        ("Read src/tool.py then write about it.", None),
+        ("Create /some/other/root/new.py", None),
+        ("Create ../outside.py", None),
+        ("Build from src/main.py", None),
+        ("Write .env", None),
+        ("Write .private/config.py", None),
+        ("Write a note at report.txt", None),
+    ],
+)
+def test_redirect_tracks_only_an_explicit_missing_source_file(tmp_path, task, path):
+    from callosum.abilities.guard.progress import missing_output
+
+    assert missing_output(tmp_path, task) == path
+    if path:
+        file = tmp_path / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.touch()
+        assert missing_output(tmp_path, task) is None
+
+
+async def test_redirect_uses_one_existing_generation_slot_after_distinct_experiments(make_runtime, tmp_path):
+    from test_loop import call
+
+    def script(messages, choice):
+        if len(provider.requests) <= 6:
+            return bash(f"echo result-{len(provider.requests)}")
+        if "working implementation" in cue(messages):
+            return call("write", path="calc.py", content="x = 42\n")
+        return say("Finished.")
+
+    rt, provider, _, events = make_runtime(keep_working, script, user_present=False, max_steps=12)
+    rt.say(f"Build a script at `{tmp_path}/calc.py` that sets x to 42.")
+    await asyncio.wait_for(rt.wait_idle(), 6)
+    assert (tmp_path / "calc.py").read_text() == "x = 42\n"
+    assert "· edit" in cue(provider.requests[6][0])
+    assert sum(e.get("name") == "progress" for e in events) == 1
+    assert not events[-1]["limit_reached"]

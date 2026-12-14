@@ -614,7 +614,11 @@ class Runtime:
         moment = f"step {self.steps}: {why}"
         if not self.text_only:
             await self.look.follow()  # System 1's own step: it opens the code the latest failure points at
-            if not self.unseen and not news and await self.check.incomplete(moment):
+            if (
+                not self.unseen
+                and not news
+                and (await self.check.incomplete(moment) or await self.guard.redirect(moment))
+            ):
                 return
         related = await self.related.prepare() if not self.text_only else []
         if self.trigger in WORK and not self.unseen and not news and not related and self.look.same_again():
