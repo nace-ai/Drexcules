@@ -4,6 +4,7 @@ import argparse
 import tomllib
 from collections.abc import Iterable
 
+from experiments import EXPERIMENTS
 from report import LABEL, avg, score, table
 from results import HERE, PANELS, Trial, group, read
 from variants.restore import BUILDS
@@ -11,6 +12,7 @@ from variants.restore import BUILDS
 PILOTS = tomllib.loads((HERE / "pilots.toml").read_text(encoding="utf-8"))
 
 NOTES = {
+    "markup": "Two phrasings of the same question about recovering tool calls. A previous trial retried a correct answer after mistaking a quoted example for malformed tool arguments. The second build requires an explicit tool finish signal by default.",
     "doc": "These questions include two edits. Both touch spreadsheets and were investigated again below.",
     "cells": "The four builds were run in stages. The first adds an exact cell editor, the next suggests it when relevant and the last uses sheet labels to disambiguate repeated values.",
     "wire": "All repetitions concern **one** Python task. A correct solution must connect the argument parser to the existing behavior.",
@@ -30,6 +32,7 @@ UNRELIABLE = {"folder", "proof", "confirm"}
 
 def design():
     tasks = {task for name, spec in PANELS.items() if name != "swe-extra" for task in spec["tasks"]}
+    tasks.update(EXPERIMENTS["wording"]["tasks"])
     keys = {}
     for panel, spec in PILOTS.items():
         for task in spec["tasks"]:

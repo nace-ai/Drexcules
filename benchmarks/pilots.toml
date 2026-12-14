@@ -181,3 +181,10 @@ arms = ["pace", "tempenv"]
 models = ["ds"]
 repetitions = 2
 tasks = ["sympy__sympy-13551"]
+
+[markup]
+title = "Quoting tool calls in answers about an agent"
+arms = ["asprose", "markup"]
+models = ["ds"]
+repetitions = 8
+tasks = ["loc_q01", "locr_q01"]
