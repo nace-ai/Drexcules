@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Literal
 
 from callosum import changes
+from callosum.environment import process_env
 from callosum.images import image_part, images_in, is_image, unescape
 from callosum.llm.base import ToolSpec
 from callosum.llm.messages import ToolCall, ToolResult
@@ -459,7 +460,7 @@ class Toolbox:
                 stderr=write_fd,
                 start_new_session=True,
                 env={
-                    **os.environ,
+                    **process_env(),
                     "PYTHONUNBUFFERED": "1",
                     "TERM": "dumb",
                     "PAGER": "cat",

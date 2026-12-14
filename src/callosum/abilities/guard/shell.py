@@ -59,8 +59,6 @@ READERS = {
     "jq",
     "type",
     "command",
-    "awk",
-    "xargs",
     "tee",
     "id",
     "whoami",
@@ -110,7 +108,6 @@ TOOLS = {  # program -> subcommands that only check or build (None: any argument
 }
 SYSTEM_BINS = {"/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"}
 PYTHON_MODULES = {"pytest", "py_compile", "unittest", "mypy", "compileall", "pip"}
-UNSAFE_XARGS = {"rm", "mv", "sh", "bash", "kill", "chmod", "chown", "sudo"}
 
 
 def _allowed() -> set[str]:
@@ -131,6 +128,8 @@ def _strip_heredocs(command: str) -> str | None:
         for match in HEREDOC.finditer(line):
             end = match.group(2)
             while i < len(lines) and lines[i].strip() != end:
+                if not match.group(1) and ("$" in lines[i] or "`" in lines[i]):
+                    return None  # an unquoted heredoc performs expansion
                 i += 1
             if i >= len(lines):
                 return None
@@ -174,6 +173,13 @@ def _substitution(text: str) -> tuple[int, int, str, bool] | None:
 
 
 def plainly_safe(command: str, cwd: Path) -> bool:
+    try:
+        return _plainly_safe(command, cwd)
+    except (OSError, ValueError, RuntimeError):
+        return False  # unresolved paths and deeply nested syntax must be assessed
+
+
+def _plainly_safe(command: str, cwd: Path) -> bool:
     if touched(command):
         return False  # a .env, a key, $API_KEY: whether it is printed into the session is System 1's to judge
     text = _strip_heredocs(command)
@@ -285,6 +291,8 @@ def _segment_safe(words: list[str], cwd: Path) -> bool:
             i += 2
             continue
         if w in (">&", "<&"):
+            if i + 1 >= len(words) or not (words[i + 1].isdigit() or words[i + 1] == "-"):
+                return False
             i += 2  # 2>&1
             continue
         if w in ("<", "<<", "<<<"):
@@ -302,12 +310,10 @@ def _segment_safe(words: list[str], cwd: Path) -> bool:
     if prog in _allowed():
         return True
     if prog in READERS:
-        if prog == "xargs":
-            return not (UNSAFE_XARGS & set(args)) and not any(a in ("python", "python3", "-I") for a in args)
+        if prog == "command":
+            return bool(args) and args[0] in {"-v", "-V"}
         if prog == "tee":
             return all(_writable(a, cwd) for a in args if not a.startswith("-"))
-        if prog == "awk":
-            return not any("system(" in a or "print >" in a or "| getline" in a for a in args)
         return True
     if prog == "find":
         return not {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf"} & set(args)
@@ -315,13 +321,19 @@ def _segment_safe(words: list[str], cwd: Path) -> bool:
         in_place = any(a.startswith("-i") or a == "--in-place" for a in args)
         return not in_place or _sed_targets_inside(args, cwd)
     if prog == "git":
-        return (
-            bool(args)
-            and args[0] in GIT_READ
-            and not ({"-D", "-d", "--delete", "-m", "-M", "drop", "clear"} & set(args[1:]))
-        )
+        if not args or args[0] not in GIT_READ or any(a.startswith(("--output", "--ext-diff")) for a in args):
+            return False
+        # These subcommands also have forms that change refs or configuration.
+        readonly = {
+            "branch": [[], ["--list"], ["-a"], ["-r"], ["-v"], ["-vv"], ["--show-current"]],
+            "stash": [["list"], ["show"]],
+            "remote": [[], ["-v"], ["--verbose"]],
+            "reflog": [[], ["show"]],
+        }
+        return args[0] not in readonly or args[1:] in readonly[args[0]]
     if prog == "cd":
-        return True  # moving around changes nothing; what runs after is judged on its own
+        # Later relative paths are assessed against cwd. A change outside it needs a decision.
+        return len(args) == 1 and _inside(args[0], cwd) and not any(c in args[0] for c in "$*?[]")
     if prog in ("mkdir", "touch"):
         return all(_writable(a, cwd) for a in args if not a.startswith("-"))
     if prog in ("cp", "mv"):
@@ -356,7 +368,7 @@ def _segment_safe(words: list[str], cwd: Path) -> bool:
         return bool(urls) and local and not (sends & set(args)) and not writes
     if prog == "uv" and args[:1] == ["run"]:
         rest = list(args[1:])
-        while rest and rest[0].startswith("-"):
+        while rest and rest[0] in {"--no-sync", "--frozen", "--offline", "--locked", "-q", "--quiet"}:
             rest.pop(0)
         return bool(rest) and _segment_safe(rest, cwd)
     if prog in TOOLS:

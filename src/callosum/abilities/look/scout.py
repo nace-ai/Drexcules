@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from callosum.environment import process_env
 from callosum.secret_files import secret
 from callosum.system1.client import System1
 from callosum.system1.protocol import NoulAnswer, NoulQuestion, Question
@@ -234,6 +235,7 @@ async def _run(*argv: str, cwd: Path) -> str:
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv,
+            env=process_env(),
             cwd=cwd,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,

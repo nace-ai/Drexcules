@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from callosum.abilities.look import scout
+from callosum.environment import process_env
 from callosum.secret_files import secret
 from callosum.workspace.index import SKIP_DIRS, walk
 from callosum.workspace.job import too_broad
@@ -103,6 +104,7 @@ async def find(root: Path, names: list[str], *, word: bool = True, files: bool =
     try:
         proc = await asyncio.create_subprocess_exec(
             *args,
+            env=process_env(),
             cwd=root,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,

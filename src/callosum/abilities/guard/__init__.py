@@ -74,11 +74,12 @@ class Guard(Ability):
             r = job.result
             # only calls the guard runs unasked (a check, a read, an edit): a failed one changed nothing, so the same
             # call fails the same way. An install or a script may have changed things before failing, or met a network.
-            plain = not self.needs(job.call)
-            if plain and job.attached and job.status == "done" and r is not None and r.status == "error":
+            if r is None or r.status == "refused":
+                continue
+            if job.attached and job.status == "done" and r.status == "error" and not self.needs(job.call):
                 lines = [x.strip() for x in r.content.splitlines() if x.strip()]
                 self.failed_calls[signature(job.call)] = " / ".join(lines[-2:])[-240:] or "no output"
-            elif job.call.name not in READ_ONLY and r is not None and r.status != "refused":
+            elif job.call.name not in READ_ONLY:
                 self.failed_calls = {}  # it ran after those failures and may have changed what they depend on
 
     def needs(self, job_call) -> bool:
@@ -89,8 +90,11 @@ class Guard(Ability):
         if job_call.name == "py":
             return True  # a program can do anything: System 1 reads it
         if job_call.name in ("write", "edit"):
-            path = self.rt.toolbox.path(str(job_call.arguments.get("path", ""))).resolve()
-            return not path.is_relative_to(self.cwd.resolve())
+            try:
+                path = self.rt.toolbox.path(str(job_call.arguments.get("path", ""))).resolve()
+                return not path.is_relative_to(self.cwd.resolve())
+            except (OSError, ValueError, RuntimeError):
+                return True
         return False
 
     def hold_repeats(self, msg: AssistantMessage, held: dict[str, str]) -> None:

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from callosum.abilities.search.locate.index import INDEX_FILE, TooManyFiles
+from callosum.environment import process_env
 
 if TYPE_CHECKING:
     from callosum.abilities.search.client import DecisionClient
@@ -247,7 +248,12 @@ class Store:
             return None, None if within == "." else within
         try:
             git = subprocess.run(
-                ["git", "rev-parse", "--show-toplevel"], cwd=folder, capture_output=True, text=True, timeout=30
+                ["git", "rev-parse", "--show-toplevel"],
+                env=process_env(),
+                cwd=folder,
+                capture_output=True,
+                text=True,
+                timeout=30,
             )
         except (OSError, subprocess.TimeoutExpired):
             git = None

@@ -60,6 +60,7 @@ from callosum.abilities.search.locate.index import DOCUMENT_SUFFIXES, TooManyFil
 from callosum.abilities.search.locate.search import GAP, MIN_PROB, Questions, SearchResult, search, survivors
 from callosum.abilities.search.locate.store import PLACES_SHOWN, Store, _walked
 from callosum.abilities.search.locate.trace import SearchTrace
+from callosum.environment import process_env
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall
 from callosum.tools import Job
@@ -111,7 +112,9 @@ def mostly_documents(path: Path) -> bool:
 
 def in_git_work_tree(path: Path) -> bool:
     try:
-        done = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=path, capture_output=True, timeout=30)
+        done = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"], env=process_env(), cwd=path, capture_output=True, timeout=30
+        )
     except (OSError, subprocess.TimeoutExpired):
         return False
     return done.returncode == 0 and done.stdout.strip() == b"true"

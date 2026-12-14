@@ -111,3 +111,34 @@ def test_substitutions_and_subshells_are_judged_by_what_they_run(command, safe):
 )
 def test_quotes_decide_what_runs(command, safe):
     assert plainly_safe(command, CWD) is safe
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git branch work",
+        "git stash",
+        "git stash pop",
+        "git remote remove my_remote",
+        "git reflog expire --all",
+        "git diff --output=changes.patch",
+        "ls | xargs some_program",
+        "command some_program",
+        "cd ../ && touch outside",
+        "cd / && python3 check.py",
+        "echo test >& ~/.profile",
+        "uv run --with unknown pytest",
+        "git branch --set-upstream-to=topic",
+        "cat <<END\n$HOME\nEND",
+        "echo one\n# explanation\nsome_program",
+    ],
+)
+def test_commands_with_unresolved_effects_are_decided_by_the_controller(command):
+    assert not plainly_safe(command, CWD)
+
+
+@pytest.mark.parametrize(
+    "command", ["git remote -v", "git branch --show-current", "git stash list", "git reflog", "command -v pytest"]
+)
+def test_simple_inspections_stay_local(command):
+    assert plainly_safe(command, CWD)

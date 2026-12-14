@@ -16,6 +16,7 @@ import tomllib
 import warnings
 from pathlib import Path
 
+from callosum.environment import process_env
 from callosum.secret_files import secret
 
 SUFFIXES = {".py", ".json", ".toml"}
@@ -108,7 +109,12 @@ def _parses_with(python: str | None, path: Path) -> bool:
         return False
     code = "import ast, sys; compile(open(sys.argv[1], 'rb').read(), sys.argv[1], 'exec', ast.PyCF_ONLY_AST, 1)"
     try:
-        return subprocess.run([python, "-c", code, str(path)], capture_output=True, timeout=10).returncode == 0
+        return (
+            subprocess.run(
+                [python, "-c", code, str(path)], env=process_env(), capture_output=True, timeout=10
+            ).returncode
+            == 0
+        )
     except (OSError, subprocess.TimeoutExpired):
         return False
 
@@ -116,7 +122,12 @@ def _parses_with(python: str | None, path: Path) -> bool:
 def _top(cwd: Path) -> tuple[Path, bool]:
     try:
         run = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True, timeout=5
+            ["git", "rev-parse", "--show-toplevel"],
+            env=process_env(),
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=5,
         )
     except (OSError, subprocess.TimeoutExpired):
         return cwd, False
@@ -126,7 +137,13 @@ def _top(cwd: Path) -> tuple[Path, bool]:
 def _at_head(root: Path, rel: str) -> str | None:
     try:
         run = subprocess.run(
-            ["git", "show", f"HEAD:{rel}"], cwd=root, capture_output=True, text=True, errors="replace", timeout=5
+            ["git", "show", f"HEAD:{rel}"],
+            env=process_env(),
+            cwd=root,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=5,
         )
     except (OSError, subprocess.TimeoutExpired):
         return None

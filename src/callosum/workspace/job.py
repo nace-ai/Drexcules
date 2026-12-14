@@ -12,6 +12,8 @@ import time
 from collections import deque
 from pathlib import Path
 
+from callosum.environment import process_env
+
 _QUOTED = re.compile(r"""["'`]([^"'`\n]{1,300})["'`]""")
 # a path with a slash in it, `~/...`, or one name with its slash after it (`intern/`)
 _PATHLIKE = re.compile(
@@ -82,6 +84,7 @@ class IndexJob:
     async def start(self, on_line, on_end) -> None:
         self.proc = await asyncio.create_subprocess_exec(
             *self.argv(),
+            env=process_env(),
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,

@@ -24,6 +24,7 @@ from callosum.abilities import Ability
 from callosum.abilities.checks import check_command
 from callosum.abilities.finish import gate
 from callosum.decisions import MORE_WORK, REVIEW, UNFINISHED, Decision
+from callosum.environment import process_env
 from callosum.llm.messages import AssistantMessage
 from callosum.secret_files import secret
 from callosum.system1.protocol import NoulAnswer, NoulQuestion
@@ -97,7 +98,9 @@ class Finish(Ability):
         path) in a git work tree; off git ("files", size and mtime by path), or ("none", {}) past snapshot_files."""
 
         def git(*argv: str) -> str:
-            result = subprocess.run(["git", *argv], cwd=self.cwd, capture_output=True, check=True, timeout=5)
+            result = subprocess.run(
+                ["git", *argv], env=process_env(), cwd=self.cwd, capture_output=True, check=True, timeout=5
+            )
             return result.stdout.decode("utf-8", errors="replace")
 
         try:
@@ -152,6 +155,7 @@ class Finish(Ability):
         try:
             run = subprocess.run(
                 ["git", "diff", "--no-ext-diff", "--no-textconv", "HEAD", "--", "."],
+                env=process_env(),
                 cwd=self.cwd,
                 capture_output=True,
                 timeout=10,
@@ -270,6 +274,7 @@ class Finish(Ability):
                         "--",
                         *clean,
                     ],
+                    env=process_env(),
                     cwd=self.cwd,
                     capture_output=True,
                     timeout=10,
