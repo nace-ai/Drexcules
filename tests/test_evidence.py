@@ -277,3 +277,47 @@ async def test_one_unresolvable_name_does_not_lose_the_rest_of_a_lookup(tmp_path
         assert "still here" in found.text()
         assert engine.resolve(tmp_path, bad) is None
     assert engine.pointers("works.txt:" + "9" * 5000, tmp_path) == []
+
+
+async def test_held_reads_yield_only_the_requested_local_source(tmp_path):
+    from callosum.abilities.look.recover import evidence
+
+    (tmp_path / "one").mkdir()
+    (tmp_path / "one/a.py").write_text("from requests import api\na = 2\nb = 3")
+    (tmp_path / "other.py").write_text("from requests import other")
+    for cmd in (
+        'grep -n "import" one/a.py | head -40',
+        'rg -n -F "requests" one',
+        "git grep -w api one",
+        "cat one/a.py",
+    ):
+        result = await evidence(tmp_path, cmd, 3000)
+        assert result and result.parts and {p.path for p in result.parts} == {"one/a.py"}
+    assert (await evidence(tmp_path, "sed -n '2,3p' one/a.py", 3000)).parts[0].text == "a = 2\nb = 3"
+    assert (await evidence(tmp_path, "head -n 2 one/a.py", 3000)).parts[0].end == 2
+
+
+async def test_no_recovery_from_outside_credentials_or_shell_expressions(tmp_path):
+    from callosum.abilities.look.recover import evidence
+
+    root = tmp_path / "project"
+    root.mkdir()
+    (tmp_path / "not_here").write_text("hidden")
+    (root / "alias").symlink_to(tmp_path / "not_here")
+    (root / ".env").write_text("KEY=hidden")
+    (root / "secrets").symlink_to(root / ".env")
+    for cmd in (
+        "cat .env",
+        "cat alias",
+        "rg hidden ../not_here",
+        "cat ../not_here",
+        "cat secrets",
+        "grep key secrets",
+        "rg 'x.*' .",
+        "grep '$KEY' .",
+        "ls; echo hello",
+        "ls | sh",
+        "sed -in '2,3p' secrets",
+        "cat $(pwd)",
+    ):
+        assert await evidence(root, cmd, 3000) is None

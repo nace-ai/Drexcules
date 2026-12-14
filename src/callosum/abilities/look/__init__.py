@@ -23,11 +23,11 @@ from typing import TYPE_CHECKING
 from callosum import prompts, worktree
 from callosum.abilities import Ability
 from callosum.abilities.guard.shell import only_looks
-from callosum.abilities.look import engine, scout
+from callosum.abilities.look import engine, recover, scout
 from callosum.decisions import Decision
 from callosum.llm.messages import AssistantMessage, ToolResultMessage
 from callosum.state import BRIEF
-from callosum.tools import summary
+from callosum.tools import Job, summary
 from callosum.workspace.job import too_broad
 
 if TYPE_CHECKING:
@@ -63,6 +63,35 @@ class Look(Ability):
                 self.held.add(c.id)
                 self.counts["look_held"] = self.counts.get("look_held", 0) + 1
                 self.emit(Decision("look", f"bash: {summary(c)[:60]}", "hold", subject=c.id).event())
+
+    async def recover(self, batch: list[Job]) -> None:
+        """A held read may already say which literals or lines are needed. Supply them once."""
+        if (
+            len(batch) != 1
+            or batch[0].call.id not in self.held
+            or not any(s.name == "look" for s in self.rt.specs or [])
+        ):
+            return
+        command = str(batch[0].call.arguments.get("command", ""))
+        budget = min(self.settings.look_budget, 3000)
+        try:
+            view = await asyncio.wait_for(recover.evidence(self.cwd, command, budget), self.settings.scout_timeout_s)
+        except (TimeoutError, ValueError, OSError, RuntimeError):
+            return
+        if view is None:
+            return
+        view.parts = [p for p in view.parts if not self.seen.covers(p.path, p.start, p.end)]
+        if not view.parts and not view.notes:
+            return
+        view.fit(budget, self.seen)
+        text = view.text()
+        self.counts["recovered"] = self.counts.get("recovered", 0) + 1
+        self.inbox.append(
+            "[callosum] The shell call was held. System 1 opened these related project excerpts. "
+            "Use look for any additional evidence.\n\n" + text
+        )
+        self.timeline.add("result", text, "System 1 opened the source the held command referred to")
+        self.report("s1", "source for held lookup", view)
 
     def same_again(self) -> bool:
         """System 2's latest step only asked to see more, which changes nothing about what comes next: it is asked

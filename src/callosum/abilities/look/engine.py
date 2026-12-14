@@ -458,7 +458,7 @@ def _file(root: Path, path: str, budget: int) -> tuple[Part | None, str]:
     return None, f"{path} has {len(lines)} lines. Its parts:\n{listed}\nAsk for one by name or by place ({path}:a-b)."
 
 
-def _listing(root: Path, folder: str) -> str:
+def listing(root: Path, folder: str) -> str:
     base = root / folder
     try:
         entries = sorted(base.iterdir(), key=lambda p: (_is_file(p), p.name))
@@ -474,7 +474,7 @@ def orient(root: Path, budget: int = BUDGET, at: Path | None = None) -> Looked:
     files where they are few and short. What `ls` and `cat` at the start of a plain loop's run gave System 2.
     `at`: a folder outside the project that the request names, shown by its full path instead."""
     top, prefix = (at, f"{at}/") if at is not None else (root, "")
-    out = Looked(notes=[_listing(root, str(at) if at is not None else ".")], note_budget=max(512, budget))
+    out = Looked(notes=[listing(root, str(at) if at is not None else ".")], note_budget=max(512, budget))
     paths: list[str] = []
     for base, dirs, names in os.walk(top):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not SKIP.search(d))
@@ -567,7 +567,7 @@ def _whole(root: Path, line: str) -> str | None:
 
 def _show(root: Path, path: str, budget: int, out: Looked) -> None:
     if (root / path).is_dir():
-        out.notes.append(_listing(root, path))
+        out.notes.append(listing(root, path))
         return
     out.document |= Path(path).suffix.lower() in DOCUMENTS
     part, note = _file(root, path, budget)
@@ -599,7 +599,7 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
             )
         return
     if query := re.fullmatch(r"(refs|text|files):\s*(.+)", line, re.I):
-        await _exact(root, query[1].lower(), query[2], budget, out)
+        await exact(root, query[1].lower(), query[2], budget, out)
         return
     if of := OF_DOCUMENT.search(line):  # report.pdf pages 3-5, book.xlsx tab Q1
         path = _whole(root, line[: of.start()]) or resolve(root, line[: of.start()])
@@ -611,7 +611,7 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
         _show(root, path, budget, out)
         return
     if folder := _listed_folder(root, line):
-        out.notes.append(_listing(root, folder))
+        out.notes.append(listing(root, folder))
         return
     for path, start, end in pointers(line, root):
         if part := place(root, path, start, end):
@@ -684,7 +684,7 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
         if not found.chunks:
             out.notes.append(f'Nothing found for "{line[:200]}": say it with other names, or name a path.')
             if where:  # what the folder holds, so the next request can name a file: documents are not searched here
-                out.notes.append(_listing(root, where))
+                out.notes.append(listing(root, where))
         return
     for path in [*files, *folders]:
         _show(root, path, budget, out)
@@ -789,12 +789,12 @@ async def follow(
     return out
 
 
-async def _exact(root: Path, mode: str, query: str, budget: int, out: Looked) -> None:
+async def exact(root: Path, mode: str, query: str, budget: int, out: Looked, *, scope: tuple[str, ...] = ()) -> None:
     """Exact references and literals show the matching lines in context, including uses and tests."""
     if mode == "refs" and not query.isidentifier():
         out.notes.append("refs: takes one identifier. For a literal phrase or punctuation, use text: instead.")
         return
-    found = await exact_matches(root, [query], word=mode == "refs", files=mode == "files")
+    found = await exact_matches(root, [query], word=mode == "refs", files=mode == "files", scope=scope)
     paths = found.hits.get(query, {})
     label = f"{mode}: {query[:120]}"
     caveat = " Scan incomplete. Narrow the request." if found.partial else ""

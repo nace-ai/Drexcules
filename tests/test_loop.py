@@ -223,7 +223,10 @@ async def test_a_command_of_system2s_that_only_looks_is_not_run(make_runtime, tm
     runtime.say("what do the notes say?")
     await asyncio.wait_for(runtime.wait_idle(), 10)
     held = next(m.result for m in provider.requests[1][0] if isinstance(m, ToolResultMessage))
-    assert held.status == "refused" and "Call look" in held.content and "one" not in held.content
+    assert held.status == "refused" and "Call look" in held.content
+    # The shell stays blocked. A separate controller note now recovers the requested lines.
+    assert "System 1 opened these related project excerpts" in held.content and "one" in held.content
+    assert events[-1]["moves"]["recovered"] == 1
     assert [e["held"] for e in events if e["type"] == "tool_start"] == [True, False]
     assert events[-1]["moves"]["look_held"] == 1
     assert [e["text"] for e in events if e["type"] == "agent"] == ["It says one."]

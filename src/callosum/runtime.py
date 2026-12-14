@@ -1241,6 +1241,7 @@ class Runtime:
                 self.inbox.append(f"[callosum] {text} State what remains incomplete and why.")
                 self.launch("done")
                 return
+            await self.look.recover(completed)
             await self.forget.run()
             await self.step("its tool calls have returned")
 
