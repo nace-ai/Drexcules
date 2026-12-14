@@ -168,6 +168,41 @@ def rows_by_panel(rows):
                     yield [title, LEDGER_LABEL[model], LEDGER_LABEL[arm]], group
 
 
+def disagreements(rows):
+    """Locate DREXON losses on matched attempts. The three diagnostics can overlap."""
+    index = {r.trial.key: r for r in rows}
+    if len(index) != len(rows):
+        raise ValueError("Duplicate Verified attempt")
+    for labels, part in rows_by_panel(rows):
+        if part[0].trial.arm != FOLLOWUP["arm"]:
+            continue
+        for arm in ("pi", "baseline"):
+            losses = []
+            wins = both = 0
+            for r in part:
+                panel, task, model, _, rep = r.trial.key
+                other = index.get((panel, task, model, arm, rep))
+                if other is None:
+                    raise ValueError(f"Missing {arm} comparison for {r.trial.key}")
+                if r.trial.passed and other.trial.passed:
+                    both += 1
+                elif r.trial.passed:
+                    wins += 1
+                elif other.trial.passed:
+                    losses.append(r)
+            yield [
+                *labels[:2],
+                LEDGER_LABEL[arm],
+                both,
+                wins,
+                len(losses),
+                len(part) - both - wins - len(losses),
+                sum(r.hit for r in losses),
+                sum(bool(r.changed & r.reference) for r in losses),
+                sum(bool(r.trial.receipts) for r in losses),
+            ]
+
+
 def regrades(path: Path, ledgers: dict[str, list[Trial]]):
     """Check one-to-one references to original submissions, without needing the private patches."""
     scores = {(name, *t.key): t.passed for name, trials in ledgers.items() for t in trials}
@@ -226,6 +261,25 @@ def audit(rows, rechecked=None):
 
     yield from table(
         ["Panel", "Model", "Agent", "Attempts", "Failed", "Unfixed", "Regression", "Both", "Other"], outcomes()
+    )
+    yield "## Which failures differed between agents?"
+    yield ""
+    yield "Pair each DREXON attempt with the same issue, generator and repetition from the named control."
+    yield "The first four counts partition the pairs by which agents passed. The last three count"
+    yield "overlapping observations on **control-only passes**, where DREXON failed."
+    yield ""
+    yield "* **Read** counts initial [line matches](#did-the-first-lookup-reach-the-reference-change)."
+    yield "* **Edited** counts DREXON patches touching a file from the reference change. Different edits in"
+    yield "  the same file qualify."
+    yield "* **Receipt** counts DREXON attempts that returned a local change summary. This can happen"
+    yield "  after a check that only covers part of the behavior."
+    yield ""
+    yield "Repeated attempts can disagree even with the same agent. The pairing does not control model"
+    yield "sampling. Neither a missed line nor a receipt establishes why a patch failed."
+    yield ""
+    yield from table(
+        ["Panel", "Model", "Control", "Both", "DREXON only", "Control only", "Neither", "Read", "Edited", "Receipt"],
+        disagreements(rows),
     )
     yield "## Did the patch respect the request to leave tests alone?"
     yield ""

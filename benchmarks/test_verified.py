@@ -90,6 +90,32 @@ diff --git a/lib/b.py b/lib/b.py
         text = "\n".join(audit([match]))
         self.assertIn("| Sonnet | Frozen | 1 | 1 | 1 | 0 | 1 | 0 | 0 |", text)
 
+    def test_disagreements_preserve_repetitions_and_diagnose_only_control_wins(self):
+        from verified import disagreements
+
+        rows = []
+        for arm, passed in (("revised", [1, 0, 0, 1]), ("pi", [0, 1, 0, 1]), ("baseline", [1, 0, 0, 1])):
+            for rep, ok in enumerate(passed, 1):
+                attempt = replace(self.row.trial, arm=arm, passed=ok, rep=rep, receipts=int(arm == "revised"))
+                row = replace(
+                    self.row,
+                    trial=attempt,
+                    unfixed=1 - ok,
+                    reference=file_ids("p1 p3"),
+                    opened=self.row.opened if arm != "pi" else frozenset(),
+                    hit=rep == 2 and arm != "pi",
+                )
+                row.validate()
+                rows.append(row)
+        self.assertEqual(
+            [row[2:] for row in disagreements(rows[::-1])],
+            [["pi", 1, 1, 1, 1, 1, 1, 1], ["Previous", 2, 0, 0, 2, 0, 0, 0]],
+        )
+        with self.assertRaisesRegex(ValueError, "Missing baseline"):
+            list(disagreements(rows[:-1]))
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            list(disagreements([*rows, rows[0]]))
+
     def test_strict_subsets_are_distinct_from_alternative_fixes(self):
         row = self.row
         more = file_ids("p1 p2")
@@ -113,8 +139,8 @@ diff --git a/lib/b.py b/lib/b.py
             self.assertTrue(test_path(path))
         for path in ["lib/django/test/client.py", "lib/contest.py", "test_utils.rs", "tests.txt", "app/latest.py"]:
             self.assertFalse(test_path(path))
-        good = replace(self.row, trial=replace(self.row.trial, passed=1), unfixed=0)
-        other = replace(good, tests=good.changed)
+        good = replace(self.row, trial=replace(self.row.trial, passed=1, rep=2), unfixed=0)
+        other = replace(good, trial=replace(good.trial, rep=3), tests=good.changed)
         text = "\n".join(audit([good, other, self.row]))
         self.assertIn("| Sonnet | Frozen | 3 | 1 | 1 | 2 | 1 |", text)
         with self.assertRaises(ValueError):
