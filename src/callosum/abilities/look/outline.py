@@ -7,7 +7,9 @@ two batches, independent of the number of files and folders in the project.
 
 from __future__ import annotations
 
+import ast
 import re
+import textwrap
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -40,6 +42,35 @@ class Allowance:
             return False
         self.remaining -= n
         return True
+
+
+def called_names(chunk: Chunk, available: set[str]) -> list[str]:
+    """Named Python calls in a complete excerpt, without imports, execution or guesses about dispatch."""
+    if not available or not chunk.path.endswith((".py", ".pyi")) or len(chunk.text) > 24_000:
+        return []
+    try:
+        tree = ast.parse(textwrap.dedent(chunk.text))
+    except (SyntaxError, ValueError, RecursionError):
+        return []
+    return sorted(
+        {
+            node.func.id
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in available
+        }
+    )
+
+
+def criteria(group: list[Chunk], other: list[Chunk]) -> dict[str, str]:
+    """Give the decision the relevant call names as well as each definition name."""
+    available = {item.name.split(" ", 1)[1] for item in other if item.name.startswith(("def ", "class "))}
+    options = {}
+    for n, c in enumerate(group):
+        label = c.name
+        if called := called_names(c, available):
+            label += " (calls " + ", ".join(called[:3]) + ")"
+        options[str(n)] = label[:125]
+    return options
 
 
 async def select(
@@ -96,9 +127,10 @@ async def select(
             continue
         key = "choose" if not k else "choose_other"
         where = f" in {files[i][:240]}" if pair else ""
+        other = by_file[files[scores[1 - k][1]]] if pair else []
         choices[key] = ChoiceQuestion(
             instructions=f"Which of the listed definitions{where} is the closest match to where the requested behavior is implemented?",
-            criteria={str(n): c.name[:125] for n, c in enumerate(group)},
+            criteria=criteria(group, other),
         )
     prompt = f"Question: {task[:TASK_CHARS]}"
     if not pair:

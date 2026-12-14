@@ -220,7 +220,7 @@ async def test_two_likely_files_share_the_symbol_selection_batch(tmp_path):
                     answers[key] = NoulAnswer(noul=p)
                 else:
                     name = "total" if "cart.py" in q.instructions else "promotional_price"
-                    selected = next(i for i, label in q.criteria.items() if label.endswith(name))
+                    selected = next(i for i, label in q.criteria.items() if label.split(" (calls ")[0].endswith(name))
                     answers[key] = ChoiceAnswer(choice=selected, probabilities={selected: 0.99})
             return Answers(answers=answers)
 
@@ -237,3 +237,22 @@ async def test_two_matches_never_buy_an_extra_search_batch(tmp_path):
     picks = Picks()
     await scout(tmp_path, "Where is the seasonal discount applied?", System1(picks), allowance=Allowance(remaining=1))
     assert len(picks.states) == 1
+
+
+def test_symbol_choices_include_calls_but_ignore_comments_and_strings():
+    from callosum.abilities.look.outline import criteria
+    from callosum.abilities.look.scout import chunks_of
+
+    file = chunks_of(
+        "cart.py",
+        "def apply_discount(): return discount()\n"
+        "def describe_discount(): return 'discount()' # discount()\n"
+        "def preview_discount(client): return client.discount()\n",
+    )
+    other = chunks_of("rates.py", "def discount(): return 0.5\n")
+    assert criteria(file, other) == {
+        "0": "def apply_discount (calls discount)",
+        "1": "def describe_discount",
+        "2": "def preview_discount",
+    }
+    assert criteria(file, [])["0"] == "def apply_discount"
