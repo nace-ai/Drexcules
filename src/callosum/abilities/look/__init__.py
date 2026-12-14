@@ -86,11 +86,11 @@ class Look(Ability):
         view.fit(budget, self.seen)
         text = view.text()
         self.counts["recovered"] = self.counts.get("recovered", 0) + 1
+        what = "opened these related project excerpts" if view.parts else "checked the project"
         self.inbox.append(
-            "[callosum] The shell call was held. System 1 opened these related project excerpts. "
-            "Use look for any additional evidence.\n\n" + text
+            f"[callosum] The shell call was held. System 1 {what}. Use look for any additional evidence.\n\n" + text
         )
-        self.timeline.add("result", text, "System 1 opened the source the held command referred to")
+        self.timeline.add("result", text, "System 1 checked the project for a held lookup")
         self.report("s1", "source for held lookup", view)
 
     def same_again(self) -> bool:

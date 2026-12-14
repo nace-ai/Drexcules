@@ -26,41 +26,103 @@ def local(root: Path, value: str) -> str | None:
         return None
 
 
+def hints(args: list[str], program: str) -> tuple[list[str], list[str], bool, int] | None:
+    """Extract literal clues only. Never evaluate a pattern from a command as a regular expression."""
+    flags = ""
+    context = 3
+    operands = []
+    while args:
+        arg = args.pop(0)
+        if arg == "--":
+            operands.extend(args)
+            break
+        if re.fullmatch(r"-[nFrRHhwE]+", arg):
+            flags += arg[1:]
+        elif match := re.fullmatch(r"-[ABC](\d{0,4})", arg):
+            length = match[1] or (args.pop(0) if args else "")
+            if not re.fullmatch(r"\d{1,4}", length):
+                return None
+            context = min(12, max(context, int(length)))
+        elif arg.startswith("-"):
+            return None
+        else:
+            operands.append(arg)
+    if not 1 <= len(operands) <= 5 or not 1 <= len(operands[0]) <= 160:
+        return None
+    query, *paths = operands
+    if "F" in flags:
+        terms = [query]
+    else:
+        sep = "|" if program == "rg" or "E" in flags else r"\|"
+        terms = [term.removeprefix("^") for term in query.split(sep)]
+        if any(re.search(r"[\\^*+?{}\[\]|]", term) for term in terms):
+            return None
+    word = "w" in flags
+    if len(terms) > 4 or any(not t.strip() or (word and not t.isidentifier()) for t in terms):
+        return None
+    return list(dict.fromkeys(terms)), paths or ["."], word, context
+
+
 async def evidence(root: Path, command: str, budget: int) -> engine.Looked | None:
-    """Keep the original refusal. Offer matching source lines as a separate observation."""
-    if len(command) > 1024 or re.search(r"[\x00\n`$<>&;()]", command):
+    """Keep the original refusal. Offer matching project lines as a separate observation."""
+    if len(command) > 1024 or re.search(r"[\x00\r\n`$<>;]", command):
         return None
-    # A trailing display limit is irrelevant to our own bounded excerpt.
-    brief = re.sub(r"\s*\|\s*head(?:\s+-(?:n\s*)?\d+)?\s*$", "", command)
-    if "|" in brief:
+    base = Path(".")
+    if cd := re.match(r"^\s*cd\s+([-\w./]+)\s*&&\s*", command):
+        folder = local(root, cd[1])
+        if folder is None or not (root / folder).is_dir():
+            return None
+        base = Path(folder)
+        command = command[cd.end() :]
+    if "&" in command:
         return None
+    # Only look through a final display limit. The shell never interprets the string.
+    brief = re.sub(r"\s*\|\s*(?:head(?:\s+-(?:n\s*)?\d+)?|sed\s+-n\s+1,\d+p)\s*$", "", command)
     try:
-        words = shlex.split(brief)
+        lexer = shlex.shlex(brief, posix=True, punctuation_chars="|")
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        words = list(lexer)
     except ValueError:
         return None
-    if not words:
+    if not words or any(not w.strip("|") for w in words):
         return None
     if words[:2] == ["git", "grep"]:
         words.pop(0)
     program, *args = words
     out = engine.Looked()
     if program in ("rg", "grep"):
-        flags = ""
-        while args and re.fullmatch(r"-[nFrRHhw]+", args[0]):
-            flags += args.pop(0)[1:]
-        if args and args[0] == "--":
-            args.pop(0)
-        if not 1 <= len(args) <= 2 or args[0].startswith("-"):
+        if (spec := hints(args, program)) is None:
             return None
-        query = args[0]
-        if not 1 <= len(query) <= 160 or ("F" not in flags and re.search(r"[.\\^*+?{}\[\]]", query)):
-            return None
-        if "w" in flags and not query.isidentifier():
-            return None
-        path = local(root, args[1] if len(args) > 1 else ".")
-        if path is None:
-            return None
-        await engine.exact(root, "refs" if "w" in flags else "text", query, budget, out, scope=(path,))
+        terms, paths, word, context = spec
+        scope = []
+        for path in paths:
+            if path.startswith("-") or (name := local(root, str(base / path))) is None:
+                return None
+            scope.append(name)
+        found = await engine.exact_matches(root, terms, word=word, scope=tuple(dict.fromkeys(scope)))
+        hits: dict[str, list[int]] = {}
+        for matches in found.hits.values():
+            for path, lines in matches.items():
+                hits.setdefault(path, []).extend(lines)
+        label = "literal hints: " + " | ".join(terms)[:120]
+        if not hits and not found.partial:
+            # This is evidence about our literal scan only. It cannot
+            # establish absence for an arbitrary shell pattern.
+            return engine.Looked(notes=[f"{label} — no lines found in files scanned under {', '.join(scope)[:256]}."])
+        if hits:
+            if found.partial:
+                out.notes.append("Scan incomplete. Narrow the lookup for more results.")
+            engine.add_windows(
+                root,
+                {p: sorted(set(lines)) for p, lines in hits.items()},
+                label,
+                terms,
+                budget,
+                out,
+                word=word,
+                pad=context,
+            )
     else:
         start, end = 1, None
         if program == "cat" and len(args) == 1:
@@ -80,7 +142,7 @@ async def evidence(root: Path, command: str, budget: int) -> engine.Looked | Non
             args = [a for a in args if not re.fullmatch("-[lhaAF1]+", a)] or ["."]
         else:
             return None
-        if len(args) != 1 or (path := local(root, args[0])) is None:
+        if len(args) != 1 or (path := local(root, str(base / args[0]))) is None:
             return None
         if program == "ls" and (root / path).is_dir():
             return engine.Looked(notes=[engine.listing(root, path)])

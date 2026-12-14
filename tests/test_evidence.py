@@ -392,3 +392,78 @@ def test_normal_prose_costs_one_directory_scan_and_no_per_word_stat(tmp_path, mo
     monkeypatch.setattr(engine, "resolve", lambda *a: pytest.fail("lookup for a word"))
     assert not engine.named(tmp_path, " ".join(f"example{i}" for i in range(10000)))
     scan.assert_called_once_with(tmp_path)
+
+
+async def test_held_grep_recovers_a_single_bounded_scan_with_literal_alternatives(tmp_path, monkeypatch):
+    from callosum.abilities.look import engine, recover
+
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "logic.py").write_text("import one\nimport two\n" + "# local\n" * 7 + "def f():\n    return 1\n")
+    (source / "other.py").write_text("import three\n")
+    (tmp_path / "logic.py").write_text("import outside\n")
+    original = engine.exact_matches
+    scans = []
+
+    async def scan(root, terms, *, word, scope):
+        scans.append((terms, word, scope))
+        return await original(root, terms, word=word, scope=scope)
+
+    monkeypatch.setattr(engine, "exact_matches", scan)
+    for cmd in (
+        r'cd src && grep -n "^import\|def f" -B3 -A 6 logic.py other.py | head -40',
+        r"cd src && rg -n -C6 '^import|def f' logic.py other.py | sed -n 1,100p",
+        r"cd src && grep -nE '^import|def f' logic.py other.py -A6",
+    ):
+        scans.clear()
+        view = await recover.evidence(tmp_path, cmd, 3000)
+        assert scans == [(["import", "def f"], False, ("src/logic.py", "src/other.py"))]
+        assert [p.path for p in view.parts] == ["src/logic.py", "src/other.py"]
+        assert "import outside" not in view.text() and "return 1" in view.text()
+        view.fit(30)
+        assert sum(len(p.text) for p in view.parts) <= 30
+
+
+async def test_local_no_match_is_scoped_and_a_partial_scan_cannot_rule_something_out(tmp_path, monkeypatch):
+    from callosum.abilities.look import engine, recover
+    from callosum.abilities.look.matches import Matches
+
+    (tmp_path / "a.py").write_text("x = 2\n")
+    (tmp_path / "b.py").write_text("x = 3\n")
+    cmd = 'grep -nF "x = 3" a.py'
+    view = await recover.evidence(tmp_path, cmd, 3000)
+    assert "no lines found in files scanned under a.py" in view.text()
+
+    async def partial(*args, **kwargs):
+        return Matches(partial=True)
+
+    monkeypatch.setattr(engine, "exact_matches", partial)
+    assert await recover.evidence(tmp_path, cmd, 3000) is None
+
+
+async def test_held_lookup_scope_never_crosses_a_link_or_a_shell_boundary(tmp_path):
+    from callosum.abilities.look.recover import evidence
+
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "one.py").write_text("import json")
+    (tmp_path / "bad.py").write_text("import secret")
+    (root / "elsewhere").symlink_to(tmp_path, target_is_directory=True)
+    (root / ".env").write_text("KEY=import")
+    for cmd in (
+        "cd elsewhere && grep -n import bad.py",
+        "cd .. && grep -n import bad.py",
+        "cd . && grep import one.py ../bad.py",
+        "cd . && grep import one.py .env",
+        "cd . && grep import one.py && echo finished",
+        "grep import -A1 one.py | sh",
+        "grep import -A1 one.py | sed -n 1,4p | sh",
+        "rg -n 'import|a|b|c|d' one.py",
+        "rg -n 'import||upload' one.py",
+        "rg -n import -C abc one.py",
+        "grep import -A",
+        "grep --file=one.py",
+        "grep '*.py' .",
+        "grep x < one.py",
+    ):
+        assert await evidence(root, cmd, 3000) is None, cmd

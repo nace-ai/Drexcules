@@ -844,8 +844,8 @@ async def exact(root: Path, mode: str, query: str, budget: int, out: Looked, *, 
     if not paths:
         out.notes.append(f"{label} — {'no result before the limit' if found.partial else 'no matches'}.{caveat}")
         return
-    listed = sorted(paths)
     if mode == "files":
+        listed = sorted(paths)
         names = "\n".join(listed[:120])
         out.notes.append(f"{label} — {len(listed)} files.{caveat}\n{names[:budget]}")
         if len(names) > budget or len(listed) > 120:
@@ -855,8 +855,24 @@ async def exact(root: Path, mode: str, query: str, budget: int, out: Looked, *, 
         f"{label} — {found.count} matching line{'s' if found.count != 1 else ''} "
         f"in {len(paths)} file{'s' if len(paths) != 1 else ''}.{caveat}"
     )
+    add_windows(root, paths, label, [query], budget, out, word=mode == "refs")
+
+
+def add_windows(
+    root: Path,
+    paths: dict[str, list[int]],
+    label: str,
+    terms: list[str],
+    budget: int,
+    out: Looked,
+    *,
+    word: bool,
+    pad: int = 3,
+) -> None:
+    """Show a bounded window for each distinct matching line. All alternatives share the same budget."""
+    pattern = re.compile(r"\b(?:" + "|".join(map(re.escape, terms)) + r")\b") if word else None
     left = budget - sum(len(p.text) for p in out.parts)
-    for path in listed:
+    for path in sorted(paths):
         if left <= 0 or len(out.parts) >= 40:
             if len(out.also) < 30:
                 out.also.append(f"{path}:{paths[path][0]}")
@@ -864,12 +880,13 @@ async def exact(root: Path, mode: str, query: str, budget: int, out: Looked, *, 
         lines = _lines(root, path)
         if not lines:
             continue
-        for start, end in ranges(paths[path], len(lines)):
+        for start, end in ranges(paths[path], len(lines), pad):
             text = "\n".join(lines[start - 1 : end])
             if (len(text) <= left or (left > 0 and not out.parts)) and len(out.parts) < 40:
                 hit = next(n for n in paths[path] if start <= n <= end)
-                match = re.search(rf"\b{re.escape(query)}\b", lines[hit - 1]) if mode == "refs" else None
-                column = match.start() if match else max(0, lines[hit - 1].find(query))
+                line = lines[hit - 1]
+                match = pattern.search(line) if pattern else None
+                column = match.start() if match else min((pos for q in terms if (pos := line.find(q)) >= 0), default=0)
                 out.parts.append(Part(path, start, end, label, text, focus=hit, column=column))
                 left -= len(text)
             elif len(out.also) < 30:
