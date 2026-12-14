@@ -93,8 +93,64 @@ Read [the operating limits](guide.md#what-can-leave-your-machine) before using t
 
 ## Adding a System 1 ability
 
-Start with one repeated action from an actual trace. Define what local evidence makes it applicable, what to do when the evidence is incomplete and how to bound work per request. Keep the ability's state in [`abilities/`](../src/callosum/abilities/). Route transitions through the runtime. Prefer exact matches, group judgments that share a state and give the generator only the evidence it needs.
+Start with a repeated action in a trace. Ask what System 1 can establish locally, which
+uncertainty remains and what evidence the next generation needs. An ability can often share
+a decision that the controller already needs to make.
 
-Test the successful path, cancellation, stale state, an unavailable model and at least one case where the ability should stay out of the way. Compare the entire task with and without the change. Count failed attempts, both systems' requests, input, output, billed cost and elapsed time. Keep development cases separate from new issues.
+### Example · following a call to another file
+
+Consider the question “What does `quote` in `entry.py` return?” The project contains two
+files with these definitions.
+
+```python
+# entry.py
+from pricing import price_for
+
+def quote():
+    return price_for()
+
+# pricing.py
+def price_for():
+    return 17
+```
+
+Follow [`Related`](../src/callosum/abilities/related.py) and
+[`Runtime.step`](../src/callosum/runtime.py) through the request.
+
+1. **Collect candidates.** Once the controller sees `quote`, `Related.prepare` can resolve the
+   imported call locally. It searches a name once per request, checks up to eight names in
+   a round and offers at most six previews. The three-round limit also bounds a chain of calls.
+2. **Share the move decision.** `Related.questions` adds `open_0` and any other candidate
+   questions to the next move. The controller can select `answer` and a supporting read
+   together. No generator has to write a command to find `price_for`.
+3. **Check the selection.** An explicit `open` uses the configured threshold. A supporting
+   read needs at least 0.80 and must also meet that threshold. `Related.open` checks the file
+   again, skips ranges already seen and respects the character budget. A matching import
+   location alone can help System 2 name a source. It cannot tell the writer what the function returns.
+4. **Share what changed.** The timeline records the excerpt for later decisions. The inbox
+   supplies it to System 2. When the chosen move is `answer`, the writer can use `return 17`
+   immediately. Before an edit or command, the controller takes another look at the new evidence.
+
+Try the [offline tests](../tests/test_evidence.py) from the checkout. The successful answer
+case uses two scripted System 1 requests, one to select the move and read, the other to stop.
+It calls the writer once. The tests also cover declined reads, misleading names and files
+that change while a decision is in flight.
+
+```bash
+uv run --frozen pytest -q tests/test_evidence.py \
+  -k 'auxiliary_read or imported_helpers or declining_a_candidate or related_omits_stale'
+```
+
+### Extending this pattern
+
+* Keep request state in an [`Ability`](../src/callosum/abilities/__init__.py). Register the
+  instance in `Runtime.abilities` so `new_request` can clear pending work. Decide what to
+  invalidate when the user redirects an active task.
+* Use [typed questions](../src/callosum/decisions.py) only where the answer changes an action.
+  Consume candidates even when the controller declines them. Bound retries and handle a
+  missing answer, cancellation and stale evidence.
+* Test what both systems actually see. Then [measure](../benchmarks/README.md#why-these-defaults)
+  task success, total spend, requests and elapsed time on the same tasks with and without
+  the change. Fewer decision requests can still cost more if the writer has to recover missing context.
 
 [Historical notes](history.md) preserve older experiments and the reasoning behind previous defaults.
