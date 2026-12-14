@@ -27,7 +27,10 @@ and session. We use the same generator, initial reasoning effort and OpenRouter 
   use the frozen Python 3.12 build. A later [file tracking fix](https://github.com/nace-ai/callosum/commit/e2b969c)
   checks a content fingerprint for ordinary project text. On Linux we saw two same-sized edits with the
   same timestamp, causing a resumed session to skip a changed file. The primary trials all used fresh
-  sessions and predate this fix. None of these changes adjusts the workflow settings.
+  sessions and predate this fix. We also [corrected the decision client's retry handling](https://github.com/nace-ai/callosum/commit/47a2015).
+  It recognizes HTTP dates, respects server pauses longer than 30 seconds and no longer reserves
+  slots for requests that expire during the pause. The primary timings use the original retry behavior.
+  None of these changes adjusts the workflow settings.
 * The everyday, code location, drive, editing and paper tasks reuse the previous fixtures and checkers. Each
   prompt runs three times, except the papers, which run twice from each starting state. Three reworded prompts
   stay separate. A preindexed folder starts with the same index for every agent.
@@ -49,6 +52,15 @@ Earlier runs on the other panels informed implementation choices. We keep those 
 the additional sample. The task checker or verifier decides pass or fail even when an agent times out,
 crashes or falls back to a local rule. We keep unsuccessful attempts and rate limits. We investigate broken
 infrastructure separately. A diagnostic rerun never replaces a scored attempt.
+
+### Starting agents together
+
+We specified a separate control for the difference in timing between the primary runs. It covers the
+86 local prompts other than the papers, with one fresh launch of Callosum, the previous build and pi
+together per prompt and generator. Before collecting any of these attempts we updated the revision in
+the [plan](plan.toml) from `164df74` to `47a2015` to include the file tracking and retry fixes above.
+The panel membership and scoring rules stayed the same. This control has its own ledger and does not
+enter the primary results.
 
 ## Single-setting comparisons
 

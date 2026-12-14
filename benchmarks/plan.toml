@@ -306,7 +306,8 @@ tasks = [
 panels = ["code", "locr", "loc2", "doc", "doc2", "edits", "reword"]
 arms = ["current", "baseline", "pi"]
 repetitions = 1
-revision = "164df74c2575a6bc135d6b17f5c49f0bf986b7ef"
+# Updated the revision before launching any synchronized attempt. All panels and arms are unchanged.
+revision = "47a20152bcac35298e0e8dd18d2faee661a7684b"
 
 # All primary attempts that had received a grade when the Terminal-Bench run stopped.
 # A listed build completed both generators and all repetitions of that task.
