@@ -1,8 +1,12 @@
 """A local check or correct file location cannot substitute for passing the official grader."""
 
+import csv
+import tempfile
 import unittest
 from dataclasses import replace
+from pathlib import Path
 
+import constraints
 from test_report import trial
 from verified import Submission, audit, before_generation, category, file_ids
 
@@ -65,3 +69,46 @@ class TestVerified(unittest.TestCase):
         ]:
             with self.assertRaises(ValueError):
                 row.validate()
+
+
+class TestConstraintStudy(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "scope.csv"
+        self.trials = [
+            trial(arm, panel=panel, task=task, model=model, rep=rep)
+            for panel, task, model, arm, rep in constraints.design()
+        ]
+        self.evidence = [[r.task, r.arm, r.rep, int(r.rep == 1), 0, 0, 0] for r in self.trials]
+
+    def load(self):
+        with self.path.open("w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(constraints.COLUMNS)
+            writer.writerows(reversed(self.evidence))
+        return constraints.join(self.trials, self.path)
+
+    def test_scope_and_efficiency_include_all_charges(self):
+        self.assertEqual(list(constraints.NAMES), list(constraints.PLAN["builds"]))
+        self.assertEqual(len(self.trials), 56)
+        report = "\n".join(constraints.render(self.load()))
+        self.assertIn("| Sonnet | Control | 12/12 | 6 | 3.33 | 1.67 |", report)
+        self.assertIn("| DeepSeek | + Edit guard | 2/2 | 1 | 3.33 | 1.67 |", report)
+
+    def test_missing_duplicate_and_impossible_events(self):
+        row = self.evidence.pop()
+        with self.assertRaisesRegex(ValueError, "Missing evidence"):
+            self.load()
+        self.evidence.extend([row, row])
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            self.load()
+        self.evidence.pop()
+        self.evidence[0][5] = 1
+        with self.assertRaisesRegex(ValueError, "Impossible"):
+            self.load()
+
+    def test_missing_attempt(self):
+        self.trials.pop()
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            self.load()
