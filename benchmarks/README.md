@@ -164,6 +164,14 @@ Two problems in development runs changed the protocol before the primary compari
   was `73ce6aa`. These runs contribute no scores to the main comparison. The primary runs use ordinary
   artifact directory permissions from the start.
 
+On `gsea-proteomics` the evaluation runner mistook a rate-limit **counter name** in the final event
+for an API outage when `4d1904b` reached its step limit. It discarded the submission without grading it,
+retried and discarded the retry too. We disabled that retry logic and repeated the whole matched group,
+including both controls and both generators. All six fresh attempts failed. The [discarded attempts](gsea-discarded.csv)
+cost $0.769 in total. All five graded attempts failed. For the two ungraded attempts the only recorded
+duration is the interval from the first gateway request to the last response. Both made 121 generator
+requests. Empty outcome cells mean the grader never ran. These seven attempts stay outside every score.
+
 During primary scoring the official SWE-bench grader failed to list Docker images before it started
 the tests on `matplotlib__matplotlib-24149` (first DeepSeek attempt with Callosum). We reran only the
 grader. The same patch passed. Its SHA-256 was
