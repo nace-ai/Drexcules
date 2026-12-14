@@ -135,6 +135,12 @@ def render(rows):
         ],
         summaries(rows),
     )
+    yield "We kept the control. All three passed every string check. On the full set the cue"
+    yield "increased mean cost for both models. Adding the extra helper to the cue reduced that"
+    yield "cost, but Sonnet still spent more than the control. On the five repeated cases, the"
+    yield "same combination saved money with Sonnet and cost more with DeepSeek. The reversals"
+    yield "and small samples give us little reason to expand the default context."
+    yield ""
     yield "[Design](citations.toml) · [Trial data](citations.csv) · [Event counts](citation-events.csv)"
     yield ""
 
