@@ -8,7 +8,7 @@ from pathlib import Path
 
 import constraints
 from test_report import trial
-from verified import Submission, audit, before_generation, category, file_ids
+from verified import Submission, audit, before_generation, category, file_ids, regrades
 
 
 class TestVerified(unittest.TestCase):
@@ -16,6 +16,26 @@ class TestVerified(unittest.TestCase):
         self.row = Submission(
             trial(panel="swe-24", task="issue", model="sonnet", passed=0), file_ids("p1"), file_ids("p1 p3"), True, 1, 0
         )
+
+    def test_regrade_matches_the_same_attempt_once_without_assuming_unique_patches(self):
+        header = "source,panel,task,model,arm,rep,passed,bytes,patch_sha256"
+        first = "trials,swe-24,issue,sonnet,current,1,0,100," + "a" * 64
+        second = first.replace(",1,0,", ",2,0,")
+        ledgers = {"trials": [self.row.trial, replace(self.row.trial, rep=2)]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "log.csv"
+            path.write_text("\n".join([header, first, second]))
+            self.assertEqual(regrades(path, ledgers), {"trials": 2})
+            for invalid in (
+                first,
+                second[:-1],
+                second.replace("trials", "followup"),
+                second.replace(",0,", ",1,"),
+                second.replace(",100,", ",0,"),
+            ):
+                path.write_text("\n".join([header, first, invalid]))
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    regrades(path, ledgers)
 
     def test_only_explicit_controller_excerpts_before_generation_count(self):
         events = [

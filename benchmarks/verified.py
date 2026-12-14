@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from report import LABEL, SUITES, table
-from results import ALL_ARMS, HERE, Trial, measured
+from results import ALL_ARMS, FOLLOWUP, HERE, Trial, measured, read
 
 
 def before_generation(events):
@@ -118,7 +118,25 @@ def rows_by_panel(rows):
                     yield [title, LABEL[model], LABEL[arm]], group
 
 
-def audit(rows):
+def regrades(path: Path, ledgers: dict[str, list[Trial]]):
+    """Check one-to-one references to original submissions, without needing the private patches."""
+    scores = {(name, *t.key): t.passed for name, trials in ledgers.items() for t in trials}
+    counts = Counter()
+    with path.open(encoding="utf-8", newline="") as source:
+        reader = csv.reader(source)
+        if next(reader, None) != ["source", "panel", "task", "model", "arm", "rep", "passed", "bytes", "patch_sha256"]:
+            raise ValueError("Unknown regrade columns")
+        for name, panel, task, model, arm, rep, passed, size, digest in reader:
+            key = (name, panel, task, model, arm, int(rep))
+            if scores.pop(key, None) != int(passed):
+                raise ValueError(f"Unknown, duplicated or mismatched regrade {key}")
+            if int(size) <= 0 or not re.fullmatch("[a-f0-9]{64}", digest):
+                raise ValueError(f"Invalid patch metadata for {key}")
+            counts[name] += 1
+    return counts
+
+
+def audit(rows, rechecked=None):
     solved = defaultdict(list)
     for row in rows:
         if row.trial.passed:
@@ -127,6 +145,16 @@ def audit(rows):
     yield ""
     yield "A passing local check can miss required behavior. These [grader summaries](verdicts.csv) cover every primary and follow-up Verified attempt. Callosum is the frozen build and Revised is the follow-up used in the README. They use submitted paths and official outcomes. No reference solution enters the analysis."
     yield ""
+    if rechecked:
+        yield "## Grader startup failures"
+        yield ""
+        yield "The grader failed to start during local image cleanup. We resubmitted the saved patches to the official grader without running the agent again. Each result counts once in its original ledger."
+        yield ""
+        yield from table(
+            ["Ledger", "Regraded"], ([f"[{name}.csv]({name}.csv)", rechecked[name]] for name in sorted(rechecked))
+        )
+        yield "The offline check matches the [regrade log](regrades.csv) to attempt IDs and pass labels and validates the metadata format. Only the runner had the original patch bytes to verify the SHA-256 digests."
+        yield ""
     yield "## Official tests"
     yield ""
     yield "The final four columns count attempts. **Unfixed** means at least one test in `FAIL_TO_PASS` still failed. **Regression** means at least one `PASS_TO_PASS` test failed. **Both** separates failures of both kinds. **Other** includes empty or rejected patches and failures without those test results."
@@ -237,8 +265,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    rows = load(HERE / "verdicts.csv", measured())
-    report = "\n".join(audit(rows))
+    trials = measured()
+    rows = load(HERE / "verdicts.csv", trials)
+    sources = {
+        "trials": [t for t in trials if t.arm != FOLLOWUP["arm"] and t.panel.startswith("swe-")],
+        "followup": [t for t in trials if t.arm == FOLLOWUP["arm"] and t.panel.startswith("swe-")],
+        **{name: read(HERE / f"{name}.csv", check_plan=False) for name in ("constraints", "experiments", "pilots")},
+    }
+    report = "\n".join(audit(rows, regrades(HERE / "regrades.csv", sources)))
     out = HERE / "verified.md"
     if args.check:
         if report != out.read_text(encoding="utf8"):
