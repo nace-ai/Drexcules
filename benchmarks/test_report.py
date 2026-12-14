@@ -517,6 +517,11 @@ class StartingEvidence(unittest.TestCase):
             self.assertIn("differed in 2/2", doc)
             self.assertIn("Substring | 2 | 1/1 | 1 | 0 | — | 1/2", doc)
             self.assertIn("Named calls | 2 | 0/1 | 2 | 2 | 1/2 | —", doc)
+            self.assertNotIn("| Same |", doc)
+            self.assertIn("Different | Named calls | 1/2 | 0.60000 | 4.0 | 0 | 2", doc)
+            mixed = "\n".join(evidence(ordered, check([*rows[:2], (0, 0, 0), rows[-1]])))
+            self.assertIn("Same | Substring | 0/1 | 0.30000 | 2.0 | 0 | 1", mixed)
+            self.assertIn("Different | Named calls | 1/1 | 0.30000 | 2.0 | 0 | 1", mixed)
             for bad in (rows[:-1], [*rows[:-1], (2, 1, 0)], [(0, 1, 0), *rows[1:]], [(3, 0, 1), *rows[1:]]):
                 with self.assertRaises(ValueError):
                     check(bad)

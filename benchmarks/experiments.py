@@ -154,6 +154,29 @@ def evidence(ordered, records):
         ["Build", "Attempts", "Repeat changes", "File", "Line", "Pass after line hit", "Pass after miss"],
         summary(),
     )
+    yield "The pairs below share an issue, generator and repetition number. Even with identical opening"
+    yield "ranges the decisions, later searches and generated output can differ. Grouping by the observed"
+    yield "ranges is a diagnostic after the run. It cannot isolate a causal effect."
+    yield ""
+
+    def by_selection():
+        for changed, label in [(False, "Same"), (True, "Different")]:
+            sample = [(a, b) for a, b in pairs.values() if (selection(a) != selection(b)) == changed]
+            for (arm,), trials in group((t for pair in sample for t in pair), "arm").items():
+                yield [
+                    label,
+                    NAMES[arm],
+                    f"{sum(t.passed for t in trials)}/{len(trials)}",
+                    f"{total(trials, 'usd'):.5f}",
+                    f"{total(trials, 'seconds'):.1f}",
+                    f"{total(trials, 's1_requests'):.0f}",
+                    f"{total(trials, 's2_requests'):.0f}",
+                ]
+
+    yield from table(
+        ["Opening ranges", "Build", "Pass", "Total USD", "Total s", "S1 calls", "S2 calls"],
+        by_selection(),
+    )
 
 
 def render(data: list[Trial], relay_counts=None, initial=None) -> Iterable[str]:
