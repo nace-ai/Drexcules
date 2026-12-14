@@ -204,3 +204,36 @@ async def test_strong_module_hits_and_explicit_followups_still_consider_the_seco
         picks = RatePicks(0.999)
         result = await scout(tmp_path, "Update the invoice rate", System1(picks), **kwargs)
         assert len(picks.batches) == 2 and result.judged == 24
+
+
+async def test_two_likely_files_share_the_symbol_selection_batch(tmp_path):
+    project(tmp_path)
+    (tmp_path / "cart.py").write_text("def total(): return promotional_price()\ndef shipping(): return 0\n")
+
+    class Pair(Picks):
+        async def decide(self, state, questions):
+            self.states.append((state, questions))
+            answers = {}
+            for key, q in questions.items():
+                if q.type == "noul":
+                    p = 0.97 if f"[{key}] rates.py:" in state else 0.81 if f"[{key}] cart.py:" in state else 0.1
+                    answers[key] = NoulAnswer(noul=p)
+                else:
+                    name = "total" if "cart.py" in q.instructions else "promotional_price"
+                    selected = next(i for i, label in q.criteria.items() if label.endswith(name))
+                    answers[key] = ChoiceAnswer(choice=selected, probabilities={selected: 0.99})
+            return Answers(answers=answers)
+
+    picks = Pair()
+    budget = Allowance(remaining=2)
+    found = await scout(tmp_path, "Where is the seasonal discount applied?", System1(picks), allowance=budget)
+    assert len(picks.states) == 2 and budget.remaining == 0
+    assert list(picks.states[1][1]) == ["choose", "choose_other"]
+    assert [c.path for c in found.chunks] == ["rates.py", "cart.py"]
+
+
+async def test_two_matches_never_buy_an_extra_search_batch(tmp_path):
+    project(tmp_path)
+    picks = Picks()
+    await scout(tmp_path, "Where is the seasonal discount applied?", System1(picks), allowance=Allowance(remaining=1))
+    assert len(picks.states) == 1

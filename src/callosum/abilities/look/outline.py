@@ -1,8 +1,8 @@
 """A short path from a plain-language question to a definition, without a project index.
 
 Use the same local snapshot as the excerpt search. First compare the files by the names
-they define. Then choose between definitions in the strongest file. A miss costs at
-most two batches, independent of the number of files and folders in the project.
+they define. Choose symbols in up to two likely files together. A miss costs at most
+two batches, independent of the number of files and folders in the project.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 FILES = 16  # one decision batch
 SYMBOLS = 80
+SECOND_FILE = 0.65
 FILE_CHARS = 1400
 TASK_CHARS = 1200
 LOCATE = re.compile(
@@ -73,7 +74,8 @@ async def select(
     scores = [(a.noul, i) for i in range(len(files)) if isinstance(a := ranked.answers.get(str(i)), NoulAnswer)]
     if not scores:
         return []
-    probability, index = max(scores, key=lambda pair: pair[0])
+    scores.sort(key=lambda pair: -pair[0])
+    probability, index = scores[0]
     if probability < 0.5:
         return []
     path = files[index]
@@ -82,19 +84,38 @@ async def select(
         return [replace(entries[0], p=probability)]
     if not allowance.take():
         return []
-    question = ChoiceQuestion(
-        instructions="Which of the listed definitions is the closest match to where the requested behavior is implemented?",
-        criteria={str(i): c.name[:125] for i, c in enumerate(entries)},
-    )
-    ranked = await s1.ask(f"Question: {task[:TASK_CHARS]}\n\nFile: {path[:240]}", {"choose": question})
-    answer = ranked.answers.get("choose")
-    if not isinstance(answer, ChoiceAnswer):
-        return []
-    # An option wins even when the score is diffuse. Only show a plausible winner,
-    # with nearby alternatives. These scores are conditional on choosing this file.
-    options = answer.probabilities or {answer.choice: answer.confidence or 0.0}
-    return [
-        replace(entries[int(key)], p=probability * p)
-        for key, p in sorted(options.items(), key=lambda pair: -pair[1])[:3]
-        if p >= 0.12 and key in question.criteria
-    ]
+    # A definition and its caller can both answer a location question. Ask about
+    # both in the same round, without broadening fallback searches for an edit.
+    pair = len(scores) > 1 and scores[1][0] >= SECOND_FILE and not exclude and len(task) <= 480 and LOCATE.search(task)
+    choices: dict[str, Question] = {}
+    matches = []
+    for k, (score, i) in enumerate(scores[:2] if pair else scores[:1]):
+        group = by_file[files[i]]
+        if len(group) == 1:
+            matches.append(replace(group[0], p=score))
+            continue
+        key = "choose" if not k else "choose_other"
+        where = f" in {files[i][:240]}" if pair else ""
+        choices[key] = ChoiceQuestion(
+            instructions=f"Which of the listed definitions{where} is the closest match to where the requested behavior is implemented?",
+            criteria={str(n): c.name[:125] for n, c in enumerate(group)},
+        )
+    prompt = f"Question: {task[:TASK_CHARS]}"
+    if not pair:
+        prompt += f"\n\nFile: {path[:240]}"
+    ranked = await s1.ask(prompt, choices)
+    for key, question in choices.items():
+        answer = ranked.answers.get(key)
+        if not isinstance(answer, ChoiceAnswer) or not isinstance(question, ChoiceQuestion):
+            continue
+        # An option wins even when scores are diffuse. Keep plausible matches
+        # and weight each conditional probability by its file's probability.
+        score, i = scores[0 if key == "choose" else 1]
+        group = by_file[files[i]]
+        options = answer.probabilities or {answer.choice: answer.confidence or 0.0}
+        matches.extend(
+            replace(group[int(n)], p=score * p)
+            for n, p in sorted(options.items(), key=lambda pair: -pair[1])[:3]
+            if p >= 0.12 and n in question.criteria
+        )
+    return sorted(matches, key=lambda c: -c.score)[:3]
