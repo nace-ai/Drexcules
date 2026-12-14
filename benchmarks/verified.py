@@ -22,6 +22,17 @@ def before_generation(events):
     return paths
 
 
+def test_path(path: str) -> bool:
+    """A fixed name-based audit of submitted Python patches, independent of the controller."""
+    folders = Path(path).parts[:-1]
+    name = Path(path).name
+    return (
+        "tests" in folders
+        or name in ("tests.py", "test.py", "conftest.py")
+        or bool(re.fullmatch(r"(?:test_.*|.*_test)\.py", name))
+    )
+
+
 def file_ids(text):
     if not text:
         return frozenset()
@@ -39,8 +50,11 @@ class Submission:
     applied: bool
     unfixed: int
     regressions: int
+    tests: frozenset[str] = frozenset()
 
     def validate(self):
+        if not self.tests <= self.changed:
+            raise ValueError("Test paths missing from the submission")
         if self.trial.arm == "pi" and self.opened:
             raise ValueError("pi has no System 1 file reads")
         if min(self.unfixed, self.regressions) < 0 or (self.applied and not self.changed):
@@ -64,11 +78,18 @@ def load(path: Path, trials):
                 line["applied"] == "1",
                 int(line["fail_to_pass_failed"]),
                 int(line["pass_to_pass_failed"]),
+                file_ids(line["test_files"]),
             )
             row.validate()
             rows.append(row)
     if remaining:
         raise ValueError(f"Missing grade {next(iter(remaining))}")
+    flagged = defaultdict(set)
+    for row in rows:
+        flagged[row.trial.task].update(row.tests)
+    for row in rows:
+        if flagged[row.trial.task] & row.changed != row.tests:
+            raise ValueError("Inconsistent test file labels across submissions")
     return rows
 
 
@@ -108,7 +129,7 @@ def audit(rows):
     yield ""
     yield "## Official tests"
     yield ""
-    yield "The final four columns count failed attempts, not individual tests. **Unfixed** means at least one test in `FAIL_TO_PASS` still failed. **Regression** means at least one `PASS_TO_PASS` test failed. **Both** separates failures of both kinds. **Other** includes empty or rejected patches and failures without those test results."
+    yield "The final four columns count attempts. **Unfixed** means at least one test in `FAIL_TO_PASS` still failed. **Regression** means at least one `PASS_TO_PASS` test failed. **Both** separates failures of both kinds. **Other** includes empty or rejected patches and failures without those test results."
     yield ""
 
     def outcomes():
@@ -127,6 +148,45 @@ def audit(rows):
 
     yield from table(
         ["Panel", "Model", "Agent", "Attempts", "Failed", "Unfixed", "Regression", "Both", "Other"], outcomes()
+    )
+    yield "## Did the patch respect the request to leave tests alone?"
+    yield ""
+    yield "The [task wrapper](verified-prompt.txt) requests minimal changes to non-test files. The official grader can accept a submission that also changes a test. **Restricted** counts only official passes with no flagged path. Both efficiency columns charge every attempt, including the ones with flagged files."
+    yield ""
+    yield "We [flag](verified.py) any submitted path under a `tests` directory or named `test.py`, `tests.py`, `conftest.py`, `test_*.py` or `*_test.py`. This heuristic can include fixtures or new tests and miss other test code. It uses the paths recorded by the grader, so it cannot see temporary changes or every possible rename. It does not assess intent."
+    yield ""
+
+    def sensitivity():
+        for labels, part in rows_by_panel(rows):
+            passes = sum(r.trial.passed for r in part)
+            changed = [r for r in part if r.tests]
+            restricted = passes - sum(r.trial.passed for r in changed)
+            spent = sum(r.trial.usd for r in part)
+            yield [
+                *labels,
+                len(part),
+                len(changed),
+                passes - restricted,
+                passes,
+                restricted,
+                f"{passes / spent:.2f}" if spent else "—",
+                f"{restricted / spent:.2f}" if spent else "—",
+            ]
+
+    yield from table(
+        [
+            "Panel",
+            "Model",
+            "Agent",
+            "Attempts",
+            "Flagged",
+            "Flagged passes",
+            "Official",
+            "Restricted",
+            "Official / $",
+            "Restricted / $",
+        ],
+        sensitivity(),
     )
     yield "## Did the agent edit the same files as a passing attempt?"
     yield ""

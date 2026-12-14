@@ -40,6 +40,20 @@ class TestVerified(unittest.TestCase):
         self.assertIn("| Sonnet | Callosum | 1 | 0 | 1 | 0 | 0 | 0 |", text)
         self.assertIn("| Sonnet | Callosum | 2 | 2 | 2 | 1 |", text)
 
+    def test_sensitivity_keeps_official_pass_and_all_costs(self):
+        from verified import test_path
+
+        for path in ["tests/data/a", "m/tests/helpers.py", "test_thing.py", "a/x_test.py", "tests.py", "a/conftest.py"]:
+            self.assertTrue(test_path(path))
+        for path in ["lib/django/test/client.py", "lib/contest.py", "test_utils.rs", "tests.txt", "app/latest.py"]:
+            self.assertFalse(test_path(path))
+        good = replace(self.row, trial=replace(self.row.trial, passed=1), unfixed=0)
+        other = replace(good, tests=good.changed)
+        text = "\n".join(audit([good, other, self.row]))
+        self.assertIn("| Sonnet | Callosum | 3 | 1 | 1 | 2 | 1 |", text)
+        with self.assertRaises(ValueError):
+            replace(other, tests=file_ids("p2")).validate()
+
     def test_reject_invalid_paths_and_inconsistent_grades(self):
         for s in ("p0", "p1 p1", "lib/main.py"):
             with self.assertRaises(ValueError):
