@@ -173,6 +173,11 @@ class Runtime:
         self._reported: set[str] = set()
         self._call_ids: set[str] = set()
         self._task: asyncio.Task | None = None
+        self._handling: asyncio.Task | None = None
+        self._spawned: set[asyncio.Task] = set()
+        self._stopping = self._closed = False
+        self.limit_reached = False
+        self.unusable = 0
         self._opening: asyncio.Task | None = None
         # What System 1 took over from the classic loop, one object each (callosum/abilities/): each keeps its own
         # state and reads the shared state above through this runtime.
@@ -271,6 +276,12 @@ class Runtime:
             self.queue.put_nowait(UserSaid(text.strip()))
 
     def interrupt(self, why: str = "the user pressed stop") -> None:
+        """Preempt a pending model decision. No queued step may dispatch work ahead of Stop."""
+        if self._closed or self._stopping:
+            return
+        self._stopping = True
+        if self._handling is not None:
+            self._handling.cancel()
         self.queue.put_nowait(Stop(why))
 
     async def wait_idle(self) -> None:
@@ -281,14 +292,20 @@ class Runtime:
                 return
 
     async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        if self._task:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
         await self.halt("the session closed", everything=True)
         if self.documents.index_job is not None:
             await self.documents.index_job.kill("the session closed")  # a later build resumes where it stopped
-        if self._task:
-            self._task.cancel()
-        for task in (self._opening, self.search.building):  # a build under way ends in its thread; its index is kept
-            if task is not None:
-                task.cancel()
+        tasks = list(self._spawned)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        self.idle.set()
         await asyncio.gather(*(s.aclose() for s in [self.s1, *self._retired]), return_exceptions=True)
         self._retired.clear()
         if not self.busy:  # mid-step the thread is half a step: the last state saved at a wait stands
@@ -333,17 +350,31 @@ class Runtime:
         self.watch.printed(job)
 
     def spawn(self, coro) -> asyncio.Task:
-        return asyncio.get_running_loop().create_task(coro)
+        task = asyncio.create_task(coro)
+        self._spawned.add(task)
+        task.add_done_callback(self._spawned.discard)
+        return task
 
     async def _loop(self) -> None:
         while True:
             event = await self.queue.get()
+            if self._stopping and not isinstance(event, Stop):
+                # The stop handler settles the whole batch, including completed calls.
+                continue
+            self._handling = asyncio.create_task(self._handle(event))
             try:
-                await self._handle(event)
+                await self._handling
+            except asyncio.CancelledError:
+                if self._closed or not self._stopping:
+                    raise
             except Exception as e:  # the session must survive a bug in one handler
                 self.emit({"type": "error", "text": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()})
                 await self.halt("an internal error", everything=False)
                 self.finish_work(stopped=True)
+            finally:
+                self._handling = None
+                if isinstance(event, Stop):
+                    self._stopping = False
 
     async def _handle(self, event: object) -> None:
         match event:
@@ -362,7 +393,12 @@ class Runtime:
             case IndexMore(job=job, why=why):
                 await self.documents.more(job, why)
             case Stop(why=why):
-                if self.phase != "idle" or self.floor.sides:
+                if (
+                    not self.idle.is_set()
+                    or self.phase != "idle"
+                    or self.floor.sides
+                    or any(j.status == "running" for j in self.jobs.values())
+                ):
                     self.inbox.append(prompts.STOP_NOTE.format(text=f"({why})"))
                     self.timeline.add("note", f"stopped: {why}")
                     await self.halt(why, everything=True)
@@ -439,13 +475,15 @@ class Runtime:
         self.guard.user_wrote()
         if self.phase in ("idle", "asking"):
             new = self.phase == "idle"  # a new request, not the answer to the agent's question
-            before = asyncio.ensure_future(asyncio.to_thread(self.finish.found)) if new else None
+            before = self.spawn(asyncio.to_thread(self.finish.found)) if new else None
             folder = folder_for(text, self.cwd) if new or self.specs is None else None
             documents = await self.documents.holds(folder) > 0  # what the folder holds, not what the request asks
             if self.specs is None:
                 self.specs = self._tools(documents)
             if self._opening is not None:
-                await self._opening  # whether the code can be searched here: milliseconds, known before the first move
+                await asyncio.shield(
+                    self._opening
+                )  # whether the code can be searched here: milliseconds, known before the first move
             await self.search.aim(text)  # a repository the request names is where its walks run
             if new:
                 for ability in self.abilities:
@@ -455,6 +493,8 @@ class Runtime:
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
                 self.spent_at = self.stats()
                 self.reopened, self.short, self.pushed = False, 0, False
+                self.unusable = self.refused = 0
+                self.limit_reached = False
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
@@ -485,6 +525,11 @@ class Runtime:
             return
         self.phase = "working"
         if self.steps >= self.settings.max_steps:
+            if self.text_only and not self.bare and not self.unseen:
+                self.finish_work()
+                return
+            self.limit_reached = True
+            self.emit({"type": "limit", "text": f"Reached the limit of {self.settings.max_steps} steps."})
             self.inbox.append("[callosum] The step budget for this request is spent: stop here.")
             self.launch("done")
             return
@@ -789,17 +834,32 @@ class Runtime:
     async def generate(
         self, gen_id: str, kind: str, messages: list[Message], choice: str, done, text: str = "", context: str = ""
     ) -> None:
-        message = await self.s2.generate(
-            messages,
-            self.specs,
-            choice,
-            on_text=lambda t: self.emit({"type": "s2_text", "id": gen_id, "kind": kind, "text": t}),
-            on_reasoning=lambda t: self.emit({"type": "s2_reasoning", "id": gen_id, "kind": kind, "text": t}),
-        )
+        try:
+            message = await self.s2.generate(
+                messages,
+                self.specs,
+                choice,
+                on_text=lambda t: self.emit({"type": "s2_text", "id": gen_id, "kind": kind, "text": t}),
+                on_reasoning=lambda t: self.emit({"type": "s2_reasoning", "id": gen_id, "kind": kind, "text": t}),
+            )
+        except Exception as exc:
+            # A broken stream adapter must post a terminal event, too. Its exception can include private data.
+            message = AssistantMessage(stop="error", error=f"provider stream failed ({type(exc).__name__})")
         if done is GenDone:
             await self.queue.put(GenDone(gen_id, kind, message))
         else:
             await self.queue.put(SideDone(gen_id, kind, text, message, context))
+
+    @staticmethod
+    def invalid_note(msg: AssistantMessage) -> str:
+        names = ", ".join(bad.name[:60] or "unknown" for bad in msg.invalid_tool_calls[:10])
+        return f"[callosum] Calls to {names} had unparsable arguments and did not run. Use valid JSON to retry."
+
+    def generation_failed(self, why: str) -> None:
+        text = f"System 2 failed: {why}"
+        self.timeline.add("note", text)
+        self.emit({"type": "agent", "kind": "error", "text": text})
+        self.finish_work(stopped=True)
 
     async def _on_gen_done(self, event: GenDone) -> None:
         if self.gen is None or self.gen[0] != event.id:
@@ -841,17 +901,32 @@ class Runtime:
             self.emit(Decision("refused", f"step {self.steps}: {kind}", kind, extra={"again": self.refused}).event())
             self.again(kind)
             return
-        if msg.error or msg.stop == "error":
-            self.timeline.add("note", f"System 2 failed: {msg.error}")
-            self.emit({"type": "agent", "kind": "error", "text": f"System 2 failed: {msg.error}"})
-            self.finish_work(stopped=True)
+        if msg.error or msg.stop in ("error", "aborted"):
+            self.generation_failed(msg.error or f"provider returned {msg.stop}")
             return
-        if kind in ("speak", "ask", "done") and not msg.tool_calls and not msg.text.strip():
-            # Words were asked for and none came, even when asked again (DeepSeek on Fireworks, 14 Nov 2026: calls
-            # despite tool_choice none, dropped): System 2 is asked for its answer with its tools on.
-            self.timeline.add("note", f"System 2 wrote nothing when asked to {kind}; it is asked for its answer")
-            self.launch("answer")
+        if not msg.tool_calls and (msg.stop == "length" or msg.invalid_tool_calls or not msg.text.strip()):
+            # An incomplete step is never a final answer. Keep empty/invalid assistant messages out of the
+            # provider thread. System 1 sees what happened and decides the next cue, within a finite budget.
+            self.unusable += 1
+            self.steps += 1
+            if msg.stop == "length":
+                reason = prompts.CUT_OFF
+            elif msg.invalid_tool_calls:
+                reason = self.invalid_note(msg)
+            else:
+                reason = "[callosum] Your reply was empty. Return a usable step or a complete answer."
+            self.timeline.add("note", reason)
+            self.text_only, self.text_only_streak, self.nothing_new = None, 0, False
+            if self.limit_reached or self.unusable >= 3:
+                self.generation_failed("no usable reply within the retry or step limit")
+                return
+            self.inbox.append(reason)
+            if kind in ("speak", "ask", "done") and self.steps < self.settings.max_steps:
+                self.launch("answer")
+            else:
+                await self.step("the step returned no usable answer or calls", without=("done", "ask", "speak"))
             return
+        self.unusable = 0
         failed = self.failed()  # of the step before this one: the thread still ends on its results
         self.thread.append(msg)
         self.steps += 1
@@ -868,16 +943,8 @@ class Runtime:
         if self.shadowed and msg.tool_calls:  # System 1's word on the step it would have cut, for the record
             self.spawn(self.finish.more_work(msg))
         self.shadowed = False
-        for bad in msg.invalid_tool_calls:
-            self.inbox.append(
-                f"[callosum] Your call to {bad.name} had unparsable arguments ({bad.error}); it did not run."
-            )
-        if msg.stop == "length" and not msg.tool_calls:  # cut off, most often inside a long tool call that was dropped
-            self.inbox.append(prompts.CUT_OFF)
-            self.timeline.add("note", "System 2's step was cut off at the output limit: nothing in it ran")
-            self.text_only, self.text_only_streak, self.nothing_new = None, 0, False
-            await self.step("the agent's step was cut off at the output limit, so nothing in it ran")
-            return
+        if msg.invalid_tool_calls:
+            self.inbox.append(self.invalid_note(msg))
         if msg.tool_calls:
             if msg.text.strip():
                 self.timeline.add("step", msg.text, kind)
@@ -911,6 +978,9 @@ class Runtime:
         self.timeline.add("say", msg.text or "(nothing)", kind)
         self.emit({"type": "agent", "kind": kind, "text": msg.text})
         self.status.last_said, self.nothing_new = time.monotonic(), True
+        if self.limit_reached:
+            self.finish_work(stopped=True)
+            return
         if self.unseen:  # the user wrote while this was being written: their message comes first
             self.text_only = None
             await self.step("the user wrote while the agent was writing to them")
@@ -1105,26 +1175,29 @@ class Runtime:
             self.gen[2].cancel()
             self.emit({"type": "s2_cancelled", "id": self.gen[0]})
             self.gen = None
-        for job in list(self.jobs.values()):
-            if job.status == "running" and (job.attached or everything):
-                await job.kill(why)
-                if job.attached:
-                    self.tool_done_event(job)
-                else:
-                    self.emit(
-                        {
-                            "type": "tool_done",
-                            "id": job.call.id,
-                            "status": "killed",
-                            "ok": False,
-                            "elapsed": round(job.elapsed, 2),
-                            "content": why,
-                            "attached": False,
-                        }
-                    )
+        stopping = [j for j in self.jobs.values() if j.status == "running" and (j.attached or everything)]
+        # Stop dependencies and dependents together. Killing one job must never release a queued write.
+        await asyncio.gather(*(job.kill(why) for job in stopping))
+        for job in stopping:
+            self.tool_done_event(job)
         if everything:
             self.floor.cancel()
         await self.flush(step=False)
+        # Stop can interrupt the guard after the assistant proposed calls, before any job exists.
+        # Answer every outstanding ID exactly once so a resumed session is valid for every provider.
+        answered: set[str] = set()
+        for message in reversed(self.thread):
+            if isinstance(message, ToolResultMessage):
+                answered.add(message.result.call_id)
+                continue
+            if isinstance(message, AssistantMessage):
+                for call in message.tool_calls:
+                    if call.id not in answered:
+                        result = ToolResult(
+                            call_id=call.id, tool_name=call.name, status="refused", content=f"Not run: {why}."
+                        )
+                        self.thread.append(ToolResultMessage(result=result))
+            break
 
     def finish_work(self, stopped: bool = False) -> None:
         if stopped and self.inbox:
@@ -1142,6 +1215,7 @@ class Runtime:
             {
                 "type": "finished",
                 "stopped": stopped,
+                "limit_reached": self.limit_reached,
                 "steps": self.steps,
                 "elapsed": round(time.monotonic() - self.request_at, 2),
                 **({"fingerprint": self.finish.fingerprint()} if self.settings.end == "s2" else {}),

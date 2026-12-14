@@ -361,7 +361,12 @@ async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> i
 
     def emit(event: dict) -> None:
         nonlocal failed  # System 2 or the session failed: a script running `callosum -p` should know (exit 1)
-        failed = failed or event.get("type") == "error" or (event.get("type"), event.get("kind")) == ("agent", "error")
+        failed = (
+            failed
+            or event.get("limit_reached", False)
+            or event.get("type") == "error"
+            or (event.get("type"), event.get("kind")) == ("agent", "error")
+        )
         # `callosum --json -p ... | head -1`: the reader closes the pipe and the next print raises. Raised inside the
         # runtime's loop it ended the loop, and the run waited for good. Nobody reads the run any more: it stops.
         if not unread.is_set():

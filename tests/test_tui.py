@@ -207,7 +207,7 @@ async def test_a_search_the_keywords_answered_says_why_no_walk_followed(tmp_path
         await pilot.pause(0.1)
         lines = [str(w.render()) for w in app.query_one("#decisions").query(".decision")]
         assert "no walk" in lines[-2] and "was sure" in lines[-2]
-        assert "no walk" in lines[-1] and "code search is off" in lines[-1]
+        assert "no walk" in lines[-1] and "keyword and exact search available" in lines[-1]
 
 
 async def test_the_pickers_list_what_the_providers_serve_grouped_by_provider(tmp_path: Path, monkeypatch):
