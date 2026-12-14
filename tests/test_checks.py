@@ -19,7 +19,8 @@ from test_loop import call
     ("source", "markers", "command"),
     [
         ("app.py", ["pytest.ini"], "python3 -m pytest -q"),
-        ("app.py", ["tests/test_app.py", "uv.lock"], "uv run --no-sync pytest -q"),
+        ("app.py", ["tests/test_app.py", "uv.lock"], "uv run --isolated --offline --frozen python -m pytest -q"),
+        ("app.py", ["pytest.ini", "uv.lock", ".venv/bin/pytest"], "uv run --no-sync python -m pytest -q"),
         ("app.py", [], None),
         ("lib.rs", ["Cargo.toml"], "cargo test --offline"),
         ("lib.rs", [], None),
@@ -37,7 +38,7 @@ def test_project_conventions(tmp_path, source, markers, command):
     (tmp_path / source).touch()
     for filename in markers:
         target = tmp_path / filename
-        target.parent.mkdir(exist_ok=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text('{"scripts":{"test":"a command from the manifest"}}' if filename == "package.json" else "")
     assert project_check(tmp_path, [source], set()) == (Plan(command) if command else None)
 
@@ -62,6 +63,8 @@ def test_focus_only_a_single_readable_project_test(tmp_path):
     [
         ("python3 check.py", True),
         ("uv run --no-sync pytest -q", True),
+        ("uv run --isolated --offline --frozen python -m pytest -q", True),
+        ("uv run --isolated --with foo python -m pytest", False),
         ("python -m unittest discover", True),
         ("python3 -m pytest tests/test_app.py", True),
         ("cargo test --offline", True),

@@ -370,7 +370,7 @@ def _segment_safe(words: list[str], cwd: Path) -> bool:
         return bool(urls) and local and not (sends & set(args)) and not writes
     if prog == "uv" and args[:1] == ["run"]:
         rest = list(args[1:])
-        while rest and rest[0] in {"--no-sync", "--frozen", "--offline", "--locked", "-q", "--quiet"}:
+        while rest and rest[0] in {"--no-sync", "--isolated", "--frozen", "--offline", "--locked", "-q", "--quiet"}:
             rest.pop(0)
         return bool(rest) and _segment_safe(rest, cwd)
     if prog in TOOLS:

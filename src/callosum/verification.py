@@ -6,7 +6,7 @@ import re
 
 # Match a runner at a command boundary. Do not reinterpret a log viewer or a data pipeline as a test.
 RUNNER = re.compile(
-    r"(?:^|&&|[;\n])\s*(?:[\w./-]+=\S+\s+)*(?:uv\s+run\s+(?:--no-sync\s+)?)?"
+    r"(?:^|&&|[;\n])\s*(?:[\w./-]+=\S+\s+)*(?:uv\s+run\s+(?:--(?:no-sync|isolated|offline|frozen|locked)\s+)*)?"
     r"(?:[\w./-]+/)?(?:(?:python(?:3(?:\.\d+)?)?\s+-m\s+)?(?:pytest|unittest)|"
     r"node\s+--test|(?:go|cargo|npm|pnpm|yarn)\s+test)\b"
 )

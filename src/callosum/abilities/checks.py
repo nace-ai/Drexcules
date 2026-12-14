@@ -18,6 +18,7 @@ from callosum.tools import Job, LocalCheck, check_part, command_of, summary, wri
 from callosum.verification import INCIDENTAL
 from callosum.workspace.job import too_broad
 
+UV_ISOLATED = ("--isolated", "--offline", "--frozen")
 PYTEST_FILE = re.compile(r"(?:test_.*|.*_test)\.py$")
 PYTHON_CHECK = re.compile(r"(?:check|test|verify)(?:_\w+)?\.py$")
 JS = {".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs", ".mts", ".cts"}
@@ -101,6 +102,8 @@ def repeatable(job: Job, cwd: Path) -> bool:
         argv = argv[2:]
         if argv and argv[0] == "--no-sync":
             argv = argv[1:]
+        elif tuple(argv[: len(UV_ISOLATED)]) == UV_ISOLATED:
+            argv = argv[len(UV_ISOLATED) :]
     if not argv:
         return False
     prog, *args = argv
@@ -194,6 +197,16 @@ def standalone_unittest(root: Path, focused: list[str]) -> bool:
     )
 
 
+def pytest_command(root: Path) -> str:
+    """Use an existing project environment, or build an isolated one entirely from the local cache."""
+    if not (root / "uv.lock").is_file():
+        return "python3 -m pytest"
+    venv = root / ".venv"
+    prepared = not venv.is_symlink() and (venv / "bin" / "pytest").is_file()
+    flags = "--no-sync" if prepared else " ".join(UV_ISOLATED)
+    return f"uv run {flags} python -m pytest"
+
+
 def _project_check(root: Path, paths: list[str], tests: set[str], *, before_edit: bool = False) -> Plan | None:
     """Offer one conventional command. Before any edit the project type must be unambiguous."""
     root = root.resolve()
@@ -219,7 +232,7 @@ def _project_check(root: Path, paths: list[str], tests: set[str], *, before_edit
                 for pattern in ("test_*.py", "*_test.py")
             )
         ):
-            runner = "uv run --no-sync pytest" if (root / "uv.lock").is_file() else "python3 -m pytest"
+            runner = pytest_command(root)
             if standalone_unittest(root, focused):
                 runner = "python3 -m unittest"
             target = f" {focused[0]}" if len(focused) == 1 else ""
