@@ -78,7 +78,7 @@ can all change what happens next.
 | Situation | What System 1 does |
 |---|---|
 | The user names a file or a traceback points to a line | Open the relevant range, skipping content already shown. |
-| Several locations look plausible | Generate candidates locally, then send short lists to Drex. One request can rank up to 12 candidates. Default search has a shared limit of eight ranking batches per user request. |
+| Several locations look plausible | Generate candidates locally, then send short lists to Drex. One request can rank up to 12 excerpts. Default search has a shared limit of eight ranking batches per user request. |
 | An edit needs verification | Run a known project check or ask System 2 to write a custom command. Feed the result back into the session. |
 | A command takes time | Inspect output and process activity. Decide whether to wait, stop, move it to the background or update the user. |
 | The work appears complete | Check for outstanding failures. Return a factual change summary when sufficient or request a written answer. |
@@ -97,7 +97,8 @@ The comparison covers [everyday coding and documents](benchmarks/cases.toml), SW
 Terminal-Bench 4.1. We compare the [release defaults](https://github.com/nace-ai/callosum/commit/e5003e8046d675852b2da47dc0667c630a5a41b1)
 with the [previous defaults](https://github.com/nace-ai/callosum/commit/e1661695a1680e5b9a90b16fa206a7f8029837a9)
 and pi 1.5.2. We also retain the [earlier candidate](https://github.com/nace-ai/callosum/commit/4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b)
-used during optimization. Each agent gets the same tasks, generator, initial effort and API route.
+used during optimization. “Defaults” refers to the agent’s workflow. We set the generator, initial
+effort and API route explicitly for each comparison. Sonnet and DeepSeek ran through OpenRouter.
 The release generally ran later. Cache hits, upstream providers and machine load vary.
 
 [Explore individual tasks offline](benchmarks/README.md#explore-individual-tasks) · [Measurement plan](benchmarks/README.md) · [Development experiments](benchmarks/development.md) · [Reproduction guide](benchmarks/reproduce.md)

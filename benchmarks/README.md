@@ -21,6 +21,10 @@ All Callosum revisions keep the guard enabled. On Verified, they trust `swe-exec
 the project’s test environment. No other workflow setting is overridden. Each attempt has a new workspace
 and session. We use the same generator, initial reasoning effort and OpenRouter API route for all four. The [gateway audit](routing.md) records the upstream providers and effort actually used.
 
+* After freezing the release, we changed how the terminal displays searches and edits. We also
+  [bounded malformed argument nesting](https://github.com/nace-ai/callosum/commit/1618544) after
+  Python 3.14 accepted 10,000 nested lists that our previous interpreter rejected. The primary runs
+  use the frozen Python 3.12 build. None of these changes adjusts the workflow settings.
 * The everyday, code location, drive, editing and paper tasks reuse the previous fixtures and checkers. Each
   prompt runs three times, except the papers, which run twice from each starting state. Three reworded prompts
   stay separate. A preindexed folder starts with the same index for every agent.
