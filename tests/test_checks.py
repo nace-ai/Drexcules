@@ -274,3 +274,45 @@ def test_mixed_test_frameworks_do_not_use_unittest_discovery(tmp_path):
     (tmp_path / "test_one.py").write_text("import unittest\nclass Demo(unittest.TestCase): pass")
     (tmp_path / "test_two.py").write_text("def test_demo(): pass")
     assert project_check(tmp_path, ["calc.py"], set()) == Plan("python3 -m pytest -q")
+
+
+async def test_focused_check_names_local_siblings_in_both_contexts(make_runtime, tmp_path, monkeypatch):
+    example(tmp_path, monkeypatch)
+    folder = tmp_path / "tests"
+    folder.mkdir()
+    (tmp_path / "test_calc.py").rename(folder / "test_calc.py")
+    (folder / "test_more.py").write_text("def test_extra(): pass\n")
+    (folder / "credentials.json").touch()
+    replies = iter(
+        [
+            call("edit", path="calc.py", old_text="a - b", new_text="a + b"),
+            say("The requested check passed."),
+        ]
+    )
+
+    def rule(name, state):
+        if name == "move" and "System 1's own check" in state:
+            return {"answer": 1} if "just written to the user" not in state else {"done": 1}
+        return decide(name, state)
+
+    rt, provider, s1, _ = make_runtime(rule, lambda *_: next(replies), user_present=False, scout_budget=3000, walk=True)
+    rt.say("Fix the calculation in calc.py. Check tests/test_calc.py and summarize.")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    note = cue(provider.requests[1][0])
+    assert "test_more.py" in note and "test_calc.py" in note and "credentials.json" not in note
+    decisions = [state for key, state in s1.asked if key == "move"]
+    assert any("test_more.py" in state and "passed" in state for state in decisions)
+    assert "test_more.py" not in (await rt.finish.receipt())
+
+
+def test_test_inventory_never_claims_completeness_for_a_large_or_linked_tree(tmp_path):
+    from callosum.abilities.checks import inventory
+
+    folder = tmp_path / "tests"
+    folder.mkdir()
+    (tmp_path / "linked").symlink_to(folder)
+    (folder / "test_first.py").touch()
+    assert not inventory(tmp_path, "python3 -m pytest -q linked/test_first.py")
+    for i in range(50):
+        (folder / f"test_{i}.py").touch()
+    assert not inventory(tmp_path, "python3 -m pytest -q tests/test_first.py")

@@ -21,6 +21,7 @@ from callosum.abilities.checks import (
     START_WITH_TESTS,
     Plan,
     check_command,
+    inventory,
     project_check,
     repeatable,
 )
@@ -41,6 +42,7 @@ class Check(Ability):
         self.initial: set[str] = set()  # a project check, as distinct from a repeat
         self.tests: set[str] = set()
         self.since = 0.0
+        self.nearby = self.verified = ""
         self.rechecked = False  # System 1 has run a check of its own since System 2's latest change
         self.failed = False  # System 1's latest check of its own failed, and System 2 has not been asked since
 
@@ -48,10 +50,12 @@ class Check(Ability):
         self.last_ok = self.unchecked = self.rechecked = self.failed = False
         self.tests.clear()
         self.initial.clear()
+        self.nearby = self.verified = ""
 
     def refocus(self, *, steer: bool) -> None:
         if steer:
             self.since = time.monotonic()
+            self.nearby = self.verified = ""
             self.tests.clear()
             self.failed = False
         if SKIP.search(self.rt.request):
@@ -119,12 +123,15 @@ class Check(Ability):
                 f"\nBefore its latest change the agent ran `{command_of(check)[:300]}` ({how}, in "
                 f"{ago(check.elapsed)}). No check has passed since the change: System 1 can run that one again (check)."
             )
+        if self.verified and self.rechecked and not self.unchecked:
+            return f"\n{self.verified} Choose another command only for an outstanding part of the request."
         return "\nNo check has passed since the agent's latest change." if self.unchecked else ""
 
     async def run(self, plan: Plan) -> None:
         call = ToolCall(id=new_id(), name="bash", arguments={"command": plan.command})
         if plan.previous is None:
             self.initial.add(call.id)
+        self.nearby = await asyncio.to_thread(inventory, self.cwd, plan.command)
         self.rechecked = True
         self.counts["check"] = self.counts.get("check", 0) + 1
         await self.rt.start_batch(AssistantMessage(tool_calls=[call]), owner="check")
@@ -137,14 +144,21 @@ class Check(Ability):
         how = {"ok": "it passed", "error": "it failed", "refused": "it was held"}[r.status]
         if job.status == "killed":
             how = "it was stopped"
+        if r.status == "ok" and self.rt.wrote:
+            self.verified = f"After the latest change, `{command}` passed. {self.nearby}".strip()
+        label = f"\n{self.nearby}" if self.nearby else ""
         if job.call.id in self.initial:
-            return f"[callosum] The harness ran `{command}` ({how} after {ago(job.elapsed)}):\n{r.content}"
-        return prompts.CHECKED_NOTE.format(command=command, how=how, elapsed=ago(job.elapsed), content=r.content)
+            return f"[callosum] The harness ran `{command}` ({how} after {ago(job.elapsed)}):\n{r.content}{label}"
+        return (
+            prompts.CHECKED_NOTE.format(command=command, how=how, elapsed=ago(job.elapsed), content=r.content) + label
+        )
 
     def settled(self, batch: list[Job]) -> None:
         """A step's calls have ended: did they all pass, did a check of System 1's own fail, is the change checked."""
         self.last_ok = all(j.result is not None and j.result.status == "ok" for j in batch if j.attached)
         self.failed = any(j.owner == "check" and j.attached and not self.last_ok for j in batch)
+        if any(j.changed for j in batch):
+            self.verified = ""
         self.note_unchecked()
 
     def note_unchecked(self) -> None:

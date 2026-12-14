@@ -103,6 +103,26 @@ def repeatable(job: Job, cwd: Path) -> bool:
     return prog in {"npm", "pnpm", "yarn"} and args == ["test"]
 
 
+def inventory(root: Path, command: str) -> str:
+    """Name nearby tests for a focused Python run. Make no assertion about other directories."""
+    try:
+        targets = [a for a in shlex.split(command) if PYTEST_FILE.fullmatch(Path(a).name)]
+        if len(targets) != 1 or not local_target(targets[0], root):
+            return ""
+        folder = (root / targets[0]).parent
+        if folder.resolve() != folder.absolute() or not (root / targets[0]).is_file():
+            return ""
+        entries = list(islice(folder.iterdir(), 257))
+        if len(entries) > 256:
+            return ""
+        names = sorted(p.name for p in entries if PYTEST_FILE.fullmatch(p.name) and p.is_file() and not p.is_symlink())
+        if not 0 < len(names) <= 12 or sum(map(len, names)) > 400:
+            return ""
+        return f"Test modules directly in {folder.relative_to(root)} (by filename): {json.dumps(names)}."
+    except (OSError, ValueError, RuntimeError):
+        return ""
+
+
 def node_check(root: Path) -> str | None:
     manifest = root / "package.json"
     if not manifest.is_file() or manifest.is_symlink() or manifest.stat().st_size > 512_000:
