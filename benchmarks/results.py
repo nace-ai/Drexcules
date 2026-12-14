@@ -47,12 +47,16 @@ class Trial:
     walks: int
     confident: int
     uncertain: int
+    first_confident: int
+    held_lookups: int
+    held_actions: int
     s1_reads: int
     s2_reads: int
     s1_checks: int
     receipts: int
     first_generation_s: float | None
     move_s: float
+    watch_s: float
     search_s: float
     s1_active_s: float
     s2_active_s: float
@@ -96,6 +100,8 @@ class Trial:
             raise ValueError(f"Invalid test fraction for {self.key}")
         if self.model not in ("sonnet", "ds") or (self.model == "ds" and self.cache_write):
             raise ValueError(f"Unknown model or cache accounting for {self.key}")
+        if self.first_confident not in (0, 1) or self.first_confident > self.confident:
+            raise ValueError(f"Inconsistent search route for {self.key}")
         if self.arm == "pi" and any(
             (
                 self.s1_requests,
@@ -105,6 +111,9 @@ class Trial:
                 self.walks,
                 self.confident,
                 self.uncertain,
+                self.held_lookups,
+                self.held_actions,
+                self.watch_s,
                 self.s1_reads,
                 self.s2_reads,
                 self.s1_checks,

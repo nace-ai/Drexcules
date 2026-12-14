@@ -192,6 +192,40 @@ def report(data: list[Trial]) -> Iterable[str]:
             for k, r in cells(data)
         ),
     )
+    yield "## Totals including unsuccessful attempts"
+    yield ""
+    yield "The time column sums agent wall seconds across all attempts, including concurrent ones. USD covers all observed inference. pi uses only the generator. S2 in/req and out/req divide token totals by physical generator requests including retries."
+    yield ""
+    yield from table(
+        [
+            "Workload",
+            "Model",
+            "Harness",
+            "USD",
+            "Seconds",
+            "S1 requests",
+            "S2 requests",
+            "S1 input",
+            "S1 output",
+            "S2 input",
+            "S2 output",
+            "S2 in/req",
+            "S2 out/req",
+        ],
+        (
+            [
+                *k,
+                f"{total(r, 'usd'):.5f}",
+                f"{total(r, 'seconds'):,.1f}",
+                *(
+                    f"{total(r, col):,.0f}"
+                    for col in ("s1_requests", "s2_requests", "s1_input", "s1_output", "s2_input", "s2_output")
+                ),
+                *(ratio(total(r, c), total(r, "s2_requests"), 0) for c in ("s2_input", "s2_output")),
+            ]
+            for k, r in cells(data)
+        ),
+    )
     yield "## Cost sensitivity"
     yield ""
     yield "USD per attempt. The last two columns hold generator prices fixed or restore the historical Drex input rate. Both alternatives retain actual token volumes."
@@ -237,7 +271,7 @@ def report(data: list[Trial]) -> Iterable[str]:
     )
     yield "## Who gathered evidence and checked the work"
     yield ""
-    yield "Callosum event counts and seconds per attempt. First S2 measures time from the first user event to the first generation request, where recorded. Move sums decision latency. Search sums search event durations, including local work. These can overlap other activity. Reads count evidence events, each of which can contain multiple files. Checks are tool executions chosen by the controller. Receipts are summaries rendered from the observed results. pi has no equivalent events."
+    yield "Callosum event counts and seconds per attempt. First S2 measures time from the first user event to the first generation request, where recorded. Move sums decision latency. Watch sums decisions about running processes. Search sums search event durations, including local work. These can overlap other activity. Reads count evidence events, each of which can contain multiple files. Checks are tool executions chosen by the controller. Receipts are summaries rendered from the observed results. pi has no equivalent events."
     yield ""
     yield from table(
         [
@@ -246,6 +280,7 @@ def report(data: list[Trial]) -> Iterable[str]:
             "Harness",
             "First S2 s",
             "Move s",
+            "Watch s",
             "Search s",
             "Confident searches",
             "Uncertain searches",
@@ -262,6 +297,7 @@ def report(data: list[Trial]) -> Iterable[str]:
                     avg(r, col)
                     for col in (
                         "move_s",
+                        "watch_s",
                         "search_s",
                         "confident",
                         "uncertain",

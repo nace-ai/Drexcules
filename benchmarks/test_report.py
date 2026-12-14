@@ -54,6 +54,8 @@ class TestAccounting(unittest.TestCase):
     def test_forbid_invalid_and_nonfinite_measures(self):
         for t in (
             trial("pi", s1_requests=1),
+            trial("pi", watch_s=1.2),
+            trial(first_confident=1),
             trial(seconds=float("nan")),
             trial(passed=3),
             trial(rate_limited=3),
@@ -83,6 +85,18 @@ class TestDesign(unittest.TestCase):
         self.assertTrue(excluded.isdisjoint(tasks))
         prefix = PLAN["selection_prefix"]
         self.assertEqual(tasks, sorted(tasks, key=lambda task: hashlib.sha256((prefix + task).encode()).digest()))
+
+    def test_each_verified_round_contains_the_same_36_issues(self):
+        from breakdown import verified_rounds
+
+        rows = [trial(arm, panel=p, task=t, rep=r, model=m) for p, t, m, arm, r in expected()]
+        first, second = verified_rounds(rows)
+        self.assertEqual(len(first), 48 * 3)
+        self.assertEqual(len(second), len(first))
+        self.assertTrue({t.key for t in first}.isdisjoint(t.key for t in second))
+        for batch in (first, second):
+            self.assertEqual(len({t.task for t in batch}), 36)
+            self.assertEqual(sum(t.panel == "swe-12" for t in batch), 24 * 3)
 
     def test_pairs_keep_repeats_together(self):
         rows = [
@@ -163,6 +177,8 @@ class TestSupplement(unittest.TestCase):
             self.assertIn("| " + name + " |", document)
         self.assertIn("Without interruptions or hang | Sonnet | Callosum | 30/30", document)
         self.assertIn("Verified, original 36 | Sonnet | Previous | 96/96", document)
+        self.assertIn("No rating | Callosum | 96/96", document)
+        self.assertIn("Verified round 2 | Sonnet | pi", document)
         self.assertNotIn("None", document)
 
 
