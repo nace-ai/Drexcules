@@ -1,0 +1,147 @@
+"""Run one prepared prompt in a disposable isolated worker. This adapter provides no sandbox."""
+
+import argparse
+import asyncio
+import contextlib
+import json
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+
+MODELS = {
+    "ds": ("openrouter/deepseek/deepseek-v4.1-flash-1017", "high"),
+    "sonnet": ("anthropic/claude-sonnet-5-5", "medium"),
+}
+PI_ARGS = (
+    "--mode",
+    "rpc",
+    "--no-session",
+    "--no-context-files",
+    "--no-skills",
+    "--no-prompt-templates",
+    "--no-extensions",
+    "--no-mcp",
+    "--no-approve",
+)
+
+
+def command(agent: str, model: str, job: dict, binary: str | None = None) -> list[str]:
+    name, effort = MODELS[model]
+    if agent == "pi":
+        return [binary or "pi", *PI_ARGS, "--model", name, "--thinking", effort]
+    args = [binary or "callosum", "--json", "-m", name, "--effort", effort, "-p", job["prompt"]]
+    for when, text in job["say"]:
+        args += ["--say", f"{when}:{text}"]
+    return args
+
+
+def text_parts(items):
+    return "".join(c.get("text", "") for c in items or [] if c.get("type") == "text")
+
+
+def event(row: dict):
+    """Map only the events needed by the fixture checks and response timings."""
+    kind = row.get("type")
+    msg = row.get("message") or {}
+    if kind == "turn_start":
+        return {"type": "s2_start"}
+    if kind == "message_end" and msg.get("role") == "assistant":
+        if msg.get("stopReason") == "error":
+            return {"type": "agent", "kind": "error", "text": msg.get("errorMessage") or "model error"}
+        if body := text_parts(msg.get("content")).strip():
+            return {"type": "agent", "text": body}
+    if kind == "tool_execution_start":
+        name = row.get("toolName")
+        args = row.get("args") or {}
+        summary = args.get("command", "") if name == "bash" else f"{name} {json.dumps(args)}"
+        return {"type": "tool_start", "id": row.get("toolCallId"), "name": name, "summary": summary}
+    if kind == "tool_execution_end":
+        body = text_parts((row.get("result") or {}).get("content"))
+        return {
+            "type": "tool_done",
+            "id": row.get("toolCallId"),
+            "status": "error" if row.get("isError") else "done",
+            "content": body[-4000:],
+        }
+    return None
+
+
+async def rpc(proc, job):
+    start = time.monotonic()
+    schedule = [(0, job["prompt"]), *job["say"]]
+    sent = 0
+
+    def emit(obj):
+        print(json.dumps({"t": round(time.monotonic() - start, 3), **obj}), flush=True)
+
+    async def send():
+        nonlocal sent
+        for offset, message in schedule:
+            await asyncio.sleep(max(0, start + offset - time.monotonic()))
+            sent += 1
+            emit({"type": "user", "text": message})
+            request = {"type": "prompt", "id": f"u{sent}", "message": message, "streamingBehavior": "steer"}
+            proc.stdin.write((json.dumps(request) + "\n").encode())
+            await proc.stdin.drain()
+
+    writer = asyncio.create_task(send())
+    try:
+        ack = 0
+        while line := await proc.stdout.readline():
+            row = json.loads(line)
+            if row.get("type") == "response" and row.get("command") == "prompt":
+                if not row.get("success"):
+                    raise RuntimeError(row.get("error") or "pi rejected a prompt")
+                ack += 1
+            elif row.get("type") == "agent_settled" and ack == sent == len(schedule):
+                await writer
+                return 0
+            elif item := event(row):
+                emit(item)
+        raise RuntimeError("pi exited before settling")
+    finally:
+        writer.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await writer
+
+
+async def run(args, job):
+    pi = args.agent == "pi"
+    proc = await asyncio.create_subprocess_exec(
+        *command(args.agent, args.model, job, args.binary),
+        cwd=args.work,
+        start_new_session=True,
+        stdin=asyncio.subprocess.PIPE if pi else asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE if pi else None,
+        limit=1 << 26,
+    )
+    try:
+        async with asyncio.timeout(job["timeout"]):
+            return await rpc(proc, job) if pi else await proc.wait()
+    except TimeoutError:
+        return 124
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGTERM)
+        try:
+            await asyncio.wait_for(proc.wait(), 5)
+        except TimeoutError:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            await proc.wait()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("agent", choices=("callosum", "pi"), help="Use --binary to choose the build")
+    parser.add_argument("model", choices=MODELS)
+    parser.add_argument("work", type=Path)
+    parser.add_argument("--binary", help="Absolute path to the installed agent")
+    args = parser.parse_args()
+    request = json.load(sys.stdin)
+    began = time.monotonic()
+    code = asyncio.run(run(args, request))
+    print(f"Worker elapsed {time.monotonic() - began:.4f}s, exit {code}", file=sys.stderr)
+    sys.exit(code)

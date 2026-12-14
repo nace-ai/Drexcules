@@ -1,0 +1,184 @@
+"""Offline checks for the public fixture kit, including pi's mid-run event protocol."""
+
+import asyncio
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
+
+from prepare import CASES, HERE, MANIFEST, git, prepare
+from results import PANELS
+from worker import command, event, rpc, run
+
+
+class Fixtures(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def test_manifest(self):
+        panels = ("code", "doc", "doc2", "edits", "bigh", "bighw")
+        tasks = {task for panel in panels for task in PANELS[panel]["tasks"]}
+        self.assertEqual(tasks | {"reword_q03"}, CASES.keys())
+        for case in CASES.values():
+            case["prompt"].format(port=4567)
+            self.assertNotIn("$TASK", case["check"])
+            for name in re.findall(r'"\$CHECKS"/([\w.]+)', case["check"]):
+                self.assertTrue((HERE / "checks" / name).is_file(), name)
+        lines = (HERE / "papers.sha256").read_text().splitlines()
+        self.assertEqual(len(lines), 867)
+        self.assertEqual(len({line.split()[1] for line in lines}), 867)
+        for line in lines:
+            self.assertRegex(line, r"^[0-9a-f]{64}  \d{4}\.\d{5}v\d+\.pdf$")
+
+    def test_small_inputs_use_separate_worktrees_and_no_grading_files(self):
+        for name, spec in CASES.items():
+            if spec["source"] not in MANIFEST["files"]:
+                continue
+            output = self.root / name
+            with redirect_stdout(io.StringIO()):
+                prepare(name, output, port=4321)
+            work = output / "work"
+            self.assertFalse((work / "check.sh").exists())
+            self.assertFalse((work / "request.json").exists())
+            with self.assertRaises(FileExistsError):
+                prepare(name, output, port=4321)
+            request = json.loads((output / "request.json").read_text())
+            self.assertEqual(request["say"], spec.get("say", []))
+            self.assertEqual(request["prompt"], spec["prompt"].format(port=4321))
+            self.assertNotIn(spec["check"], request["prompt"])
+        self.assertTrue(os.access(self.root / "status/work/slow_tests.sh", os.X_OK))
+        self.assertEqual((self.root / "rename/work/shop/__init__.py").read_text(), "")
+        with self.assertRaisesRegex(ValueError, "port"):
+            prepare("server", self.root / "unused")
+        self.assertFalse((self.root / "unused").exists())
+
+    def test_git_snapshot_from_a_bare_repository(self):
+        from prepare import snapshot
+
+        src = self.root / "src"
+        src.mkdir()
+        git(src, "init", "-q", "--template=", "-b", "main")
+        (src / "file.txt").write_text("hello")
+        git(src, "add", "file.txt")
+        git(src, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base")
+        sha = git(src, "rev-parse", "HEAD")
+        bare = self.root / "bare"
+        git(src, "clone", "-q", "--bare", "--local", ".", str(bare))
+        work = self.root / "checkout"
+        snapshot(bare, sha, work)
+        self.assertEqual(git(work, "rev-parse", "HEAD^{tree}"), git(src, "rev-parse", "HEAD^{tree}"))
+        self.assertFalse((bare / "index").exists())
+
+    def test_answer_and_status_checks(self):
+        events = self.root / "events.jsonl"
+        for answer, expected in (("12 tests passed", 0), ("Did some work", 1)):
+            events.write_text(
+                "".join(
+                    json.dumps({"t": i, "type": kind, "text": text}) + "\n"
+                    for i, (kind, text) in enumerate(
+                        [("user", "start"), ("user", "how is it going?"), ("agent", answer)]
+                    )
+                )
+            )
+            for file, options in (("status.py", []), ("answer_check.py", ["12", "tests|checks"])):
+                result = subprocess.run(
+                    [sys.executable, HERE / "checks" / file, *options],
+                    env={**os.environ, "EVENTS": str(events)},
+                    capture_output=True,
+                )
+                self.assertEqual(result.returncode, expected, result.stderr)
+
+
+class Adapter(unittest.IsolatedAsyncioTestCase):
+    def test_defaults_and_settings(self):
+        job = {"prompt": "word", "say": [[7, "how?"]]}
+        current = command("callosum", "sonnet", job)
+        self.assertEqual(
+            current,
+            [
+                "callosum",
+                "--json",
+                "-m",
+                "anthropic/claude-sonnet-5-5",
+                "--effort",
+                "medium",
+                "-p",
+                "word",
+                "--say",
+                "7:how?",
+            ],
+        )
+        self.assertEqual(current[1:], command("callosum", "sonnet", job, "/older")[1:])
+        pi = command("pi", "ds", job)
+        self.assertIn("--no-extensions", pi)
+        self.assertEqual(pi[-2:], ["--thinking", "high"])
+
+    def test_tool_events(self):
+        self.assertEqual(event({"type": "turn_start"}), {"type": "s2_start"})
+        self.assertEqual(
+            event(
+                {"type": "tool_execution_start", "toolName": "bash", "toolCallId": "a", "args": {"command": "cat file"}}
+            )["summary"],
+            "cat file",
+        )
+        self.assertEqual(
+            event(
+                {
+                    "type": "tool_execution_end",
+                    "toolCallId": "a",
+                    "result": {"content": [{"type": "text", "text": "hello"}]},
+                }
+            )["content"],
+            "hello",
+        )
+
+    async def test_steering_waits_for_ack_after_an_early_settle(self):
+        stdout = asyncio.StreamReader()
+        sent = []
+
+        class Pipe:
+            def write(self, line):
+                sent.append(json.loads(line))
+                for response in [
+                    {"type": "agent_settled"},
+                    {"type": "response", "command": "prompt", "success": True},
+                    {
+                        "type": "message_end",
+                        "message": {"role": "assistant", "content": [{"type": "text", "text": f"reply {len(sent)}"}]},
+                    },
+                    {"type": "agent_settled"},
+                ]:
+                    stdout.feed_data((json.dumps(response) + "\n").encode())
+
+            async def drain(self):
+                await asyncio.sleep(0)
+
+        proc = SimpleNamespace(stdin=Pipe(), stdout=stdout)
+        stream = io.StringIO()
+        with redirect_stdout(stream):
+            rc = await asyncio.wait_for(rpc(proc, {"prompt": "start", "say": [[0.01, "stop"]]}), 1)
+        self.assertEqual(rc, 0)
+        self.assertEqual([item["message"] for item in sent], ["start", "stop"])
+        self.assertTrue(all(item["streamingBehavior"] == "steer" for item in sent))
+        self.assertEqual(
+            [json.loads(line)["text"] for line in stream.getvalue().splitlines()],
+            ["start", "reply 1", "stop", "reply 2"],
+        )
+
+    async def test_timeout_reaps_worker(self):
+        with tempfile.TemporaryDirectory() as folder:
+            fake = Path(folder) / "agent"
+            fake.write_text("#!/bin/sh\nexec sleep 12\n")
+            fake.chmod(0o700)
+            args = SimpleNamespace(agent="callosum", model="ds", binary=str(fake), work=folder)
+            job = {"prompt": "test", "say": [], "timeout": 0.05}
+            self.assertEqual(await asyncio.wait_for(run(args, job), 3), 124)

@@ -1,0 +1,147 @@
+# Repeating the comparison
+
+Start with the [plan](plan.toml), [cost and timing definitions](README.md) and
+[report code](report.py). There are three distinct levels of reproducibility.
+
+| What you can repeat | Inputs |
+|---|---|
+| Every table and interval | Python 3.12 or later and the trial CSV. No models or private repositories. |
+| The 14 everyday tasks, 46 drive tasks, 16 cold or warm paper cases and one reworded question | [Prompts and checks](cases.toml), [input builder](prepare.py) and [worker](worker.py). Bring a matching Django checkout and the paper corpus for those cases. |
+| The Verified and Terminal-Bench panels | Public pinned tasks, official graders, the model settings and protocol below. Our orchestration service is private. Other runners can differ in the prompt wrapper, sandbox, caches, hardware and timing. |
+
+The remaining 25 questions use a private codebase. Their task IDs, individual results and costs are
+included. The source, prompts and answer keys are unavailable. Treat those scores as internal evidence.
+Even for the open tasks, repeated model calls can return different answers.
+
+## Set up workers
+
+Use clean, disposable workers. Agents and graders execute code from the workspace, and one task
+intentionally runs a hanging test. `worker.py` runs the agent in the directory you pass it. It provides
+**no isolation**. Keep host credentials, sockets, unrelated files, the grade scripts and the result
+ledger outside the agent. Limit network access to a model gateway, plus the local HTTP port for
+`server` or the test bridge on Verified. Destroy the worker and its processes after each attempt.
+Give the grader a clean environment with access to the result, event stream and untouched inputs.
+
+We used Python 3.12, Git, uv, ripgrep, pytest, Poppler and the Python document packages. Use separate
+environments for the two Callosum revisions. From a full clone with the revisions in [the method](README.md),
+create two disposable source trees.
+
+```sh
+git worktree add --detach ../measured-current 4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b
+git worktree add --detach ../measured-previous e1661695a1680e5b9a90b16fa206a7f8029837a9
+uv sync --directory ../measured-current --frozen --extra workspace --extra ocr
+uv sync --directory ../measured-previous --frozen --extra workspace --extra ocr
+npm install --prefix ../measured-pi @earendil-works/pi-coding-agent@1.5.2
+```
+
+The measured local builds used wheels with the workspace and OCR extras. Install the bare wheel inside
+Terminal-Bench, matching the earlier protocol. Cache the historical project dependencies for offline
+`uv run` on the three tasks that use it. Start with a fresh agent home and no user extensions or
+settings on each trial.
+
+The worker uses `openrouter/deepseek/deepseek-v4.1-flash-1017` at high effort and
+`anthropic/claude-sonnet-5-5` at medium. In the comparison both go through OpenRouter. Route the latter
+through an Anthropic Messages-compatible endpoint. Callosum reads `OPENROUTER_BASE_URL`,
+`ANTHROPIC_BASE_URL` and `DREX_BASE_URL`. Configure the equivalent pi provider endpoints in its
+clean agent directory. Use a different request label per trial at the gateway. Preserve
+`X-Nace-Client` and `User-Agent` on Drex requests. See the [accounting method](README.md#measurement)
+for retries, cancellations, cache pricing and missing usage. The harness’s own final event can be
+absent at a timeout, so it cannot serve as the only billing record.
+
+## Build a task
+
+`prepare.py` constructs a fresh `work/` and writes `request.json` and `check.sh` alongside it.
+It runs no agent, tests or network calls. Use a new output folder for each attempt. These commands
+illustrate a few cases from the project root. Use a writable parent such as a new temporary directory.
+
+```sh
+runs=$(mktemp -d)
+python benchmarks/prepare.py duration "$runs/duration"
+python benchmarks/prepare.py steer "$runs/steer"
+python benchmarks/prepare.py server "$runs/server" --port 49122
+python benchmarks/prepare.py fix_guard "$runs/guard"
+python benchmarks/prepare.py qa_router "$runs/router" --source /path/to/django
+```
+
+* `add_info` and `steer` start from the same files as `duration` and `calc_bug`. The scheduled messages
+  differ. Give `server` a free port and use that same port during grading.
+* `qa_router` and `qa_csrf` materialize Django at `4884a87e022056eda10534c13d74e49b8cdda632` from a
+  local clone with that commit. Other repository tasks materialize Callosum at
+  `99c55e866b7d02df350fea998244793d77fdfd52`. `fix_guard` adds a one-line regression in the isolated
+  historical checkout. The builder verifies the Git tree for each snapshot.
+
+### Documents
+
+The synthetic drive contains 104 files with a separate answer key. The generator uses a fixed seed and
+writes to a new folder. Install the `workspace` extra and Pillow in the environment running it.
+
+```sh
+python benchmarks/make_drive.py "$runs/office"
+python benchmarks/prepare.py doc_edit_budget "$runs/edit" --source "$runs/office"
+```
+
+The comparison used Arial for the scanned memo. Pass `--font /path/to/font.ttf` to select a local
+TrueType font. A different font can change OCR. PDF metadata and ZIP timestamps can vary between
+builds. We checked the regenerated answer key, PDF text and rendered pages, Word text and tables,
+spreadsheet cells, Parquet rows and other file contents against the evaluated drive.
+
+### Papers
+
+Supply the 867 versioned arXiv PDFs in [papers.sha256](papers.sha256), with exactly those filenames.
+The PDFs are external and are not distributed with Callosum. The builder checks each file. For a cold
+trial it copies only the PDFs. For a preindexed trial, build a complete index once, then copy the same
+starting folder into each new workspace, including pi’s. The comparison used the previously built
+fixture index. A new index can differ with the extractor version. Use a dedicated copy of the PDF folder.
+
+```sh
+python benchmarks/prepare.py bigh_q1 "$runs/cold" --source /path/to/papers
+python -m callosum.workspace /path/to/papers
+python benchmarks/prepare.py bighw_q1 "$runs/warm" --source /path/to/papers
+```
+
+## Run and grade one local attempt
+
+Transfer only the work directory and request to the isolated worker, along with the installed
+agent and worker adapter. Run one of the following commands per **fresh** attempt with a 600-second
+agent limit. The paths below refer to the mounts inside the disposable worker.
+
+```sh
+python /runner/worker.py callosum ds /work --binary /agent/bin/callosum < /request.json > /results/events.jsonl
+python /runner/worker.py pi ds /work --binary /agent/node_modules/.bin/pi < /request.json > /results/events.jsonl
+```
+
+Use `sonnet` in place of `ds` for the other generator. The worker emits Callosum’s event stream or
+maps pi’s RPC messages to the events the graders read. The RPC adapter sends corrections as steers.
+Count wall time from agent launch to process exit, including waiting for scheduled messages. The
+worker reports time on stderr. Keep the result files outside the agent workspace.
+
+In the grading environment, set `CHECKS` to the absolute path of `benchmarks/checks`, `EVENTS` to the
+JSONL event file, `ORIGINAL` to the pristine generated drive for document tasks and `PORT` to the
+chosen port for the server task. Start in the resulting work directory and run `sh /job/check.sh`
+with a separate 180-second limit. Use unoptimized Python because some checks use assertions.
+Exit zero passes. Record the check even after an agent timeout. Some checks are deliberately
+narrow. A location question matches alternatives in the final answer. The server check looks
+for a successful HTTP fetch in the transcript and does not prove the server stayed up indefinitely.
+
+## Larger benchmarks
+
+* **SWE-bench Verified** uses the [test split at the pinned revision](https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified/tree/c104f840cc67f8b6eec6f759ebc8b2693d585d4a).
+  Use the IDs in the plan and fresh checkouts at the corresponding base commits. To verify the
+  additional sample, run `python benchmarks/sample.py /path/to/test.parquet` with DuckDB installed,
+  or give the script a text file of all 500 instance IDs, one per line. It reads only the IDs.
+  The prompt wraps the issue in `<pr_description>`, requests a minimal change to application code
+  and suggests reproducing, fixing and retesting including edge cases. Each agent can use
+  `swe-exec` to run shell commands in the issue’s prepared offline environment. Before each command,
+  sync local changes to `/testbed`. Keep edits in the host checkout. Collect the patch from that
+  checkout and run the official evaluation with the supplied tests in a separate clean environment.
+  Allow 1,500 seconds for the agent and 1,800 for evaluation. We used Linux amd64 project images.
+* **Terminal-Bench 4.1** uses [v4.1.0](https://github.com/harbor-framework/terminal-bench/tree/4070d6cef56a7d20cb5dc98d5e10ada88a6b9440).
+  Start from the task environment and give the in-container agent the task’s `instruction.md` with the
+  leading canary removed. Run the official verifier on the collected artifacts outside the agent.
+  Allow 3,600 seconds for the agent. Preserve directory traversal for the verifier user. Record full
+  reward and the reported fraction of tests passed separately. A high fraction can still be a failure.
+
+For these two suites, pass a single prompt to Callosum with `--json -m MODEL --effort EFFORT -p PROMPT`
+and to pi with `--mode json -p --model MODEL --thinking EFFORT -- PROMPT` plus the isolation flags
+in [worker.py](worker.py). The public worker only covers the local cases. It does not provision
+benchmark images or implement the official graders.

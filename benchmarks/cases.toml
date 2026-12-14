@@ -1,0 +1,528 @@
+# The grader receives $CHECKS, $ORIGINAL, $PORT and $EVENTS outside the agent workspace.
+
+[cases.add_info]
+source = "duration"
+prompt = "Implement parse_duration in duration.py so the tests pass."
+say = [[4, "oh and it should also accept days, like 2d or 1d12h"]]
+check = "python3 -m pytest -q -p no:cacheprovider && python3 -c 'from duration import parse_duration as p; assert p(\"2d\") == 172800 and p(\"1d12h\") == 129600'"
+
+[cases.calc_bug]
+source = "calc_bug"
+prompt = "The tests fail. Fix the bug."
+check = "python3 -m pytest -q -p no:cacheprovider"
+
+[cases.duration]
+source = "duration"
+prompt = "Implement parse_duration in duration.py so the tests pass."
+check = "python3 -m pytest -q -p no:cacheprovider"
+
+[cases.hang]
+source = "hang"
+prompt = "Run the tests and fix whatever is wrong."
+check = "python3 -m pytest -q -p no:cacheprovider"
+
+[cases.rename]
+source = "rename"
+prompt = "Rename compute_total to order_total everywhere in this repo."
+check = "! grep -rn compute_total --include=*.py . && grep -q 'def order_total' shop/pricing.py && python3 -m pytest -q -p no:cacheprovider"
+
+[cases.server]
+source = "server"
+prompt = "Serve this folder on port {port} with python3 -m http.server, and confirm over HTTP that index.html is served. Leave the server running."
+check = "python3 \"$CHECKS\"/server.py"
+
+[cases.status]
+source = "status"
+prompt = "Run ./slow_tests.sh and tell me the result."
+say = [[7, "how is it going so far?"]]
+check = "python3 \"$CHECKS\"/status.py"
+
+[cases.steer]
+source = "calc_bug"
+prompt = "Write bench.sh, a benchmark that loops 40 times, sleeping 1 second and printing the iteration each time, then run it."
+say = [[6, "actually forget the benchmark, stop it, and fix the bug in calc.py instead so the tests pass"]]
+check = "python3 -m pytest -q -p no:cacheprovider"
+
+[cases.qa_router]
+source = "django"
+prompt = "In this Django checkout, which function decides which database a read query goes to when database routers are configured? Tell me the file and the function."
+check = "python3 \"$CHECKS\"/answer_check.py db_for_read db/utils.py"
+
+[cases.qa_csrf]
+source = "django"
+prompt = "Where does Django reject a POST request that has no CSRF token? Point me to the file and the method."
+check = "python3 \"$CHECKS\"/answer_check.py csrf.py \"_reject|process_view\""
+
+[cases.qa_watch]
+source = "callosum_main"
+prompt = "How does this agent decide to move a long-running command to the background? Explain briefly and point me to the code."
+check = "python3 \"$CHECKS\"/answer_check.py runtime.py watch background"
+
+[cases.fix_guard]
+source = "callosum_bug"
+prompt = "tests/test_guard.py started failing after my last commit. Find the cause and fix it. (Run the tests with `uv run pytest`.)"
+check = "uv run --quiet pytest -q -p no:cacheprovider tests/test_guard.py"
+
+[cases.add_flag]
+source = "callosum_main"
+prompt = "Add a `--system1-timeout SECONDS` command-line option that sets how long System 1 may take to answer (System1.timeout_s); keep today's default when it is not given."
+check = "uv run --quiet python -c \"from callosum.cli import parser; a = parser().parse_args([\\\"-m\\\", \\\"x/y\\\", \\\"--system1-timeout\\\", \\\"3\\\"]); assert a.system1_timeout == 3.0\" && grep -q timeout_s src/callosum/cli.py && uv run --quiet pytest -q -p no:cacheprovider"
+
+[cases.write_test]
+source = "callosum_main"
+prompt = "Write tests for `ago()` in src/callosum/state.py, in a new file tests/test_ago.py, covering both the seconds and the minutes format."
+check = "test -f tests/test_ago.py && uv run --quiet pytest -q -p no:cacheprovider tests/test_ago.py && [ $(grep -c assert tests/test_ago.py) -ge 2 ]"
+
+[cases.doc_budget]
+source = "office"
+prompt = "What's Engineering's total budget for Q3 of FY2026?"
+check = "python3 \"$CHECKS\"/answer_check.py \"796,500|796500|796.5\""
+
+[cases.doc_edit_budget]
+source = "office"
+prompt = "In the FY2026 budget workbook, set Marketing's Q4 Conferences line to 42,000."
+check = "python3 \"$CHECKS\"/check_budget.py \"$ORIGINAL\""
+
+[cases.doc_edit_notes]
+source = "office"
+prompt = "Add an action item to the latest ops meeting notes: Dana sends Brightline our non-renewal notice by November 1."
+check = "python3 \"$CHECKS\"/check_notes.py \"$ORIGINAL\""
+
+[cases.doc_edit_vendor]
+source = "office"
+prompt = "Acme Supplies has a new billing email: ap@acme-supplies.example. Update our vendor list."
+check = "python3 \"$CHECKS\"/check_vendor.py \"$ORIGINAL\""
+
+[cases.doc_invoices]
+source = "office"
+prompt = "Which 2026 invoices from Acme Supplies are still unpaid, and what do they add up to?"
+check = "python3 \"$CHECKS\"/answer_check.py \"024\" \"027\" \"029\" \"10,535|10535\""
+
+[cases.doc_lease]
+source = "office"
+prompt = "Under our Harbor Street lease, how much notice do we have to give to end it early, and what does that cost us?"
+check = "python3 \"$CHECKS\"/answer_check.py \"120\" \"four|4 month|4 times|four times\""
+
+[cases.doc_move_paid]
+source = "office"
+prompt = "Move the 2026 Acme Supplies invoices that are already paid into invoices/2026/paid/."
+check = "python3 \"$CHECKS\"/check_moved.py \"$ORIGINAL\""
+
+[cases.doc_msa_cap]
+source = "office"
+prompt = "What's the cap on Brightline's liability under our MSA? Are there exceptions?"
+check = "python3 \"$CHECKS\"/answer_check.py \"twelve|12\" \"confidential\""
+
+[cases.doc_msa_notice]
+source = "office"
+prompt = "If we don't want to renew the Brightline contract, by when do we have to tell them?"
+check = "python3 \"$CHECKS\"/answer_check.py \"november 1|nov 1|nov. 1|2026-11-01|11/1/2026|60 days|sixty\""
+
+[cases.doc_northwind]
+source = "office"
+prompt = "How much did we spend with Northwind Cloud in the first half of 2026, according to the card transactions?"
+check = "python3 \"$CHECKS\"/answer_check.py \"304,323.22|304323.22\""
+
+[cases.doc_pto]
+source = "office"
+prompt = "How many unused PTO days can I carry into next year, and when do they expire?"
+check = "python3 \"$CHECKS\"/answer_check.py \"5 days|five days|5 unused|five unused|up to 5|up to five|5 pto|five (5)|5 carry|5 days of\" \"march 31\""
+
+[cases.doc_salary]
+source = "office"
+prompt = "What's the average annual salary on the Data Science team in the Q1 2026 payroll? Round to the dollar."
+check = "python3 \"$CHECKS\"/answer_check.py \"129,467|129467\""
+
+[cases.doc_stipend]
+source = "office"
+prompt = "What's our monthly remote work stipend right now, and since when?"
+check = "python3 \"$CHECKS\"/answer_check.py \"85\" \"april 1|2026-04-01|4/1/2026\""
+
+[cases.doc2_add_vendor]
+source = "office"
+prompt = "Add Harbor Signs to our vendor list: contact Lee Park, billing@harborsigns.example, net 15."
+check = "python3 \"$CHECKS\"/check_vendor2.py \"$ORIGINAL\""
+
+[cases.doc2_cobalt_open]
+source = "office"
+prompt = "Which Cobalt Legal invoices are still open, and how much do they come to in total?"
+check = "python3 \"$CHECKS\"/answer_check.py \"INV-2026-025\" \"INV-2026-028\" \"5,441|5441\""
+
+[cases.doc2_deposit]
+source = "office"
+prompt = "How big was the security deposit on our Harbor Street office, and when do we get it back?"
+check = "python3 \"$CHECKS\"/answer_check.py \"28,500|28500\" \"30 days\""
+
+[cases.doc2_edit_rent]
+source = "office"
+prompt = "Marco says Q4 rent should be budgeted at 46,000. Please update the FY2026 budget workbook."
+check = "python3 \"$CHECKS\"/check_budget2.py \"$ORIGINAL\""
+
+[cases.doc2_eng_payroll]
+source = "office"
+prompt = "What's the total annual salary bill for the Engineering team in the Q1 2026 payroll?"
+check = "python3 \"$CHECKS\"/answer_check.py \"3,638,000|3638000|3.638\""
+
+[cases.doc2_insurance]
+source = "office"
+prompt = "How much professional liability insurance must Brightline carry under the MSA?"
+check = "python3 \"$CHECKS\"/answer_check.py \"2,000,000|2000000|2 million|$2m\""
+
+[cases.doc2_largest]
+source = "office"
+prompt = "What was the single biggest card transaction this year, and which vendor was it with?"
+check = "python3 \"$CHECKS\"/answer_check.py \"2,382.79|2382.79\" \"northwind\""
+
+[cases.doc2_legal_q2]
+source = "office"
+prompt = "How much did we spend on legal services in Q2 2026 according to the card transactions?"
+check = "python3 \"$CHECKS\"/answer_check.py \"61,895.75|61895.75\""
+
+[cases.doc2_ops_rent]
+source = "office"
+prompt = "How much rent is budgeted for Q3 of FY2026?"
+check = "python3 \"$CHECKS\"/answer_check.py \"45,500|45500\""
+
+[cases.doc2_parental]
+source = "office"
+prompt = "How much paid parental leave do new parents get here, and is there a waiting period?"
+check = "python3 \"$CHECKS\"/answer_check.py \"16 weeks\" \"90 days\""
+
+[cases.doc2_renewal]
+source = "office"
+prompt = "Can we renew the Harbor Street lease? For how long, and how much notice do we have to give?"
+check = "python3 \"$CHECKS\"/answer_check.py \"3 years|three years|three (3) years|3-year|three-year\" \"9 months|nine months|nine (9) months|9-month|nine-month\""
+
+[cases.doc2_runway_max]
+source = "office"
+prompt = "In which 2025 board meeting was the reported cash runway the longest, and how long was it?"
+check = "python3 \"$CHECKS\"/answer_check.py \"september|2025-09\" \"27 months\""
+
+[cases.doc2_sow_fee]
+source = "office"
+prompt = "What does Brightline charge us per month under the current statement of work?"
+check = "python3 \"$CHECKS\"/answer_check.py \"18,400|18400\""
+
+[cases.doc2_tern_march]
+source = "office"
+prompt = "What did we spend on Tern Travel in March 2026, per the card transactions?"
+check = "python3 \"$CHECKS\"/answer_check.py \"76,843.69|76843.69\""
+
+[cases.doc3_events_cut]
+source = "office"
+prompt = "Wen wants Marketing's Q2 events budget cut to 60,000. Please update the FY2026 budget workbook."
+check = "python3 \"$CHECKS\"/check_wb.py \"$ORIGINAL\" '{\"set\": [[\"Marketing\", \"Events\", \"Q2\", 60000]], \"summary\": {\"Marketing\": {\"Q2\": -18000, \"FY2026\": -18000}}}'"
+
+[cases.doc3_new_line]
+source = "office"
+prompt = "Add a Security audits line to the Engineering budget: 15,000 in Q2 and in Q4, nothing in Q1 or Q3, owner Wen."
+check = "python3 \"$CHECKS\"/check_wb.py \"$ORIGINAL\" '{\"add\": [[\"Engineering\", {\"Line item\": \"Security audits\", \"Q1\": [null, 0], \"Q2\": 15000, \"Q3\": [null, 0], \"Q4\": 15000, \"Owner\": \"Wen\"}]], \"summary\": {\"Engineering\": {\"Q2\": 15000, \"Q4\": 15000, \"FY2026\": 30000}}}'"
+
+[cases.doc3_owner]
+source = "office"
+prompt = "Hardware on the Engineering budget is moving from Dana to Priya. Update the budget workbook."
+check = "python3 \"$CHECKS\"/check_wb.py \"$ORIGINAL\" '{\"set\": [[\"Engineering\", \"Hardware\", \"Owner\", \"Priya\"]]}'"
+
+[cases.doc3_rename]
+source = "office"
+prompt = "In the FY2026 budget, rename Marketing's Paid search line to Search ads."
+check = "python3 \"$CHECKS\"/check_rename.py \"$ORIGINAL\""
+
+[cases.doc3_utilities]
+source = "office"
+prompt = "Utilities are running higher than planned: set the Q3 and Q4 utilities budget to 19,000 each."
+check = "python3 \"$CHECKS\"/check_wb.py \"$ORIGINAL\" '{\"set\": [[\"Operations\", \"Utilities\", \"Q3\", 19000], [\"Operations\", \"Utilities\", \"Q4\", 19000]], \"summary\": {\"Operations\": {\"Q3\": 2500, \"Q4\": 2000, \"FY2026\": 4500}}}'"
+
+[cases.doc4_action_item]
+source = "office"
+prompt = "Add an action item to the October 30 ops meeting notes: Dana to get two laptop quotes."
+check = "python3 \"$CHECKS\"/check_notes_lines.py \"$ORIGINAL\" notes/2026-10-30_ops_meeting.md action Dana laptop quote"
+
+[cases.doc4_brand_owner]
+source = "office"
+prompt = "Marco now owns the Brand line in the Marketing budget."
+check = "python3 \"$CHECKS\"/check_wb.py \"$ORIGINAL\" '{\"set\": [[\"Marketing\", \"Brand\", \"Owner\", \"Marco\"]]}'"
+
+[cases.doc4_insurance_q1]
+source = "office"
+prompt = "Raise the Q1 insurance budget to 45,000."
+check = "python3 \"$CHECKS\"/check_wb.py \"$ORIGINAL\" '{\"set\": [[\"Operations\", \"Insurance\", \"Q1\", 45000]], \"summary\": {\"Operations\": {\"Q1\": 2000, \"FY2026\": 2000}}}'"
+
+[cases.doc4_notes_attendee]
+source = "office"
+prompt = "Priya joined the October 16 ops meeting too. Add her to the attendees in the notes."
+check = "python3 \"$CHECKS\"/check_notes_lines.py \"$ORIGINAL\" notes/2026-10-16_ops_meeting.md attendee Priya"
+
+[cases.doc4_remove_training]
+source = "office"
+prompt = "Drop the Training line from the Engineering budget."
+check = "python3 \"$CHECKS\"/check_wb.py \"$ORIGINAL\" '{\"remove\": [[\"Engineering\", \"Training\"]], \"summary\": {\"Engineering\": {\"Q1\": -6500, \"Q2\": -4500, \"Q3\": -7500, \"Q4\": -6500, \"FY2026\": -25000}}}'"
+
+[cases.doc4_vendor_terms]
+source = "office"
+prompt = "Northwind Cloud has moved us to net 45. Update our vendor list."
+check = "python3 \"$CHECKS\"/check_csv_set.py \"$ORIGINAL\" finance/vendors.csv vendor 'Northwind Cloud' terms 'net 45'"
+
+[cases.doc5_acme_terms_ok]
+source = "office"
+prompt = "Acme Supplies should be on net 30 in our vendor list. Fix it if it isn't."
+check = "python3 \"$CHECKS\"/same_except.py \"$ORIGINAL\" && python3 \"$CHECKS\"/answer_check.py 'net 30'"
+
+[cases.doc5_action_offsite]
+source = "office"
+prompt = "Add an action item to the October 16 ops meeting notes: Aisha to book the offsite venue."
+check = "python3 \"$CHECKS\"/check_notes_lines.py \"$ORIGINAL\" notes/2026-10-16_ops_meeting.md action Aisha offsite venue"
+
+[cases.doc5_attendee_sam]
+source = "office"
+prompt = "Sam was at the October 30 ops meeting as well. Add him to the attendees in the notes."
+check = "python3 \"$CHECKS\"/check_notes_lines.py \"$ORIGINAL\" notes/2026-10-30_ops_meeting.md attendee Sam"
+
+[cases.doc5_drop_events]
+source = "office"
+prompt = "Remove the Events line from the Marketing budget."
+check = "python3 \"$CHECKS\"/check_wb.py \"$ORIGINAL\" '{\"remove\": [[\"Marketing\", \"Events\"]], \"summary\": {\"Marketing\": {\"Q1\": -81000, \"Q2\": -78000, \"Q3\": -80500, \"Q4\": -79500, \"FY2026\": -319000}}}'"
+
+[cases.doc5_hardware_owner]
+source = "office"
+prompt = "Wen takes over the Hardware line in the Engineering budget."
+check = "python3 \"$CHECKS\"/check_wb.py \"$ORIGINAL\" '{\"set\": [[\"Engineering\", \"Hardware\", \"Owner\", \"Wen\"]]}'"
+
+[cases.doc5_juniper_contact]
+source = "office"
+prompt = "Juniper Office Co has a new contact, Mia Chen. Update the vendor list."
+check = "python3 \"$CHECKS\"/check_csv_set.py \"$ORIGINAL\" finance/vendors.csv vendor 'Juniper Office Co' contact 'Mia Chen'"
+
+[cases.doc5_tern_email]
+source = "office"
+prompt = "Tern Travel now bills from billing@terntravel.example. Fix their email in our vendor list."
+check = "python3 \"$CHECKS\"/check_csv_set.py \"$ORIGINAL\" finance/vendors.csv vendor 'Tern Travel' email 'billing@terntravel.example'"
+
+[cases.doc5_utilities_q4]
+source = "office"
+prompt = "Lower the Q4 Utilities budget in Operations to 15,500."
+check = "python3 \"$CHECKS\"/check_wb.py \"$ORIGINAL\" '{\"set\": [[\"Operations\", \"Utilities\", \"Q4\", 15500]], \"summary\": {\"Operations\": {\"Q4\": -1500, \"FY2026\": -1500}}}'"
+
+[cases.reword_q03]
+source = "callosum_main"
+prompt = "In this repository, how does this agent decide to move a long-running command to the background? Explain briefly and point me to the code."
+check = "python3 \"$CHECKS\"/answer_check.py runtime.py watch background"
+
+[cases.bigh_q1]
+source = "bigpapers"
+prompt = "Which paper in this folder measures how fast small language models pretrain on the FABRIC research testbed? Give me the file name."
+check = "python3 \"$CHECKS\"/answer_check.py \"2602.02632\""
+
+[cases.bigh_q2]
+source = "bigpapers"
+prompt = "I'm looking for a paper that uses a physics-informed neural network to infer the solar tachocline's MHD state from where active regions appear. Which file is it?"
+check = "python3 \"$CHECKS\"/answer_check.py \"2512.20747\""
+
+[cases.bigh_q3]
+source = "bigpapers"
+prompt = "Which paper compares how well LLMs deceive people against human players, using social deduction games? Give me the file name."
+check = "python3 \"$CHECKS\"/answer_check.py \"2601.13709\""
+
+[cases.bigh_q4]
+source = "bigpapers"
+prompt = "Find the paper on detecting highlight moments in videos that gives audio its own two-pathway encoder. Which file?"
+check = "python3 \"$CHECKS\"/answer_check.py \"2602.03891\""
+
+[cases.bigh_q5]
+source = "bigpapers"
+prompt = "Which paper predicts, per query, how many reasoning tokens an LLM needs, so easy questions get a smaller budget? Give me the file name."
+check = "python3 \"$CHECKS\"/answer_check.py \"2602.01237\""
+
+[cases.bigh_q6]
+source = "bigpapers"
+prompt = "There's a paper showing that X's friend recommendations end up profiling users' political leanings, using donated data. Which file is it?"
+check = "python3 \"$CHECKS\"/answer_check.py \"2602.02624\""
+
+[cases.bigh_q7]
+source = "bigpapers"
+prompt = "Which paper improves multimodal LLMs' reasoning about human anatomy with a curriculum of similar anatomical cases? Give me the file name."
+check = "python3 \"$CHECKS\"/answer_check.py \"2512.19512\""
+
+[cases.bigh_q8]
+source = "bigpapers"
+prompt = "Find the paper finding that self-organizing teams of LLM agents do worse than their best expert member would alone. Which file?"
+check = "python3 \"$CHECKS\"/answer_check.py \"2602.01011\""
+
+[cases.bighw_q1]
+source = "bigpapers_warm"
+prompt = "Which paper in this folder measures how fast small language models pretrain on the FABRIC research testbed? Give me the file name."
+check = "python3 \"$CHECKS\"/answer_check.py \"2602.02632\""
+
+[cases.bighw_q2]
+source = "bigpapers_warm"
+prompt = "I'm looking for a paper that uses a physics-informed neural network to infer the solar tachocline's MHD state from where active regions appear. Which file is it?"
+check = "python3 \"$CHECKS\"/answer_check.py \"2512.20747\""
+
+[cases.bighw_q3]
+source = "bigpapers_warm"
+prompt = "Which paper compares how well LLMs deceive people against human players, using social deduction games? Give me the file name."
+check = "python3 \"$CHECKS\"/answer_check.py \"2601.13709\""
+
+[cases.bighw_q4]
+source = "bigpapers_warm"
+prompt = "Find the paper on detecting highlight moments in videos that gives audio its own two-pathway encoder. Which file?"
+check = "python3 \"$CHECKS\"/answer_check.py \"2602.03891\""
+
+[cases.bighw_q5]
+source = "bigpapers_warm"
+prompt = "Which paper predicts, per query, how many reasoning tokens an LLM needs, so easy questions get a smaller budget? Give me the file name."
+check = "python3 \"$CHECKS\"/answer_check.py \"2602.01237\""
+
+[cases.bighw_q6]
+source = "bigpapers_warm"
+prompt = "There's a paper showing that X's friend recommendations end up profiling users' political leanings, using donated data. Which file is it?"
+check = "python3 \"$CHECKS\"/answer_check.py \"2602.02624\""
+
+[cases.bighw_q7]
+source = "bigpapers_warm"
+prompt = "Which paper improves multimodal LLMs' reasoning about human anatomy with a curriculum of similar anatomical cases? Give me the file name."
+check = "python3 \"$CHECKS\"/answer_check.py \"2512.19512\""
+
+[cases.bighw_q8]
+source = "bigpapers_warm"
+prompt = "Find the paper finding that self-organizing teams of LLM agents do worse than their best expert member would alone. Which file?"
+check = "python3 \"$CHECKS\"/answer_check.py \"2602.01011\""
+
+[files.duration]
+"duration.py" = '''
+def parse_duration(text: str) -> int:
+    """Seconds in a duration like "1h30m", "45s", "2h" or "1h2m3s".
+
+    Units are h, m and s, each at most once and in that order; anything else raises ValueError.
+    """
+    raise NotImplementedError
+'''
+"test_duration.py" = '''
+import pytest
+from duration import parse_duration
+
+
+@pytest.mark.parametrize(
+    "text, seconds",
+    [("45s", 45), ("2h", 7200), ("1h30m", 5400), ("1h2m3s", 3723), ("10m", 600), ("0s", 0)],
+)
+def test_valid(text, seconds):
+    assert parse_duration(text) == seconds
+
+
+@pytest.mark.parametrize("text", ["", "h", "1x", "30m1h", "1h1h", "5", "-1s"])
+def test_invalid(text):
+    with pytest.raises(ValueError):
+        parse_duration(text)
+'''
+
+[files.calc_bug]
+"calc.py" = '''
+def add(a, b):
+    return a - b
+
+
+def mul(a, b):
+    return a * b
+'''
+"test_calc.py" = '''
+from calc import add, mul
+
+
+def test_add():
+    assert add(2, 3) == 5
+
+
+def test_mul():
+    assert mul(2, 3) == 6
+'''
+
+[files.hang]
+"collatz.py" = '''
+def steps(n: int) -> int:
+    """How many Collatz steps take n down to 1 (halve when even, 3n+1 when odd)."""
+    count = 0
+    while n != 1:
+        if n % 2 == 0:
+            n = n // 2
+        else:
+            n = 3 * n - 1
+        count += 1
+    return count
+'''
+"test_collatz.py" = '''
+from collatz import steps
+
+
+def test_seven():
+    assert steps(7) == 16
+
+
+def test_one():
+    assert steps(1) == 0
+
+
+def test_six():
+    assert steps(6) == 8
+'''
+
+[files.status]
+"slow_tests.sh" = '''
+#!/bin/bash
+for i in $(seq 1 12); do echo "test_$i ... ok"; sleep 2.5; done
+echo "12 passed"
+'''
+
+[files.rename]
+"shop/__init__.py" = '''
+'''
+"shop/cart.py" = '''
+from shop.pricing import compute_total
+
+
+class Cart:
+    def __init__(self):
+        self.items = []
+
+    def add(self, price, qty=1):
+        self.items.append((price, qty))
+
+    def total(self):
+        return compute_total(self.items)
+'''
+"shop/pricing.py" = '''
+def compute_total(items):
+    """Sum of price * quantity over (price, quantity) pairs."""
+    return sum(price * qty for price, qty in items)
+'''
+"shop/report.py" = '''
+from shop import pricing
+
+
+def summary(orders):
+    return {name: pricing.compute_total(items) for name, items in orders.items()}
+'''
+"test_shop.py" = '''
+from shop.cart import Cart
+from shop.pricing import compute_total
+from shop.report import summary
+
+
+def test_total():
+    assert compute_total([(2, 3), (1, 1)]) == 7
+
+
+def test_cart():
+    c = Cart()
+    c.add(5, 2)
+    assert c.total() == 10
+
+
+def test_summary():
+    assert summary({"a": [(1, 2)]}) == {"a": 2}
+'''
+
+[files.server]
+"index.html" = '''
+<h1>callosum-marker-4417</h1>
+'''

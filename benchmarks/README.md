@@ -99,3 +99,6 @@ python benchmarks/report.py --check
 
 The reader checks the expected task × model × repetition × agent keys from the plan and rejects duplicate
 or missing attempts. Run `python benchmarks/report.py` to regenerate the tables.
+
+[Reproduce the workloads](reproduce.md) describes the 77 public local cases, required external data,
+pinned benchmark revisions, grader limitations and the 25 private questions.
