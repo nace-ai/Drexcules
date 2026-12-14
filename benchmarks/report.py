@@ -72,7 +72,9 @@ def score(rows):
     ]
 
 
-def paired(rows: list[Trial], other: str, draws: int = DRAWS, *, reference: str = "current") -> list[str]:
+def paired(
+    rows: list[Trial], other: str, draws: int = DRAWS, *, reference: str = "current", cost: str = "usd"
+) -> list[str]:
     """One draw samples task IDs with replacement inside each panel, keeping whole matched attempts."""
     if len({r.model for r in rows}) != 1:
         raise ValueError("Pair exactly one model at a time")
@@ -91,7 +93,7 @@ def paired(rows: list[Trial], other: str, draws: int = DRAWS, *, reference: str 
             [
                 tuple(
                     sum(getattr(t[side], key) for t in attempts)
-                    for key in ("passed", "usd", "seconds")
+                    for key in ("passed", cost, "seconds")
                     for side in (0, 1)
                 )
                 for attempts in tasks.values()

@@ -5,7 +5,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
-from report import LABEL, SUITES
+from report import DRAWS, LABEL, SUITES, paired
 from results import ALL_ARMS, ARMS, FOLLOWUP, HERE, comparable, group, headline, measured
 
 COLUMNS = (
@@ -52,6 +52,20 @@ def display(trials):
                 yield t
 
 
+def intervals(trials):
+    """Resample entire tasks, including repeated attempts and failures, with the report's estimator."""
+    output = {}
+    for title, panels in SUITES.items():
+        subset = [t for t in trials if t.panel in panels]
+        if not subset:
+            continue
+        output[title] = {
+            model: {price: paired(rows, "pi", cost=price) for price in ("usd", "fixed_usd", "legacy_usd")}
+            for (model,), rows in group(subset, "model").items()
+        }
+    return output
+
+
 def page(trials, *, archive=False) -> str:
     template = (HERE / "explorer.html.in").read_text(encoding="utf-8")
     if not trials:
@@ -72,6 +86,8 @@ def page(trials, *, archive=False) -> str:
         "arms": arms,
         "version": FOLLOWUP["revision"][:7] if revised else "e5003e8",
         "columns": COLUMNS,
+        "draws": DRAWS,
+        "intervals": {} if archive else intervals(trials),
         "trials": [[getattr(t, k) for k in COLUMNS] for t in trials],
     }
     data = json.dumps(payload, separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")

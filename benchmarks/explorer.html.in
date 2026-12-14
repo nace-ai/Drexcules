@@ -47,7 +47,15 @@
   .metric:first-child {border-left: none}
   .metric strong {display: block; font-size: clamp(19px,2.35vw,29px); font-weight: 620; letter-spacing: -.7px; margin: 3px 0 1px}
   .metric span {font-size: 13px; color: var(--sub)}
-  #price, .note {padding: 11px 18px; background: var(--tint)}
+  .prices, .note {padding: 11px 18px; background: var(--tint)}
+  .prices {display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap}
+  #toggle {border: 0; font: 600 13px system-ui; background: transparent; color: var(--teal); padding: 4px; cursor: pointer}
+  #toggle::before {content: "+ "; font-weight: 700}
+  #toggle[aria-expanded=true]::before {content: "− "}
+  #differences {padding: 14px 18px}
+  #differences p {margin-top: 7px}
+  #estimates {display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,218px), 1fr)); gap: 8px; font-size: 14px}
+  #estimates small {display: block; margin-bottom: 3px}
   .work {margin: 28px 0 14px; flex-wrap: wrap}
   .work h2 {margin: 5px 0}
   .controls {display: flex; gap: 10px; align-items: flex-end}
@@ -113,7 +121,17 @@
   <p id="context"></p>
   <section class="sheet" aria-label="Whole workload" aria-live="polite">
     <div id="metrics" class="metrics"></div>
-    <p id="price"></p>
+    <div class="prices">
+      <p id="price"></p>
+      <button id="toggle" aria-expanded="false" aria-controls="differences" hidden>Paired differences</button>
+    </div>
+    <section id="differences" aria-label="Paired differences" hidden>
+      <div id="estimates"></div>
+      <p>Callosum minus pi. Cost and time show the percent change in the mean. Brackets give 95% intervals
+      from <span id="draws"></span> paired bootstrap samples. Each sample draws whole tasks within each panel,
+      keeping their repeats together. These intervals describe this task mix. If every attempt passes, the
+      observed pass gap stays zero in every sample.</p>
+    </section>
   </section>
   <div class="line work">
     <div><h2>Task differences</h2><p id="summary"></p></div>
@@ -136,7 +154,7 @@
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const { suites, arms, labels, columns, trials, version } = JSON.parse($("data").textContent);
+const { suites, arms, labels, columns, trials, version, draws, intervals } = JSON.parse($("data").textContent);
 const rows = trials.map((values) => Object.fromEntries(columns.map((name, i) => [name, values[i]])));
 const number = (n, d = 0) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const money = (n) => "$" + number(n, 5);
@@ -232,6 +250,15 @@ function refresh() {
     money(sum(control, price)) +
     ". " +
     pricing[price];
+  if (pair) {
+    const values = intervals[suite][$("model").value][price];
+    const names = ["Success (percentage points)", "Passes per dollar", "Cost (%)", "Wall time (%)"];
+    $("estimates").replaceChildren(...names.map((label, i) => {
+      const cell = node("div", "");
+      cell.append(node("small", label), node("strong", values[i]));
+      return cell;
+    }));
+  }
   draw();
 }
 function attempts(list) {
@@ -352,6 +379,13 @@ function draw() {
   }
 }
 const pair = arms.length === 2;
+$("toggle").hidden = !pair;
+$("draws").textContent = number(draws);
+$("toggle").addEventListener("click", () => {
+  const panel = $("differences");
+  panel.hidden = !panel.hidden;
+  $("toggle").setAttribute("aria-expanded", String(!panel.hidden));
+});
 $("arm").closest("label").hidden = pair;
 $("arm").closest(".filters").classList.toggle("pair", pair);
 $("version").textContent = "Callosum " + version +

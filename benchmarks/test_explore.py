@@ -43,8 +43,22 @@ class TestExplorer(unittest.TestCase):
         self.assertEqual(data["version"], "abcdef0")
         self.assertEqual(data["arms"], ["current", "pi"])
         self.assertEqual(data["suites"], {"Everyday coding": ["code"]})
+        deltas = data["intervals"]["Everyday coding"]["ds"]
+        self.assertEqual(deltas["usd"][0], "-100.0 [-100.0, -100.0]")
+        self.assertEqual(deltas["usd"][1], "-3.3 [-3.3, -3.3]")
         rows = [dict(zip(data["columns"], row, strict=True)) for row in data["trials"]]
         self.assertEqual(sorted((t["arm"], t["passed"]) for t in rows), [("current", 0), ("pi", 1)])
+
+    def test_repricing_changes_the_efficiency_interval_but_preserves_passes_and_time(self):
+        from explore import intervals
+
+        rows = [trial("current", s1_input=1_000_000, s2_usd=0.12), trial("pi", s2_usd=0.2)]
+        cells = intervals(rows)["Everyday coding"]["ds"]
+        for field in (0, 3):
+            self.assertEqual(len({r[field] for r in cells.values()}), 1)
+        self.assertEqual(cells["usd"][2], "-20.0 [-20.0, -20.0]")
+        self.assertEqual(cells["legacy_usd"][2], "-10.0 [-10.0, -10.0]")
+        self.assertEqual(len({r[1] for r in cells.values()}), 3)
 
     def test_frozen_agent_is_an_extra_comparator_only_for_rerun_tasks(self):
         from explore import display
