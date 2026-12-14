@@ -140,3 +140,67 @@ def test_folder_shortcut_declines_large_ambiguous_or_external_scopes(tmp_path):
     for n in range(20):
         (folder / f"many{n}.py").write_text("print(42)")
     assert modules(project, "Fix lib/", seen, 6000) is None
+
+
+def test_search_focuses_on_a_wrapped_issue_and_leaves_ambiguous_inputs_alone():
+    from callosum.abilities.look.scout import subject
+
+    details = "The list of pending invoices drops items when filtering again after paging."
+    environment = "Use the local test runner in an isolated environment. " * 4
+    prompt = f"{environment}\n  <issue_description>\r\n{details}\r\n  </issue_description>\n{environment}"
+    assert subject(prompt) == details
+    assert subject(prompt + "\n" + prompt) == prompt + "\n" + prompt
+    for text in (
+        f"{environment}\n<description>\nmissing closing tag\n{environment}",
+        f"{environment}\n<code>\n{details}\n</code>\n{environment}",
+        f"{environment}\n<task>\nhere\n</task>\n{environment}",
+        f"{environment}Example: <issue>\n{details}\n</issue>\n{environment}",
+    ):
+        assert subject(text) == text
+
+
+def many_functions(root):
+    (root / "rates.py").write_text("".join(f"def invoice_rate_{i}(): return {i}\n" for i in range(30)))
+
+
+class RatePicks:
+    def __init__(self, score):
+        self.batches = []
+        self.score = score
+
+    async def decide(self, state, questions):
+        self.batches.append(list(questions))
+        return Answers(answers={k: NoulAnswer(noul=self.score if i == 0 else 0.1) for i, k in enumerate(questions)})
+
+
+async def test_one_batch_for_confident_definition_and_two_for_a_weaker_match(tmp_path):
+    many_functions(tmp_path)
+    for score, expected in [(0.99, 1), (0.94, 2)]:
+        picks = RatePicks(score)
+        budget = Allowance(2)
+        result = await scout(tmp_path, "Update the invoice rate", System1(picks), allowance=budget)
+        assert len(picks.batches) == expected and budget.remaining == 2 - expected
+        assert all(len(batch) == 12 for batch in picks.batches)
+        assert result.judged == expected * 12 and len(result.chunks) == expected
+        assert all(c.name.startswith("def invoice_rate") for c in result.chunks)
+
+
+async def test_partial_search_budget_still_ranks_the_first_batch(tmp_path):
+    many_functions(tmp_path)
+    budget = Allowance(1)
+    picks = RatePicks(0.7)
+    result = await scout(tmp_path, "Update the invoice rate", System1(picks), allowance=budget)
+    assert len(picks.batches) == 1 and budget.remaining == 0
+    assert result.judged == 12 and result.chunks[0].score == 0.7
+
+
+async def test_strong_module_hits_and_explicit_followups_still_consider_the_second_batch(tmp_path):
+    from callosum.abilities.look.engine import ASKED
+
+    many_functions(tmp_path)
+    for kwargs in ({"question": ASKED}, {"use_outlines": False}, {}):
+        if not kwargs:
+            (tmp_path / "rates.py").write_text("invoice = 1\n" * 1500)
+        picks = RatePicks(0.999)
+        result = await scout(tmp_path, "Update the invoice rate", System1(picks), **kwargs)
+        assert len(picks.batches) == 2 and result.judged == 24

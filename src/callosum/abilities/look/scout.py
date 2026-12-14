@@ -1,13 +1,8 @@
-"""System 1 reads the code before System 2 starts: the exploration a coding agent spends its first rounds on.
+"""Find implementation sites from the user's request without a generated query.
 
-    task text ─terms─▶ ripgrep (one pass for all terms) ─▶ files ranked by the terms' weight and rarity
-      ─▶ the best files cut into definitions ─▶ chunks ranked twice, by the terms and by BM25 over every word of the
-      task, the two ranks fused ─▶ System 1 judges the top chunks, 12 a state, every state at once
-      ─▶ the best chunks, as `read` would show them, go into System 2's first message
-
-No index and no new dependency: ripgrep (or git grep, one per term) finds the files in a fraction of a second, `ast` cuts them
-into functions and classes, and one wave of System 1 asks (under a second) ranks what lexical search cannot: which
-of the places that mention the task's names is where the work is. When System 1 is down, the lexical ranking stands.
+Combine term rarity with BM25 over names and source. System 1 judges short previews
+in batches of twelve. A strong definition can settle the first search in one batch.
+When the decision model is unavailable the deterministic ranking still works.
 """
 
 from __future__ import annotations
@@ -89,7 +84,7 @@ ENGLISH = set(
 )
 MAX_TERMS = 24
 MAX_FILES = 24
-# Two simultaneous batches of twelve. The short preview is only for ranking.
+# Two batches of twelve at most. The short preview is only for ranking.
 JUDGED = 24
 # BM25's rank counts half the keywords' in the fusion. The right part among the first 24, for a question in plain
 # words: 58% with the keywords alone, 69% with BM25 at this weight or at 1. For a SWE-bench issue: 75% alone, 75% at
@@ -98,6 +93,7 @@ JUDGED = 24
 BM25_WEIGHT = 0.5
 RRF = 60
 PER_STATE = 12
+CLEAR_DEFINITION = 0.95
 CARD_CHARS = 360
 CHUNK_LINES = 120  # a longer definition is cut into windows of this many lines
 BUDGET_CHARS = 7_000  # the code that goes to System 2
@@ -168,6 +164,25 @@ class Scouted:
             )
         parts.append("Work from these; call look only for what they do not show.")
         return "\n\n".join(parts)
+
+
+# In a templated request, environment instructions and examples can swamp the
+# actual issue. Restrict only the retrieval query. The full instructions remain
+# in the shared history and are used by the controller and generator.
+_SUBJECT = re.compile(
+    r"^[\t ]*<(/?)((?:\w+[-_])?(?:description|issue|problem|request|task|requirements?))>[\t ]*\r?$", re.I | re.M
+)
+
+
+def subject(task: str) -> str:
+    if len(task) < 200:
+        return task
+    markers = _SUBJECT.finditer(task)
+    start, end = next(markers, None), next(markers, None)
+    if not start or start[1] or not end or not end[1] or start[2].lower() != end[2].lower() or next(markers, None):
+        return task
+    body = task[start.end() : end.start()].strip()
+    return body if len(body) > 60 else task
 
 
 def terms(task: str, root: Path | None = None) -> list[Term]:
@@ -587,6 +602,11 @@ async def scout(
 ) -> Scouted:
     started = time.monotonic()
     result = Scouted()
+    # An explicit follow-up can need an unseen alternative to a strong hit.
+    # Reserve early stopping for the controller's initial bounded search.
+    initial = use_outlines and question == QUESTION
+    if initial:
+        task = subject(task)
     ts = terms(task, root)
     result.terms = [t.text for t in ts]
     if not ts and not within:
@@ -644,7 +664,7 @@ async def scout(
             result.method = "symbols"
             judged = direct
             min_p = 0.12
-    if result.method == "keywords" and s1 is not None and judged and allowance.take(math.ceil(len(judged) / PER_STATE)):
+    if result.method == "keywords" and s1 is not None and judged and allowance.take():
         head = task if len(task) <= TASK_CHARS else task[: TASK_CHARS * 3 // 4] + "\n[...]\n" + task[-TASK_CHARS // 4 :]
 
         async def judge(batch: list[tuple[int, Chunk]]) -> None:
@@ -659,7 +679,22 @@ async def scout(
                     c.p = a.noul
 
         numbered = list(enumerate(judged))
-        await asyncio.gather(*(judge(numbered[i : i + PER_STATE]) for i in range(0, len(numbered), PER_STATE)))
+        first, second = numbered[:PER_STATE], numbered[PER_STATE:]
+        if initial:
+            await judge(first)
+            clear = any(
+                c.score >= CLEAR_DEFINITION and c.name != "module code" and not c.name.endswith("(cont.)")
+                for _, c in first
+            )
+            if second and not clear and allowance.take():
+                await judge(second)
+            else:
+                judged = judged[:PER_STATE]
+        elif second and allowance.take():
+            await asyncio.gather(judge(first), judge(second))
+        else:
+            await judge(first)
+            judged = judged[:PER_STATE]
         result.s1_failed = all(c.p is None for c in judged)
         if use_outlines and not locate and not result.s1_failed and max(c.score for c in judged) < 0.9:
             more = await outline.select(task, source, s1, allowance, judged)
