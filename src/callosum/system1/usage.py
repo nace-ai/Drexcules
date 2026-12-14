@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 # https://console.nace.ai/docs/drex/reference/pricing, checked 14 Dec 2026.
@@ -23,7 +24,13 @@ class System1Usage:
     rate_limited: int = 0
     unreported: int = 0
 
+    def __post_init__(self) -> None:
+        # Transient hook, deliberately outside the dataclass fields saved to the journal.
+        self.before_request: Callable[[], None] | None = None
+
     def sent(self, questions: int) -> None:
+        if self.before_request is not None:
+            self.before_request()
         self.requests += 1
         self.questions += questions
 

@@ -61,8 +61,14 @@ def identity(rt: Runtime, width: int, *, demo: bool, phase: str, duration: int, 
         right += Content.styled(f"   {clock(duration)}", INK_SOFT)
     cost = rt.s1.usage.cost_usd + rt.s2.usage.cost_usd
     price = price_label(cost, rt.s1.usage.unreported + rt.s2.incomplete)
-    if price and not demo and width >= 72:
-        right += Content.styled(f"   {price}", MUTED)
+    if not demo:
+        if (cap := rt.settings.budget_usd) is not None:
+            price = f"{price or '$0'} / ${cap:g}"
+        if price and width >= 72:
+            right += Content.styled(f"   {price}", AMBER if cap is not None and cost >= cap else MUTED)
+        if (limit := rt.settings.max_requests) and width >= 72 and width - right.cell_length >= 42:
+            used = rt.s1.usage.requests + rt.s2.calls
+            right += Content.styled(f"   {used}/{limit} calls", AMBER if used >= limit else MUTED)
     if demo and width >= 72:
         right = Content.styled("Scripted models   ", MUTED) + right
     return aligned(brand, right, width)
@@ -133,6 +139,8 @@ class Overview(Static):
             rt.s2.effort,
             rt.s2.thinking,
             rt.settings.threshold,
+            rt.settings.max_requests,
+            rt.settings.budget_usd,
             rt.phase,
             rt.s1.usage.failed,
             rt.s1.usage.total_ms,
@@ -163,6 +171,14 @@ class Overview(Static):
         spacious = height >= 20
         separator = [Content(""), rule, Content("")] if spacious else [rule]
         u1, u2 = rt.s1.usage, rt.s2.usage
+        if rt.settings.max_requests:
+            model("Model requests", f"{u1.requests + rt.s2.calls} / {rt.settings.max_requests}")
+        if rt.settings.budget_usd is not None:
+            spent = u1.cost_usd + u2.cost_usd
+            label_usd = price_label(spent, u1.unreported + rt.s2.incomplete)
+            model("Budget", f"{label_usd or '$0'} / ${rt.settings.budget_usd:g}")
+        if rt.settings.max_requests or rt.settings.budget_usd is not None:
+            lines.append(rule)
         section("◆ System 1", S_S1, count(u1.requests, "request"))
         if self.demo:
             lines.append(Content.styled("Chooses the next action", MUTED))

@@ -241,6 +241,8 @@ class DecisionsApiBackend:
                     if "retry-after" in response.headers:
                         self._retry_at = max(self._retry_at, now + _retry_after(response, 0.0))
                     if attempt < MAX_RETRIES:
+                        if meter and meter.before_request:
+                            meter.before_request()  # Avoid sleeping for a retry outside the session budget.
                         await asyncio.sleep(_retry_after(response, RATE_LIMIT_RETRY_S * 2**attempt))
                 status = response.status_code
                 if last and status in RETRY_STATUSES:

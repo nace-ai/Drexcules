@@ -93,6 +93,9 @@ class System1:
         deadline = started + self.timeout_s
 
         def can_hedge() -> bool:
+            # A speculative duplicate can consume the last slot needed for an answer.
+            if self.usage.before_request is not None:
+                return False
             return not isinstance(self.backend, DecisionsApiBackend) or not self.backend.pacing
 
         running = {asyncio.create_task(metered(self.backend, state, questions, self.usage))}

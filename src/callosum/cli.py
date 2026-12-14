@@ -69,6 +69,18 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--cwd", type=Path, default=Path.cwd(), help="project folder (default current directory)")
     p.add_argument("--max-steps", type=int, default=120, help="work steps per request (default 120)")
     p.add_argument(
+        "--max-requests",
+        type=int,
+        metavar="N",
+        help="limit the session to N model requests across both systems, including retries",
+    )
+    p.add_argument(
+        "--budget-usd",
+        type=float,
+        metavar="USD",
+        help="stop requesting models when reported session cost reaches USD (in-flight or unpriced calls may exceed it)",
+    )
+    p.add_argument(
         "--forget-above",
         type=int,
         default=80_000,
@@ -197,7 +209,9 @@ def build(args: argparse.Namespace, emit, journal: Path | None = None) -> Runtim
     if getattr(args, "demo", False):
         from callosum.demo import build as build_demo
 
-        return build_demo(args.cwd, emit, interactive=not args.headless)
+        rt = build_demo(args.cwd, emit, interactive=not args.headless)
+        rt.settings.max_requests, rt.settings.budget_usd = args.max_requests, args.budget_usd
+        return rt
     if getattr(args, "scout_lean", False):  # experiment: half the scout's System 1 tokens (dev/scout_bench: 68% vs 75%)
         from callosum.abilities.look import scout
 
@@ -205,6 +219,8 @@ def build(args: argparse.Namespace, emit, journal: Path | None = None) -> Runtim
     settings = Settings(
         threshold=args.threshold,
         max_steps=args.max_steps,
+        max_requests=args.max_requests,
+        budget_usd=args.budget_usd,
         forget_above=args.forget_above,
         end=args.end,
         done_sure=args.done_sure,
@@ -283,10 +299,13 @@ async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> i
     else:
         show = Printer(sys.stdout.isatty() and not os.getenv("NO_COLOR"), verbose=args.verbose)
     unread = asyncio.Event()
+    exhausted = asyncio.Event()
     failed = False
 
     def emit(event: dict) -> None:
         nonlocal failed  # System 2 or the session failed: a script running `callosum -p` should know (exit 1)
+        if event.get("type") == "limit" and event.get("reason") in ("max_requests", "budget_usd"):
+            exhausted.set()
         failed = (
             failed
             or event.get("limit_reached", False)
@@ -312,8 +331,12 @@ async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> i
     runtime.say(args.headless)
 
     async def later(seconds: float, text: str) -> None:
-        await asyncio.sleep(seconds)
-        runtime.say(text)
+        try:
+            async with asyncio.timeout(seconds):
+                await exhausted.wait()
+        except TimeoutError:
+            if not exhausted.is_set():
+                runtime.say(text)
 
     async def work() -> None:
         await asyncio.gather(*(later(float(s), text) for s, _, text in (item.partition(":") for item in args.say)))
@@ -341,6 +364,10 @@ RELOAD_ENV = "CALLOSUM_TUI_RELOAD"
 
 
 def validate(args: argparse.Namespace) -> None:
+    if args.max_requests is not None and args.max_requests < 1:
+        raise ConfigError("--max-requests must be a positive integer.")
+    if args.budget_usd is not None and (not math.isfinite(args.budget_usd) or args.budget_usd <= 0):
+        raise ConfigError("--budget-usd must be a positive, finite amount in USD.")
     if args.max_steps < 1 or args.scout_budget < 0 or args.forget_above < 0:
         raise ConfigError("--max-steps must be positive. --scout-budget and --forget-above cannot be negative.")
     if args.headless is not None and (not args.headless.strip() or args.prompt is not None):
@@ -449,4 +476,9 @@ def run(args: argparse.Namespace, picks: dict) -> bool | None:
         print(f"Stopped what still ran in the background: {job}")
     # as intern does on quit: how to come back to this session
     if (journal := app.rt.journal_path) is not None and sessions.state_path(journal).is_file():
-        print(f"Resume this session with: callosum --session {journal.stem}")
+        command = f"callosum --session {journal.stem}"
+        if args.max_requests is not None:
+            command += f" --max-requests {args.max_requests}"
+        if args.budget_usd is not None:
+            command += f" --budget-usd {args.budget_usd}"
+        print(f"Resume this session with: {command}")

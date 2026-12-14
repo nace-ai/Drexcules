@@ -75,16 +75,22 @@ class System2:
         on_text: Callable[[str], None] | None = None,
         on_reasoning: Callable[[str], None] | None = None,
         retries: int = 2,
+        *,
+        before_request: Callable[[], None] | None = None,
     ) -> AssistantMessage:
         """Share a finite request budget across HTTP failures, interrupted streams and unusable replies."""
         remaining = max(0, retries)
         pause = RETRY_PAUSE_S
         while True:
+            if before_request is not None:
+                before_request()
             try:
                 message = await self._once(messages, tools, tool_choice, on_text, on_reasoning, remaining > 0)
             except ProviderError as error:
                 # No tool or message has reached the thread. The partial bill is already recorded.
                 remaining -= 1
+                if before_request is not None:
+                    before_request()  # The failed attempt itself can exhaust the budget.
                 await asyncio.sleep(error.retry_after if error.retry_after is not None else pause)
                 pause = min(pause * 4, 20.0)
                 continue

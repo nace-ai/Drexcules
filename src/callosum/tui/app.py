@@ -1498,6 +1498,9 @@ class CallosumApp(App):
             rt.s2.usage.cost_usd,
             rt.s1.usage.unreported,
             rt.s2.incomplete,
+            rt.settings.max_requests,
+            rt.settings.budget_usd,
+            rt.s1.usage.requests + rt.s2.calls if rt.settings.max_requests else None,
         )
         if self.framed.get("top") != header:
             self.framed["top"] = header

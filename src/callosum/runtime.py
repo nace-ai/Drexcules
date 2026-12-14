@@ -225,7 +225,29 @@ class Runtime:
         self.s1 = model
         self.search.client = None
 
+    def check_budget(self) -> None:
+        """Check immediately before each physical attempt. The counter advances without yielding."""
+        if self._stopping or self._closed:
+            raise asyncio.CancelledError
+        requests = self.settings.max_requests
+        budget = self.settings.budget_usd
+        spent = self.s1.usage.cost_usd + self.s2.usage.cost_usd
+        if requests is not None and self.s1.usage.requests + self.s2.calls >= requests:
+            unit = "request" if requests == 1 else "requests"
+            reason, message = "max_requests", f"Reached the session limit of {requests} model {unit}."
+        elif budget is not None and spent >= budget:
+            reason, message = "budget_usd", f"Reported session cost ${spent:.6f} reached the ${budget:g} budget."
+        else:
+            return
+        self.limit_reached = True
+        self.emit({"type": "limit", "reason": reason, "text": message})
+        self.interrupt(message)
+        # Never turn a denied request into a provider failure, a retry or a local fallback.
+        raise asyncio.CancelledError
+
     def start(self) -> None:
+        if self.settings.max_requests is not None or self.settings.budget_usd is not None:
+            self.s1.usage.before_request = self.check_budget
         self._task = asyncio.get_running_loop().create_task(self._loop())
         self._opening = self.spawn(self.search.open())  # the code index, built beside the first request
 
@@ -319,6 +341,7 @@ class Runtime:
         self.idle.set()
         await asyncio.gather(*(s.aclose() for s in [self.s1, *self._retired]), return_exceptions=True)
         self._retired.clear()
+        self.s1.usage.before_request = None
         if not self.busy:  # mid-step the thread is half a step: the last state saved at a wait stands
             self.save()
         if self.journal:
@@ -574,6 +597,8 @@ class Runtime:
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
             self.idle.clear()
+            if self.s1.usage.before_request:
+                self.check_budget()  # A resumed session may already be out of budget.
             await self.aim(text, new=new)
             if before is not None:  # read alongside the scout; System 2 has changed nothing yet
                 self.finish.before = await before  # what System 1's receipt will not count as this request's
@@ -936,6 +961,7 @@ class Runtime:
                 messages,
                 self.specs,
                 choice,
+                before_request=self.s1.usage.before_request,
                 on_text=lambda t: self.emit({"type": "s2_text", "id": gen_id, "kind": kind, "text": t}),
                 on_reasoning=lambda t: self.emit({"type": "s2_reasoning", "id": gen_id, "kind": kind, "text": t}),
             )
@@ -1289,7 +1315,9 @@ class Runtime:
     async def halt(self, why: str, everything: bool = False) -> None:
         """Stop the work in flight: the generation, the attached calls (their results say why), and with
         `everything` the background jobs and side replies too."""
+        pending = []
         if self.gen is not None:
+            pending.append(self.gen[2])
             self.gen[2].cancel()
             self.emit({"type": "s2_cancelled", "id": self.gen[0]})
             self.gen = None
@@ -1299,7 +1327,11 @@ class Runtime:
         for job in stopping:
             self.tool_done_event(job)
         if everything:
+            pending.extend(self.floor.sides.values())
             self.floor.cancel()
+        # Cancellation charges land in System2 before we emit final totals or save the session.
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
         await self.flush(step=False)
         # Stop can interrupt the guard after the assistant proposed calls, before any job exists.
         # Answer every outstanding ID exactly once so a resumed session is valid for every provider.

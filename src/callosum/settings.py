@@ -15,6 +15,9 @@ class Settings:
     # System 1's state does not count how long the user has gone without news.
     user_present: bool = True
     max_steps: int = 120  # System 2 work steps per request
+    # Optional session-wide budgets. Request count includes retries. Cost uses both systems' latest reports.
+    max_requests: int | None = None
+    budget_usd: float | None = None
     first_watch_s: float = 5.0
     max_watch_s: float = 60.0
     # For its first two minutes (Claude Code's fixed command timeout), a command busy computing is stopped only on a

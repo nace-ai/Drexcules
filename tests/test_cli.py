@@ -107,6 +107,11 @@ def test_doctor_handles_broken_settings_offline(invoke, monkeypatch):
     "argv",
     [
         ("--max-steps", "0"),
+        ("--max-requests", "0"),
+        ("--budget-usd", "nan"),
+        ("--budget-usd", "inf"),
+        ("--budget-usd", "0"),
+        ("--budget-usd", "-0.1"),
         ("--scout-budget", "-1"),
         ("--forget-above", "-2"),
         ("--say", "later:check", "-p", "test"),
@@ -229,3 +234,14 @@ def test_doctor_diagnoses_invalid_price_offline(invoke, monkeypatch, value):
     status, out, err = invoke("--doctor", "-m", "ollama/local-model")
     assert status == 1
     assert "CALLOSUM_S1_PRICE" in out and "Traceback" not in err
+
+
+def test_demo_enforces_the_request_limit_and_reports_a_nonzero_exit(invoke):
+    import json
+
+    status, out, err = invoke("--json", "--demo", "--max-requests", "1")
+    assert status == 1 and not err
+    records = [json.loads(line) for line in out.splitlines()]
+    assert [r["reason"] for r in records if r["type"] == "limit"] == ["max_requests"]
+    last = records[-1]
+    assert last["type"] == "finished" and last["limit_reached"] and last["model_requests"] == 1
