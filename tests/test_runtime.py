@@ -12,6 +12,7 @@ import pytest
 
 from callosum.ids import new_id
 from callosum.llm.messages import REFUSED, AssistantMessage, ToolCall, ToolResultMessage, UserMessage
+from callosum.tools import cpu_seconds
 from conftest import bash, check_thread, cue, say
 
 
@@ -393,7 +394,7 @@ async def test_watch_moves_a_server_to_the_background(make_runtime):
 
 @pytest.mark.parametrize(
     ("command", "how"),
-    [("python3 -c 'while True: pass' | head -1", "busy computing"), ("sleep 30", "idle: waiting, not computing")],
+    [("python3 -c 'while True: pass' | head -1", "busy"), ("sleep 30", "idle: waiting, not computing")],
 )
 async def test_system1_sees_whether_a_silent_command_computes_or_waits(make_runtime, command, how):
     """A command that prints nothing may be a long search or a hang: its processor time tells which (Terminal-Bench,
@@ -441,6 +442,7 @@ async def test_system1_does_not_wait_on_a_command_it_moved_to_the_background(mak
         ("sleep 30", 0.6, 0.0),
         ("sleep 30 | tail -5", 0.6, 3.0),
         ("sleep 30 | tail -5", 0.9, 0.0),
+        ("sleep 30|tail -5", 0.6, 3.0),
     ],
 )
 async def test_a_command_that_computes_is_stopped_early_only_on_a_clear_call(
@@ -464,6 +466,59 @@ async def test_a_command_that_computes_is_stopped_early_only_on_a_clear_call(
     job = next(iter(runtime.jobs.values()))
     assert job.status == "killed" and first_kill_at <= job.elapsed < first_kill_at + 2.5
     assert job.result is not None and ("prints as it goes" in job.result.content) == ("tail" in command)
+
+
+@pytest.mark.parametrize(("share", "calls"), [(0.04, 1), (0.4, 2), (0.9, 2)])
+async def test_watch_preserves_a_cpu_limited_command_until_a_confident_stop(make_runtime, monkeypatch, share, calls):
+    """A scheduled process can be busy despite receiving less than half of a core."""
+    attempts = []
+    replies = iter([bash("sleep 30"), say("Stopped.")])
+
+    def rule(name, state):
+        if name == "watch":
+            attempts.append(state)
+            return {"kill": 0.6 if len(attempts) == 1 else 0.9}
+        return {"move": {"done": 0.9}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    rt, _, _, events = make_runtime(rule, lambda *_: next(replies), first_watch_s=0.2, max_watch_s=0.2)
+    monkeypatch.setattr("callosum.abilities.watch.cpu_seconds", lambda _: share * rt.batch[0].elapsed)
+    rt.say("Run it")
+    await asyncio.wait_for(rt.wait_idle(), 4)
+    assert len(attempts) == calls
+    if share == 0.4:
+        assert "partly busy" in attempts[0]
+    assert any(e["type"] == "tool_done" and e["status"] == "killed" for e in events)
+    assert [e["action"] for e in events if e.get("name") == "watch_guard"] == ["wait"] * (calls - 1)
+
+
+async def test_watch_does_not_report_a_negative_cpu_delta(make_runtime, monkeypatch):
+    """A child finishing between samples can reduce the reported processor time."""
+    samples = iter([0.2, 0.1, 0.18])
+    monkeypatch.setattr("callosum.abilities.watch.cpu_seconds", lambda _: next(samples))
+    attempts = []
+    replies = iter([bash("sleep 30"), say("Stopped.")])
+
+    def rule(name, state):
+        if name == "watch":
+            attempts.append(state.split("NOW")[-1])
+            return {"kill": 0.6 if len(attempts) < 3 else 0.9}
+        return {"move": {"done": 0.9}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    rt, _, _, _ = make_runtime(rule, lambda *_: next(replies), first_watch_s=0.2, max_watch_s=0.2)
+    rt.say("Run it")
+    await asyncio.wait_for(rt.wait_idle(), 4)
+    assert len(attempts) == 3
+    assert "earlier workers" in attempts[1] and "-0.1 s" not in attempts[1]
+    assert "0.1 s in the last" in attempts[2]
+
+
+def test_missing_cpu_statistics_are_distinct_from_a_sleeping_command(monkeypatch):
+    monkeypatch.setattr("callosum.tools.sys.platform", "darwin")
+    out = "  123  1-00:00:01.20\n  123  0:01.00\n  234  0:00.00\n"
+    monkeypatch.setattr("callosum.tools.subprocess.run", lambda *a, **kw: subprocess.CompletedProcess(a, 0, out))
+    assert cpu_seconds(123) == pytest.approx(86402.2)
+    assert cpu_seconds(234) == 0
+    assert cpu_seconds(345) is None
 
 
 async def test_guard_holds_a_risky_call(make_runtime, tmp_path):

@@ -191,25 +191,27 @@ def cpu_seconds(session: int) -> float | None:
     """Processor time a command has used so far: every process of its session (it runs in one of its own), with
     the children it has waited for. From /proc on Linux (a task container may have no `ps`), else from `ps`."""
     if sys.platform.startswith("linux"):
-        ticks = 0
+        ticks: int | None = None
         for stat in Path("/proc").glob("[0-9]*/stat"):
             with contextlib.suppress(OSError, ValueError, IndexError):
                 fields = stat.read_text().rsplit(")", 1)[1].split()
                 if int(fields[3]) == session:  # fields from state on: session is 4th, utime..cstime 12th-15th
-                    ticks += sum(int(x) for x in fields[11:15])
-        return ticks / os.sysconf("SC_CLK_TCK")
+                    ticks = (ticks or 0) + sum(int(x) for x in fields[11:15])
+        return None if ticks is None else ticks / os.sysconf("SC_CLK_TCK")
     try:
-        out = subprocess.run(["ps", "-A", "-o", "pgid=,time="], capture_output=True, text=True, timeout=2).stdout
+        out = subprocess.run(
+            ["ps", "-A", "-o", "pgid=,time="], capture_output=True, text=True, check=True, timeout=2
+        ).stdout
     except (OSError, subprocess.SubprocessError):
         return None
-    total = 0.0
+    total: float | None = None
     for line in out.splitlines():
         pgid, _, used = line.strip().partition(" ")
         if pgid == str(session):  # its session leader's group: what a child does not leave
             with contextlib.suppress(ValueError):
-                total += sum(
-                    float(x) * 60**i for i, x in enumerate(reversed(used.strip().replace("-", ":").split(":")))
-                )
+                days, _, clock = used.strip().rpartition("-")
+                seconds = sum(float(x) * 60**i for i, x in enumerate(reversed(clock.split(":"))))
+                total = (total or 0.0) + int(days or 0) * 86400 + seconds
     return total
 
 

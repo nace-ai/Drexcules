@@ -9,15 +9,19 @@ is taking so long.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 
 from callosum.abilities import Ability
-from callosum.decisions import WATCH
+from callosum.decisions import WATCH, Decision
 from callosum.events import WatchDue
 from callosum.state import ago
 from callosum.tools import Job, cpu_seconds, summary
 
 QUIET_S = 1.5  # a command that printed and then went this long without output gets an early watch
+
+ACTIVE_SHARE = 0.1  # fraction of a CPU. Scheduled work can be limited by other jobs.
+FILTERED = re.compile(r"(?<!\|)\|[ \t]*(?:[\w./-]*/)?(?:head|tail)(?=\s|$)")
 
 
 class Watch(Ability):
@@ -51,20 +55,25 @@ class Watch(Ability):
             seen = "It has printed nothing so far."
         else:
             seen = f"Its latest output, the last of it {ago(time.monotonic() - job.last_output)} ago:\n{tail}"
-        blind = "| tail" in summary(job.call) or "| head" in summary(job.call)
+        blind = bool(FILTERED.search(summary(job.call)))
         if blind:
-            seen += "\n(Its output goes through tail or head, so it shows only once the command ends.)"
+            seen += "\n(A head or tail filter may hide output while the command runs.)"
         # Silence alone does not tell a hang from a long computation: processor time does (Terminal-Bench, 14 Nov
         # 2026: System 1 stopped silent searches after 6-54 s, at kill 0.50-0.64; a real hang waits, using none).
         busy = False
         if (cpu := await asyncio.to_thread(cpu_seconds, job.proc.pid)) is not None:
             elapsed, (then, used) = job.elapsed, job.cpu_mark or (0.0, 0.0)
-            share = (cpu - used) / max(elapsed - then, 0.1)
-            how = "busy computing" if share >= 0.5 else "idle: waiting, not computing" if share < 0.1 else "partly busy"
-            seen += f"\nCPU: it has used {cpu:.1f} s of processor time in its {ago(elapsed)}"
-            seen += f", {cpu - used:.1f} s in the last {ago(elapsed - then)} ({how})." if then else f" ({how})."
             job.cpu_mark = (elapsed, cpu)
-            busy = share >= 0.5
+            if cpu < used:
+                # Some platforms stop counting a child process after it exits.
+                seen += "\nCPU: earlier workers no longer appear in the sample."
+                busy = True
+            else:
+                share = (cpu - used) / max(elapsed - then, 0.1)
+                busy = share >= ACTIVE_SHARE
+                how = "busy computing" if share >= 0.5 else "partly busy" if busy else "idle: waiting, not computing"
+                seen += f"\nCPU: it has used {cpu:.1f} s of processor time in its {ago(elapsed)}"
+                seen += f", {cpu - used:.1f} s in the last {ago(elapsed - then)} ({how})." if then else f" ({how})."
         now = (
             f"Command #{job.number} `{summary(job.call)[:600]}` has been running for {ago(job.elapsed)}; the "
             f"agent is waiting for it. {seen}\n{self.rt.status.heard()}"
@@ -81,11 +90,23 @@ class Watch(Ability):
         if job.status != "running":
             return
         action = d.action
-        if action == "kill" and (busy or blind) and job.elapsed < self.settings.busy_kill_after_s:
-            # Stopping a command is final, and System 1 stopped computing ones at a coin flip: one that computes is
-            # stopped in its first two minutes only on a clear call. So is one whose output tail or head holds back:
-            # its silence says nothing (15-21 Nov 2026: 136 of System 1's 137 stops, test suites among them at 5 s)
-            action = "kill" if d.probabilities.get("kill", 0.0) >= self.settings.busy_kill_p else "wait"
+        if (
+            action == "kill"
+            and (busy or blind)
+            and job.elapsed < self.settings.busy_kill_after_s
+            and d.probabilities.get("kill", 0.0) < self.settings.busy_kill_p
+        ):
+            action = "wait"
+            reason = "filtered output" if blind else "CPU activity"
+            self.emit(
+                Decision(
+                    "watch_guard",
+                    d.moment,
+                    action,
+                    subject=job.call.id,
+                    extra={"path": f"wait · {reason}", "threshold": self.settings.busy_kill_p},
+                ).event()
+            )
         match action:
             case "wait" | "update":
                 if d.action == "update":  # what is taking so long: System 1 sees that itself
