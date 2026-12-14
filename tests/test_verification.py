@@ -116,3 +116,59 @@ async def test_recover_from_an_unwritable_tmp_without_leaving_a_backup(
     assert [e["ok"] for e in events if e["type"] == "tool_done"] == [False, True]
     assert [p.read_bytes() for p in private.glob("*/budget.bak.xlsx")] == [b"original"]
     assert {p.name for p in tmp_path.iterdir()} == {"budget.xlsx"}
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("sh -c 'pytest -q | tail -4'", True),
+        ("""bash -lc "cd src && uv run --frozen pytest -q" """, True),
+        ("relay 'python -m pytest tests | tail -1'", True),
+        ("relay 'cd project && python tests/runtests.py app 2>&1 | tail'", True),
+        ("python3 manage.py test accounts", True),
+        ("relay 'cd app && python -m django test docs | tail'", True),
+        ("bash -c 'make check | tail'", True),
+        ("echo 'manage.py test accounts'", False),
+        ("cat <<'END'\npython tests/runtests.py\nEND", False),
+        ("env_log 'pytest -q'", False),
+        ("echo 'pytest -q'", False),
+        ("tail -n 100 tests/output.log", False),
+        ("printf '1 failed in 1s'", False),
+        ("relay 'grep test results.log'", False),
+        ("python -c 'print(\"pytest\")'", False),
+        ("cat <<'END'\nrelay 'pytest'\nEND", False),
+        ("relay 'pytest", False),
+    ],
+)
+def test_nested_test_commands_are_distinct_from_log_output(command, expected, monkeypatch):
+    from callosum.verification import wrapped_runner
+
+    monkeypatch.setenv("CALLOSUM_ALLOW", "relay")
+    assert wrapped_runner(command) is expected
+
+
+async def test_failed_nested_check_does_not_turn_green_when_tail_exits_zero(make_runtime, tmp_path):
+    import asyncio
+
+    from conftest import bash, cue, say
+
+    (tmp_path / "test_nested.py").write_text(
+        "import unittest\nclass Tests(unittest.TestCase):\n    def test_bad(self): self.fail('wrong value')\n"
+    )
+
+    def decide(name, state):
+        if name == "move":
+            return {"done": 1} if "has just written to the user" in state else {"run": 1}
+        return {"routine": 1, "yes": 0}
+
+    def script(messages, choice):
+        if len(provider.requests) == 1:
+            return bash("sh -c 'python3 -m unittest test_nested 2>&1 | tail -3'")
+        return say("The assertion failed.")
+
+    rt, provider, _, events = make_runtime(decide, script, checks="off")
+    rt.say("Check the value.")
+    await asyncio.wait_for(rt.wait_idle(), 10)
+    completed = [e for e in events if e["type"] == "tool_done"]
+    assert len(completed) == 1 and not completed[0]["ok"]
+    assert "verification incomplete" in cue(provider.requests[1][0])

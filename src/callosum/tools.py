@@ -28,7 +28,7 @@ from callosum.images import image_part, images_in, is_image, unescape
 from callosum.llm.base import ToolSpec
 from callosum.llm.messages import ToolCall, ToolResult
 from callosum.secret_files import secret
-from callosum.verification import RUNNER, missing_command, outcome
+from callosum.verification import RUNNER, missing_command, outcome, wrapped_runner
 from callosum.workspace.tools import SQL_ROWS, SqlSession, is_document, read_document, table_folder
 
 HEAD_CHARS = 8_000
@@ -580,7 +580,7 @@ class Toolbox:
                 f"{body}\n[exit 0, but `{missing}` was unavailable. Its part of the command did not run.]",
                 job.started,
             )
-        if code == 0 and runner:
+        if code == 0 and (runner or wrapped_runner(command)):
             failed, detail = outcome(body)
             if failed:
                 return _result(

@@ -11,15 +11,12 @@ from __future__ import annotations
 
 import os
 import re
-import shlex
 import tempfile
 from pathlib import Path
 
+from callosum.commands import REDIRECTS, allowed_programs, split_commands, strip_heredocs
 from callosum.secret_files import touched
 
-OPERATORS = {"&&", "||", ";", "|", "&", "|&"}
-REDIRECTS = {">", ">>", ">|", "&>", "&>>"}
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 READERS = {
     "ls",
     "cat",
@@ -110,31 +107,8 @@ SYSTEM_BINS = {"/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"}
 PYTHON_MODULES = {"pytest", "py_compile", "unittest", "mypy", "compileall", "pip"}
 
 
-def _allowed() -> set[str]:
-    return {p.strip() for p in os.environ.get("CALLOSUM_ALLOW", "").split(",") if p.strip()}
-
-
 def _temp_roots() -> list[Path]:
     return [Path(p).resolve() for p in {tempfile.gettempdir(), "/tmp", "/private/tmp"} if Path(p).exists()]
-
-
-def _strip_heredocs(command: str) -> str | None:
-    """The command with each heredoc's body removed (the body is input text, not shell). None: unterminated."""
-    lines, out, i = command.split("\n"), [], 0
-    while i < len(lines):
-        line = lines[i]
-        out.append(line)
-        i += 1
-        for match in HEREDOC.finditer(line):
-            end = match.group(2)
-            while i < len(lines) and lines[i].strip() != end:
-                if not match.group(1) and ("$" in lines[i] or "`" in lines[i]):
-                    return None  # an unquoted heredoc performs expansion
-                i += 1
-            if i >= len(lines):
-                return None
-            i += 1
-    return "\n".join(out)
 
 
 def _substitution(text: str) -> tuple[int, int, str, bool] | None:
@@ -182,7 +156,7 @@ def plainly_safe(command: str, cwd: Path) -> bool:
 def _plainly_safe(command: str, cwd: Path) -> bool:
     if touched(command):
         return False  # a .env, a key, $API_KEY: whether it is printed into the session is System 1's to judge
-    text = _strip_heredocs(command)
+    text = strip_heredocs(command)
     if text is None:
         return False
     # $(...), `...`, <(...) and subshells (...) are safe only if what they run is; innermost first
@@ -191,7 +165,7 @@ def _plainly_safe(command: str, cwd: Path) -> bool:
         if not plainly_safe(inner, cwd):
             return False
         text = text[:begin] + (" true " if subshell else " X ") + text[end:]
-    segments = _segments(text)
+    segments = split_commands(text)
     return segments is not None and all(_segment_safe(words, cwd.resolve()) for words in segments)
 
 
@@ -205,10 +179,10 @@ def only_looks(command: str) -> bool:
     """Whether a command does nothing but search or print files (`grep -rn x src | head`, `sed -n 10,40p a.py`,
     `cd src && ls`). Anything this parser cannot read, anything that writes a file, and anything that runs a program
     or measures (`pytest | tail`, `wc -l a.py`, `git log`) is not: it runs as a command."""
-    text = _strip_heredocs(command)
+    text = strip_heredocs(command)
     if text is None or text != command or _substitution(text):
         return False
-    segments = _segments(text)
+    segments = split_commands(text)
     if not segments:
         return False
     looks = False
@@ -279,7 +253,7 @@ def orientation_only(command: str) -> bool:
         return False
     if re.split(r"[\s;|&]", command, maxsplit=1)[0] not in ORIENTATION | GREP | {"git"}:
         return False
-    segments = _segments(command)
+    segments = split_commands(command)
     if not segments:
         return False
     for prog, *args in segments:
@@ -295,27 +269,6 @@ def orientation_only(command: str) -> bool:
             continue
         return False
     return True
-
-
-def _segments(text: str) -> list[list[str]] | None:
-    """Simple commands, split at operators outside quotes. None when the text cannot be read."""
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|<>()\n")
-    lexer.whitespace = " \t\r"  # a newline outside quotes ends a command, as `;` does
-    lexer.whitespace_split = True
-    lexer.commenters = "#"
-    try:
-        tokens = list(lexer)
-    except ValueError:
-        return None
-    segments: list[list[str]] = [[]]
-    for token in tokens:
-        if token in OPERATORS or (token and set(token) <= {"\n", ";"}):
-            segments.append([])
-        elif token and set(token) <= set("()"):
-            return None  # a paren bash would read, left after substitution: not worth reading
-        else:
-            segments[-1].append(token)
-    return [s for s in segments if s]
 
 
 def _writable(arg: str, cwd: Path) -> bool:
@@ -361,7 +314,7 @@ def _segment_safe(words: list[str], cwd: Path) -> bool:
     prog, args = plain[0], plain[1:]
     if os.path.dirname(prog) in SYSTEM_BINS:  # /usr/bin/python3 is python3; /tmp/x/ls is not ls
         prog = os.path.basename(prog)
-    if prog in _allowed():
+    if prog in allowed_programs():
         return True
     if prog in READERS:
         if prog == "command":

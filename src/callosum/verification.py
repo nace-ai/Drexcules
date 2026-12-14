@@ -5,6 +5,8 @@ from __future__ import annotations
 import ast
 import re
 
+from callosum.commands import allowed_programs, split_commands, strip_heredocs
+
 # Match a runner at a command boundary. Do not reinterpret a log viewer or a data pipeline as a test.
 RUNNER = re.compile(
     r"(?:^|&&|[;\n])\s*(?:[\w./-]+=\S+\s+)*(?:uv\s+run\s+(?:--(?:no-sync|isolated|offline|frozen|locked)\s+)*)?"
@@ -151,3 +153,37 @@ def inline_check(command: str) -> str:
             if name in FILE_EFFECTS:
                 return ""
     return f"{interpreter} - (inline assertions)"
+
+
+# A command sent through a shell or project runner can have its own pipeline.
+# Outer pipefail cannot see that pipeline. Interpret only clear test summaries
+# and never use this check to approve, modify or replay a command.
+_SCRIPT = re.compile(
+    r"(?:^|&&|[;\n])\s*(?:(?:[\w./-]+/)?python(?:3(?:\.\d+)?)?\s+)?(?:[\w./-]+/)?"
+    r"(?:run_?tests\.py|(?:manage\.py|-m\s+django)\s+test)(?=$|[\s;&|])"
+)
+
+
+def wrapped_runner(command: str) -> bool:
+    """Identify an invocation, excluding quoted log messages and heredoc payloads."""
+    if not any(word in command for word in ("test", "check", "jest")):
+        return False
+    text = strip_heredocs(command)
+    if not text:
+        return False
+    allowed = allowed_programs()
+    for words in split_commands(text) or []:
+        if _SCRIPT.match(" ".join(words)):
+            return True
+        prog, *args = words
+        binary = prog.rsplit("/", 1)[-1]
+        body = ""
+        if binary in {"bash", "sh", "zsh", "dash"}:
+            if len(args) >= 2 and args[0] in ("-c", "-lc", "-ec", "-euc"):
+                body = args[1]
+        elif binary in allowed and args:
+            # A project can supply a test relay that takes one quoted command.
+            body = args[0]
+        if body and (RUNNER.search(body) or _SCRIPT.search(body)):
+            return True
+    return False
