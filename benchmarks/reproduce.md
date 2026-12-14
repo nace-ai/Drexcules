@@ -29,7 +29,7 @@ wheels can change. The reference installer commands below assume a full Git clon
 
 ```sh
 git worktree add --detach ../measured-current e5003e8046d675852b2da47dc0667c630a5a41b1
-git worktree add --detach ../measured-revised "$(python3 -c 'import tomllib; print(tomllib.load(open("benchmarks/plan.toml","rb"))["followup"]["revision"])')"
+git worktree add --detach ../measured-revised 97559787bce8dd7f9219a82ede2d73442a3b6901
 git worktree add --detach ../measured-candidate 4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b
 git worktree add --detach ../measured-previous e1661695a1680e5b9a90b16fa206a7f8029837a9
 for version in current revised candidate previous

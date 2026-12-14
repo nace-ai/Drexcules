@@ -102,7 +102,7 @@ requests. It is off by default. [Follow a repair through the code](docs/design.m
 ## Results
 
 We compare **Callosum and pi 1.5.2** on [everyday coding and documents](benchmarks/cases.toml)
-and SWE-bench Verified. Callosum uses its [default workflow](benchmarks/plan.toml) with Drex as
+and SWE-bench Verified. Callosum uses its [default workflow](https://github.com/nace-ai/callosum/commit/97559787bce8dd7f9219a82ede2d73442a3b6901) with Drex as
 System 1. For each comparison we set both agents to the same generator, initial reasoning effort
 and OpenRouter route. Each attempt starts with a fresh session and workspace.
 

@@ -307,7 +307,7 @@ panels = ["code", "locr", "loc2", "doc", "doc2", "edits", "reword"]
 arms = ["current", "baseline", "pi"]
 repetitions = 1
 # Updated the revision before launching any synchronized attempt. All panels and arms are unchanged.
-revision = "47a20152bcac35298e0e8dd18d2faee661a7684b"
+revision = "97559787bce8dd7f9219a82ede2d73442a3b6901"
 
 # All primary attempts that had received a grade when the Terminal-Bench run stopped.
 # A listed build completed both generators and all repetitions of that task.
@@ -345,3 +345,22 @@ candidate = ["fin-saccr-rwa", "glycan-ms2-elucidation", "gsea-proteomics", "mp-c
 arm = "revised"
 replace = "current"
 exclude = ["tb-fast", "tb-ext"]
+revision = "97559787bce8dd7f9219a82ede2d73442a3b6901"
+
+# SHA-256 of the installed Python modules, using variants/restore.py fingerprint().
+
+[packages.current]
+revision = "e5003e8046d675852b2da47dc0667c630a5a41b1"
+sha256 = "0259d8496bd88493f44d248f414b0a656f3fb6e0d868b6d5021b4f1dff775512"
+
+[packages.baseline]
+revision = "e1661695a1680e5b9a90b16fa206a7f8029837a9"
+sha256 = "c180822cc8e173a727b72d09dfbb4260169bb91e654530850c227c5b895db8f8"
+
+[packages.candidate]
+revision = "4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b"
+sha256 = "1b86008ce75285ac62e686aa614bcc074a921045af8cb2651f2f9be9e6d7a414"
+
+[packages.revised]
+revision = "97559787bce8dd7f9219a82ede2d73442a3b6901"
+sha256 = "678a37232c95329c216313ef41c901436f6442539f79471d8d0f7dee6168f57d"

@@ -14,7 +14,7 @@ to see how the last round of changes affected the same workload.
 
 | Name in the report | Revision | What ran |
 |---|---|---|
-| Callosum | [Revised defaults](plan.toml) | System 1 directs search, checks and stopping. Rerun on every panel except Terminal-Bench. |
+| Callosum | [`9755978`](https://github.com/nace-ai/callosum/commit/97559787bce8dd7f9219a82ede2d73442a3b6901) | System 1 directs search, checks and stopping. Rerun on every panel except Terminal-Bench. |
 | Frozen | [`e5003e8`](https://github.com/nace-ai/callosum/commit/e5003e8046d675852b2da47dc0667c630a5a41b1) | First release build. Used for the Callosum row on Terminal-Bench, which stopped early. |
 | Candidate | [`4d1904b`](https://github.com/nace-ai/callosum/commit/4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b) | Earlier controller, checks and stopping policy. Tree walk available via `--walk`. |
 | Previous | [`e166169`](https://github.com/nace-ai/callosum/commit/e1661695a1680e5b9a90b16fa206a7f8029837a9) | Starting point `5fefebc` plus the required client headers. Original defaults, including the tree walk. |
