@@ -194,3 +194,20 @@ def test_quiet_output_keeps_only_the_answer_and_strips_terminal_controls(capsys)
     out, err = capsys.readouterr()
     assert out.startswith("Final answer") and "\x1b" not in out and "\x07" not in out
     assert err == "Connection failed\n"
+
+
+def test_module_command_uses_the_installed_cli(tmp_path):
+    import subprocess
+    import sys
+
+    from callosum import __version__
+
+    result = subprocess.run(
+        [sys.executable, "-m", "callosum", "--version"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == f"callosum {__version__}"
+    assert not result.stderr
