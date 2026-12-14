@@ -320,6 +320,8 @@ def _segment_safe(words: list[str], cwd: Path) -> bool:
     if prog == "sed":
         in_place = any(a.startswith("-i") or a == "--in-place" for a in args)
         return not in_place or _sed_targets_inside(args, cwd)
+    if prog == "node":
+        return args == ["--test"]
     if prog == "git":
         if not args or args[0] not in GIT_READ or any(a.startswith(("--output", "--ext-diff")) for a in args):
             return False

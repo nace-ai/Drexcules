@@ -8,7 +8,7 @@ import re
 RUNNER = re.compile(
     r"(?:^|&&|[;\n])\s*(?:[\w./-]+=\S+\s+)*(?:uv\s+run\s+(?:--no-sync\s+)?)?"
     r"(?:[\w./-]+/)?(?:(?:python(?:3(?:\.\d+)?)?\s+-m\s+)?(?:pytest|unittest)|"
-    r"(?:go|cargo|npm|pnpm|yarn)\s+test)\b"
+    r"node\s+--test|(?:go|cargo|npm|pnpm|yarn)\s+test)\b"
 )
 INCIDENTAL = re.compile(
     r"(?:pwd|date|hostname|whoami|true|:|(?:which|type|git\s+(?:status|log|rev-parse|branch|ls-files))"

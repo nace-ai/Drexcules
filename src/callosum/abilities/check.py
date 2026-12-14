@@ -8,6 +8,7 @@ a tool result in the generator's thread.
 from __future__ import annotations
 
 import asyncio
+import shlex
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -18,12 +19,12 @@ from callosum.abilities.checks import (
     FULL_SUITE,
     PYTEST_FILE,
     SKIP,
-    START_WITH_TESTS,
     Plan,
     check_command,
     inventory,
     project_check,
     repeatable,
+    requested_check,
 )
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall
@@ -70,8 +71,8 @@ class Check(Ability):
         if self.rechecked or self.settings.checks == "off" or SKIP.search(self.rt.request):
             return None
         try:
-            if self.rt.steps == 0 and START_WITH_TESTS.match(self.rt.request):
-                return await asyncio.to_thread(project_check, self.cwd, [], set(), before_edit=True)
+            if self.rt.steps == 0:
+                return await asyncio.to_thread(requested_check, self.cwd, self.rt.request)
             if not (self.unchecked and self.last_ok):
                 return None
             return await asyncio.to_thread(self.after_edit)
@@ -81,6 +82,11 @@ class Check(Ability):
 
     def after_edit(self) -> Plan | None:
         since = max(self.since, self.rt.request_at)
+        changed = [
+            str(j.call.arguments.get("path", ""))
+            for j in self.rt.jobs.values()
+            if j.change is not None and j.started >= since and j.result is not None and j.result.status == "ok"
+        ]
         ran = [
             j
             for j in self.rt.jobs.values()
@@ -91,15 +97,19 @@ class Check(Ability):
             and j.result is not None
             and not writes(j.call)
             and repeatable(j, self.cwd)
+            and (
+                j.check is None
+                or j.check.directory == "."
+                or all((self.cwd / path).resolve().is_relative_to(j.check.folder(self.cwd)) for path in changed)
+            )
         ]
         latest = max(ran, key=lambda j: j.number, default=None)
         if latest is not None:
-            return Plan(command_of(latest), latest) if latest.elapsed <= self.settings.recheck_max_s else None
-        changed = [
-            str(j.call.arguments.get("path", ""))
-            for j in self.rt.jobs.values()
-            if j.change is not None and j.started >= since and j.result is not None and j.result.status == "ok"
-        ]
+            if latest.elapsed > self.settings.recheck_max_s:
+                return None
+            if latest.check is not None:
+                return Plan(shlex.join(latest.check.argv), latest, directory=latest.check.directory)
+            return Plan(command_of(latest), latest)
         if not changed:
             return None
         tests = set() if FULL_SUITE.search(self.rt.request) else self.tests
@@ -109,12 +119,12 @@ class Check(Ability):
         """Show System 1 exactly which command the check move would run."""
         if plan is not None and plan.before_edit:
             return (
-                f"\nCheck requested by the user: `{plan.command}`. Choose check to run it now and see the results "
+                f"\nCheck requested by the user: `{plan.process.describe()}`. Choose check to run it now and see the results "
                 "before making any changes. Choose run only when the task requires a different command."
             )
         if plan is not None and plan.previous is None:
             return (
-                f"\nThe change has not been tested. The project has a local check: `{plan.command}`. "
+                f"\nThe change has not been tested. The project has a local check: `{plan.process.describe()}`. "
                 "System 1 can run this exact command now (check). Use run only if a different command is needed."
             )
         if plan is not None and (check := plan.previous) is not None and check.result is not None:
@@ -128,13 +138,14 @@ class Check(Ability):
         return "\nNo check has passed since the agent's latest change." if self.unchecked else ""
 
     async def run(self, plan: Plan) -> None:
-        call = ToolCall(id=new_id(), name="bash", arguments={"command": plan.command})
+        process = plan.process
+        call = ToolCall(id=new_id(), name="bash", arguments={"command": process.describe()})
         if plan.previous is None:
             self.initial.add(call.id)
-        self.nearby = await asyncio.to_thread(inventory, self.cwd, plan.command)
+        self.nearby = await asyncio.to_thread(inventory, self.cwd / plan.directory, plan.command)
         self.rechecked = True
         self.counts["check"] = self.counts.get("check", 0) + 1
-        await self.rt.start_batch(AssistantMessage(tool_calls=[call]), owner="check")
+        await self.rt.start_batch(AssistantMessage(tool_calls=[call]), owner="check", check=process)
 
     def note(self, job: Job) -> str:
         """What System 2 is told of a check System 1 ran itself."""

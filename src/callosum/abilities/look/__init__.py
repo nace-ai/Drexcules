@@ -252,8 +252,25 @@ class Look(Ability):
         if not failed:
             return
         self.followed.update(j.call.id for j in failed)
-        text = "\n".join(j.result.content for j in failed if j.result is not None)[-12_000:]
-        nearby = [point for j in failed for point in j.nearby]
+        output: list[str] = []
+        nearby: list[tuple[str, int, int | None]] = []
+        for job in failed:
+            nearby.extend(job.nearby)
+            if job.result is None:
+                continue
+            content = job.result.content[-12_000:]
+            if job.check is None or job.check.directory == ".":
+                output.append(content)
+                continue
+            # A package's test runner reports locations relative to its own working directory.
+            # Looking them up at the root can silently open a different test of the same name.
+            try:
+                folder = job.check.folder(self.cwd)
+                points = await asyncio.to_thread(engine.pointers, content, folder)
+            except (OSError, ValueError, RuntimeError):
+                continue
+            nearby.extend((f"{job.check.directory}/{path}", start, end) for path, start, end in points)
+        text = "\n".join(output)[-12_000:]
         state = self.timeline.render("A tool call has just failed.", recent=BRIEF)
         try:
             found = await asyncio.wait_for(

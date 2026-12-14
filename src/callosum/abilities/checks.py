@@ -9,12 +9,12 @@ from __future__ import annotations
 import json
 import re
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import islice
 from pathlib import Path
 
 from callosum.abilities.guard.shell import plainly_safe
-from callosum.tools import Job, check_part, command_of, summary, writes
+from callosum.tools import Job, LocalCheck, check_part, command_of, summary, writes
 from callosum.verification import INCIDENTAL
 from callosum.workspace.job import too_broad
 
@@ -43,6 +43,11 @@ class Plan:
     command: str
     previous: Job | None = None
     before_edit: bool = False
+    directory: str = "."
+
+    @property
+    def process(self) -> LocalCheck:
+        return LocalCheck(tuple(shlex.split(self.command)), self.directory)
 
 
 def check_command(job: Job) -> str:
@@ -70,6 +75,8 @@ def repeatable(job: Job, cwd: Path) -> bool:
     A read-only command could still be a deployment, request to a service, or
     one-off script. Never pick those up as test commands after a later edit.
     """
+    if job.check is not None:
+        return job.owner == "check" and job.check.describe() == summary(job.call)
     command = summary(job.call)
     if not plainly_safe(command, cwd) or re.search(r"[;&|<>`$\n\\]", command):
         return False
@@ -96,6 +103,8 @@ def repeatable(job: Job, cwd: Path) -> bool:
             return False
         flags = {"-q", "-qq", "-v", "-vv", "-x", "-s", "-k", "--quiet", "--disable-warnings", "--tb=short"}
         return all(arg in flags or local_target(arg, cwd) for arg in args)
+    if prog == "node":
+        return args == ["--test"]
     if prog == "cargo":
         return args in (["test"], ["test", "--offline"])
     if prog == "go":
@@ -135,13 +144,20 @@ def node_check(root: Path) -> str | None:
     test = scripts.get("test") if isinstance(scripts, dict) else None
     if not isinstance(test, str) or not test.strip() or "no test specified" in test.lower():
         return None
-    for lock, command in (
-        ("pnpm-lock.yaml", "pnpm test"),
-        ("yarn.lock", "yarn test"),
-        ("package-lock.json", "npm test"),
-    ):
-        if (root / lock).is_file():
-            return command
+    choices = [
+        command
+        for lock, command in (
+            ("pnpm-lock.yaml", "pnpm test"),
+            ("yarn.lock", "yarn test"),
+            ("package-lock.json", "npm test"),
+        )
+        if (root / lock).is_file() and not (root / lock).is_symlink()
+    ]
+    if choices:
+        return choices[0] if len(choices) == 1 else None
+    # The built-in test runner needs no package manager. Do not skip a pretest/posttest lifecycle hook.
+    if test.strip() == "node --test" and not {"pretest", "posttest"}.intersection(scripts):
+        return "node --test"
     return None
 
 
@@ -165,7 +181,7 @@ def standalone_unittest(root: Path, focused: list[str]) -> bool:
     )
 
 
-def project_check(root: Path, paths: list[str], tests: set[str], *, before_edit: bool = False) -> Plan | None:
+def _project_check(root: Path, paths: list[str], tests: set[str], *, before_edit: bool = False) -> Plan | None:
     """Offer one conventional command. Before any edit the project type must be unambiguous."""
     root = root.resolve()
     if too_broad(root) or any(not (root / p).resolve().is_relative_to(root) for p in paths):
@@ -200,3 +216,70 @@ def project_check(root: Path, paths: list[str], tests: set[str], *, before_edit:
     if suffixes <= JS and (node := node_check(root)):
         choices.append(node)
     return Plan(choices[0], before_edit=before_edit) if len(choices) == 1 else None
+
+
+# A named package may have an independent test command in a monorepo.
+PACKAGE = re.compile(r"^(?:please\s+)?(?:in|under)\s+[`'\x22]?([\w./-]+)[`'\x22]?,?\s+(.+)", re.I | re.S)
+TEST_PACKAGE = re.compile(
+    r"^(?:please\s+)?(?:re-?run|run|execute)\s+(?:all\s+)?(?:the\s+)?tests\s+(?:in|under)\s+"
+    r"[`'\x22]?([\w./-]+?)[`'\x22]?(?:[.!]?$|,?\s+(?:and|then)\s+)",
+    re.I,
+)
+REPRODUCE = re.compile(r"\bfix\b.+\b(?:failures?|failing tests?)\b.+\brun (?:its|the) tests\b", re.I)
+
+
+def package_folder(root: Path, name: str) -> Path | None:
+    if not local_target(name, root) or name.startswith((".", "-")) or ":" in name:
+        return None
+    child = root / name
+    return child if child.is_dir() and child.resolve() == child and not too_broad(child) else None
+
+
+def requested_check(root: Path, request: str) -> Plan | None:
+    """Restrict pre-edit checks to an explicit test request and one unambiguous project."""
+    root = root.resolve()
+    if SKIP.search(request) or too_broad(root):
+        return None
+    if match := TEST_PACKAGE.match(request.strip()):
+        package = match[1]
+    elif (prefix := PACKAGE.match(request.strip())) and (
+        START_WITH_TESTS.match(prefix[2]) or REPRODUCE.search(prefix[2])
+    ):
+        package = prefix[1]
+    elif START_WITH_TESTS.match(request.strip()):
+        return _project_check(root, [], set(), before_edit=True)
+    else:
+        return None
+    child = package_folder(root, package.removeprefix("./"))
+    if child is not None and (plan := _project_check(child, [], set(), before_edit=True)):
+        return replace(plan, directory=child.relative_to(root).as_posix())
+    return None
+
+
+def project_check(root: Path, paths: list[str], tests: set[str], *, before_edit: bool = False) -> Plan | None:
+    """Choose the closest package shared by the changes. Never run tests inside a linked directory."""
+    root = root.resolve()
+    if before_edit or not paths or too_broad(root):
+        return _project_check(root, paths, tests, before_edit=before_edit)
+    targets = [root / path for path in paths]
+    if any(not p.is_relative_to(root) or p.resolve() != p for p in targets):
+        return None
+    for parent in targets[0].parents:
+        if parent == root:
+            break
+        if not all(path.is_relative_to(parent) for path in targets):
+            continue
+        if not any(
+            (parent / name).is_file()
+            for name in ("package.json", "Cargo.toml", "go.mod", "pytest.ini", "pyproject.toml")
+        ):
+            continue
+        rel = parent.relative_to(root).as_posix()
+        if package_folder(root, rel) is None:
+            return None
+        below = [p.relative_to(parent).as_posix() for p in targets]
+        seen = {(root / t).relative_to(parent).as_posix() for t in tests if (root / t).is_relative_to(parent)}
+        if plan := _project_check(parent, below, seen):
+            return replace(plan, directory=rel)
+        break
+    return _project_check(root, paths, tests)

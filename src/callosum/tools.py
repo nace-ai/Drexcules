@@ -265,7 +265,26 @@ def signature(call: ToolCall) -> str:
 
 
 def command_of(job: Job) -> str:
-    return re.sub(r"^cd \S+ && ", "", summary(job.call))  # the agent's habit of cd-ing to the project first
+    return summary(job.call)
+
+
+@dataclass(frozen=True)
+class LocalCheck:
+    """Only the controller can supply argv and a project-relative working directory."""
+
+    argv: tuple[str, ...]
+    directory: str = "."
+
+    def describe(self) -> str:
+        command = shlex.join(self.argv)
+        return command if self.directory == "." else f"cd {shlex.quote(self.directory)} && {command}"
+
+    def folder(self, root: Path) -> Path:
+        base = root.resolve()
+        target = base / self.directory
+        if not self.argv or not target.is_dir() or target.resolve() != target or not target.is_relative_to(base):
+            raise ValueError("The check's project folder is missing, linked or outside this session.")
+        return target
 
 
 @dataclass
@@ -273,6 +292,7 @@ class Job:
     call: ToolCall
     number: int
     owner: Owner | None = None
+    check: LocalCheck | None = None
     change: changes.Change | None = None
     target: Path | None = None
     nearby: list[tuple[str, int, int]] = field(default_factory=list)
@@ -351,10 +371,16 @@ class Toolbox:
         self._sql: dict[Path, SqlSession] = {}
 
     def start(
-        self, call: ToolCall, after: tuple[Job, ...] | None, done: Callable[[Job], None], *, owner: Owner | None = None
+        self,
+        call: ToolCall,
+        after: tuple[Job, ...] | None,
+        done: Callable[[Job], None],
+        *,
+        owner: Owner | None = None,
+        check: LocalCheck | None = None,
     ) -> Job:
         self._count += 1
-        job = Job(call=call, number=self._count, owner=owner)
+        job = Job(call=call, number=self._count, owner=owner, check=check)
 
         async def run() -> None:
             if after:
@@ -449,14 +475,17 @@ class Toolbox:
         # Preserve the test exit status when a generator limits its output with a pipe.
         runner = RUNNER.search(command) is not None
         options = ("-o", "pipefail") if runner and "|" in command else ()
+        if job.check is not None:
+            if job.owner != "check" or job.check.describe() != command:
+                raise ValueError("The command does not match the selected check.")
+            args, folder = job.check.argv, job.check.folder(self.cwd)
+        else:
+            args, folder = ("bash", *options, "-c", command), self.cwd
         read_fd, write_fd = os.pipe()
         try:
             proc = await asyncio.create_subprocess_exec(
-                "bash",
-                *options,
-                "-c",
-                command,
-                cwd=self.cwd,
+                *args,
+                cwd=folder,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=write_fd,
                 stderr=write_fd,

@@ -77,7 +77,7 @@ from callosum.state import BRIEF, Entry, Timeline, ago
 from callosum.system1.client import System1, System1Usage
 from callosum.system1.protocol import ChoiceAnswer, NoulAnswer, NoulQuestion, Question
 from callosum.system2 import System2
-from callosum.tools import CODE_SPECS, PY, READ_ONLY, SPECS, Job, Owner, Toolbox, summary, validate_call
+from callosum.tools import CODE_SPECS, PY, READ_ONLY, SPECS, Job, LocalCheck, Owner, Toolbox, summary, validate_call
 from callosum.workspace.job import folder_for
 
 SHORT_ANSWERS = 2  # answers a request may have sent back for lacking what it asks for; the next one stands
@@ -1097,7 +1097,9 @@ class Runtime:
             calls.append(call)
         return msg.model_copy(update={"tool_calls": calls})
 
-    async def start_batch(self, msg: AssistantMessage, *, owner: Owner | None = None) -> None:
+    async def start_batch(
+        self, msg: AssistantMessage, *, owner: Owner | None = None, check: LocalCheck | None = None
+    ) -> None:
         """Run tools in order. Consecutive readers may run together between two changes."""
         held: dict[str, str] = {}
         targets: dict[str, Path] = {}
@@ -1129,7 +1131,7 @@ class Runtime:
             else:
                 read = call.name in READ_ONLY
                 dependencies = previous if read or not readers else tuple(readers)
-                job = self.toolbox.start(call, dependencies, self._job_done, owner=owner)
+                job = self.toolbox.start(call, dependencies, self._job_done, owner=owner, check=check)
                 if read:
                     readers.append(job)
                 else:

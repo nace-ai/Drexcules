@@ -316,3 +316,120 @@ def test_test_inventory_never_claims_completeness_for_a_large_or_linked_tree(tmp
     for i in range(50):
         (folder / f"test_{i}.py").touch()
     assert not inventory(tmp_path, "python3 -m pytest -q tests/test_first.py")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Run the tests in packages/web.",
+        "In packages/web, run the tests and fix errors.",
+        "Run tests under ./packages/web",
+    ],
+)
+def test_requested_package_and_post_edit_verification_use_the_same_folder(tmp_path, text):
+    from callosum.abilities.checks import requested_check
+
+    folder = tmp_path / "packages/web"
+    folder.mkdir(parents=True)
+    (folder / "package.json").write_text('{"scripts":{"test":"node --test"}}')
+    assert requested_check(tmp_path, text) == Plan("node --test", before_edit=True, directory="packages/web")
+    assert project_check(tmp_path, ["packages/web/src/store.js"], set()) == Plan(
+        "node --test", directory="packages/web"
+    )
+    assert project_check(tmp_path, ["packages/web/src/store.js", "other/server.js"], set()) is None
+    assert requested_check(tmp_path, "Run tests in ../web") is None
+    assert requested_check(tmp_path, "Run tests in packages/web with my custom runner.") is None
+    assert requested_check(tmp_path, "Run tests in packages/web && echo ok") is None
+    assert requested_check(tmp_path, "In packages/web, don't run the tests.") is None
+
+
+@pytest.mark.parametrize(
+    "scripts",
+    [
+        '{"test":"node --test && echo custom"}',
+        '{"test":"node --test", "pretest":"echo before"}',
+        '{"test":"node --test", "posttest":"echo after"}',
+        '{"test":"node --test --import ./setup"}',
+    ],
+)
+def test_do_not_bypass_custom_node_hooks_or_infer_shell_from_a_manifest(tmp_path, scripts):
+    (tmp_path / "package.json").write_text('{"scripts":' + scripts + "}")
+    assert project_check(tmp_path, ["main.js"], set()) is None
+    (tmp_path / "yarn.lock").touch()
+    (tmp_path / "package-lock.json").touch()
+    assert project_check(tmp_path, ["main.js"], set()) is None
+
+
+async def test_a_controller_check_executes_fixed_argv_in_the_package_and_reports_it(
+    make_runtime, tmp_path, monkeypatch
+):
+    package = tmp_path / "packages/web"
+    package.mkdir(parents=True)
+    (package / "pytest.ini").touch()
+    example(package, monkeypatch)
+    (tmp_path / "test_calc.py").write_text("# wrong package\ndef test_decoy(): pass\n")
+    processes = []
+    original = asyncio.create_subprocess_exec
+
+    async def record(*args, **kwargs):
+        if "pytest" in args or any("pytest" in str(arg) for arg in args[:1]):
+            processes.append((args, kwargs["cwd"]))
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", record)
+
+    def rule(name, state):
+        if name == "move" and "Check requested by the user" in state.split("NOW")[-1]:
+            return {"check": 1}
+        return decide(name, state)
+
+    edit = call("edit", path="packages/web/calc.py", old_text="a - b", new_text="a + b")
+    runtime, provider, _, events = make_runtime(rule, lambda *_: edit, user_present=False, max_steps=3)
+    runtime.say("Run tests in packages/web and fix the error.")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert processes == [(("python3", "-m", "pytest", "-q"), package.resolve())] * 2
+    shown = cue(provider.requests[0][0])
+    assert "packages/web/test_calc.py lines" in shown
+    assert "test_decoy" not in shown
+    assert "cd packages/web && python3 -m pytest -q" in next(e["text"] for e in events if e.get("receipt"))
+    assert len(provider.requests) == 1
+
+
+def test_nested_checks_use_real_package_paths_and_revalidate_them_at_execution(tmp_path):
+    from callosum.abilities.checks import requested_check
+    from callosum.tools import LocalCheck
+
+    package = tmp_path / "server"
+    package.mkdir()
+    (package / "go.mod").touch()
+    plan = requested_check(tmp_path, "Run the tests in server.")
+    assert plan and plan.process.argv == ("go", "test", "./...")
+    package.rename(tmp_path / "elsewhere")
+    package.symlink_to(tmp_path / "elsewhere")
+    assert requested_check(tmp_path, "Run the tests in server.") is None
+    assert project_check(tmp_path, ["server/abc.go"], set()) is None
+    for process in (plan.process, LocalCheck(("go", "test"), "..")):
+        with pytest.raises(ValueError):
+            process.folder(tmp_path)
+
+
+async def test_do_not_replay_a_sibling_packages_check_for_an_unrelated_edit(make_runtime, tmp_path, monkeypatch):
+    for name in ("web", "worker"):
+        package = tmp_path / name
+        package.mkdir()
+        (package / "pytest.ini").touch()
+        example(package, monkeypatch)
+
+    def rule(name, state):
+        if name == "move" and "Check requested by the user" in state.split("NOW")[-1]:
+            return {"check": 1}
+        return decide(name, state)
+
+    edit = call("edit", path="worker/calc.py", old_text="a - b", new_text="a + b")
+    runtime, _, _, events = make_runtime(rule, lambda *_: edit, user_present=False, max_steps=3)
+    runtime.say("Run tests in web and then fix worker/calc.py.")
+    await asyncio.wait_for(runtime.wait_idle(), 10)
+    assert [e["summary"] for e in events if e["type"] == "tool_start" and e.get("own")] == [
+        "cd web && python3 -m pytest -q",
+        "cd worker && python3 -m pytest -q",
+    ]

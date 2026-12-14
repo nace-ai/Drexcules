@@ -80,7 +80,15 @@ class Part:
     p: float | None = None  # System 1's judgment, where it was asked
 
     def render(self) -> str:
-        return f"{self.path} lines {self.start}-{self.end} ({self.name})\n{self.text}"
+        hint = ""
+        # A model may assume gofmt tabs even when the checked-out file uses spaces.
+        if (
+            self.path.endswith(".go")
+            and re.search(r"^ +\S", self.text, re.M)
+            and not re.search(r"^\t", self.text, re.M)
+        ):
+            hint = " Indentation uses spaces, not tabs. Copy it exactly."
+        return f"{self.path} lines {self.start}-{self.end} ({self.name}){hint}\n{self.text}"
 
     def card(self, lines: int = 30, chars: int = 1200) -> str:
         head = "\n".join(self.text.splitlines()[:lines])[:chars]
@@ -616,7 +624,7 @@ async def follow(
     seen: Seen,
     state: str,
     budget: int = BUDGET,
-    nearby: list[tuple[str, int, int]] | None = None,
+    nearby: list[tuple[str, int, int | None]] | None = None,
 ) -> Looked:
     """System 1's own look: the code a failed command's output points at and the thread does not show yet, and one
     step further, what the last line it points at calls (a failing assertion sits in the test; the fault is in what
