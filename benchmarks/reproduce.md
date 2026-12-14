@@ -236,6 +236,21 @@ python benchmarks/time_search.py --run /path/to/test.parquet "$snapshots" > /tmp
 python benchmarks/time_search.py --file /tmp/search-repeat.csv
 ```
 
+### Measuring the optional code index
+
+Use the `qa_router` work directory from the local setup above. Run the following once per
+installation and pair, with the `walk` extra installed for the release. Alternate the order
+as in [the recorded runs](tree.csv). Each invocation creates a disposable copy of the same
+Git tree, builds the code and SQLite indexes twice and checks that Git status stays clean.
+
+```sh
+python benchmarks/time_search.py --tree "$runs/router/work"
+```
+
+The two CSV rows give the stage, files, chunks, searchable passages, sizes in bytes of
+`index.json` and `lexical.sqlite`, then seconds for each index and for both together.
+In `tree.csv` we prefixed each row with the launch order and build. No API keys are needed.
+
 ## Locating source with System 1
 
 [This experiment](locations.md) measures a single retrieval step. It has no generator calls.

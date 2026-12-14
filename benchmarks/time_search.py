@@ -16,6 +16,7 @@ from statistics import median
 from time import perf_counter
 
 from benchmark_request import issue
+from prepare import git, snapshot
 
 HERE = Path(__file__).resolve().parent
 CASES = list(csv.DictReader((HERE / "search-cases.csv").read_text(encoding="utf-8").splitlines()))
@@ -108,14 +109,61 @@ def summary(source: Path):
         print(f"{identical}/{len(CASES)} identical ordered lists")
 
 
+def tree(source: Path):
+    """Time the index written by an explicit tree walk, in a disposable copy of the local Django case."""
+    from callosum.abilities.search.locate import index
+    from callosum.abilities.search.locate.lexical import Lexical
+
+    revision = git(source, "rev-parse", "--verify", "HEAD^{tree}")
+    if revision != "d62cf932ec2f41050c64ceae57b862c1b83a277d":
+        raise ValueError("Expected the Django work directory built by prepare.py qa_router")
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / "django"
+        snapshot(source, revision, work)
+        for stage in ("first", "unchanged"):
+            start = perf_counter()
+            idx = index.build(work, report=lambda _: None)
+            built = perf_counter()
+            db = Lexical(idx, work)
+            db.open().close()
+            finished = perf_counter()
+            if git(work, "status", "--porcelain=v1"):
+                raise ValueError("The code index changed Git status")
+            print(
+                ",".join(
+                    map(
+                        str,
+                        [
+                            stage,
+                            len(idx.files),
+                            sum(len(f.chunks) for f in idx.files.values()),
+                            db.total,
+                            (idx.home / index.INDEX_FILE).stat().st_size,
+                            db.path.stat().st_size,
+                            f"{built - start:.4f}",
+                            f"{finished - built:.4f}",
+                            f"{finished - start:.4f}",
+                        ],
+                    )
+                ),
+                flush=True,
+            )
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--tree", type=Path, metavar="WORK", help="measure the optional index on a copy of the qa_router fixture"
+    )
+    mode.add_argument(
         "--run", nargs=2, type=Path, metavar=("VERIFIED_PARQUET", "SNAPSHOTS"), help="time both builds and emit CSV"
     )
     parser.add_argument("--file", type=Path, default=HERE / "search.csv", help="read a recorded measurement")
     args = parser.parse_args()
-    if args.run:
+    if args.tree:
+        tree(args.tree)
+    elif args.run:
         with tempfile.TemporaryDirectory() as tmp:
             asyncio.run(run(args.run[0], args.run[1].resolve(), Path(tmp)))
     else:

@@ -87,6 +87,22 @@ class Fixtures(unittest.TestCase):
         with self.assertRaises(ValueError):
             request(dataset, sorted(VERIFIED)[1])
 
+    def test_optional_tree_measurements(self):
+        from statistics import median
+
+        with (HERE / "tree.csv").open() as source:
+            rows = list(csv.DictReader(source))
+        self.assertEqual(len(rows), 12)
+        for arm, first, rebuild in [("current", 8.24, 1.92), ("baseline", 7.99, 1.83)]:
+            for stage, elapsed in [("first", first), ("unchanged", rebuild)]:
+                times = [float(row["full_s"]) for row in rows if row["arm"] == arm and row["stage"] == stage]
+                self.assertEqual(len(times), 3)
+                self.assertEqual(round(median(times), 2), elapsed)
+        for row in rows:
+            fields = ("files", "chunks", "passages", "json_bytes", "sqlite_bytes")
+            self.assertEqual([int(row[k]) for k in fields], [4588, 40972, 42490, 98856982, 24485888])
+            self.assertAlmostEqual(float(row["full_s"]), float(row["index_s"]) + float(row["lexical_s"]), delta=0.00011)
+
     def test_index_timings(self):
         from statistics import median
 

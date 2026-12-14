@@ -1,19 +1,13 @@
-"""The index: every file of a directory as a card and chunks, in a search tree, kept in that directory's `.intern/`.
+"""Build an optional search tree from file summaries and source chunks.
 
-An index lives in a home directory an extension names: `.intern/` for the code-search extension, `.decision_workspace/`
-for the workspace extension, so both can index the same directory.
+The default cache is `.callosum_code/` under the indexed directory. `index.json` holds
+the tree and per-file entries. `lexical.sqlite` holds the keyword index. The cache
+adds its own ignore file. The document index uses `.callosum_workspace/` separately.
 
-    <home>/index.json         this model: files, chunks, the search tree and their cards
-    <home>/derived/<path>.md  the text of a file that is not readable text, when a processor derives one
-                              (page-marked for a PDF or workbook, line by line for a Word document)
-    <home>/tables.duckdb      the workspace extension's tables, when its processors are in the build
-    .intern/.gitignore          gets a line for the home, so the index stays out of git as tool caches do, and
-                              nothing else of `.intern/` is touched
-
-`build` is incremental: a file whose size and mtime are unchanged keeps its entry, the rest are processed again,
-removed files leave, and the tree and keywords are recomputed over the whole (they are cheap). It never calls a model.
-In a git work tree it indexes the files git sees, so what .gitignore keeps out of git is not searched either (in
-audit-app 16k files, not the 478k a walk found under its ignored client workspaces); MAX_FILES bounds one index.
+A rebuild reuses entries with unchanged sizes and timestamps, drops deleted files
+and recomputes keywords and the tree. In a Git worktree the index follows Git's
+view of tracked and untracked files, excluding ignored paths. MAX_FILES bounds
+each index. Building the index requires no model calls.
 
 Files whose processor is marked ``parallel`` (PDFs: OCR takes seconds a page) are processed in worker processes, a
 few at a time, so a build uses the machine and a native crash in a processor (OpenCV's resize under OCR segfaulted
@@ -301,7 +295,7 @@ def build(
     report: Report = lambda line: print(line, file=sys.stderr),
     progress: ProgressFn | None = None,
 ) -> Index:
-    """Build or refresh the index of ``root`` in ``home`` (default ``root/.intern``) and return it. ``vectors``
+    """Build or refresh the index of ``root`` in ``home`` (default ``root/.callosum_code``) and return it. ``vectors``
     places files for the tree's affinity; the default is the TF-IDF rows keywords come from."""
     root = root.resolve()
     home = (home or root / names.PROJECT_DIR).resolve()
@@ -324,10 +318,7 @@ def build(
 
 
 def ignore(root: Path, home: Path, name: str = INDEX_FILE) -> None:
-    """A line in `.intern/.gitignore` for a file the home holds (``name`` when the home is `.intern/` itself, else the
-    whole subfolder) and one for the ignore file itself: like .ruff_cache and .pytest_cache, the index keeps itself
-    out of git (an agent's `git add -A` or a diff of the worktree would otherwise sweep it up) and out of `git status`,
-    without touching anything else the user keeps in `.intern/`."""
+    """Ignore the cache file or subdirectory while preserving the user's other ignore rules."""
     project = root / names.PROJECT_DIR
     if home == project:
         line = name

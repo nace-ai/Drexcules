@@ -162,6 +162,22 @@ a six-second time limit between files. A miss does not establish that a symbol i
 order under concurrent load. They exclude query extraction, model decisions and editing. They cannot
 predict end-to-end success or time. [Reproduce the comparison](reproduce.md#timing-local-code-search).
 
+### Optional code index
+
+Django's pinned example has 6,525 tracked files. The optional tree index covered 4,588 files
+and stored 40,972 chunks. Both builds wrote the same amount of data to `.callosum_code/`.
+The JSON index took 98,856,982 bytes. The SQLite keyword index added 24,485,888 bytes. Git
+status stayed clean. The default search no longer builds this index.
+
+| Build | First build | Unchanged rebuild |
+|---|---:|---:|
+| Callosum with `--walk` | 8.24 s | 1.92 s |
+| Previous with tree search enabled | 7.99 s | 1.83 s |
+
+These are medians across [three pairs](tree.csv), with indexing forced in each version.
+The measurement excludes imports, model calls and answering a question. The modest timing
+difference under concurrent load is inconclusive. [Reproduce it locally](reproduce.md#measuring-the-optional-code-index).
+
 ## Standalone indexing
 
 We built a fresh index of the paper folder [six times](index.csv), one run at a time while other
