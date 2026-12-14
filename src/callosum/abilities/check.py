@@ -29,7 +29,6 @@ from callosum.abilities.checks import (
     project_check,
     repeatable,
     requested_check,
-    requested_edges,
     requested_example,
 )
 from callosum.abilities.guard.scope import reminder
@@ -85,15 +84,7 @@ class Check(Ability):
         # Rerunning every pasted example can spend a step on unrelated verification.
         # A reported crash can mask a later one even if the ordinary tests pass.
         request = self.rt.request
-        if self.settings.checks != "s1":
-            return
-        if not requested_example(request):
-            if requested_edges(request):
-                self.rt.inbox.append(
-                    "[callosum] The user requested a before and after comparison. Use one small reproduction "
-                    "in the specified environment before editing. Check where the first incorrect value appears "
-                    "and include one nearby case that should behave differently. Reuse this check after the fix."
-                )
+        if self.settings.checks != "s1" or not requested_example(request):
             return
         if re.search(r"\btraceback\s*\(most recent call last\)", request, re.I):
             self.rt.inbox.append(
