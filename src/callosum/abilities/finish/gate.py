@@ -16,6 +16,8 @@ import tomllib
 import warnings
 from pathlib import Path
 
+from callosum.secret_files import secret
+
 SUFFIXES = {".py", ".json", ".toml"}
 MAX_BYTES = 2_000_000  # a data file this big is not hand-written: not worth parsing at every end
 STRING = r'"(?:\\.|[^"\\])*"'  # matched first, so a // or a comma inside a string stays
@@ -42,14 +44,14 @@ def problem(text: str, suffix: str) -> str | None:
 
 
 def broken(cwd: Path, paths: list[str]) -> list[str]:
-    """`path: why` for each changed file that no longer parses. In a git work tree the paths are git's (from the top
-    of the tree) and HEAD holds each file as it was; off git they are the folder's, with no before to compare."""
+    """Check only paths changed under the working directory, including in nested checkouts."""
     root, git = _top(cwd)
     out = []
     for rel in paths:
-        rel = rel.split(" -> ")[-1].strip('"')  # a rename, as git status shows it
-        path = root / rel
-        if path.suffix not in SUFFIXES:
+        path = cwd / rel
+        if path.suffix not in SUFFIXES or secret(rel) or path.is_symlink():
+            continue
+        if not path.resolve().is_relative_to(cwd.resolve()):
             continue
         try:
             if not path.is_file() or path.stat().st_size > MAX_BYTES:
@@ -59,7 +61,11 @@ def broken(cwd: Path, paths: list[str]) -> list[str]:
             continue
         if (why := problem(text, path.suffix)) is None:
             continue
-        if git and (before := _at_head(root, rel)) is not None and problem(before, path.suffix) is not None:
+        if (
+            git
+            and (before := _at_head(root, path.resolve().relative_to(root.resolve()).as_posix())) is not None
+            and problem(before, path.suffix) is not None
+        ):
             continue
         if path.suffix == ".py" and _parses_with(_python(root, cwd), path):
             continue
@@ -118,7 +124,9 @@ def _top(cwd: Path) -> tuple[Path, bool]:
 
 def _at_head(root: Path, rel: str) -> str | None:
     try:
-        run = subprocess.run(["git", "show", f"HEAD:{rel}"], cwd=root, capture_output=True, text=True, timeout=5)
+        run = subprocess.run(
+            ["git", "show", f"HEAD:{rel}"], cwd=root, capture_output=True, text=True, errors="replace", timeout=5
+        )
     except (OSError, subprocess.TimeoutExpired):
         return None
     return run.stdout if run.returncode == 0 else None
