@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 
 # Match a runner at a command boundary. Do not reinterpret a log viewer or a data pipeline as a test.
@@ -67,3 +68,63 @@ def outcome(output: str) -> tuple[bool, str]:
     if tail.startswith("[exit ") and len(lines) > 1:
         tail = f"{lines[-2]} {tail}"
     return False, tail
+
+
+# Only for reporting what ran. A script is still subject to the guard, and is
+# never added to the set of commands the controller can repeat on its own.
+PYTHON_INPUT = re.compile(r"""(python(?:3(?:\.\d+)?)?)\s+-\s*<<\s*(['"])(\w+)\2""")
+FILE_EFFECTS = frozenset(
+    {
+        "write",
+        "writelines",
+        "write_text",
+        "write_bytes",
+        "open",
+        "save",
+        "dump",
+        "touch",
+        "remove",
+        "unlink",
+        "rename",
+        "replace",
+        "mkdir",
+        "rmtree",
+        "move",
+        "copyfile",
+        "exec",
+        "eval",
+        "system",
+        "run",
+        "Popen",
+        "call",
+    }
+)
+
+
+def inline_check(command: str) -> str:
+    """Recognize one quoted Python heredoc that exercises code via top-level assertions.
+
+    A declaration, assertion inside an uncalled test, or literal in an edit script
+    is insufficient. This describes evidence in a completed command, not its safety.
+    """
+    if len(command) > 32_000:
+        return ""
+    head, sep, body = command.strip().partition("\n")
+    if not sep or not (match := PYTHON_INPUT.fullmatch(head.strip())):
+        return ""
+    source, _, end = body.rpartition("\n")
+    if end != match[3] or end in source.splitlines():
+        return ""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError):
+        return ""
+    if not any(isinstance(n, ast.Assert) and not isinstance(n.test, ast.Constant) for n in tree.body):
+        return ""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            fn = node.func
+            name = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else ""
+            if name in FILE_EFFECTS:
+                return ""
+    return f"{match[1]} - (inline assertions)"

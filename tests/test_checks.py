@@ -509,3 +509,55 @@ def test_a_custom_test_runner_is_not_plain_pytest(tmp_path):
     (package / "runtests.py").touch()
     assert project_check(tmp_path, ["app.py"], set()) is None
     assert project_check(tmp_path, ["app.py"], {"tests/test_case.py"}) is None
+
+
+@pytest.mark.parametrize(
+    ("command", "recognized"),
+    [
+        ("python3 - <<'CHECK'\nfrom cart import subtotal\nassert subtotal([]) == 0\nCHECK", True),
+        ('python - <<"PY"\nfrom metrics import diff\nassert diff([1]) >= 0\nPY', True),
+        ("python - <<'T'\nprint('assert True')\nT", False),
+        ("python - <<'E'\nassert True\nE", False),
+        ("python - <<'E'\nassert result\np.write_text(data)\nE", False),
+        ("python - <<'E'\nassert result\nwith open('f','w') as f: pass\nE", False),
+        ("python - <<'E'\nassert result\nE\necho end > f", False),
+        ("python - <<'E'\ndef test_thing():\n    assert result\nE", False),
+        ("python - <<'E'\nassert (\nE", False),
+        ("cat >tests.py <<'E'\nassert result\nE", False),
+        ("python - <<E\nassert result\nE", False),
+    ],
+)
+def test_only_an_executed_assertion_script_counts_as_a_check(command, recognized):
+    from callosum.abilities.checks import check_command
+    from callosum.llm.messages import ToolResult
+
+    job = Job(bash(command).tool_calls[0], 1)
+    job.finish("done", ToolResult(call_id=job.call.id, tool_name="bash", status="ok", content=""))
+    assert bool(check_command(job)) is recognized
+    assert not repeatable(job, Path.cwd())
+
+
+async def test_inline_check_is_credited_without_replaying_the_script(make_runtime, tmp_path, monkeypatch):
+    example(tmp_path, monkeypatch)
+    cmd = "python3 - <<'PY'\nfrom calc import add\nassert add(1, 2) == 3\nPY"
+    replies = iter(
+        [
+            call("edit", path="calc.py", old_text="a - b", new_text="a + b"),
+            bash(cmd),
+            say("done"),
+        ]
+    )
+
+    def rule(name, state):
+        if name == "move":
+            if "edited " not in state:
+                return {"edit": 1}
+            return {"done": 1} if "assert add(" in state else {"run": 1}
+        return decide(name, state)
+
+    rt, _, _, events = make_runtime(rule, lambda *_: next(replies), user_present=False)
+    rt.say("Fix addition and check the result.")
+    await asyncio.wait_for(rt.wait_idle(), 10)
+    assert not rt.check.unchecked
+    assert len([e for e in events if e["type"] == "tool_start" and e.get("name") == "bash"]) == 1
+    assert "inline assertions" in await rt.finish.receipt()

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from callosum.abilities.guard.shell import plainly_safe
 from callosum.tools import Job, LocalCheck, check_part, command_of, summary, writes
-from callosum.verification import INCIDENTAL
+from callosum.verification import INCIDENTAL, inline_check
 from callosum.workspace.job import too_broad
 
 UV_ISOLATED = ("--isolated", "--offline", "--frozen")
@@ -69,6 +69,8 @@ def check_command(job: Job) -> str:
     if job.call.name not in {"bash", "py"} or not job.attached or job.status != "done" or job.result is None:
         return ""
     command = (check_part(job.call) if writes(job.call) else command_of(job)).strip()
+    if not command and job.call.name == "bash":
+        return inline_check(command_of(job))
     return "" if INCIDENTAL.fullmatch(command) else command
 
 
