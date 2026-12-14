@@ -67,6 +67,27 @@ def invoke(monkeypatch, capsys, tmp_path):
     return run
 
 
+def test_help_starts_with_an_offline_path_and_uses_valid_example_commands(invoke, tmp_path, monkeypatch):
+    import shlex
+
+    from callosum.cli import parser, validate
+
+    monkeypatch.setenv("COLUMNS", "80")
+    monkeypatch.setenv("NO_COLOR", "1")
+    status, out, err = invoke("--help")
+    assert status == 0 and not err
+    first = "\n".join(out.splitlines()[:20])
+    assert all(word in first for word in ("--demo", "--doctor", "--inspect", "-p TASK"))
+    assert "--no-gate" not in out and "--budget-usd" in out and "--max-requests" in out
+    assert "hundreds of decisions" in " ".join(out.split())
+    assert "Both models can see project content" in out
+    examples = [line for line in out.splitlines() if line.startswith("  callosum ")]
+    assert len(examples) >= 3
+    for line in examples:
+        validate(parser().parse_args(shlex.split(line)[1:]))
+    assert not list(tmp_path.iterdir())
+
+
 def test_doctor_reports_all_missing_keys_without_a_request(invoke, tmp_path, monkeypatch):
     import socket
 

@@ -37,75 +37,109 @@ def sure_at(text: str) -> float:
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="callosum",
+        usage="%(prog)s [options] [prompt]\n       %(prog)s [options] -p TASK",
         description="System 1 chooses the next action. System 2 writes code, commands and answers.",
-        epilog='Start with callosum --doctor, then run callosum in a trusted project or use -p "your task".',
+        add_help=False,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Examples\n"
+            "  callosum --demo --verbose\n"
+            '  callosum --inspect -p "Where is the request validated?"\n'
+            '  callosum --max-requests 40 "Run the tests and fix the first failure."\n'
+            "  callosum -c\n\n"
+            "Both models can see project content. Use a trusted project or an isolated\n"
+            "environment. See https://github.com/nace-ai/callosum/blob/main/docs/guide.md"
+        ),
     )
-    p.add_argument(
-        "--demo", action="store_true", help="run an offline repair with scripted models in a temporary project"
-    )
-    p.add_argument(
+    start = p.add_argument_group("Getting started")
+    start.add_argument("prompt", nargs="?", help="open the terminal UI and send this first message")
+    start.add_argument("--demo", action="store_true", help="repair a temporary project offline with scripted models")
+    start.add_argument("--doctor", action="store_true", help="check local setup and required keys without connecting")
+    start.add_argument(
         "--inspect",
         action="store_true",
         help="answer from local lookups only. No edits, generated commands, tests, web search or index builds",
     )
-    p.add_argument("--doctor", action="store_true", help="check local setup and required keys without connecting")
-    p.add_argument("prompt", nargs="?", help="a first message (the TUI sends it at start)")
-    p.add_argument("-p", "--print", dest="headless", metavar="TASK", help="run TASK headless and print the session")
-    output = p.add_mutually_exclusive_group()
+    start.add_argument("--cwd", type=Path, default=Path.cwd(), help="project folder (default current directory)")
+    start.add_argument("-h", "--help", action="help", help="show this help and exit")
+    start.add_argument(
+        "--version", action="version", version=f"callosum {__version__}", help="show the version and exit"
+    )
+
+    headless = p.add_argument_group("Headless runs")
+    headless.add_argument(
+        "-p",
+        "--print",
+        dest="headless",
+        metavar="TASK",
+        help="run TASK and print the transcript. Piped input goes with the task",
+    )
+    output = headless.add_mutually_exclusive_group()
     output.add_argument(
-        "--json", action="store_true", help="print every event as a JSON line, or the setup report as JSON"
+        "--json", action="store_true", help="print events as JSON lines or a setup report with --doctor"
     )
     output.add_argument("-q", "--quiet", action="store_true", help="with -p, print only the final answer on stdout")
-    output.add_argument(
-        "-v", "--verbose", action="store_true", help="include decisions, probabilities and timings in the transcript"
+    output.add_argument("-v", "--verbose", action="store_true", help="show decisions and timing with -p or --demo")
+    headless.add_argument(
+        "--say",
+        action="append",
+        default=[],
+        metavar="SECONDS:TEXT",
+        help="send a follow-up message after a delay (repeatable with -p)",
     )
-    p.add_argument("--model", "-m", help="System 2, as provider/model (default $CALLOSUM_SYSTEM2 or Claude Sonnet 5.5)")
-    p.add_argument("--system1", help="System 1 decision model on the console (default drex-latest)")
-    p.add_argument(
-        "--threshold", type=sure_at, default=0.5, help="how sure System 1 must be to decide: 0.7 or 70%% (default 0.5)"
+
+    models = p.add_argument_group("Models")
+    models.add_argument(
+        "--model", "-m", help="generator as provider/model (default $CALLOSUM_SYSTEM2 or Claude Sonnet 5.5)"
     )
-    p.add_argument("--effort", help="System 2's reasoning effort (low, medium, high, ...)")
-    p.add_argument(
+    models.add_argument("--system1", help="decision model (default $CALLOSUM_SYSTEM1 or drex-latest)")
+    models.add_argument(
+        "--threshold", type=sure_at, default=0.5, help="decision confidence, e.g. 0.7 or 70%% (default 0.5)"
+    )
+    models.add_argument("--effort", help="generator reasoning effort, where supported")
+    models.add_argument(
         "--thinking",
         choices=["on", "off"],
         default="on",
-        help="System 2's hidden reasoning; off: it reasons in its visible text when a step needs it (faster)",
+        help="enable or disable separate reasoning where supported (default on)",
     )
-    p.add_argument("--cwd", type=Path, default=Path.cwd(), help="project folder (default current directory)")
-    p.add_argument("--max-steps", type=int, default=120, help="work steps per request (default 120)")
-    p.add_argument(
+
+    limits = p.add_argument_group("Limits and context")
+    limits.add_argument(
+        "--max-steps", type=int, default=120, metavar="N", help="work steps per user request (default 120)"
+    )
+    limits.add_argument(
         "--max-requests",
         type=int,
         metavar="N",
-        help="limit the session to N model requests across both systems, including retries",
+        help="model requests per session across both systems, including retries",
     )
-    p.add_argument(
+    limits.add_argument(
         "--budget-usd",
         type=float,
         metavar="USD",
-        help="stop requesting models when reported session cost reaches USD (in-flight or unpriced calls may exceed it)",
+        help="stop at this reported model cost per session. Unpriced calls and calls in flight can exceed it",
     )
-    p.add_argument(
+    limits.add_argument(
         "--forget-above",
         type=int,
         default=80_000,
         metavar="TOKENS",
-        help="past this prompt size System 2's old reasoning and the outputs System 1 judges spent leave its "
-        "context (default 80000; 0: never)",
+        help="compact older context above this size (default 80000, zero disables)",
     )
-    p.add_argument("--end", choices=["s1", "next", "s2"], default="s1", help=argparse.SUPPRESS)  # experiments
-    p.add_argument("--big-steps", action="store_true", help=argparse.SUPPRESS)
-    p.add_argument("--done-sure", type=float, default=0.9, help=argparse.SUPPRESS)
-    p.add_argument(
+    limits.add_argument(
         "--scout-budget",
         type=int,
         default=3000,
         metavar="CHARS",
-        help="System 1 searches the code a request names first and puts up to CHARS of it in System 2's first "
-        "message (default 3000; 0: System 2 asks for what it needs with look)",
+        help="initial code excerpt size (default 3000, zero skips the excerpt)",
     )
+    tools = p.add_argument_group("Search and verification")
+    p.add_argument("--end", choices=["s1", "next", "s2"], default="s1", help=argparse.SUPPRESS)  # experiments
+    p.add_argument("--big-steps", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--done-sure", type=float, default=0.9, help=argparse.SUPPRESS)
     p.add_argument("--scout-min-p", type=float, default=0.5, help=argparse.SUPPRESS)  # below 0: the old cut-off
-    p.add_argument(
+    tools.add_argument(
         "--web-search",
         action=argparse.BooleanOptionalAction,
         default=False,
@@ -113,23 +147,23 @@ def parser() -> argparse.ArgumentParser:
         "(off by default, requires TAVILY_API_KEY)",
     )
     p.add_argument("--search-sure", type=float, default=0.9, help=argparse.SUPPRESS)  # above 1: always the walk
-    p.add_argument(
+    tools.add_argument(
         "--walk",
         action=argparse.BooleanOptionalAction,
         default=False,
-        help="walk an indexed project tree on uncertain searches (requires callosum[walk], off by default, "
-        "can add hundreds of decisions and writes .callosum_code/). Toggle in /s1_caps",
+        help="index uncertain searches in .callosum_code/ (off by default, needs callosum[walk]). "
+        "Can add hundreds of decisions",
     )
     p.add_argument("--scout-full", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--scout-pad", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--review", choices=["off", "back", "sure", "gate"], default="off", help=argparse.SUPPRESS)
-    p.add_argument(
+    tools.add_argument(
         "--checks",
         choices=["s2", "s1", "off"],
         default="s1",
         help=(
-            "System 1 selects checks by default. s2 also asks the generator to check its work. "
-            "off disables automatic checks. Local tests execute project code."
+            "s1 selects checks (default), s2 also asks the generator to verify, off skips automatic checks. "
+            "Tests execute project code"
         ),
     )
     p.add_argument("--scout-lean", action="store_true", help=argparse.SUPPRESS)  # 16 parts of 20 lines, one ask
@@ -137,30 +171,22 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--no-gate", action="store_true", help=argparse.SUPPRESS)  # ablations of the rules in code
     p.add_argument("--no-fail-rule", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--no-repeat-block", action="store_true", help=argparse.SUPPRESS)
-    p.add_argument(
-        "--say",
-        action="append",
-        default=[],
-        metavar="SECONDS:TEXT",
-        help="headless: the user writes TEXT this many seconds after the start (repeatable)",
-    )
-    # Sessions, as pi names them: -c, -r, --session, --no-session
-    p.add_argument(
+    history = p.add_argument_group("Sessions")
+    history.add_argument(
         "-c", "--continue", dest="continue_", action="store_true", help="continue the latest session in this folder"
     )
-    p.add_argument(
+    history.add_argument(
         "-r",
         "--resume",
         action="store_true",
-        help="pick a session to resume (this folder's; Tab lists every folder's); it runs in its own folder",
+        help="pick a session in the terminal UI. Tab lists other folders",
     )
-    p.add_argument(
+    history.add_argument(
         "--session",
         metavar="PATH|ID",
-        help="resume a session by its journal's path or its id (whole or partly); it runs in its own folder",
+        help="resume in the original folder by journal path or full or partial ID",
     )
-    p.add_argument("--no-session", action="store_true", help="keep no journal: the session cannot be resumed")
-    p.add_argument("--version", action="version", version=f"callosum {__version__}")
+    history.add_argument("--no-session", action="store_true", help="skip the journal and disable resume for this run")
     return p
 
 
