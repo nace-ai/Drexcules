@@ -321,3 +321,21 @@ async def test_no_recovery_from_outside_credentials_or_shell_expressions(tmp_pat
         "cat $(pwd)",
     ):
         assert await evidence(root, cmd, 3000) is None
+
+
+async def test_auxiliary_read_goes_straight_into_an_answer(make_runtime, tmp_path):
+    (tmp_path / "entry.py").write_text("from pricing import price_for\n\ndef quote(): return price_for()\n")
+    (tmp_path / "pricing.py").write_text("def price_for(): return 17\n")
+
+    def rule(key, state):
+        if key == "move":
+            return {"done": 1} if "has just written to the user" in state else {"answer": 1}
+        return {"yes": 0.95 if key.startswith("open_") else 0}
+
+    rt, provider, s1, events = make_runtime(rule, lambda *_: say("17"), user_present=False, scout_budget=3000)
+    rt.say("What does quote in entry.py return?")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    assert "return 17" in cue(provider.requests[0][0])
+    assert len(provider.requests) == 1 and rt.s1.usage.asks == 2
+    assert any(key.startswith("open_") for key, _ in s1.asked)
+    assert [e["action"] for e in events if e.get("name") == "move"] == ["answer", "done"]

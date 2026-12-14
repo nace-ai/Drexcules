@@ -723,8 +723,9 @@ class Runtime:
         # System 1's likeliest option stands (threshold 0): the fallback is only for when it does not answer
         decision = await self.decide("move", allowed, fallback, now, moment=moment, extra=extra, threshold=0.0)
         opened = self.related.open(related, decision)
-        # A selected check is already concrete. Include its auxiliary reads without losing that decision.
-        if decision.action == "open" or (opened and decision.action != "check"):
+        # An answer or a known check can consume high-confidence auxiliary
+        # reads immediately. An explicit open still follows a chain of calls.
+        if decision.action == "open" or (opened and decision.action not in ("check", "answer")):
             # The chosen code is in the shared session. It may itself point at a missing definition.
             # Candidates are consumed even if an answer was missing, so this cannot spin on one set.
             await self.step("System 1 checked the related code")
