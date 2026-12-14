@@ -608,7 +608,15 @@ async def look(
     return out
 
 
-async def follow(root: Path, text: str, s1: System1 | None, seen: Seen, state: str, budget: int = BUDGET) -> Looked:
+async def follow(
+    root: Path,
+    text: str,
+    s1: System1 | None,
+    seen: Seen,
+    state: str,
+    budget: int = BUDGET,
+    nearby: list[tuple[str, int, int]] | None = None,
+) -> Looked:
     """System 1's own look: the code a failed command's output points at and the thread does not show yet, and one
     step further, what the last line it points at calls (a failing assertion sits in the test; the fault is in what
     it called). A couple of places that fit the budget are opened as they are; among more, System 1 judges which the
@@ -616,7 +624,7 @@ async def follow(root: Path, text: str, s1: System1 | None, seen: Seen, state: s
     started = time.monotonic()
     out = Looked()
     parts: list[Part] = []
-    named = pointers(text, root)
+    named = [*pointers(text, root), *(nearby or [])]
 
     def add(part: Part | None) -> None:
         if part is None or seen.covers(part.path, part.start, part.end):

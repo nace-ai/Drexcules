@@ -25,7 +25,7 @@ from callosum.abilities.look import FAILURE
 from callosum.decisions import MORE_WORK, REVIEW, UNFINISHED, Decision
 from callosum.llm.messages import AssistantMessage
 from callosum.system1.protocol import NoulAnswer, NoulQuestion
-from callosum.tools import check_part, command_of, summary, writes
+from callosum.tools import check_part, command_of, summary
 from callosum.workspace.index import walk
 
 if TYPE_CHECKING:
@@ -168,11 +168,7 @@ class Finish(Ability):
         if kind == "files" and before_kind == "files":
             return moved(before, now)
         mine = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and j.result is not None]
-        return {
-            str(j.call.arguments["path"]): "edited"
-            for j in mine
-            if j.call.name in ("edit", "write") and j.result.status == "ok"
-        }
+        return {str(j.call.arguments["path"]): "edited" for j in mine if j.change is not None}
 
     def marks(self, changed: dict[str, str]) -> dict[str, str]:
         """The changed files with their size and mtime: a file changed again still reads "M" (or "A") off git."""
@@ -213,7 +209,7 @@ class Finish(Ability):
         the jobs since the last change seen, the last that writes (a test run after an edit in one step is a check of
         it); when none plainly does, the last of them all."""
         since = [j for j in self.rt.jobs.values() if j.result is not None and j.number > self.after]
-        writers = [j.number for j in since if writes(j.call)]
+        writers = [j.number for j in since if j.changed]
         return max(writers or [j.number for j in since], default=self.after)
 
     def saw(self, changed: dict[str, str]) -> None:
@@ -281,7 +277,7 @@ class Finish(Ability):
         mine = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and j.result is not None]
         if not changed:
             return ""
-        last_edit = max([j.number for j in mine if j.call.name in ("edit", "write")] + [self.after])
+        last_edit = max([j.number for j in mine if j.change is not None] + [self.after])
         checks = [
             j
             for j in sorted(mine, key=lambda j: j.number)

@@ -220,7 +220,7 @@ class Look(Ability):
             j
             for j in self.rt.jobs.values()
             if j.call.id not in self.followed
-            and j.call.name in ("bash", "py")
+            and (j.call.name in ("bash", "py") or j.nearby)
             and j.started >= self.rt.request_at
             and j.attached
             and j.status == "done"
@@ -232,10 +232,11 @@ class Look(Ability):
             return
         self.followed.update(j.call.id for j in failed)
         text = "\n".join(j.result.content for j in failed if j.result is not None)[-12_000:]
-        state = self.timeline.render("A command of the agent's work has just failed.", recent=BRIEF)
+        nearby = [point for j in failed for point in j.nearby]
+        state = self.timeline.render("A tool call has just failed.", recent=BRIEF)
         try:
             found = await asyncio.wait_for(
-                engine.follow(self.cwd, text, self.s1, self.seen, state, self.settings.look_budget),
+                engine.follow(self.cwd, text, self.s1, self.seen, state, self.settings.look_budget, nearby),
                 self.settings.scout_timeout_s,
             )
         except Exception as e:  # the look only saves a round: without it, System 2 asks for what it needs

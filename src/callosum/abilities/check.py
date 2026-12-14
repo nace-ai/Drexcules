@@ -70,7 +70,7 @@ class Check(Ability):
         changed = [
             str(j.call.arguments.get("path", ""))
             for j in self.rt.jobs.values()
-            if j.call.name in ("edit", "write")
+            if j.change is not None
             and j.started >= self.rt.request_at
             and j.result is not None
             and j.result.status == "ok"
@@ -131,7 +131,7 @@ class Check(Ability):
         and the answer was written for nothing.)"""
         if self.settings.checks == "off" or SKIP.search(self.rt.request):
             return
-        changes = [i for i, j in enumerate(self.rt.batch) if writes(j.call) and j.status != "refused"]
+        changes = [i for i, j in enumerate(self.rt.batch) if j.changed]
         ran = [
             i
             for i, j in enumerate(self.rt.batch)

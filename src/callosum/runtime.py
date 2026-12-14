@@ -29,6 +29,7 @@ import json
 import time
 import traceback
 from collections.abc import Callable
+from dataclasses import asdict
 from pathlib import Path
 
 from callosum import prompts, sessions
@@ -75,7 +76,7 @@ from callosum.state import BRIEF, Entry, Timeline, ago
 from callosum.system1.client import System1, System1Usage
 from callosum.system1.protocol import ChoiceAnswer, NoulAnswer, NoulQuestion, Question
 from callosum.system2 import System2
-from callosum.tools import CODE_SPECS, PY, READ_ONLY, SPECS, Job, Owner, Toolbox, summary, validate_call, writes
+from callosum.tools import CODE_SPECS, PY, READ_ONLY, SPECS, Job, Owner, Toolbox, summary, validate_call
 from callosum.workspace.job import folder_for
 
 SHORT_ANSWERS = 2  # answers a request may have sent back for lacking what it asks for; the next one stands
@@ -1073,10 +1074,16 @@ class Runtime:
     async def start_batch(self, msg: AssistantMessage, *, owner: Owner | None = None) -> None:
         """Run tools in order. Consecutive readers may run together between two changes."""
         held: dict[str, str] = {}
+        targets: dict[str, Path] = {}
         if owner is None:
             for call in msg.tool_calls:
                 if why := validate_call(call, self.specs or []):
                     held[call.id] = why
+                elif call.name in ("write", "edit"):
+                    try:
+                        targets[call.id] = self.toolbox.path(call.arguments["path"]).resolve()
+                    except (ValueError, RuntimeError, OSError):
+                        held[call.id] = "The destination path could not be resolved. No action taken."
             self.look.screen(msg, held)
         await self.guard.screen(msg, held)
         previous: tuple[Job, ...] = ()
@@ -1102,9 +1109,7 @@ class Runtime:
                 else:
                     readers.clear()
                     previous = (job,)
-                if writes(call):
-                    self.wrote = True
-                    self.check.rechecked = False
+                job.target = targets.get(call.id)
                 if call.name == "bash":
                     self.watch.after(job, self.settings.first_watch_s)
             self.jobs[call.id] = job
@@ -1137,6 +1142,9 @@ class Runtime:
         if r is None or job.call.id in self._reported:
             return
         self._reported.add(job.call.id)
+        if job.changed:
+            self.wrote = True
+            self.check.rechecked = False
         self.emit(
             {
                 "type": "tool_done",
@@ -1146,6 +1154,7 @@ class Runtime:
                 "elapsed": round(job.elapsed, 2),
                 "content": r.content[-4000:],
                 "attached": job.attached,
+                **({"change": asdict(job.change)} if job.change else {}),
             }
         )
         verb = {"done": "ended", "killed": "was stopped", "refused": "was held"}[job.status]

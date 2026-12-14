@@ -22,9 +22,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from callosum import changes
 from callosum.images import image_part, images_in, is_image, unescape
 from callosum.llm.base import ToolSpec
 from callosum.llm.messages import ToolCall, ToolResult
+from callosum.secret_files import secret
 from callosum.workspace.tools import SQL_ROWS, SqlSession, is_document, read_document, table_folder
 
 HEAD_CHARS = 8_000
@@ -267,6 +269,9 @@ class Job:
     call: ToolCall
     number: int
     owner: Owner | None = None
+    change: changes.Change | None = None
+    target: Path | None = None
+    nearby: list[tuple[str, int, int]] = field(default_factory=list)
     started: float = field(default_factory=time.monotonic)
     status: JobStatus = "running"
     attached: bool = True
@@ -280,6 +285,12 @@ class Job:
     last_output: float | None = None
     quiet_checked: bool = False
     cpu_mark: tuple[float, float] | None = None  # (elapsed, processor seconds) at the latest watch
+
+    @property
+    def changed(self) -> bool:
+        if self.call.name in ("edit", "write"):
+            return self.change is not None
+        return self.status != "refused" and writes(self.call)
 
     @property
     def elapsed(self) -> float:
@@ -400,16 +411,21 @@ class Toolbox:
             session = self._sql.setdefault(folder, SqlSession(folder))
             ok, text = await asyncio.to_thread(session.run, str(a.get("query", "")), int(a.get("limit") or SQL_ROWS))
             return _result(call, "ok" if ok else "error", bounded(text), job.started)
-        if call.name == "write":
-            path = self.path(a.get("path", ""))
-            path.parent.mkdir(parents=True, exist_ok=True)
-            content = str(a.get("content", ""))
-            existed = path.exists()
-            path.write_text(content)
-            verb = "overwrote" if existed else "created"
-            return _result(call, "ok", f"{verb} {path} ({content.count(chr(10)) + 1} lines)", job.started)
-        if call.name == "edit":
-            return self._edit(job, self.path(a.get("path", "")), a)
+        if call.name in ("write", "edit"):
+            path = self.path(a["path"])
+            target = path.resolve()
+            if job.target is not None and target != job.target:
+                return _result(
+                    call, "error", "The target of this path changed. Check it before trying again.", job.started
+                )
+            try:
+                note, job.change = changes.apply(self.cwd, path, call.name, a)
+            except changes.Conflict as error:
+                if not secret(str(path)) and not secret(str(target)) and target.is_relative_to(self.cwd.resolve()):
+                    rel = target.relative_to(self.cwd.resolve()).as_posix()
+                    job.nearby = [(rel, max(1, n - 4), n + 8) for n in error.lines]
+                return _result(call, "error", str(error), job.started)
+            return _result(call, "ok", note, job.started)
         if call.name == "py":
             # The program is a file, so a traceback names its own lines; it runs under the harness's Python, which
             # has callosum.pytool, while sh() finds the project's own programs on PATH as bash does.
@@ -486,23 +502,3 @@ class Toolbox:
         body = bounded(job.output).rstrip() or "(no output)"
         status: Literal["ok", "error"] = "ok" if code == 0 else "error"
         return _result(job.call, status, f"{body}\n[exit {code}]" if code else body, job.started)
-
-    def _edit(self, job: Job, path: Path, a: dict) -> ToolResult:
-        if not path.is_file():
-            return _result(job.call, "error", f"no file at {path}", job.started)
-        text = path.read_text()
-        old, new = str(a.get("old_text", "")), str(a.get("new_text", ""))
-        count = text.count(old) if old else 0
-        if count == 0:
-            return _result(
-                job.call, "error", "old_text was not found; look at the place and copy the text exactly", job.started
-            )
-        if count > 1 and not a.get("replace_all"):
-            return _result(
-                job.call,
-                "error",
-                f"old_text occurs {count} times; add context to make it unique or set replace_all",
-                job.started,
-            )
-        path.write_text(text.replace(old, new) if a.get("replace_all") else text.replace(old, new, 1))
-        return _result(job.call, "ok", f"edited {path} ({count} replacement{'s' if count > 1 else ''})", job.started)
