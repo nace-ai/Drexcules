@@ -807,13 +807,22 @@ def test_detect_requested_reproduction(request_text, expected):
     assert requested_example(request_text) is expected
 
 
-async def test_example_adds_only_a_reminder(make_runtime, tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("detail", "reminder"),
+    [
+        ("Traceback (most recent call last):\nValueError: bad arithmetic", True),
+        ("ValueError                  Traceback (most recent call last)", True),
+        ("No traceback to share.", False),
+        ("", False),
+    ],
+)
+async def test_example_adds_only_a_reminder(make_runtime, tmp_path, monkeypatch, detail, reminder):
     example(tmp_path, monkeypatch)
     fix = call("edit", path="calc.py", old_text="a - b", new_text="a + b")
     rt, provider, _, events = make_runtime(decide, lambda *_: fix, user_present=False)
-    rt.say(f"Fix addition. Rerun the example.\n{_REPRO}")
+    rt.say(f"Fix addition. Rerun the example.\n{_REPRO}\n{detail}")
     await asyncio.wait_for(rt.wait_idle(), 10)
     assert len(provider.requests) == 1
-    assert "Check the full example" in cue(provider.requests[0][0])
+    assert ("Check the full example" in cue(provider.requests[0][0])) is reminder
     checks = [e for e in events if e["type"] == "tool_start" and e.get("own")]
     assert [e["summary"] for e in checks] == ["python3 -m pytest -q"]

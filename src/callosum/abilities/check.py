@@ -8,6 +8,7 @@ a tool result in the generator's thread.
 from __future__ import annotations
 
 import asyncio
+import re
 import shlex
 import time
 from pathlib import Path
@@ -77,7 +78,14 @@ class Check(Ability):
             self.unchecked = False
 
     def first_step(self) -> None:
-        if self.settings.checks == "s1" and requested_example(self.rt.request):
+        # Rerunning every pasted example can spend a step on unrelated verification.
+        # A reported crash can mask a later one even if the ordinary tests pass.
+        request = self.rt.request
+        if (
+            self.settings.checks == "s1"
+            and requested_example(request)
+            and re.search(r"\btraceback\s*\(most recent call last\)", request, re.I)
+        ):
             self.rt.inbox.append(
                 "[callosum] Check the full example after the change in one focused command, as requested. "
                 "Verify the result even if the first exception disappears."
