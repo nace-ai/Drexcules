@@ -231,3 +231,53 @@ async def test_invalid_saved_limits_do_not_silently_unlock_the_session(tmp_path,
     path.write_text(json.dumps({**json.loads(path.read_text()), key: value}))
     with pytest.raises(ValueError, match="saved session"):
         sessions.load(journal)
+
+
+async def test_list_new_sessions_without_scanning_messages(home, tmp_path, monkeypatch):
+    journal = home / "preview.jsonl"
+    project = tmp_path / '"curly } λ'
+    project.mkdir()
+    rt = runtime(project, journal, FakeProvider(lambda *_: say("ok")))
+    message = 'first \\" , "preview": 😄' * 200
+    rt.start()
+    rt.say(message)
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    await rt.close()
+    assert sessions.load(journal).timeline[0]["text"] == message
+    monkeypatch.setattr(sessions, "_events", lambda *_: pytest.fail("list should not read large event streams"))
+    [preview] = sessions.listed(project)
+    assert preview.first == message[:160] and preview.requests == 1
+
+
+def test_continue_reads_only_newest_matching_old_journal(home, tmp_path, monkeypatch):
+    import os
+
+    other = tmp_path / "sub"
+    other.mkdir()
+    for index, folder in enumerate([tmp_path, tmp_path, other]):
+        journal = home / f"{index}.jsonl"
+        journal.write_text('{"t": 0, "type": "user", "text": "first"}\n')
+        sessions.state_path(journal).write_text(json.dumps({"cwd": str(folder)}))
+        os.utime(journal, (index + 100, index + 100))
+    calls = []
+    read = sessions._events
+
+    def track(journal, *args):
+        calls.append(journal.stem)
+        return read(journal, *args)
+
+    monkeypatch.setattr(sessions, "_events", track)
+    [newest] = sessions.listed(tmp_path, limit=1)
+    assert calls == ["1"] and newest.id == "1"
+
+
+def test_broken_session_does_not_hide_other_entries(home, tmp_path):
+    good = home / "good.jsonl"
+    good.write_text('{"t": 0, "type": "user", "text": "ok"}\n')
+    sessions.state_path(good).write_text(json.dumps({"cwd": str(tmp_path)}))
+    bad = home / "broken.jsonl"
+    bad.write_text('{"t": 0, "type": "user"}\n')
+    sessions.state_path(bad).write_text(json.dumps({"cwd": str(tmp_path)}))
+    assert [r.id for r in sessions.listed()] == ["good"]
+    with pytest.raises(ValueError, match="Cannot read session"):
+        sessions.load(bad)

@@ -99,9 +99,12 @@ class State:
 def save(rt: Runtime, path: Path) -> None:
     """The runtime's state, written whole to a file beside its journal (atomically: a crash leaves the last one)."""
     start = rt.timeline.start
+    users = [e.text for e in rt.timeline.entries if e.kind == "user"]
     state = {
         "version": VERSION,
         "cwd": str(rt.cwd),
+        # Keep the small picker preview next to cwd so listing sessions never needs the full thread.
+        "preview": {"first": users[0][:160] if users else "", "requests": len(users)},
         "s2": rt.s2.ref,
         "s1": rt.s1.name,
         "phase": "asking" if rt.phase == "asking" else "idle",
@@ -201,6 +204,13 @@ def _cwd_of(thread: list[dict[str, Any]]) -> re.Match[str] | None:
 
 def load(journal: Path) -> State:
     """The state to resume `journal` from. Raises ValueError for a session that cannot be resumed."""
+    try:
+        return _load(journal)
+    except (OSError, TypeError, KeyError, AttributeError, json.JSONDecodeError, UnicodeError) as exc:
+        raise ValueError(f"Cannot read session {journal.stem}. Check its journal and saved state.") from exc
+
+
+def _load(journal: Path) -> State:
     events = _events(journal)
     # An interrupted run may have entered inspection after the most recent saved state.
     inspect = any(e.get("inspect") for e in events if e["type"] == "mode")
@@ -286,31 +296,53 @@ def _spent(events: list[dict]) -> dict[str, Any]:
     }
 
 
-def _saved(journal: Path) -> Saved | None:
-    """The list's row for a journal: None when it cannot be resumed, or its folder is gone (an eval's temp dir)."""
+def _saved(journal: Path, updated: float, where: Path | None) -> Saved | None:
+    """Read the picker row from a bounded state header. Old sessions fall back to the event log."""
     path = state_path(journal)
     cwd: str | None = None
+    preview = None
     if path.is_file():
-        with path.open() as f:  # "cwd" comes first: no need to parse the thread
-            cwd = (m := re.search(r'"cwd": "((?:[^"\\]|\\.)*)"', f.read(4096))) and json.loads(f'"{m[1]}"')
-    elif thread := _closing_thread(journal, 1_000_000):  # the list reads less; a longer thread still resumes by id
+        with path.open(encoding="utf-8") as f:
+            head = f.read(8192)
+        if m := re.search(r'"cwd": "((?:[^"\\]|\\.)*)"', head):
+            cwd = json.loads(f'"{m[1]}"')
+            prefix = ', "preview": '
+            if head.startswith(prefix, m.end()):
+                # Very long or escaped paths can push the end of the preview past the read limit.
+                with contextlib.suppress(json.JSONDecodeError):
+                    preview, _ = json.JSONDecoder().raw_decode(head, m.end() + len(prefix))
+    elif thread := _closing_thread(journal, 1_000_000):
         cwd = (m := _cwd_of(thread)) and m[1]
-    if not cwd or not Path(cwd).is_dir():
+    if not cwd or (where is not None and Path(cwd) != where) or not Path(cwd).is_dir():
         return None
+    if isinstance(preview, dict) and isinstance(preview.get("first"), str) and type(preview.get("requests")) is int:
+        if preview["requests"] < 1:
+            return None
+        return Saved(journal, Path(cwd), preview["first"], preview["requests"], updated)
     users = [e["text"] for e in _events(journal, "user")]
-    if not users:
-        return None
-    return Saved(journal, Path(cwd), users[0], len(users), journal.stat().st_mtime)
+    return Saved(journal, Path(cwd), users[0], len(users), updated) if users else None
 
 
-def listed(where: Path | None = None) -> list[Saved]:
-    """The sessions that can be resumed, newest first: of the RECENT latest journals."""
-    try:
-        journals = sorted(folder().glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)[:RECENT]
-    except OSError:
+def listed(where: Path | None = None, *, limit: int = RECENT) -> list[Saved]:
+    """Newest sessions first. Continue only needs the newest match in this folder."""
+    if limit < 1:
         return []
-    out = [s for j in journals if (s := _saved(j)) is not None]
-    return [s for s in out if where is None or s.cwd == where.resolve()]
+    here = where.resolve() if where is not None else None
+    journals = []
+    with contextlib.suppress(OSError):
+        for path in folder().glob("*.jsonl"):
+            with contextlib.suppress(OSError):
+                if path.is_file() and not path.is_symlink():
+                    journals.append((path.stat().st_mtime, path))
+    saved = []
+    for updated, journal in sorted(journals, reverse=True)[:RECENT]:
+        # One corrupt, unreadable or concurrently deleted session must not break the picker.
+        with contextlib.suppress(OSError, ValueError, TypeError, KeyError, AttributeError):
+            if item := _saved(journal, updated, here):
+                saved.append(item)
+                if len(saved) == limit:
+                    break
+    return saved
 
 
 def find(ref: str) -> Path:

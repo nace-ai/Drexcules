@@ -186,7 +186,7 @@ def resumed(args: argparse.Namespace) -> Resumed | None:
             f"{' and '.join([*chosen, *(['--no-session'] if args.no_session else [])])} cannot be combined"
         )
     if args.continue_:
-        found = sessions.listed(args.cwd)
+        found = sessions.listed(args.cwd, limit=1)
         if not found:
             raise ConfigError(f"no session to continue in {args.cwd.resolve()}")
         journal = found[0].journal
