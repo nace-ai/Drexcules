@@ -14,6 +14,7 @@ from pydantic import SecretStr, TypeAdapter
 from callosum.llm.registry import ConfigError, checked_url
 from callosum.system1.protocol import (
     Answer,
+    Answers,
     ChoiceAnswer,
     ChoiceQuestion,
     DecisionBackend,
@@ -21,11 +22,9 @@ from callosum.system1.protocol import (
     DecisionsApiBackend,
     Question,
 )
+from callosum.system1.usage import System1Usage
 
 CONSOLE_URL = "https://console.nace.ai/v1"
-# The console reports tokens and no cost. OpenRouter's Decisions API billed nace-ai/drex-max $0.001982 for 33,039
-# input tokens on 15 Nov 2026 ($0.06 a million): an ask without a reported cost is counted at that price.
-PRICE_PER_M_INPUT = float(os.environ.get("CALLOSUM_S1_PRICE") or 0.06)  # dollars a million input tokens
 DEFAULT_MODEL = "drex-latest"
 _answer = TypeAdapter(Answer)
 
@@ -52,14 +51,14 @@ def checked_answers(questions: dict[str, Question], raw: dict[str, Answer]) -> d
     return answers
 
 
-@dataclass
-class System1Usage:
-    asks: int = 0
-    failed: int = 0
-    input_tokens: int = 0
-    output_tokens: int = 0
-    total_ms: float = 0.0
-    cost_usd: float = 0.0
+async def metered(backend: DecisionBackend, state: str, questions: dict[str, Question], usage: System1Usage) -> Answers:
+    """Record work as replies arrive, even when an attempt loses the race or validation fails."""
+    if isinstance(backend, DecisionsApiBackend):
+        return await backend.decide(state, questions, meter=usage)
+    usage.sent(len(questions))
+    result = await backend.decide(state, questions)
+    usage.add(result.input_tokens, result.output_tokens, result.cost_usd)
+    return result
 
 
 @dataclass
@@ -91,7 +90,7 @@ class System1:
     async def ask(self, state: str, questions: dict[str, Question]) -> Asked:
         started = time.monotonic()
         deadline = started + self.timeout_s
-        running = {asyncio.create_task(self.backend.decide(state, questions))}
+        running = {asyncio.create_task(metered(self.backend, state, questions, self.usage))}
         launched, error = 1, "no answer"
         try:
             while running:
@@ -106,9 +105,6 @@ class System1:
                         error = f"{type(result).__name__}: {result}"[:300]
                         rejected |= isinstance(result, DecisionRejected)
                         continue
-                    self.usage.input_tokens += result.input_tokens
-                    self.usage.output_tokens += result.output_tokens
-                    self.usage.cost_usd += result.cost_usd or result.input_tokens * PRICE_PER_M_INPUT / 1e6
                     try:
                         answers = checked_answers(questions, result.answers)
                     except ValueError as exc:
@@ -124,7 +120,7 @@ class System1:
                 if now >= deadline:
                     break
                 if launched < self.attempts and (not running or now >= next_hedge):
-                    running.add(asyncio.create_task(self.backend.decide(state, questions)))
+                    running.add(asyncio.create_task(metered(self.backend, state, questions, self.usage)))
                     launched += 1
         finally:
             for task in running:

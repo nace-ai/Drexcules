@@ -25,7 +25,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 
-from callosum.system1.client import PRICE_PER_M_INPUT, System1Usage, checked_answers
+from callosum.system1.client import System1Usage, checked_answers, metered
 from callosum.system1.protocol import Answer, DecisionBackend, DecisionRejected, Question
 
 #: Asks in flight at once (intern's MAX_CONCURRENCY): a walk's peak is about 70.
@@ -83,10 +83,9 @@ class DecisionClient:
                 delay *= 2
             try:
                 async with self._slots:  # the time limit starts once a slot is held
-                    result = await asyncio.wait_for(self.backend.decide(state, questions), self._timeout_s)
-                self.usage.input_tokens += result.input_tokens
-                self.usage.output_tokens += result.output_tokens
-                self.usage.cost_usd += result.cost_usd or result.input_tokens * PRICE_PER_M_INPUT / 1e6
+                    result = await asyncio.wait_for(
+                        metered(self.backend, state, questions, self.usage), self._timeout_s
+                    )
                 answers = checked_answers(questions, result.answers)
             except DecisionRejected as e:
                 error = str(e)

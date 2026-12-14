@@ -211,3 +211,12 @@ def test_module_command_uses_the_installed_cli(tmp_path):
     )
     assert result.stdout.strip() == f"callosum {__version__}"
     assert not result.stderr
+
+
+def test_prices_mark_unknown_or_incomplete_bills():
+    from callosum.terminal import price_label
+
+    assert price_label(0, 0) == ""
+    assert price_label(0, 1) == "cost unavailable"
+    assert price_label(0.062, 2) == "~$0.0620 (partial)"
+    assert price_label(0.062, 0) == "~$0.0620"

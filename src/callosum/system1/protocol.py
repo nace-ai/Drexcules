@@ -13,6 +13,7 @@ import httpx
 from pydantic import BaseModel, Field, SecretStr
 
 from callosum.names import USER_AGENT
+from callosum.system1.usage import System1Usage
 
 
 class ChoiceQuestion(BaseModel):
@@ -168,12 +169,12 @@ class DecisionsApiBackend:
         if client is not None:
             await client.aclose()
 
-    async def decide(self, state: str, questions: dict[str, Question]) -> Answers:
+    async def decide(self, state: str, questions: dict[str, Question], *, meter: System1Usage | None = None) -> Answers:
         items = list(questions.items())
         if len(items) <= MAX_QUESTIONS_PER_CALL:
-            return await self._decide(state, questions)
+            return await self._decide(state, questions, meter)
         batches = [dict(items[i : i + MAX_QUESTIONS_PER_CALL]) for i in range(0, len(items), MAX_QUESTIONS_PER_CALL)]
-        tasks = [asyncio.create_task(self._decide(state, batch)) for batch in batches]
+        tasks = [asyncio.create_task(self._decide(state, batch, meter)) for batch in batches]
         try:
             results = await asyncio.gather(*tasks)
         finally:
@@ -188,7 +189,7 @@ class DecisionsApiBackend:
             output_tokens=sum(r.output_tokens for r in results),
         )
 
-    async def _decide(self, state: str, questions: dict[str, Question]) -> Answers:
+    async def _decide(self, state: str, questions: dict[str, Question], meter: System1Usage | None) -> Answers:
         payload = {
             name: q.model_copy(update={"instructions": _without_media(q.instructions)}).model_dump()
             for name, q in questions.items()
@@ -208,21 +209,44 @@ class DecisionsApiBackend:
                     "X-Nace-Client": USER_AGENT,
                     "User-Agent": USER_AGENT,
                 }
-                await self.pace()
-                response = await client.post(self._url, headers=headers, json=request, timeout=timeout)
-                for attempt in range(MAX_RETRIES):
+                for attempt in range(MAX_RETRIES + 1):
+                    await self.pace()
+                    if meter:
+                        meter.sent(len(questions))
+                    try:
+                        response = await client.post(self._url, headers=headers, json=request, timeout=timeout)
+                    except (asyncio.CancelledError, httpx.HTTPError):
+                        # The provider may bill an abandoned request even if the client never sees its usage.
+                        if meter:
+                            meter.unreported += 1
+                        raise
                     if response.status_code not in RETRY_STATUSES:
                         break
+                    if meter:
+                        meter.rate_limited += 1
                     self._paced_until = time.monotonic() + PACED_S
-                    await asyncio.sleep(_retry_after(response, RATE_LIMIT_RETRY_S * 2**attempt))
-                    await self.pace()
-                    response = await client.post(self._url, headers=headers, json=request, timeout=timeout)
+                    if attempt < MAX_RETRIES:
+                        await asyncio.sleep(_retry_after(response, RATE_LIMIT_RETRY_S * 2**attempt))
                 status = response.status_code
                 if status in (401, 402, 403) or (last and 400 <= status < 500 and status not in (408, 409, 429)):
                     hint = " Check your API key and account access." if status in (401, 402, 403) else ""
                     raise DecisionRejected(f"Decision API rejected the request (HTTP {status}).{hint}")
                 response.raise_for_status()
-                body = response.json()
+                try:
+                    body = response.json()
+                    usage = body.get("usage") or {}
+                    cost = float(usage.get("cost") or 0)
+                    tokens_in = int(usage.get("input_tokens") or 0)
+                    tokens_out = int(usage.get("output_tokens") or 0)
+                except (ValueError, TypeError, AttributeError, OverflowError):
+                    if meter:
+                        meter.unreported += 1
+                    raise
+                if meter:
+                    if not tokens_in and not cost:
+                        meter.unreported += 1
+                    else:
+                        meter.add(tokens_in, tokens_out, cost)
                 raw = body["answers"]
                 if not isinstance(raw, dict):
                     raise ValueError("malformed decision response")
@@ -235,16 +259,10 @@ class DecisionsApiBackend:
                         levels = range(len(q.criteria))
                         a["probabilities"] = [float(p.get(str(i), 0.0)) for i in levels] if isinstance(p, dict) else []
                         a["legend"] = q.criteria  # the servers echo the levels, as a dict or a list
-                usage = body.get("usage") or {}
-                return Answers(
-                    answers=raw,
-                    cost_usd=float(usage.get("cost") or 0),
-                    input_tokens=int(usage.get("input_tokens") or 0),
-                    output_tokens=int(usage.get("output_tokens") or 0),
-                )
+                return Answers(answers=raw, cost_usd=cost, input_tokens=tokens_in, output_tokens=tokens_out)
             except httpx.HTTPStatusError as e:
                 last_error = RuntimeError(f"HTTP {e.response.status_code}")
-            except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError) as e:
+            except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError, OverflowError) as e:
                 # Validation errors can quote request data. Keep raw bodies and credentials out of the journal.
                 last_error = RuntimeError(type(e).__name__)
         raise RuntimeError(f"every decision model failed: {last_error}")

@@ -116,6 +116,7 @@ def save(rt: Runtime, path: Path) -> None:
             "s2": rt.s2.usage.model_dump(),
             "s2_cancelled": rt.s2.cancelled.model_dump(),
             "s2_calls": rt.s2.calls,
+            "s2_incomplete": rt.s2.incomplete,
             "s1": dataclasses.asdict(rt.s1.usage),
         },
         "counts": rt.counts,

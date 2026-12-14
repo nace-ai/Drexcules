@@ -25,6 +25,13 @@ def plain(text: str) -> str:
     return CONTROL.sub("", text.replace("\r\n", "\n"))
 
 
+def price_label(total: float, incomplete: int) -> str:
+    """Never let a missing price or discarded stream read as a fully priced run."""
+    if not total:
+        return "cost unavailable" if incomplete else ""
+    return f"~${total:.4f}" + (" (partial)" if incomplete else "")
+
+
 def count(number: int, unit: str) -> str:
     return f"{number:,} {unit}{'' if number == 1 else 's'}"
 
@@ -160,8 +167,10 @@ class Printer:
             r = e.get("this_request", e)
             total = r.get("s1_cost_usd", 0) + r.get("s2_cost_usd", 0)
             end = "Stopped" if e["stopped"] else "Finished"
-            stats = f"S1 {count(r['s1_asks'], 'decision request')}  ·  S2 {count(r['s2_calls'], 'generation')}"
-            price = "" if self.demo or not total else f"  ·  ~${total:.4f}"
+            requests = r.get("s1_requests", r["s1_asks"])
+            stats = f"S1 {count(requests, 'decision request')}  ·  S2 {count(r['s2_calls'], 'generation')}"
+            label = price_label(total, r.get("cost_incomplete", 0))
+            price = "" if self.demo or not label else f"  ·  {label}"
             out = self.c(DIM, f"\n{end} in {e['elapsed']:.1f}s  ·  {stats}{price}")
         if out:
             print(out, flush=True)

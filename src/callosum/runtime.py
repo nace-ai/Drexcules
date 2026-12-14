@@ -257,8 +257,12 @@ class Runtime:
             self.s2.usage = Usage.model_validate(spent["s2"])
             self.s2.cancelled = Usage.model_validate(spent.get("s2_cancelled", {}))
             self.s2.calls = spent.get("s2_calls", 0)
+            self.s2.incomplete = spent.get("s2_incomplete", 0)
         if "s1" in spent:
-            self.s1.usage = System1Usage(**spent["s1"])
+            prior = spent["s1"]
+            self.s1.usage = System1Usage(**prior)
+            if "requests" not in prior:  # old sessions counted completed and failed decisions
+                self.s1.usage.requests = self.s1.usage.asks + self.s1.usage.failed
         self.emit({"type": "resumed", "cwd": str(self.cwd), "messages": len(self.thread)})
 
     def drop(self) -> None:
@@ -330,17 +334,28 @@ class Runtime:
     def stats(self) -> dict:
         u, s1 = self.s2.usage, self.s1.usage
         return {
+            "model_requests": self.s2.calls + s1.requests,
+            "cost_usd": round(u.cost_usd + s1.cost_usd, 9),
+            "cost_incomplete": self.s2.incomplete + s1.unreported,
             "s2_calls": self.s2.calls,
+            "s2_incomplete": self.s2.incomplete,
             "s2_input_tokens": u.input_tokens,
             "s2_output_tokens": u.output_tokens,
             "s2_cache_read_tokens": u.cache_read_tokens,
-            "s2_cost_usd": round(u.cost_usd, 5),
-            "s2_cancelled_cost_usd": round(self.s2.cancelled.cost_usd, 5),
+            "s2_cache_write_tokens": u.cache_write_tokens,
+            "s2_reasoning_tokens": u.reasoning_tokens,
+            "s2_cost_usd": round(u.cost_usd, 9),
+            "s2_cancelled_cost_usd": round(self.s2.cancelled.cost_usd, 9),
+            "s1_requests": s1.requests,
+            "s1_questions": s1.questions,
+            "s1_rate_limited": s1.rate_limited,
+            "s1_unreported": s1.unreported,
             "s1_asks": s1.asks,
             "s1_failed": s1.failed,
             "s1_ms": round(s1.total_ms),
             "s1_input_tokens": s1.input_tokens,
-            "s1_cost_usd": round(s1.cost_usd, 6),
+            "s1_output_tokens": s1.output_tokens,
+            "s1_cost_usd": round(s1.cost_usd, 9),
             "moves": dict(self.counts),
         }
 
@@ -1314,7 +1329,7 @@ class Runtime:
         self.text_only, self.text_only_streak = None, 0
         stats, before = self.stats(), self.spent_at
         # the stats are the session's; a second request's finish read "S2 11 calls $0.1361" for its 1 call
-        this = {k: round(v - before.get(k, 0), 6) for k, v in stats.items() if isinstance(v, (int, float))}
+        this = {k: round(v - before.get(k, 0), 9) for k, v in stats.items() if isinstance(v, (int, float))}
         moves = {k: n - before.get("moves", {}).get(k, 0) for k, n in stats["moves"].items()}
         self.emit(
             {

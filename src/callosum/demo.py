@@ -135,7 +135,7 @@ def build(folder: Path, emit, *, interactive: bool) -> Runtime:
     script = Script(0.45 if interactive else 0)
     return Runtime(
         System1(script, attempts=1),
-        System2(script, ref="demo/scripted", model="scripted", thinking=False),
+        System2(script, ref="demo/scripted", model="scripted", thinking=False, unbilled=True),
         folder,
         Settings(user_present=False, web_search=False, max_steps=3, checks="s1"),
         emit,

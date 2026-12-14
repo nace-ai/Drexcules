@@ -12,7 +12,7 @@ from textual.widgets import Static
 
 from callosum import __version__
 from callosum.state import clock
-from callosum.terminal import count
+from callosum.terminal import count, price_label
 from callosum.tui.theme import AMBER, FAINT, GREEN, INK, INK_SOFT, MUTED, S1, S2, S_HEAD, S_KEY, S_S1, S_S2
 
 if TYPE_CHECKING:
@@ -60,8 +60,9 @@ def identity(rt: Runtime, width: int, *, demo: bool, phase: str, duration: int, 
     if active and width >= 53:
         right += Content.styled(f"   {clock(duration)}", INK_SOFT)
     cost = rt.s1.usage.cost_usd + rt.s2.usage.cost_usd
-    if cost and not demo and width >= 72:
-        right += Content.styled(f"   ~\u0024{cost:.4f}", MUTED)
+    price = price_label(cost, rt.s1.usage.unreported + rt.s2.incomplete)
+    if price and not demo and width >= 72:
+        right += Content.styled(f"   {price}", MUTED)
     if demo and width >= 72:
         right = Content.styled("Scripted models   ", MUTED) + right
     return aligned(brand, right, width)
@@ -123,6 +124,11 @@ class Overview(Static):
             rt.s1.name,
             rt.s2.ref,
             rt.s1.usage.asks,
+            rt.s1.usage.requests,
+            rt.s1.usage.unreported,
+            rt.s1.usage.cost_usd,
+            rt.s2.incomplete,
+            rt.s2.usage.cost_usd,
             rt.s2.calls,
             rt.s2.effort,
             rt.s2.thinking,
@@ -157,7 +163,7 @@ class Overview(Static):
         spacious = height >= 20
         separator = [Content(""), rule, Content("")] if spacious else [rule]
         u1, u2 = rt.s1.usage, rt.s2.usage
-        section("◆ System 1", S_S1, count(u1.asks, "request"))
+        section("◆ System 1", S_S1, count(u1.requests, "request"))
         if self.demo:
             lines.append(Content.styled("Chooses the next action", MUTED))
         else:
@@ -166,6 +172,11 @@ class Overview(Static):
                 latency = f"{u1.total_ms / u1.asks:.0f} ms avg"
                 metric = count(u1.failed, "failure") if u1.failed else f"{u1.input_tokens:,} tokens in"
                 model(metric, latency)
+            if height >= 24 and u1.requests:
+                model(
+                    f"{u1.asks} answered",
+                    price_label(u1.cost_usd, u1.unreported),
+                )
         lines.extend(separator)
         section("◇ System 2", S_S2, count(rt.s2.calls, "generation"))
         if self.demo:
@@ -175,6 +186,8 @@ class Overview(Static):
             model(rt.s2.ref.split("/")[-1], f"effort {effort}")
             if spacious and (u2.input_tokens or u2.output_tokens):
                 model(f"{u2.input_tokens:,} tokens in", f"{u2.output_tokens:,} out")
+            if height >= 24 and rt.s2.calls:
+                model(f"{u2.cache_read_tokens:,} cached", price_label(u2.cost_usd, rt.s2.incomplete))
         lines.extend(separator)
         lines.append(label("Latest moves"))
         if spacious:

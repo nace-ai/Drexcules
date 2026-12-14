@@ -163,3 +163,73 @@ async def test_chat_and_decision_catalogues_do_not_overwrite_each_other(monkeypa
                 listed = await catalog._get(url, {"Authorization": token}, params, lambda body: [(body["kind"], "")])
                 assert listed == [(kind, "")]
     assert len(seen) == 4
+
+
+async def test_meter_counts_split_transport_attempts_and_retry_without_double_billing():
+    seen = []
+
+    async def respond(request):
+        parts = json.loads(request.content)["questions"]
+        seen.append(len(parts))
+        if len(seen) == 1:
+            return httpx.Response(429, headers={"retry-after": "0"})
+        return httpx.Response(
+            200,
+            json={
+                "answers": {k: {"type": "noul", "noul": 0.7} for k in parts},
+                "usage": {"input_tokens": 110, "output_tokens": len(parts), "cost": 0.001},
+            },
+        )
+
+    client = System1(backend_for(respond))
+    qs = {f"q{i}": NoulQuestion(instructions="Ready?") for i in range(MAX_QUESTIONS_PER_CALL + 1)}
+    result = await client.ask("hi", qs)
+    await client.aclose()
+    assert len(result.answers) == len(qs)
+    usage = client.usage
+    assert usage.requests == len(seen) == 3 and usage.asks == 1
+    assert usage.rate_limited == 1 and usage.questions == sum(seen)
+    assert usage.input_tokens == 220 and usage.output_tokens == len(qs)
+    assert usage.cost_usd == pytest.approx(0.002) and usage.unreported == 0
+
+
+async def test_losing_hedge_still_counts_as_a_request():
+    first = asyncio.Event()
+
+    async def respond(request):
+        if not first.is_set():
+            first.set()
+            await asyncio.Event().wait()
+        return httpx.Response(
+            200,
+            json={
+                "answers": {"go": {"type": "noul", "noul": 0.77}},
+                "usage": {"input_tokens": 55},
+            },
+        )
+
+    client = System1(backend_for(respond), hedge_s=0.05)
+    await client.ask("hi", {"go": NoulQuestion(instructions="Ready?")})
+    await client.aclose()
+    usage = client.usage
+    assert usage.requests == 2 and usage.asks == 1
+    assert usage.unreported == 1 and usage.input_tokens == 55
+
+
+async def test_malformed_decision_still_costs_what_the_api_reported():
+    async def respond(request):
+        return httpx.Response(
+            200,
+            json={
+                "answers": {"go": {"type": "not-an-answer"}},
+                "usage": {"input_tokens": 800, "cost": 0.0002},
+            },
+        )
+
+    client = System1(backend_for(respond), attempts=1)
+    result = await client.ask("hi", {"go": NoulQuestion(instructions="Ready?")})
+    await client.aclose()
+    usage = client.usage
+    assert result.error and usage.failed == 1
+    assert usage.requests == 1 and usage.asks == 0
+    assert usage.input_tokens == 800 and usage.cost_usd == 0.0002

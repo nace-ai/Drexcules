@@ -82,6 +82,13 @@ async def test_a_requests_finish_says_what_that_request_took(make_runtime):
     assert second["s2_calls"] == 2 and second["this_request"]["s2_calls"] == 1  # the session's, then the request's
     assert second["this_request"]["s1_asks"] == second["s1_asks"] - first["s1_asks"] > 0
     assert second["this_request"]["moves"] == {"answer": 1}
+    for stats in (first, second, second["this_request"]):
+        assert stats["model_requests"] == stats["s1_requests"] + stats["s2_calls"]
+        assert stats["s1_requests"] == stats["s1_asks"]
+        assert stats["s1_questions"] >= stats["s1_requests"]
+        assert stats["cost_usd"] == pytest.approx(stats["s1_cost_usd"] + stats["s2_cost_usd"], abs=2e-9)
+        assert stats["s1_rate_limited"] == 0
+        assert stats["s2_cache_write_tokens"] == stats["s2_reasoning_tokens"] == 0
 
 
 async def test_steer_stops_a_running_command_and_keeps_the_thread_valid(make_runtime):

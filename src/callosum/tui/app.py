@@ -45,7 +45,7 @@ from callosum.runtime import Runtime
 from callosum.state import clock
 from callosum.system1.client import DEFAULT_MODEL as SYSTEM1_DEFAULT
 from callosum.system1.client import System1Usage
-from callosum.terminal import change_size, count, plain
+from callosum.terminal import change_size, count, plain, price_label
 from callosum.tools import summary
 from callosum.tui.masthead import GLINT_STEPS, Masthead
 from callosum.tui.overview import STARTERS, TABS, Overview, aligned, hints, identity
@@ -535,7 +535,8 @@ def finished_view(e: dict) -> Static:
     r = e.get("this_request", e)
     note = Static(classes="finished")
     spend = r["s2_cost_usd"] + r.get("s1_cost_usd", 0)
-    price = f" · ~${spend:.4f}" if spend else ""
+    label = price_label(spend, r.get("cost_incomplete", 0))
+    price = f" · {label}" if label else ""
     steps = count(e["steps"], "step")
     note.border_title = Content.assemble(
         (f" {done[1]}", f"bold {done[0]}"),
@@ -1118,6 +1119,7 @@ class CallosumApp(App):
         await old.close()
         s1, s2 = old.s1, old.s2
         s2.usage, s2.cancelled, s2.calls, s2.session_id = Usage(), Usage(), 0, new_id()
+        s2.incomplete = 0
         s1.usage = System1Usage()
         for name, placeholder in (("#conversation", None), ("#work", EMPTY_2), ("#decisions", EMPTY_1)):
             feed = self.query_one(name, Following)
@@ -1239,6 +1241,7 @@ class CallosumApp(App):
         new.effort = old.effort if old.effort in self.levels(new) else None
         # The session's spend and prompt-cache affinity go on with the new model.
         new.usage, new.cancelled, new.calls, new.session_id = old.usage, old.cancelled, old.calls, old.session_id
+        new.incomplete = old.incomplete
         self.rt.s2 = new
         self.notice(f"System 2 is {new.ref} from its next generation.", GREEN)
         self.draw_status()
@@ -1493,6 +1496,8 @@ class CallosumApp(App):
             self.landing,
             rt.s1.usage.cost_usd,
             rt.s2.usage.cost_usd,
+            rt.s1.usage.unreported,
+            rt.s2.incomplete,
         )
         if self.framed.get("top") != header:
             self.framed["top"] = header
