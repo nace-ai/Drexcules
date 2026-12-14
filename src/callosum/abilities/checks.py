@@ -10,6 +10,7 @@ import json
 import re
 import shlex
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 
 from callosum.abilities.guard.shell import plainly_safe
@@ -124,6 +125,26 @@ def node_check(root: Path) -> str | None:
     return None
 
 
+def standalone_unittest(root: Path, focused: list[str]) -> bool:
+    """A standalone unittest module needs only Python. Do not narrow a mixed suite to unittest."""
+    if any((root / p).exists() for p in ("tests", "pytest.ini", "pyproject.toml", "uv.lock", "conftest.py")):
+        return False
+    modules = list(islice((p for p in root.glob("*.py") if PYTEST_FILE.fullmatch(p.name)), 2))
+    if len(modules) != 1:
+        return False
+    module = modules[0]
+    if not module.name.startswith("test_") or (focused and focused != [module.name]):
+        return False
+    if module.is_symlink() or not module.is_file() or module.stat().st_size > 200_000:
+        return False
+    body = module.read_text(encoding="utf-8", errors="replace")
+    return bool(
+        re.search(r"^(?:import unittest|from unittest import TestCase)\b", body, re.M)
+        and re.search(r"^class \w+\((?:unittest\.)?TestCase\)", body, re.M)
+        and not re.search(r"^def test_|\bpytest\b", body, re.M)
+    )
+
+
 def project_check(root: Path, paths: list[str], tests: set[str], *, before_edit: bool = False) -> Plan | None:
     """Offer one conventional command. Before any edit the project type must be unambiguous."""
     root = root.resolve()
@@ -148,6 +169,8 @@ def project_check(root: Path, paths: list[str], tests: set[str], *, before_edit:
             )
         ):
             runner = "uv run --no-sync pytest" if (root / "uv.lock").is_file() else "python3 -m pytest"
+            if standalone_unittest(root, focused):
+                runner = "python3 -m unittest"
             target = f" {focused[0]}" if len(focused) == 1 else ""
             choices.append(f"{runner} -q{target}")
     if suffixes <= {".rs"} and (root / "Cargo.toml").is_file():

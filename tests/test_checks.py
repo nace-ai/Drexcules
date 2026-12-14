@@ -259,3 +259,18 @@ async def test_incidental_commands_are_not_checks(make_runtime, tmp_path, monkey
     await asyncio.wait_for(rt.wait_idle(), 5)
     assert "pytest" in (await rt.finish.receipt())
     assert command not in (await rt.finish.receipt())
+
+
+def test_standalone_unittest_project_needs_no_pytest_install(tmp_path):
+    source = tmp_path / "test_calc.py"
+    source.write_text("import unittest\nclass Demo(unittest.TestCase):\n    def test_calc(self): self.assertTrue(1)\n")
+    assert project_check(tmp_path, [], set(), before_edit=True) == Plan("python3 -m unittest -q", before_edit=True)
+    assert project_check(tmp_path, ["calc.py"], {"test_calc.py"}) == Plan("python3 -m unittest -q test_calc.py")
+    (tmp_path / "pytest.ini").touch()
+    assert project_check(tmp_path, ["calc.py"], {"test_calc.py"}) == Plan("python3 -m pytest -q test_calc.py")
+
+
+def test_mixed_test_frameworks_do_not_use_unittest_discovery(tmp_path):
+    (tmp_path / "test_one.py").write_text("import unittest\nclass Demo(unittest.TestCase): pass")
+    (tmp_path / "test_two.py").write_text("def test_demo(): pass")
+    assert project_check(tmp_path, ["calc.py"], set()) == Plan("python3 -m pytest -q")
