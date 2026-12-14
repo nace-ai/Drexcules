@@ -82,6 +82,7 @@ class DocScouted:
     seconds: float = 0.0
     s1_seconds: float = 0.0
     s1_failed: bool = False
+    workbook: bool = False
 
     def digest(self, prefix: str = "", again: str = "") -> str:
         """What System 2 reads before it starts (or, `again`, when System 1 searched once more as the index grew);
@@ -100,8 +101,14 @@ class DocScouted:
             'Use `read` with pages="3-5" or tab= for complete pages or tabs, and `sql` for spreadsheet tabs, '
             "CSV and Parquet tables."
         )
-        if importlib.util.find_spec("openpyxl"):  # the system's python often has no openpyxl: workbooks got unzipped
-            tools += f" To change a workbook, use openpyxl with {shlex.quote(sys.executable)}, which has it."
+        if self.workbook:
+            tools += (
+                " For .xlsx value changes, use edit with path, tab, old_text and new_text. "
+                "Add a cell address only if known. Each edit checks the saved value. "
+                "Leave other cells alone unless requested."
+            )
+            if importlib.util.find_spec("openpyxl"):
+                tools += f" For structural changes or unsupported cells, use openpyxl with {shlex.quote(sys.executable)}, which has it."
         if not self.shown:
             return (
                 f"[callosum] The folder's documents are indexed ({state}); System 1 found nothing in them for the "
@@ -186,6 +193,9 @@ async def scout_documents(
     query = query_terms(task, root)
     result.words = [word.rstrip("*") for word in query]
     hits = await asyncio.to_thread(index.search, query, 80)
+    result.workbook = any(h.path.lower().endswith(".xlsx") for h in hits) or bool(
+        {"workbook", "spreadsheet", "xlsx", "excel"}.intersection(result.words)
+    )
     pool: list[Passage] = []
     per: dict[str, int] = {}
     for rank, h in enumerate(hits):

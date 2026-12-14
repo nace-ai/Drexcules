@@ -311,6 +311,7 @@ async def test_system2_is_told_a_python_that_can_edit_a_workbook(make_runtime, t
     runtime.say("Set the Q4 rent in the budget workbook to 46,000.")
     await asyncio.wait_for(runtime.wait_idle(), 15)
     first = " ".join(m.content for m in provider.requests[0][0] if isinstance(m, UserMessage))
+    assert "use edit with path, tab, old_text and new_text" in first
     python = shlex.split(first.split("use openpyxl with ", 1)[1].split(", which has it")[0])[0]
     check = await asyncio.create_subprocess_exec(python, "-c", "import openpyxl")
     assert await check.wait() == 0
