@@ -41,6 +41,35 @@ The [file tracking fix](https://github.com/nace-ai/callosum/commit/e2b969c) catc
 that share a timestamp on Linux. All scored attempts used fresh sessions. The terminal interface
 changed too. Runs here use the noninteractive interface.
 
+### Why these defaults?
+
+These are development decisions. We inspected the tasks and sometimes selected them because of
+a failure. The numbers describe the [individual experiments](ablations.md), each on its own
+build and workload. The [latest comparison](comparison.md) uses fresh Callosum attempts.
+
+* **Keep a full tree walk optional.** On the 36 original Verified issues, enabling it in the
+  [Sonnet experiment](ablations.md#optional-tree-walk-on-the-36-original-issues--sonnet)
+  took System 1 from 313 to 1,460 requests. Only five attempts returned a walk result. Those five
+  had four passes at either setting. The direction of the overall pass difference changed across
+  builds. Both builds spent more and took longer with the walk.
+* **Count work in both systems.** We tried [ranking short notes alongside the next decision](ablations.md#batch-short-text-matches-with-a-move-on-all-company-drive-tasks--deepseek).
+  Across 46 drive tasks and two generators this saved 80 System 1 requests but added 13 generator
+  requests. Both settings passed all 92 attempts. Both generators cost more with this change, so
+  those matches still have a separate ranking step.
+* **Keep verification prompts selective.** A broader [reproduce-first instruction](ablations.md#reproduce-before-editing-on-ten-verified-issues--sonnet)
+  gained one pass in 20 Sonnet attempts but increased mean time from 24.6 to 35.3 seconds
+  and reduced passes per dollar from 20.31 to 18.66. Asking for an [additional example](ablations.md#check-an-adjacent-case-in-the-same-reproduction--deepseek)
+  on eight other issues cost more and lost one pass in 16 attempts with each generator. We
+  dropped both instructions.
+* **Respect the requested edit scope.** On six selected Sonnet issues, the [check and edit rules](constraints.md)
+  raised passes with no recognized test changes from 7 to 11 in 12 attempts. Mean cost rose from
+  $0.04414 to $0.05005. The official grader can accept test changes even when the user forbids
+  them. We kept the rules and report [both counts](verified.md#did-the-patch-respect-the-request-to-leave-tests-alone).
+* **Keep exact identifiers and named calls.** On seven [harder searches with DeepSeek](ablations.md#recognize-named-calls-in-7-harder-search-issues--deepseek),
+  opening excerpts covered a reference line in 7 of 14 attempts, up from 2. Only one more attempt
+  passed. On the same issues Sonnet had 10 passes in 14 attempts at both settings. The
+  [local ranking check](#which-search-terms-help) documents cases where the file rank got worse.
+
 ### Which attempts count
 
 * The everyday, code location, drive, editing and paper tasks reuse the previous fixtures and checkers. Each
