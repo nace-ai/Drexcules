@@ -1,233 +1,211 @@
-"""The welcome screen's interlocking links and pixel wordmark.
-
-Two half-block pixels share each terminal cell. The separate parts are cached so changing
-models or settings never requires repainting the artwork.
-"""
+"""The start screen. An owl watches over the loop, with one colour for each system."""
 
 from __future__ import annotations
 
-import functools
-import math
+import os
+from dataclasses import dataclass
+from functools import lru_cache
+from typing import TYPE_CHECKING
 
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.content import Content
 from textual.widgets import Static
 
-from callosum.tui.theme import DARK, LIGHT, blend
+from callosum.tui.overview import STARTERS, aligned
+from callosum.tui.owl import STEPS, mark
+from callosum.tui.theme import INK, INK_SOFT, MUTED, S_HEAD, S_KEY, S_S1, S_S2
+from callosum.tui.wordmark import LARGE, SMALL, wordmark
 
-Part = tuple[str, str]
+if TYPE_CHECKING:
+    from callosum.runtime import Runtime
 
-Pixel = tuple[int, int]
-
-LINK = (14, 9)
-"""A link's width and height, in pixels."""
-CORNER = 3.2
-"""The radius of a link's corners, at its outer edge."""
-STROKE = 2
-"""How thick a link is."""
-OFFSET = (8, 3)
-"""Where System 2's link is from System 1's: to the right and down, so each passes through the other."""
-MARK_COLUMNS = LINK[0] + OFFSET[0]
-MARK_ROWS = (LINK[1] + OFFSET[1]) // 2
-TO_THE_LIGHT = (-0.6, -0.8)
-"""The way to the light the links are lit by: up and to the left."""
-LAPS = {"1": 12, "2": 24}
-"""The steps a system's light takes round its link: System 1's twice as fast as System 2's."""
-STEPS = 24
-"""The steps after which both lights are where they began."""
-TAIL = 0.4
-"""How much of a link a light has lit behind it, fading."""
-REST, BACK, UNDER = 0.94, 0.42, 0.82
-"""How much of its colour a link keeps: while the session is idle, while only the other system is at work, and
-under its own light (so the light shows on it)."""
-BLACK, WHITE = "#06080b", "#ffffff"
-
-LETTERS = {
-    "C": (".#####", "#.....", "#.....", "#.....", "#.....", ".#####"),
-    "A": (".####.", "#....#", "#....#", "######", "#....#", "#....#"),
-    "L": ("#.....", "#.....", "#.....", "#.....", "#.....", "######"),
-    "O": (".####.", "#....#", "#....#", "#....#", "#....#", ".####."),
-    "S": (".#####", "#.....", ".####.", ".....#", ".....#", "#####."),
-    "U": ("#....#", "#....#", "#....#", "#....#", "#....#", ".####."),
-    "M": ("#....#", "##..##", "#.##.#", "#....#", "#....#", "#....#"),
+DESCRIPTIONS = {
+    "Explore": "Trace the entry point",
+    "Review": "Check uncommitted changes",
+    "Repair": "Fix the first failing test",
 }
-"""The name's letters, six pixels tall and wide, strokes a pixel thick and corners cut."""
-NAME = "CALLOSUM"
-NAME_ROWS = 3
-NAME_COLUMNS = len(NAME) * 7 - 1
-GLINT = 4
-"""Half the width of the glint that passes over the name, in pixels."""
-GLINT_STEPS = 48
-"""The steps from one glint to the next: it crosses the name in the first of them and is away for the rest."""
-GLINT_PACE = 4
-"""The pixels the glint moves a step."""
 
 
-def merged(cells: list[Part]) -> list[Part]:
-    """Cells of (text, style) as parts, neighbours in one style joined."""
-    parts: list[Part] = []
-    for text, style in cells:
-        if parts and parts[-1][1] == style:
-            parts[-1] = (parts[-1][0] + text, style)
-        else:
-            parts.append((text, style))
-    return parts
+@dataclass(frozen=True)
+class Layout:
+    icon: int
+    rows: int
+    body: int
+    title: int
+    gap: int
+    detailed: bool
+    spaced: bool
+    padded: bool
+    stacked: bool
+    boxed: bool
+    compact: bool
+    starters: bool
+
+    @property
+    def main_height(self) -> int:
+        """Account for the heading, model lines and starter rows with their borders and spacing."""
+        heading = 0 if self.stacked else 1 + int(not self.compact)
+        models = 2 + 2 * self.detailed + self.spaced
+        buttons = 3 if self.compact else 5 + self.padded
+        return heading + models + (buttons if self.starters else 0)
 
 
-def pixels(grid: list[list[str]], page: str) -> tuple[Content, ...]:
-    """A grid of pixel colours (`""` where the page shows) as rows of cells, two pixels to a cell: the upper is the
-    cell's background, the lower a lower half block on it (never an upper one: macOS Terminal starts those short of
-    the cell's top)."""
-    rows = []
-    for upper, lower in zip(grid[::2], grid[1::2], strict=True):
-        cells: list[Part] = []
-        for top, bottom in zip(upper, lower, strict=True):
-            if top == bottom:
-                cells.append((" ", f"on {top}" if top else ""))
-            else:
-                cells.append(("▄", f"{bottom or page} on {top}" if top else bottom))
-        rows.append(Content.assemble(*merged(cells)))
-    return tuple(rows)
-
-
-def _along(x: float, y: float, w: float, h: float, r: float) -> float:
-    """How far round a rounded rectangle (half as wide as `w`, half as tall as `h`, corners of radius `r`, its
-    centre the origin) the point of it nearest (x, y) is: a turn, 0 at the middle of its top, clockwise."""
-    if x < 0:
-        return 1 - _along(-x, y, w, h, r)
-    if y > 0:
-        return 0.5 - _along(x, -y, w, h, r)
-    quarter = (w - r) + r * math.pi / 2 + (h - r)  # from the middle of the top to the middle of the right side
-    if y > -(h - r):
-        far = quarter + y
-    elif x < w - r:
-        far = x
+@lru_cache(maxsize=16)
+def layout(width: int, height: int) -> Layout:
+    """Fit the header into the space above the prompt, including multi-line drafts and the slash menu."""
+    room = max(1, width - 4)
+    gap = 4 if room >= 82 else 2
+    if room >= LARGE and height >= 18:
+        title, banner = LARGE, 7
+    elif room >= SMALL and height >= 15:
+        title, banner = SMALL, 5
     else:
-        far = (w - r) + r * math.atan2(x - (w - r), -(y + (h - r)))
-    return far / (4 * quarter)
+        title, banner = min(room, 15), 0
+    boxed = title == LARGE and height >= 26 and room >= 95
+    available = room - (6 if boxed else 0)
+    target = round(available * 0.405) if banner else available // 3
+    # Let the title breathe even on a standard 80 by 24 screen.
+    rows = height - banner - (4 if boxed else 0) - (2 if banner else 0)
+    min_body = 48 if available >= 74 else 28
+    icon = min(50, target, int(rows * 2.5), available - gap - min_body)
+    icon -= icon % 2
+    if icon < 14:
+        icon = gap = 0
+    body = min(72 if banner else SMALL, available - icon - gap)
+    detailed = bool(banner) or (body >= 32 and height >= 12)
+    spaced = title == LARGE and height >= 19
+    return Layout(
+        icon=icon,
+        rows=round(icon * 0.4),
+        body=body,
+        title=title,
+        gap=gap,
+        detailed=detailed,
+        spaced=spaced,
+        padded=spaced and height >= 20,
+        stacked=bool(banner),
+        boxed=boxed,
+        compact=height < 11,
+        starters=height >= 6,
+    )
 
 
-def _link(left: int, top: int) -> dict[Pixel, tuple[float, bool, float]]:
-    """A link's pixels, its corner at (left, top). For each: how far round the link it is (a turn, as `_along`);
-    whether it is the one of the stroke's two pixels that the light falls on; and how far the link faces the light
-    there, 0 (away from it) to 1."""
-    w, h = LINK[0] / 2, LINK[1] / 2
-    middle = STROKE / 2
-    pixels = {}
-    for y in range(LINK[1]):
-        for x in range(LINK[0]):
-            px, py = x + 0.5 - w, y + 0.5 - h
-            qx, qy = abs(px) - (w - CORNER), abs(py) - (h - CORNER)
-            depth = CORNER - math.hypot(max(qx, 0), max(qy, 0)) - min(max(qx, qy), 0)  # in from the outer edge
-            if not 0 <= depth <= STROKE:
-                continue
-            if qx > 0 and qy > 0:  # on a corner: the way out of the link is the way from the corner's centre
-                out = (math.copysign(qx, px) / math.hypot(qx, qy), math.copysign(qy, py) / math.hypot(qx, qy))
-            else:
-                out = (math.copysign(1, px), 0) if qx > qy else (0, math.copysign(1, py))
-            facing = out[0] * TO_THE_LIGHT[0] + out[1] * TO_THE_LIGHT[1]
-            lit = (facing > 0) == (depth < middle)  # the outer pixel where the link faces the light, else the inner
-            along = _along(px, py, w - middle, h - middle, CORNER - middle)
-            pixels[(left + x, top + y)] = (along, lit, (facing + 1) / 2)
-    return pixels
+def role(rt: Runtime, system: int, design: Layout) -> Content:
+    """Render real session settings. Clip long model IDs on cell boundaries."""
+    one = system == 1
+    colour = S_S1 if one else S_S2
+    title = f"System {system}" if design.body >= 32 else f"S{system}"
+    icon = "◆" if one else "◇"
+    model = rt.s1.name if one else rt.s2.ref.rsplit("/", 1)[-1]
+    setting = (
+        f"threshold {rt.settings.threshold:.0%}"
+        if one
+        else "effort " + (rt.s2.effort or ("default" if rt.s2.thinking else "off"))
+    )
+    left = Content.assemble((f"{icon} {title}  ", colour), (model, INK))
+    right = Content.assemble((setting + "  " if design.body >= 48 else "", MUTED), ("›", colour))
+    line = aligned(left, right, design.body)
+    if not design.detailed:
+        return line
+    if rt.settings.inspect:
+        detail = "Finds local evidence" if one else "Answers from files in view"
+    elif design.body >= 48:
+        detail = (
+            "Runs the loop, finds code and verifies changes" if one else "Writes code, commands and answers on demand"
+        )
+    else:
+        detail = "Runs the loop" if one else "Writes code and answers"
+        if one and design.body >= 34:
+            detail += " and checks results"
+    return line + Content.styled("\n  " + detail, INK_SOFT)
 
 
-def _links() -> dict[str, dict[Pixel, tuple[float, bool, float]]]:
-    """Each system's link as `_link` gives it, the two woven: System 1's passes over System 2's where they cross
-    at the top and under it where they cross at the bottom, and where a link passes under, it is cut a pixel
-    short of the other on either side."""
-    one, two = _link(0, 0), _link(*OFFSET)
-    both = set(one) & set(two)
-    middle = sum(y for _, y in both) / len(both)
-    upper, lower = {p for p in both if p[1] < middle}, {p for p in both if p[1] > middle}
-
-    def woven(link: dict, other: dict, under: set[Pixel]) -> dict:
-        def hidden(x: int, y: int) -> bool:
-            near = any(abs(cx - x) <= 2 and abs(cy - y) <= 2 for cx, cy in under)
-            return near and any((x + dx, y + dy) in other for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)))
-
-        return {pixel: drawn for pixel, drawn in link.items() if not hidden(*pixel)}
-
-    return {"1": woven(one, two, lower), "2": woven(two, one, upper)}
+def example(i: int, name: str, width: int) -> Content:
+    text = Content.assemble((f" F{i + 4} ", S_KEY), ("  " + name, S_HEAD))
+    note = DESCRIPTIONS[name]
+    if width >= 16 + max(map(len, DESCRIPTIONS.values())):
+        text += Content.styled(" " * (10 - len(name)) + note, MUTED)
+    return text.truncate(width, ellipsis=True)
 
 
-LINKS = _links()
-
-
-@functools.cache
-def mark(step: int = 0, working: str = "", dark: bool = True) -> tuple[Content, ...]:
-    """The mark, one `Content` per row. `working`: the systems at work (`"1"`, `"12"`, or none, as while the
-    session is idle); `step`, of `STEPS`: where their lights are on their way round their links."""
-    c = DARK if dark else LIGHT
-    page = c["paper"]
-    grid = [[""] * MARK_COLUMNS for _ in range(2 * MARK_ROWS)]
-    for n, link in LINKS.items():
-        own = c[f"s{n}"]
-        light = WHITE if dark else blend(own, c["ink"], 0.55)  # on the light page a light is a deeper tone
-        for (x, y), (along, lit, facing) in link.items():
-            colour = blend(own, WHITE, 0.05 + 0.3 * facing) if lit else blend(own, BLACK, 0.42 - 0.25 * facing)
-            if not working:
-                colour = blend(page, colour, REST)
-            elif n not in working:
-                colour = blend(page, colour, BACK)
-            else:
-                behind = (step / LAPS[n] - along) % 1
-                colour = blend(blend(page, colour, UNDER), light, max(0.0, 1 - behind / TAIL) ** 1.5)
-            grid[y][x] = colour
-    return pixels(grid, page)
-
-
-@functools.cache
-def wordmark(dark: bool = True, glint: int = -1) -> tuple[Content, ...]:
-    """The name in its letters, one `Content` per row, each column a step of the way from System 1's colour to
-    System 2's. `glint`: a step of `GLINT_STEPS`, where the glint is on its way over them (none below 0, and none
-    once it has crossed)."""
-    c = DARK if dark else LIGHT
-    rows = [".".join(LETTERS[letter][y] for letter in NAME) for y in range(2 * NAME_ROWS)]
-    at = glint * GLINT_PACE - GLINT if glint >= 0 else None
-    grid = []
-    for y, row in enumerate(rows):
-        line = []
-        for x, cell in enumerate(row):
-            colour = blend(c["s1"], c["s2"], x / (NAME_COLUMNS - 1)) if cell == "#" else ""
-            if colour and at is not None and (near := abs(x + y * 0.6 - at)) < GLINT:  # a slanted streak
-                colour = blend(colour, "#ffffff" if dark else c["ink"], 0.75 * (1 - near / GLINT))
-            line.append(colour)
-        grid.append(line)
-    return pixels(grid, c["paper"])
-
-
-class Masthead(Horizontal):
-    """Brand and the two selected models. Only visible before the conversation starts."""
-
-    def __init__(self, id: str) -> None:
-        super().__init__(id=id)
+class Masthead(Vertical):
+    def __init__(self) -> None:
+        super().__init__(id="status")
         self.shown: dict[str, object] = {}
+        self.monochrome = bool(os.environ.get("NO_COLOR"))
 
     def compose(self) -> ComposeResult:
-        yield Static(id="mast-mark")
-        with Vertical(id="mast-main"):
-            yield Static(id="mast-name")
-            yield Static(id="mast-table")
+        yield Static(id="mast-banner")
+        with Horizontal(id="mast-content"):
+            yield Static(id="mast-mark")
+            with Vertical(id="mast-main"):
+                yield Static(id="mast-name")
+                with Vertical(id="mast-table"):
+                    for i in (1, 2):
+                        yield Static(id=f"choose-{i}", classes="model-choice")
+                with Vertical(id="starters"):
+                    for i in range(len(STARTERS)):
+                        yield Static(id=f"starter-{i}", classes="starter")
 
-    def show(
-        self,
-        rows: list[Content],
-        *,
-        step: int = 0,
-        working: str = "",
-        glint: int = -1,
-    ) -> None:
+    def show(self, rt: Runtime, step: int, working: str) -> None:
+        box = self.parent.content_size
+        if not box.width or not box.height:
+            return
+        design = layout(box.width, box.height)
         dark = self.app.current_theme.dark
-        step = step % STEPS if working else 0
-        glint = glint if 0 <= glint * GLINT_PACE < NAME_COLUMNS + 4 * GLINT else -1
-        parts = {
-            "mark": ((step, working, dark), lambda: Content("\n").join(mark(step, working, dark))),
-            "name": ((glint, dark), lambda: Content("\n").join(wordmark(dark, glint))),
-            "table": (rows, lambda: Content("\n").join(rows)),
-        }
-        for part, (key, draw) in parts.items():
-            if self.shown.get(part) != key:
-                self.shown[part] = key
-                self.query_one(f"#mast-{part}", Static).update(draw())
+        if self.shown.get("layout") != design:
+            self.shown["layout"] = design
+            self.styles.width = max(design.title, design.icon + design.gap + design.body + (6 if design.boxed else 0))
+            self.set_class(design.boxed, "-boxed")
+            self.query_one("#mast-banner").display = design.stacked
+            self.query_one("#mast-name").display = not design.stacked
+            offset = design.rows - design.main_height
+            art = self.query_one("#mast-mark")
+            art.styles.margin = (max(0, -offset) // 2, 0, 0, 0)
+            art.styles.width = design.icon
+            main = self.query_one("#mast-main")
+            main.styles.width = design.body
+            main.styles.margin = (max(0, offset) // 2, 0, 0, design.gap)
+            self.set_class(design.spaced, "-spaced")
+            self.set_class(design.padded, "-padded")
+            self.set_class(design.compact, "-compressed")
+            self.set_class(not design.starters, "-no-starters")
+            for i, name in enumerate(STARTERS):
+                self.query_one(f"#starter-{i}", Static).update(example(i, name, design.body))
+        if self.monochrome or self.app.animation_level != "full":
+            working = ""
+        elif not working and step < STEPS // 2:
+            # One short sweep when the session opens. No animation while waiting for input.
+            working = "12"
+            step *= 2
+        phase = step % STEPS if working else 0
+        frame = (design.icon, design.rows, dark, phase, working)
+        if self.shown.get("mark") != frame:
+            self.shown["mark"] = frame
+            self.query_one("#mast-mark", Static).update(Content("\n").join(mark(*frame)))
+        flash = phase if working and phase * 5 < design.title + 12 else -1
+        title = (design.title, dark, flash, self.monochrome)
+        if self.shown.get("name") != (title, design.stacked):
+            self.shown["name"] = (title, design.stacked)
+            self.query_one("#mast-banner" if design.stacked else "#mast-name", Static).update(
+                Content("\n").join(wordmark(*title))
+            )
+        settings = (
+            design,
+            rt.settings.inspect,
+            rt.s1.name,
+            rt.settings.threshold,
+            rt.s2.ref,
+            rt.s2.thinking,
+            rt.s2.effort,
+        )
+        if self.shown.get("settings") == settings:
+            return
+        self.shown["settings"] = settings
+        for system in (1, 2):
+            selector = f"#choose-{system}"
+            row = role(rt, system, design)
+            if self.shown.get(selector) != row:
+                self.shown[selector] = row
+                self.query_one(selector, Static).update(row)

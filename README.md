@@ -52,9 +52,18 @@ and run code with your permissions. Use an isolated environment for unfamiliar p
 
 ## Work with the agent
 
-Run `callosum` in a project. Press **F2** to see the loop, individual decisions and generated output.
-Press **F3** to review edits. You can type while it works. **Esc** closes a preview or stops work,
-`/help` lists controls and **Ctrl+Q** quits.
+Run `callosum` in a project. On the welcome screen, click a model to change it. With an empty prompt,
+**F4** drafts a project tour, **F5** a review of your changes and **F6** a test repair. Edit the draft
+and press **Enter** to send it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/welcome-dark.png">
+  <img src="docs/assets/welcome-light.png" alt="Callosum welcome screen. A two-tone owl next to the selected decision and generation models, with shortcuts to explore, review or repair a project." width="100%">
+</picture>
+
+Press **F2** to see the loop, individual decisions and generated output. Press **F3** to review edits.
+You can type while it works. **Esc** closes a preview or stops work, `/help` lists controls and
+**Ctrl+Q** quits.
 
 ```bash
 callosum "Run the tests and fix the first failure."

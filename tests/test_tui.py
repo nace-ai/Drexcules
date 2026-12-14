@@ -24,19 +24,10 @@ from callosum.tui.app import (
     readout,
     spark,
 )
-from callosum.tui.masthead import (
-    GLINT_STEPS,
-    LAPS,
-    LINKS,
-    MARK_COLUMNS,
-    MARK_ROWS,
-    NAME_COLUMNS,
-    NAME_ROWS,
-    STEPS,
-    mark,
-    wordmark,
-)
+from callosum.tui.masthead import layout
+from callosum.tui.owl import STEPS, mark
 from callosum.tui.prompt import Prompt
+from callosum.tui.wordmark import LARGE, SMALL, wordmark
 from conftest import FakeProvider, FakeS1, bash, say
 
 
@@ -477,21 +468,29 @@ async def test_a_decision_puts_its_runners_up_beside_it_where_there_is_room_and_
             assert all(len(line) <= view.size.width for line in drawn)
 
 
-async def test_the_masthead_draws_only_what_changed(tmp_path: Path):
-    """Idle, the mark and the name stand still and are not drawn again at each tick; at work, the mark's light
-    is, a step a tick."""
+async def test_the_masthead_draws_only_what_changed(tmp_path: Path, monkeypatch):
+    """The opening sweep settles. A busy loop changes only the artwork."""
     app = app_on(tmp_path, lambda m, c: say("ok"))
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    app.animation_level = "full"
     async with app.run_test(size=(180, 50)) as pilot:
+        app.started -= 10
         await pilot.pause(0.3)
         drawn: list[str] = []
-        for part in ("mark", "name", "table"):
-            widget = app.query_one(f"#mast-{part}")
+        for part in ("mast-mark", "mast-banner", "choose-1", "choose-2"):
+            widget = app.query_one(f"#{part}")
             widget.update = lambda content, part=part, update=widget.update: (drawn.append(part), update(content))[1]
         await pilot.pause(0.5)
         assert not drawn
         app.rt.phase = "working"
         await pilot.pause(0.5)
-        assert drawn.count("mark") >= 2 and "table" not in drawn
+        assert drawn.count("mast-mark") >= 2
+        assert not {"choose-1", "choose-2"}.intersection(drawn)
+        app.animation_level = "none"
+        await pilot.pause(0.2)
+        drawn.clear()
+        await pilot.pause(0.3)
+        assert not drawn
 
 
 def test_system1s_readout_has_its_figures_then_its_moves_as_wide_as_it_is():
@@ -514,36 +513,65 @@ def look(rows) -> tuple:
     return tuple((line.plain, tuple(line.spans)) for line in rows)
 
 
-def test_the_mark_is_two_links_and_a_light_runs_round_the_link_of_each_system_at_work():
-    idle = mark()
-    assert len(idle) == MARK_ROWS == 6 and all(line.cell_length == MARK_COLUMNS for line in idle)
-    assert look(idle) != look(mark(dark=False))  # the light look in its own tones
-    one, two = LINKS["1"], LINKS["2"]
-    # System 2's link is System 1's turned half round: each passes over the other once and under it once
-    assert {(MARK_COLUMNS - 1 - x, 2 * MARK_ROWS - 1 - y) for x, y in one} == set(two)
-    around = ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))
-    assert not any((x + dx, y + dy) in two for x, y in one for dx, dy in around)  # the one under is cut clear
-    # a light's way round a link: from the middle of its top, clockwise
-    far = {pixel: along for pixel, (along, _, _) in one.items()}
-    assert far[(7, 0)] < 0.05 and 0.2 < far[(13, 4)] < 0.3 and 0.7 < far[(0, 4)] < 0.8 and far[(6, 0)] > 0.95
-    assert len({look(mark(0, working)) for working in ("", "1", "12")}) == 3
-    first = [look(mark(step, "1")) for step in range(STEPS)]  # System 1's light: twice round in the steps
-    assert first[: LAPS["1"]] == first[LAPS["1"] :] and len(set(first)) == LAPS["1"]
-    both = [look(mark(step, "12")) for step in range(STEPS)]  # System 2's with it: once round
-    assert len(set(both)) == STEPS == LAPS["2"] and not set(both) & set(first)
-    assert look(mark(STEPS, "12")) == both[0] and look(idle) not in first + both  # and round again
+@pytest.mark.parametrize("width, height", [(14, 6), (26, 10), (48, 19)])
+def test_owls_two_halves_share_a_silhouette_and_light_independently(width, height):
+    idle = mark(width, height, True)
+    assert len(idle) == height and all(line.cell_length == width for line in idle)
+    assert look(idle) != look(mark(width, height, False))
+
+    def flip(glyph: str) -> str:
+        if glyph == " ":
+            return glyph
+        bits = ord(glyph) - 0x2800
+        assert 0 < bits <= 255
+        mirrored = ((bits & 7) << 3) | ((bits & 56) >> 3) | ((bits & 64) << 1) | ((bits & 128) >> 1)
+        return chr(0x2800 + mirrored)
+
+    for row in idle:
+        assert "".join(map(flip, row.plain[::-1])) == row.plain
+    assert len({look(mark(width, height, True, STEPS // 2, side)) for side in ("", "1", "2", "12")}) == 4
+    assert mark(width, height, True, STEPS, "12") == mark(width, height, True, 0, "12")
 
 
-def test_the_name_is_set_in_its_own_letters_and_a_glint_passes_over_them():
-    name = wordmark()
-    assert len(name) == NAME_ROWS == 3 and all(line.cell_length == NAME_COLUMNS for line in name)
-    assert look(name) != look(wordmark(dark=False))
-    first, last = name[0].spans[0], name[0].spans[-1]
-    assert str(first.style) != str(last.style)  # from System 1's colour at its start to System 2's at its end
-    glints = [look(wordmark(True, step)) for step in range(GLINT_STEPS)]
-    crossing = [g for g in glints if g != look(name)]
-    assert 8 < len(crossing) < GLINT_STEPS // 2 and len(set(crossing)) == len(crossing)  # it crosses, then is away
-    assert glints[-1] == look(name)
+@pytest.mark.parametrize("width, height", [(LARGE, 6), (SMALL, 4)])
+def test_the_wordmark_fits_and_the_glint_never_moves_a_letter(width, height):
+    name = wordmark(width)
+    assert len(name) == height and all(line.cell_length == width for line in name)
+    assert look(name) != look(wordmark(width, dark=False))
+    assert look(name) != look(wordmark(width, glint=4))
+    assert [line.plain for line in name] == [line.plain for line in wordmark(width, glint=4)]
+    assert look(name) == look(wordmark(width, glint=STEPS))
+    mono = wordmark(width, monochrome=True)
+    assert "█" in mono[0].plain and all(line.cell_length == width for line in mono)
+    assert wordmark(15)[0].plain == "C A L L O S U M"
+
+
+@pytest.mark.parametrize("columns", [46, 60, 74, 100])
+def test_the_offline_intro_fits_and_does_not_clear_the_terminal(columns, monkeypatch):
+    from io import StringIO
+
+    from rich.console import Console
+
+    from callosum.tui.intro import introduction
+
+    monkeypatch.setenv("TERM", "xterm-256color")
+    output = StringIO()
+    console = Console(file=output, width=columns, height=24, force_terminal=True, color_system=None)
+    introduction(console)
+    text = output.getvalue()
+    assert "Runs the loop" in text and "Writes on demand" in text
+    assert "\x1b" not in text and max(map(len, text.splitlines())) <= columns
+
+
+def test_start_screen_stays_inside_the_prompt_margins_across_layout_boundaries():
+    for width in range(28, 160):
+        for height in range(3, 44):
+            design = layout(width, height)
+            assert design.icon % 2 == 0
+            assert design.title <= width - 4
+            assert design.body + design.icon + design.gap + 6 * design.boxed <= width - 4
+            frame = 4 * design.boxed + {LARGE: 7, SMALL: 5}.get(design.title, 0)
+            assert frame + max(design.main_height, design.rows) <= height
 
 
 async def test_esc_says_in_the_conversation_that_the_work_stopped(tmp_path: Path):
@@ -629,7 +657,58 @@ async def test_welcome_and_starters_fill_the_draft_without_acting(tmp_path: Path
         assert app.rt.s1.usage.asks == app.rt.s2.calls == 0
 
 
-async def test_trace_follows_the_window_then_respects_the_explicit_choice(tmp_path: Path):
+async def test_welcome_pickers_and_keycaps_preserve_an_existing_draft(tmp_path: Path):
+    from callosum.tui.overview import STARTERS
+
+    app = app_on(tmp_path, lambda *_: pytest.fail("picking and drafting should be free"))
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause(0.2)
+        prompt = app.query_one("#prompt", Prompt)
+        for i, text in enumerate(STARTERS.values(), 4):
+            await pilot.press(f"f{i}")
+            assert prompt.text == text and prompt.has_focus
+            await pilot.press("ctrl+c")
+        await pilot.press(*"keep", "f6")
+        assert prompt.selected_text == "keep"
+        for system in (1, 2):
+            await pilot.click(f"#choose-{system}")
+            await pilot.pause(0.2)
+            items = app.screen.query_one("#picker-list", OptionList)
+            assert items.option_count > 1
+            await pilot.press("escape")
+            assert app.landing and prompt.text == "keep" and prompt.has_focus
+        app.command("/system2", "ollama/qwen3:30b")
+        await pilot.pause()
+        assert app.landing and "qwen3:30b" in str(app.query_one("#choose-2").render())
+        assert app.rt.s1.usage.asks == app.rt.s2.calls == 0
+
+
+async def test_the_welcome_fits_after_resizing_and_opening_a_menu(tmp_path: Path):
+    app = app_on(tmp_path, lambda *_: say("done"))
+    async with app.run_test(size=(128, 38)) as pilot:
+        for width, height in [(128, 38), (80, 24), (44, 14), (72, 20), (90, 28)]:
+            await pilot.resize_terminal(width, height)
+            await pilot.pause(0.25)
+            box = app.query_one("#landing").region
+            assert box.contains_region(app.query_one("#status").region)
+            assert app.query_one("#starter-2").region.bottom <= app.query_one("#prompt-box").region.y
+            assert app.query_one("#mast-banner").display == (width >= 54)
+        await pilot.press("slash")
+        await pilot.pause(0.2)
+        assert not app.query_one("#starters").display
+        await pilot.press("escape")
+        await pilot.pause(0.2)
+        assert app.query_one("#starters").display
+        await pilot.press(*"hi", "enter")
+        await run(app, pilot)
+        await pilot.press("f6")
+        assert not app.query_one("#prompt", Prompt).text
+        await app.clear_session()
+        await pilot.pause(0.2)
+        assert app.landing and app.query_one("#mast-banner").display
+
+
+async def test_trace_follows_the_window(tmp_path: Path):
     app = app_on(tmp_path, lambda m, c: say("ok"))
     async with app.run_test(size=(130, 40)) as pilot:
         await pilot.press(*"say hi", "enter")
@@ -785,6 +864,9 @@ async def test_inspect_keeps_ui_and_actions_consistent(tmp_path: Path):
         assert "Inspect" in str(app.query_one("#top", Static).content)
         assert "review" in app.query_one("#prompt", Prompt).placeholder
         assert not app.query_one("#starter-2").display
+        await pilot.press("f6")
+        assert not app.query_one("#prompt", Prompt).text
+        assert "Finds local evidence" in str(app.query_one("#choose-1", Static).content)
         app.command("/s1_caps", "code search on")
         app.command("/s1_caps", "web search on")
         assert not app.rt.settings.web_search and not app.rt.settings.walk
@@ -874,6 +956,19 @@ async def test_edit_review_preserves_draft_and_keeps_a_stable_snapshot(tmp_path:
         await pilot.click("#review-close")
         assert app.focused is prompt and prompt.text == "Please wait for my review"
         assert not await asyncio.to_thread(lambda: any(tmp_path.iterdir()))
+
+
+@pytest.mark.parametrize("width", [11, 12, 13, 36, 43, 48, 80])
+def test_wrapped_patch_preserves_spacing_and_words_that_fit(width):
+    from textual.content import Content
+
+    from callosum.tui.progress import wrap_code
+
+    text = " + " + " " * 18 + "a" * 107 + "   変更  END_OF_LINE  🎨"
+    rows = wrap_code(Content(text), width)
+    assert all(0 < row.cell_length <= width for row in rows)
+    assert any("END_OF_LINE" in row.plain for row in rows)
+    assert "".join(row.plain for row in rows) == text
 
 
 def test_wrapped_patch_lines_keep_wide_text_and_line_numbers():

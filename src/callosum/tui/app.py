@@ -47,8 +47,8 @@ from callosum.system1.client import DEFAULT_MODEL as SYSTEM1_DEFAULT
 from callosum.system1.client import System1Usage
 from callosum.terminal import change_size, count, plain, price_label
 from callosum.tools import summary
-from callosum.tui.masthead import GLINT_STEPS, Masthead
-from callosum.tui.overview import STARTERS, TABS, Overview, aligned, hints, identity
+from callosum.tui.masthead import Masthead
+from callosum.tui.overview import STARTERS, TABS, Overview, hints, identity
 from callosum.tui.progress import EditReview, Operation, Reading, ReceiptView, action, search_line
 from callosum.tui.prompt import Prompt
 from callosum.tui.search_view import SearchPanel, SearchState
@@ -141,6 +141,7 @@ KEYS = {
     "Esc": "Stop the current task or close the trace",
     "F2": "Cycle through Loop, Decisions, Generation and off",
     "F3": "Review edits with ← and →. Esc closes the preview",
+    "F4–F6": "Draft a starter prompt on the welcome screen",
     "Ctrl+B": "Show or hide the trace",
     "Alt+↑ / ↓": "Scroll the conversation",
     "Ctrl+PgUp/Dn": "Scroll Decisions or Generation",
@@ -239,26 +240,6 @@ def listing(rows: Sequence[tuple[Content, Content]], width: int = 0) -> list[Wid
         key.styles.width = width
         listed.append(Horizontal(key, Static(does, classes="listing-does"), classes="listing-row"))
     return listed
-
-
-def welcome() -> Vertical:
-    """Click a suggestion to put a working example into the prompt for editing."""
-    return Vertical(
-        Masthead(id="status"),
-        Static(
-            Content.assemble(
-                ("System 1", S_S1),
-                (" runs the loop.  ", INK_SOFT),
-                ("System 2", S_S2),
-                (" writes code and answers.", INK_SOFT),
-            ),
-            id="tagline",
-        ),
-        Horizontal(
-            *(Static(name, id=f"starter-{i}", classes="starter") for i, name in enumerate(STARTERS)), id="starters"
-        ),
-        id="landing-card",
-    )
 
 
 def help_view() -> Vertical:
@@ -904,6 +885,7 @@ class CallosumApp(App):
         Binding("ctrl+pagedown", "read_page(False, True)", "Later trace", show=False),
         Binding("f2", "trace", "Cycle trace", show=False),
         Binding("f3", "edits", "Review edits", show=False),
+        *(Binding(f"f{i + 4}", f"example({i})", name, show=False, priority=True) for i, name in enumerate(STARTERS)),
         Binding("ctrl+b", "toggle_trace", "Show or hide trace", priority=True, show=False),
         Binding("escape", "stop", "stop the work", show=False),
         Binding("shift+tab", "cycle_thinking", "thinking", show=False, priority=True),
@@ -957,7 +939,7 @@ class CallosumApp(App):
         with Horizontal(id="body"):
             with Vertical(id="left"):
                 with Vertical(id="landing"):
-                    yield welcome()
+                    yield Masthead()
                 yield Following(id="conversation")
             with Vertical(id="side"):
                 with Horizontal(id="tabs"):
@@ -1002,13 +984,11 @@ class CallosumApp(App):
             self.replay(self.resumed)
         if self.runtime.settings.inspect:
             self.query_one("#starter-2").display = False
-            self.query_one("#tagline", Static).update(
-                Content.assemble(
-                    ("System 1", S_S1), (" looks up files.  ", INK_SOFT), ("System 2", S_S2), (" answers.", INK_SOFT)
-                )
-            )
         self.runtime.start()
         self.draw_status()
+        if self.landing:
+            # The space above the prompt is first known after layout. Show both roles on the first frame.
+            self.call_after_refresh(self.draw_status)
         if self.args.prompt:
             self.runtime.say(self.args.prompt)
 
@@ -1264,17 +1244,33 @@ class CallosumApp(App):
             return
         if self.listing is None:
             self.listing = asyncio.create_task(self.lister())
+        row = None
         if not self.listing.done():
-            self.notice("Asking the providers for their models…", MUTED)
+            if self.landing:
+                row = self.query_one(f"#choose-{role[-1]}")
+                row.loading = True
+            else:
+                self.notice("Asking the providers for their models…", MUTED)
         try:
             system2, system1 = await asyncio.wait_for(asyncio.shield(self.listing), catalog.TIMEOUT_S + 1)
         except Exception:  # offline, or a listing that broke: the known models still are
             system2, system1 = [], []
+        finally:
+            if row is not None:
+                row.loading = False
+        if row is not None and not self.landing:
+            return  # the user started a task while the catalogue was loading
         if role == "system2":
             rows = system2_rows(system2, self.rt.s2.ref, os.environ)
             self.push_screen(Picker("System 2", rows, self.rt.s2.ref, system="s2"), self.picked2)
         else:
             self.push_screen(Picker("System 1", system1_rows(system1, self.rt.s1.name), self.rt.s1.name), self.picked1)
+
+    def model_error(self, text: str) -> None:
+        if self.landing:
+            self.notify(text, severity="error")
+        else:
+            self.notice(text, RED)
 
     def picked2(self, ref: str | None) -> None:
         if ref:
@@ -1291,14 +1287,15 @@ class CallosumApp(App):
         try:
             new = from_ref(ref, thinking=old.thinking)
         except (ConfigError, ValueError) as e:
-            self.notice(f"System 2 stays {old.ref}: {e}", RED)
+            self.model_error(f"System 2 stays {old.ref}. {e}")
             return
         new.effort = old.effort if old.effort in self.levels(new) else None
         # The session's spend and prompt-cache affinity go on with the new model.
         new.usage, new.cancelled, new.calls, new.session_id = old.usage, old.cancelled, old.calls, old.session_id
         new.incomplete = old.incomplete
         self.rt.s2 = new
-        self.notice(f"System 2 is {new.ref} from its next generation.", GREEN)
+        if not self.landing:
+            self.notice(f"System 2 is {new.ref} from its next generation.", GREEN)
         self.draw_status()
 
     def set_system1(self, model: str) -> None:
@@ -1308,11 +1305,12 @@ class CallosumApp(App):
         try:
             new = from_env(model)
         except ConfigError as e:  # no key for it
-            self.notice(f"System 1 stays {old.name}: {e}", RED)
+            self.model_error(f"System 1 stays {old.name}. {e}")
             return
         self.rt.set_system1(new)
         self.system1_pick = model
-        self.notice(f"System 1 is {new.name} from its next ask.", GREEN)
+        if not self.landing:
+            self.notice(f"System 1 is {new.name} from its next ask.", GREEN)
         self.draw_status()
 
     @staticmethod
@@ -1392,9 +1390,25 @@ class CallosumApp(App):
         key = event.widget.id.removeprefix("tab-")
         self.select_trace(key if key in TABS else "")
 
+    @on(events.Click, ".model-choice")
+    def select_model(self, event: events.Click) -> None:
+        self.command("/system" + event.widget.id.removeprefix("choose-"), "")
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        # TextArea uses F6 for line selection. Leave its editing keys alone as soon as there's a draft.
+        if action == "example":
+            prompt = self.focused
+            return self.landing and not self.trace_view and isinstance(prompt, Prompt) and not prompt.text
+        return super().check_action(action, parameters)
+
     @on(events.Click, ".starter")
     def start_example(self, event: events.Click) -> None:
-        index = int(event.widget.id.removeprefix("starter-"))
+        self.action_example(int(event.widget.id.removeprefix("starter-")))
+
+    def action_example(self, index: int) -> None:
+        """Draft a welcome example only while that option is available."""
+        if not self.landing or self.trace_view or not self.query_one(f"#starter-{index}").display:
+            return
         prompt = self.query_one("#prompt", Prompt)
         prompt.focus()
         if not prompt.text:
@@ -1601,32 +1615,12 @@ class CallosumApp(App):
         if self.runtime is None or masthead is None:
             return
         rt = self.runtime
-        s2, s1 = rt.s2, rt.s1
         seconds = time.monotonic() - self.started
         now = self.activity()
         self.arrange_panels()
         if self.landing:
-            width = self.query_one("#mast-table").content_size.width or 55
-            rows = []
-            for label, colour, model, setting in (
-                ("◆ System 1", S_S1, s1.name, f"threshold {rt.settings.threshold:.0%}"),
-                (
-                    "◇ System 2",
-                    S_S2,
-                    s2.ref.split("/")[-1],
-                    "effort " + (s2.effort or ("default" if s2.thinking else "off")),
-                ),
-            ):
-                left = Content.assemble((label + "  ", colour), (model, INK))
-                right = Content.styled(setting if width >= 45 else "", MUTED)
-                rows.append(aligned(left, right, width))
-            step = int(seconds / TICK_S)
-            masthead.show(
-                rows,
-                step=step,
-                working=("1" if rt.phase == "working" else "") + ("2" if self.writing else ""),
-                glint=step % GLINT_STEPS if now and now.who != "you" else -1,
-            )
+            working = ("1" if rt.phase == "working" else "") + ("2" if self.writing else "")
+            masthead.show(rt, int(seconds / TICK_S), working)
         self.draw_chrome(seconds)
         self.query_one(Overview).synchronize(rt)
         stats = rt.stats()
@@ -1634,7 +1628,7 @@ class CallosumApp(App):
         panel = self.query_one("#s1-usage", Static)
         each_s = stats["s1_ms"] / stats["s1_asks"] / 1000 if stats["s1_asks"] else None
         room = panel.content_size.width or 40
-        figures = (s1.usage.asks, each_s, s1.usage.failed, dict(self.decided), room, tuple(self.latencies))
+        figures = (rt.s1.usage.asks, each_s, rt.s1.usage.failed, dict(self.decided), room, tuple(self.latencies))
         if self.framed.get("readout") != figures:
             self.framed["readout"] = figures
             panel.update(readout(*figures))

@@ -507,6 +507,12 @@ def run(args: argparse.Namespace, picks: dict) -> bool | None:
         except ConfigError as exc:
             from callosum.doctor import startup_help
 
+            if not (args.prompt or args.resume or picked or picks) and sys.stderr.isatty() and sys.stdin.isatty():
+                from rich.console import Console
+
+                from callosum.tui.intro import introduction
+
+                introduction(Console(stderr=True))
             raise ConfigError(startup_help(exc, args.cwd, args.system1, args.model)) from None
         if picked:
             runtime.resume(picked[1], picked[0])

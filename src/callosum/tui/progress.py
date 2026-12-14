@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from rich.cells import cell_len
 from textual import events, on
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -18,6 +19,30 @@ from callosum.tui.theme import AMBER, GREEN, INK_SOFT, MUTED, RED, S_HEAD, S_S1,
 
 HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 PREVIEW_LINES = 6
+
+
+def wrap_code(line: Content, width: int) -> list[Content]:
+    """Keep short words together without stripping the whitespace in a patch."""
+    if line.cell_length <= width:
+        return [line]
+    cuts = []
+    used = 0
+    for token in re.finditer(r"\s+|\S+", line.plain):
+        text = token[0]
+        size = cell_len(text)
+        if used and not text.isspace() and size <= width < used + size:
+            cuts.append(token.start())
+            used = 0
+        if used + size <= width:
+            used += size
+        else:
+            for i, char in enumerate(text, token.start()):
+                cells = cell_len(char)
+                if used + cells > width:
+                    cuts.append(i)
+                    used = 0
+                used += cells
+    return line.divide(cuts)
 
 
 def patch_lines(preview: str, width: int, *, wrap: bool = False) -> list[Content]:
@@ -40,7 +65,7 @@ def patch_lines(preview: str, width: int, *, wrap: bool = False) -> list[Content
         detail = Content.styled(f" {sign} {code}", style)
         gutter = Content.styled(f"  {number:>4} ", MUTED)
         room = max(1, width - gutter.cell_length)
-        parts = detail.fold(room) if wrap and room >= 2 else [detail.truncate(room, ellipsis=True)]
+        parts = wrap_code(detail, room) if wrap and room >= 2 else [detail.truncate(room, ellipsis=True)]
         for i, line in enumerate(parts):
             prefix = Content.styled(" " * (gutter.cell_length - 2) + "│ ", MUTED) if i else gutter
             if sign != " ":

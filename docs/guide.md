@@ -26,7 +26,11 @@ Check the [provider registry](../src/callosum/llm/registry.py) for routes and UR
 
 ## In the terminal
 
-Start `callosum` in a project, or use `callosum --cwd /path/to/project`. The starter buttons fill in a prompt that you can edit. When work is underway, you can ask for progress or redirect the task. An immediate status update can come from System 1's record of changed files and running commands. A request for an explanation may need System 2.
+Start `callosum` in a project, or use `callosum --cwd /path/to/project`. The [welcome screen](../README.md#work-with-the-agent) shows both models and their roles. The left half of the owl uses System 1’s mint, the right half System 2’s lavender. Click a model or enter `/system1` or `/system2` to open its picker. Opening the picker can fetch the providers’ model lists. Cancelling preserves your draft.
+
+Click a starter or use **F4** to explore the project, **F5** to review uncommitted changes or **F6** to repair a failing test. These fill an empty draft for you to edit. **Enter** sends it. Inspection mode leaves out Repair. On a small terminal, the artwork shrinks to leave room for your prompt. Set `TEXTUAL_ANIMATIONS=none` to skip the opening sweep.
+
+While a task is running, you can ask for progress or redirect the work. System 1 can answer a status question from its record of changed files and running commands. A request for an explanation may need System 2.
 
 ![Callosum runs a test suite, answers a progress question and adds a test for negative prices while repairing a parser.](../assets/duplex.gif)
 

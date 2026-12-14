@@ -1,0 +1,77 @@
+"""Capture both welcome themes offline. Use CHROME to select a browser instead of Playwright Chromium.
+
+uv run --with playwright==1.66.0 python scripts/readme_assets/welcome.py
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+from xml.etree import ElementTree
+
+from playwright.async_api import async_playwright
+
+from callosum.cli import build, parser
+from callosum.tui.app import CallosumApp
+
+OUT = Path(__file__).resolve().parents[2] / "docs" / "assets"
+
+
+async def capture(folder: Path) -> dict[str, str]:
+    """No messages, no provider catalogue, no user-specific paths or environment variables."""
+    cwd = folder / "checkout"
+    cwd.mkdir()
+    env = {
+        "HOME": str(folder),
+        "DREX_API_KEY": "unused",
+        "ANTHROPIC_API_KEY": "unused",
+        "TERM": "xterm-256color",
+        "COLORTERM": "truecolor",
+    }
+    frames = {}
+    with patch.dict(os.environ, env, clear=True):
+        args = parser().parse_args(["--cwd", str(cwd), "--no-session"])
+        app = CallosumApp(args, build(args, None))
+        app.animation_level = "none"
+        async with app.run_test(size=(124, 38)) as pilot:
+            for mode in ("dark", "light"):
+                app.command("/" + mode, "")
+                await pilot.pause(0.4)
+                svg = app.export_screenshot(title="callosum")
+                if str(folder) in svg or app.rt.s1.usage.asks or app.rt.s2.calls:
+                    raise RuntimeError("Unexpected path or model traffic.")
+                frames[mode] = svg
+    return frames
+
+
+async def render(folder: Path) -> None:
+    frames = await capture(folder)
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get("CHROME"))
+        allowed = {(folder / f"welcome-{mode}.svg").as_uri() for mode in frames}
+        for mode, svg in frames.items():
+            path = folder / f"welcome-{mode}.svg"
+            path.write_text(svg)
+            _, _, w, h = ElementTree.fromstring(svg).attrib["viewBox"].split()
+            page = await browser.new_page(
+                viewport={"width": round(float(w)), "height": round(float(h))},
+                java_script_enabled=False,
+            )
+            await page.route(
+                "**/*",
+                lambda route: route.continue_() if route.request.url in allowed else route.abort(),
+            )
+            await page.goto(path.as_uri())
+            await page.evaluate("""for (const t of document.querySelectorAll('text'))
+                t.style.fontFamily = 'Menlo, Consolas, monospace'""")
+            await page.screenshot(path=str(OUT / f"welcome-{mode}.png"))
+            await page.close()
+        await browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        asyncio.run(render(Path(tmp).resolve()))

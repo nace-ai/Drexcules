@@ -31,6 +31,7 @@ Screen {
 }
 
 #body {
+    width: 100%;
     margin: 1 0;
 }
 
@@ -42,98 +43,66 @@ Screen {
     align: center middle;
 }
 
-#landing-card {
-    width: 80;
-    max-width: 100%;
-    height: auto;
-    align-horizontal: center;
-}
-
 #status {
-    width: 80;
-    max-width: 100%;
-    height: 6;
-    align-horizontal: center;
-}
-
-#mast-mark {
-    width: 25;
-    height: 6;
-    text-wrap: nowrap;
-}
-
-#mast-main {
-    width: 55;
-    max-width: 96%;
     height: auto;
+    max-width: 100%;
+    align: center middle;
 }
 
-#mast-name {
-    height: 3;
-    text-wrap: nowrap;
+#mast-content {
+    align: center middle;
+    height: auto;
+    width: 100%;
+}
+
+#mast-banner {
+    width: 100%;
+    height: auto;
+    text-align: center;
     margin-bottom: 1;
+    text-wrap: nowrap;
 }
 
-#mast-table {
-    height: 2;
+#status.-boxed #mast-content {
+    padding: 1 2;
+    border: round $rule;
+}
+
+#mast-mark, #mast-name, #mast-table, #mast-main,
+#starters, .starter, .model-choice {
+    height: auto;
     text-wrap: nowrap;
     text-overflow: ellipsis;
 }
 
-.-slim #mast-mark, .-tiny #mast-mark,
-.-tiny #mast-name, .-short #mast-name, .-short #mast-mark {
-    display: none;
-}
-
-.-tiny #status, .-short #status {
-    height: 2;
-}
-
-#landing.-completing #starters, #landing.-completing #tagline,
-.-short #landing.-completing #status, .-medium #landing.-completing #status {
-    display: none;
-}
-
-#tagline {
-    height: auto;
-    width: 100%;
-    text-align: center;
-    margin-top: 2;
+#mast-name {
+    margin-bottom: 1;
 }
 
 #starters {
-    align-horizontal: center;
-    height: 3;
     margin-top: 1;
+    border-top: solid $rule;
 }
 
-.starter {
-    width: 16;
-    margin: 0 1;
-    text-align: center;
-    color: $primary;
-    background: $surface;
-    text-style: bold;
-    border: round $rule;
+#status.-spaced #choose-1 {
+    margin-bottom: 1;
 }
 
-.starter:hover {
-    color: $brand;
-    background: $wash;
-    border: round $s1-dim;
+#status.-padded #starters {
+    padding-top: 1;
 }
 
-.-medium #tagline {
-    margin-top: 1;
-}
-
-.-short #tagline, .-tiny #tagline {
-    display: none;
-}
-
-.-tiny .starter {
-    width: 1fr;
+#status.-compressed #mast-name, #status.-compressed #starters {
     margin: 0;
+    border: none;
+}
+
+.model-choice:hover, .starter:hover {
+    background: $wash;
+}
+
+#landing.-completing #starters, #status.-no-starters #starters {
+    display: none;
 }
 
 /* One conversation with an optional trace. The view is selected by the app. */
