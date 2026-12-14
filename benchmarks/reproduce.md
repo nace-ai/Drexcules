@@ -22,22 +22,39 @@ ledger outside the agent. Limit network access to a model gateway, plus the loca
 `server` or the test bridge on Verified. Destroy the worker and its processes after each attempt.
 Give the grader a clean environment with access to the result, event stream and untouched inputs.
 
-We used Python 3.12, Git, uv, ripgrep, pytest, Poppler and the Python document packages. Use separate
-environments for the two Callosum revisions. From a full clone with the revisions in [the method](README.md),
-create two disposable source trees.
+We used Python 3.12.12, Git, uv, ripgrep, pytest, Poppler and the Python document packages. The measured
+wheels used [the installed versions](environments/), which differ from the development lockfile. These
+pins describe Apple silicon on macOS and Linux arm64 in the task containers. Versions and platform
+wheels can change. The reference installer commands below assume a full Git clone and new directories.
 
 ```sh
-git worktree add --detach ../measured-current 4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b
+git worktree add --detach ../measured-current e5003e8046d675852b2da47dc0667c630a5a41b1
+git worktree add --detach ../measured-candidate 4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b
 git worktree add --detach ../measured-previous e1661695a1680e5b9a90b16fa206a7f8029837a9
-uv sync --directory ../measured-current --frozen --extra workspace --extra ocr
-uv sync --directory ../measured-previous --frozen --extra workspace --extra ocr
-npm install --prefix ../measured-pi @earendil-works/pi-coding-agent@1.5.2
+for version in current candidate previous
+do
+    source_dir="../measured-$version"
+    pins=macos-previous
+    if [ "$version" = current ]; then pins=macos-current; fi
+    uv build --wheel "$source_dir" --out-dir "$source_dir/dist"
+    uv venv --python 3.12 "$source_dir/.venv"
+    uv pip install --python "$source_dir/.venv/bin/python" \
+        -r "benchmarks/environments/$pins.txt" "$source_dir"/dist/*.whl
+    uv pip check --python "$source_dir/.venv/bin/python"
+done
+cp -R benchmarks/environments/pi-macos ../measured-pi
+npm ci --prefix ../measured-pi --ignore-scripts --no-audit --no-fund
+../measured-pi/node_modules/.bin/pi --version
 ```
 
-The measured local builds used wheels with the workspace and OCR extras. Install the bare wheel inside
-Terminal-Bench, matching the earlier protocol. Cache the historical project dependencies for offline
-`uv run` on the three tasks that use it. Start with a fresh agent home and no user extensions or
-settings on each trial.
+The macOS environments include the workspace and OCR dependencies and support both search settings.
+The previous and candidate versions have identical dependency lists. The release changed OCR libraries.
+For Terminal-Bench, install each bare wheel with the shared `linux.txt` dependencies and no document
+extras. This keeps the graph dependencies installed in all three containers even when a walk is disabled.
+We used pi 1.5.2 throughout. Its two lockfiles capture different transitive versions. Use `pi-linux` and
+Node 22.23.5 for Terminal-Bench, `pi-macos` and Node 26.7.0 for the host. Cache the historical project
+dependencies for offline `uv run` on the three tasks that use it. Start each trial with a fresh agent
+home and no user extensions or settings.
 
 The worker uses `openrouter/deepseek/deepseek-v4.1-flash-1017` at high effort and
 `anthropic/claude-sonnet-5-5` at medium. In the comparison both go through OpenRouter. Route the latter

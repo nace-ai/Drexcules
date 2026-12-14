@@ -12,7 +12,7 @@ balance of quick questions and long engineering tasks would dominate it.
 
 | Agent | Revision | Configuration |
 |---|---|---|
-| Callosum | Release build | Actual defaults with no workflow flags. |
+| Callosum | [`e5003e8`](https://github.com/nace-ai/callosum/commit/e5003e8046d675852b2da47dc0667c630a5a41b1) | Release defaults. System 1 directs search, checks and stopping. No extra workflow flags. |
 | Candidate | [`4d1904b`](https://github.com/nace-ai/callosum/commit/4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b) | Default controller, checks and stopping policy. Tree walk available via `--walk`. |
 | Previous | [`e166169`](https://github.com/nace-ai/callosum/commit/e1661695a1680e5b9a90b16fa206a7f8029837a9) | Starting point `5fefebc` plus the required client headers. Original defaults, including the tree walk. |
 | pi | `@earendil-works/pi-coding-agent@1.5.2` | Fresh configuration, skills, extensions, prompt templates, MCP and context files disabled. `--no-approve`. |
@@ -187,17 +187,20 @@ A missing grader report is an infrastructure error. An empty patch is a failure.
 
 ## Recompute
 
-The report and tests use only the Python standard library. Run these commands from the project root with Python 3.12 or later.
+The measurement reports run offline with Python 3.12 or later. The replay tests also import Callosum. Run the following from a development checkout with `uv sync --locked`.
 
 ```sh
-python -m unittest discover -s benchmarks
+uv run --frozen python -m unittest discover -s benchmarks
 python benchmarks/time_search.py
 python benchmarks/report.py --check
 python benchmarks/experiments.py --check
+python benchmarks/context_report.py --check
+python benchmarks/source_report.py --check
+python benchmarks/pilots.py --check
 ```
 
 The reader checks the expected task × model × repetition × agent keys from the plan and rejects duplicate
-or missing attempts. Run the two report commands without `--check` to regenerate the tables.
+or missing attempts. Run the report commands without `--check` to regenerate the tables.
 
 [Reproduce the workloads](reproduce.md) describes the 77 public local cases, required external data,
 pinned benchmark revisions, grader limitations and the 25 private questions.
