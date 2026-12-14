@@ -5,8 +5,10 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import signal
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -109,11 +111,39 @@ async def rpc(proc, job):
             await writer
 
 
-async def run(args, job):
+def gateway_environment(config: dict, agent: str, model: str, home: Path) -> dict[str, str]:
+    """Use the disposable worker token for all three routes, keeping host credentials out of the worker."""
+    if (config["agent"], config["model"]) != (agent, model):
+        raise ValueError("Worker agent or generator does not match the metered attempt")
+    token, port = config["token"], int(config["port"])
+    if not re.fullmatch(r"[0-9a-f]{48}", token) or not 1 <= port <= 65535:
+        raise ValueError("Invalid worker configuration")
+    url = f"http://127.0.0.1:{port}"
+    env = {
+        **os.environ,
+        "ANTHROPIC_BASE_URL": url + "/v1",
+        "OPENROUTER_BASE_URL": url + "/v1",
+        "DREX_BASE_URL": url,
+        "DREX_API_KEY": token,
+        "OPENROUTER_API_KEY": token,
+        "ANTHROPIC_API_KEY": token,
+        "NO_COLOR": "1",
+    }
+    if agent == "pi":
+        providers = {"anthropic": {"baseUrl": url}, "openrouter": {"baseUrl": url + "/v1"}}
+        (home / "models.json").write_text(json.dumps({"providers": providers}))
+        env.update(PI_CODING_AGENT_DIR=str(home), PI_SKIP_VERSION_CHECK="1")
+    else:
+        env["CALLOSUM_HOME"] = str(home)
+    return env
+
+
+async def run(args, job, env=None):
     pi_rpc = args.agent == "pi" and not job.get("single")
     proc = await asyncio.create_subprocess_exec(
         *command(args.agent, args.model, job, args.binary),
         cwd=args.work,
+        env=env,
         start_new_session=True,
         stdin=asyncio.subprocess.PIPE if pi_rpc else asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE if pi_rpc else None,
@@ -141,9 +171,15 @@ if __name__ == "__main__":
     parser.add_argument("model", choices=MODELS)
     parser.add_argument("work", type=Path)
     parser.add_argument("--binary", help="Absolute path to the installed agent")
+    parser.add_argument("--gateway", type=Path, help="Private worker.json from a local benchmark gateway")
     args = parser.parse_args()
     request = json.load(sys.stdin)
-    began = time.monotonic()
-    code = asyncio.run(run(args, request))
+    with contextlib.ExitStack() as stack:
+        env = None
+        if args.gateway:
+            home = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+            env = gateway_environment(json.loads(args.gateway.read_text()), args.agent, args.model, home)
+        began = time.monotonic()
+        code = asyncio.run(run(args, request, env))
     print(f"Worker elapsed {time.monotonic() - began:.4f}s, exit {code}", file=sys.stderr)
     sys.exit(code)

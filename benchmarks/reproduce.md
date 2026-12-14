@@ -68,6 +68,52 @@ clean agent directory. Use a different request label per trial at the gateway. P
 for retries, cancellations, cache pricing and missing usage. The harness’s own final event can be
 absent at a timeout, so it cannot serve as the only billing record.
 
+### Meter a single attempt
+
+[`gateway.py`](gateway.py) is a small reference implementation of the study gateway for one
+attempt. The original batch runner multiplexed private trial labels. This one gives each worker a
+separate loopback port and temporary token. It accepts only the routes for its agent and model.
+Its [offline tests](test_gateway.py) simulate the upstream responses, including an interrupted reply.
+After uv installs the dependencies, running the tests makes no external requests.
+
+```sh
+uv run benchmarks/test_gateway.py
+```
+
+For a **paid run**, keep `DREX_API_KEY` and `OPENROUTER_API_KEY` on the trusted host. Only
+Callosum needs the first key. The meter uses one-based positions from `results.measured_keys()`,
+including the original trial ledger before the follow-up. For example, these commands look up
+the first DeepSeek attempt on `calc_bug` for each agent and start the meter for Callosum.
+
+```sh
+PYTHONPATH=benchmarks python - <<'PY'
+from results import COMPARATORS, measured_keys
+for number, (panel, task, model, agent, rep) in enumerate(measured_keys(), 1):
+    if (task, model, rep) == ("calc_bug", "ds", 1) and agent in COMPARATORS:
+        print(number, agent)
+PY
+meter=$(mktemp -d)
+uv run benchmarks/gateway.py 3107 "$meter/callosum"
+```
+
+Make only the new `worker.json` and that loopback port available to the isolated worker, alongside
+the [normal inputs](#run-and-grade-one-local-attempt). Use a clean worker environment without real
+keys. The token can incur charges while the meter is running. Keep it private. With this example,
+the worker command becomes
+
+```sh
+python /runner/worker.py callosum ds /work --binary /agent/bin/callosum \
+    --gateway /worker.json < /request.json > /results/events.jsonl
+```
+
+Stop the meter with Ctrl+C **after** the worker exits. It deletes the host copy of the token and
+writes `requests.csv` in the [ledger format](accounting.py), in start order. Repeat with attempt
+`27` in a fresh directory, a fresh `calc_bug` workspace, the pi binary and `pi ds`. The meter
+records only routing, usage and timing metadata. It keeps no prompts, answers or provider request
+IDs. It refuses to finalize an empty run, a successful response with incomplete usage, or a run
+that hit its optional `--max-requests` limit. The study runner kept private provider IDs to reconcile
+interruptions. If you use your own gateway, follow the receipt procedure below.
+
 ### Reconcile costs at the gateway
 
 [accounting.py](accounting.py) reads [requests.csv.gz](requests.csv.gz). For a repeat, record one
@@ -82,7 +128,10 @@ start and duration in microseconds and the HTTP status, or 0 if the gateway saw 
   from the response in `backend`. Keep `reported_usd` at zero and apply the input rate in [results.py](results.py).
 * For Messages, add fresh input, cache creation and cache reads to get inclusive input. For chat
   completions use `prompt_tokens` directly. `cached_tokens` is already included. Record the provider
-  from each response and the requested effort. Accumulate the latest value for each usage field in
+  from each response and the requested effort. On Sonnet, pi 1.5.2 sends a top-level `low` and
+  sets the active effort to `medium` in the last system message. Callosum sets `medium` at the top
+  level. Record the last [per-message effort](https://platform.claude.com/docs/en/build-with-claude/effort-per-message)
+  if present, otherwise the request-level value. Accumulate the latest value for each usage field in
   the stream. A cumulative count in two chunks must be counted once.
 * For stopped streams check the provider receipt using the request ID in private logs. Use `recovered=1`
   when it replaces missing stream counts. Only publish numerical usage. If the generator charge is absent
