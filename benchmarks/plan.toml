@@ -1,0 +1,301 @@
+# All three harnesses run each listed task at each model and repetition.
+arms = ["current", "baseline", "pi"]
+verified_revision = "c104f840cc67f8b6eec6f759ebc8b2693d585d4a"
+terminal_bench = "v4.1.0"
+selection_prefix = "callosum/2026-12-14/"
+
+[panels.code]
+title = "Everyday coding"
+repetitions = 3
+models = ["ds", "sonnet"]
+tasks = [
+    "add_info",
+    "calc_bug",
+    "duration",
+    "hang",
+    "rename",
+    "server",
+    "status",
+    "steer",
+    "qa_router",
+    "qa_csrf",
+    "qa_watch",
+    "fix_guard",
+    "add_flag",
+    "write_test",
+]
+
+[panels.locr]
+title = "Code location A"
+repetitions = 3
+models = ["ds", "sonnet"]
+tasks = [
+    "locr_q01",
+    "locr_q02",
+    "locr_q03",
+    "locr_q04",
+    "locr_q05",
+    "locr_q06",
+    "locr_q07",
+    "locr_q08",
+    "locr_q09",
+    "locr_q10",
+    "locr_q11",
+    "locr_q12",
+    "locr_q13",
+    "locr_q14",
+    "locr_q15",
+]
+
+[panels.loc2]
+title = "Code location B"
+repetitions = 3
+models = ["ds", "sonnet"]
+tasks = [
+    "loc2_q01",
+    "loc2_q02",
+    "loc2_q03",
+    "loc2_q04",
+    "loc2_q05",
+    "loc2_q06",
+    "loc2_q07",
+    "loc2_q08",
+]
+
+[panels.doc]
+title = "Company drive A"
+repetitions = 3
+models = ["ds", "sonnet"]
+tasks = [
+    "doc_budget",
+    "doc_edit_budget",
+    "doc_edit_notes",
+    "doc_edit_vendor",
+    "doc_invoices",
+    "doc_lease",
+    "doc_move_paid",
+    "doc_msa_cap",
+    "doc_msa_notice",
+    "doc_northwind",
+    "doc_pto",
+    "doc_salary",
+    "doc_stipend",
+]
+
+[panels.doc2]
+title = "Company drive B"
+repetitions = 3
+models = ["ds", "sonnet"]
+tasks = [
+    "doc2_add_vendor",
+    "doc2_cobalt_open",
+    "doc2_deposit",
+    "doc2_edit_rent",
+    "doc2_eng_payroll",
+    "doc2_insurance",
+    "doc2_largest",
+    "doc2_legal_q2",
+    "doc2_ops_rent",
+    "doc2_parental",
+    "doc2_renewal",
+    "doc2_runway_max",
+    "doc2_sow_fee",
+    "doc2_tern_march",
+]
+
+[panels.edits]
+title = "Document edits"
+repetitions = 3
+models = ["ds", "sonnet"]
+tasks = [
+    "doc3_events_cut",
+    "doc3_new_line",
+    "doc3_owner",
+    "doc3_rename",
+    "doc3_utilities",
+    "doc4_action_item",
+    "doc4_brand_owner",
+    "doc4_insurance_q1",
+    "doc4_notes_attendee",
+    "doc4_remove_training",
+    "doc4_vendor_terms",
+    "doc5_acme_terms_ok",
+    "doc5_action_offsite",
+    "doc5_attendee_sam",
+    "doc5_drop_events",
+    "doc5_hardware_owner",
+    "doc5_juniper_contact",
+    "doc5_tern_email",
+    "doc5_utilities_q4",
+]
+
+[panels.reword]
+title = "Reworded prompts"
+repetitions = 3
+models = ["ds", "sonnet"]
+tasks = [
+    "reword_q01",
+    "reword_q02",
+    "reword_q03",
+]
+
+[panels.bigh]
+title = "Papers, cold"
+repetitions = 2
+models = ["ds", "sonnet"]
+tasks = [
+    "bigh_q1",
+    "bigh_q2",
+    "bigh_q3",
+    "bigh_q4",
+    "bigh_q5",
+    "bigh_q6",
+    "bigh_q7",
+    "bigh_q8",
+]
+
+[panels.bighw]
+title = "Papers, preindexed"
+repetitions = 2
+models = ["ds", "sonnet"]
+tasks = [
+    "bighw_q1",
+    "bighw_q2",
+    "bighw_q3",
+    "bighw_q4",
+    "bighw_q5",
+    "bighw_q6",
+    "bighw_q7",
+    "bighw_q8",
+]
+
+[panels.swe-24]
+title = "Verified, 24 issues"
+repetitions = 2
+models = ["sonnet"]
+tasks = [
+    "django__django-11740",
+    "sphinx-doc__sphinx-7462",
+    "pytest-dev__pytest-5262",
+    "scikit-learn__scikit-learn-11578",
+    "django__django-11999",
+    "sympy__sympy-13615",
+    "django__django-12713",
+    "sphinx-doc__sphinx-7910",
+    "django__django-12774",
+    "pydata__xarray-6938",
+    "django__django-13128",
+    "scikit-learn__scikit-learn-13142",
+    "django__django-13925",
+    "sympy__sympy-17630",
+    "django__django-14017",
+    "astropy__astropy-14995",
+    "django__django-15104",
+    "sphinx-doc__sphinx-8265",
+    "django__django-15277",
+    "pytest-dev__pytest-7324",
+    "django__django-15380",
+    "sympy__sympy-22714",
+    "django__django-15499",
+    "matplotlib__matplotlib-25287",
+]
+
+[panels.swe-12]
+title = "Verified, 12 issues"
+repetitions = 4
+models = ["sonnet"]
+tasks = [
+    "django__django-15732",
+    "pydata__xarray-7233",
+    "scikit-learn__scikit-learn-14087",
+    "django__django-15916",
+    "matplotlib__matplotlib-25960",
+    "django__django-16502",
+    "sympy__sympy-23950",
+    "django__django-16569",
+    "django__django-16642",
+    "matplotlib__matplotlib-23314",
+    "django__django-11749",
+    "matplotlib__matplotlib-24177",
+]
+
+[panels.swe-light]
+title = "Verified, 13 uncertain searches"
+repetitions = 2
+models = ["ds", "sonnet"]
+tasks = [
+    "sympy__sympy-13798",
+    "matplotlib__matplotlib-24149",
+    "sympy__sympy-13551",
+    "scikit-learn__scikit-learn-14629",
+    "sympy__sympy-20428",
+    "django__django-11211",
+    "sympy__sympy-21379",
+    "sphinx-doc__sphinx-9591",
+    "django__django-11477",
+    "django__django-14771",
+    "astropy__astropy-14539",
+    "django__django-15973",
+    "django__django-11815",
+]
+
+[panels.tb-fast]
+title = "Terminal-Bench, 8 repeated"
+repetitions = 2
+models = ["ds", "sonnet"]
+tasks = [
+    "bun-sourcemap-leak",
+    "embedding-drift-monitor",
+    "interleaved-vigenere",
+    "session-window-debug",
+    "react-lead-form",
+    "mvcc-lsm-compaction",
+    "fin-saccr-rwa",
+    "roy-polymorph-cn",
+]
+
+[panels.tb-ext]
+title = "Terminal-Bench, 8 single"
+repetitions = 1
+models = ["ds", "sonnet"]
+tasks = [
+    "glycan-ms2-elucidation",
+    "gsea-proteomics",
+    "music-harmony",
+    "foodstuff-beta-activity",
+    "nextjs-performance",
+    "mp-checkpoint-consolidation",
+    "intrastat-meldung",
+    "cad-model",
+]
+
+[panels.swe-extra]
+title = "Verified, additional sample"
+repetitions = 1
+models = ["sonnet"]
+tasks = [
+    "django__django-16315",
+    "pydata__xarray-3151",
+    "scikit-learn__scikit-learn-13328",
+    "astropy__astropy-14309",
+    "django__django-15851",
+    "sympy__sympy-20801",
+    "django__django-10973",
+    "astropy__astropy-14182",
+    "django__django-17029",
+    "django__django-10097",
+    "django__django-14315",
+    "sympy__sympy-13757",
+    "scikit-learn__scikit-learn-14710",
+    "django__django-16899",
+    "django__django-15128",
+    "django__django-13401",
+    "pydata__xarray-4629",
+    "pytest-dev__pytest-5809",
+    "scikit-learn__scikit-learn-14894",
+    "sympy__sympy-24539",
+    "django__django-16877",
+    "scikit-learn__scikit-learn-12682",
+    "pydata__xarray-4695",
+    "pytest-dev__pytest-8399",
+]
