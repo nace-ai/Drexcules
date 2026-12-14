@@ -489,6 +489,14 @@ print("file", bool(opened.intersection(target)), "line", overlap(reads, target))
 PYTHON
 ```
 
+The [identifier comparison](openings.csv) uses the same procedure on its own 108 attempts.
+For each issue, start an empty table of selections. Visit attempts in `experiments.design()`
+order, retaining the `terms` and `terms_light` panels. Use the ordered sequence of
+`(path.removeprefix("./"), start, end)` from `reads` as the key. Assign each unseen sequence
+the next integer starting at one, reusing the same number across models and builds.
+Reserve zero for an empty sequence. This measures whether the sources and ranges differed.
+The same excerpt can carry different scores, and each generator can interpret it differently.
+
 The [ledger](verdicts.csv) retains a line match flag and issue-local file IDs. We sort the union of
 opened, submitted and reference paths per issue, then number them from `p1`. The published tables
 can be checked offline from this ledger. Recreating the line match itself requires the original

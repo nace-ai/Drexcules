@@ -102,7 +102,9 @@ The [supplementary plan](experiments.toml) isolates the following decisions.
   36 and the 13 harder search issues. Compare `terms(subject(request))` in the two builds, including
   weights, flags and order. Use all 20 issues where the result differs. Run twice per model, using
   Sonnet throughout and DeepSeek on the harder search cases. This comparison measures two related
-  changes together on previously inspected data.
+  changes together on previously inspected data. [First reads](openings.csv) track whether the
+  excerpts changed across builds or between two attempts with the same build. We compare their
+  paths and ranges with the reference patch after grading.
 
 The supplementary analysis plans 1,034 separate attempts. We match on task, generator, agent and
 repetition. No supplementary attempt enters a primary comparison. The [original supplementary plan](https://github.com/nace-ai/callosum/blob/fbb9046/benchmarks/experiments.toml)

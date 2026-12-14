@@ -1,9 +1,11 @@
 """Rebuild the supplementary experiments from their own matched attempts."""
 
 import argparse
+import csv
 import tomllib
 from collections.abc import Iterable
 from statistics import mean
+from typing import NamedTuple
 
 import relay
 from report import LEDGER_LABEL, avg, paired, score, table, total
@@ -89,7 +91,72 @@ def walk_pairs(rows: list[Trial]):
                 ]
 
 
-def render(data: list[Trial], relay_counts=None) -> Iterable[str]:
+class Opening(NamedTuple):
+    selection: int  # Per issue ID for the ordered (path, start, end) sequence. Zero means no reads.
+    file: int
+    line: int
+
+
+def openings(data, path):
+    """Attach the first lookup recorded in every matched term ablation."""
+    remaining = {t.key for t in data if t.panel.startswith("terms")}
+    records, locations = {}, {}
+    with path.open(encoding="utf8", newline="") as stream:
+        reader = csv.reader(stream)
+        if next(reader, None) != ["panel", "task", "model", "arm", "rep", *Opening._fields]:
+            raise ValueError("Unexpected opening columns")
+        for panel, task, model, arm, rep, *counts in reader:
+            key = (panel, task, model, arm, int(rep))
+            if key not in remaining or len(counts) != 3:
+                raise ValueError(f"Unexpected opening for {key}")
+            remaining.remove(key)
+            s, f, line = row = Opening(*map(int, counts))
+            if s < 0 or not 0 <= line <= f <= int(s > 0):
+                raise ValueError(f"Impossible reference overlap for {key}")
+            if locations.setdefault((task, s), (f, line)) != (f, line):
+                raise ValueError(f"Same excerpts gave different overlap for {task}")
+            records[key] = row
+    if remaining:
+        raise ValueError(f"Missing opening for {min(remaining)}")
+    return records
+
+
+def evidence(ordered, records):
+    def selection(trial):
+        return records[trial.key].selection
+
+    pairs = group((t for _, trials in ordered for t in trials), "task", "rep")
+    different = sum(selection(a) != selection(b) for a, b in pairs.values())
+    yield ""
+    yield f"The ordered [opening excerpts](openings.csv) differed in {different}/{len(pairs)} matched attempts."
+    yield "A selection ID stands for a sequence of paths and line ranges on one issue. Zero means no excerpts."
+    yield "We stop at the first generation. File and line hits use the [reference patch](verified.md#did-the-first-lookup-reach-the-reference-change) after grading."
+    yield "Repeat changes count issues where the same build showed different ranges across its two attempts."
+    yield "Variation within a build also affects between-build comparisons. A line hit alone cannot establish the cause of a pass."
+    yield ""
+
+    def summary():
+        for arm, trials in ordered:
+            repeat = group(trials, "task")
+            varied = sum(selection(a) != selection(b) for a, b in repeat.values())
+            hits = [t for t in trials if records[t.key].line]
+            misses = [t for t in trials if not records[t.key].line]
+            yield [
+                NAMES[arm],
+                len(trials),
+                f"{varied}/{len(repeat)}",
+                sum(records[t.key].file for t in trials),
+                len(hits),
+                *(f"{sum(t.passed for t in ts)}/{len(ts)}" if ts else "—" for ts in (hits, misses)),
+            ]
+
+    yield from table(
+        ["Build", "Attempts", "Repeat changes", "File", "Line", "Pass after line hit", "Pass after miss"],
+        summary(),
+    )
+
+
+def render(data: list[Trial], relay_counts=None, initial=None) -> Iterable[str]:
     yield "# Supplementary experiments"
     yield ""
     yield (
@@ -223,6 +290,8 @@ def render(data: list[Trial], relay_counts=None) -> Iterable[str]:
                 for a, r in ordered
             ),
         )
+        if panel.startswith("terms") and initial is not None:
+            yield from evidence(ordered, initial)
         if panel.startswith("before") and relay_counts is not None:
             yield "Each column counts [attempts](relay.csv). Cue means the extra instruction appeared in"
             yield "a generation. Edit requires a successful direct edit or write to a submitted non-test file."
@@ -257,7 +326,7 @@ def main():
     extra = read(HERE / "experiments.csv", check_plan=False)
     target = HERE / "ablations.md"
     data = assemble(extra)
-    rendered = "\n".join(render(data, relay.load(data, HERE / "relay.csv")))
+    rendered = "\n".join(render(data, relay.load(data, HERE / "relay.csv"), openings(data, HERE / "openings.csv")))
     if args.check:
         if target.read_text(encoding="utf-8") != rendered:
             raise SystemExit("Stale supplementary measurements. Run python benchmarks/experiments.py")

@@ -488,3 +488,35 @@ class TestTerminalDetails(unittest.TestCase):
                 ["DeepSeek", "Callosum", "No", 1, 1, 0, 1, 0, "0.25"],
             ],
         )
+
+
+class StartingEvidence(unittest.TestCase):
+    def test_match_every_attempt_and_separate_repeat_variation_from_line_hits(self):
+        from experiments import evidence, openings
+
+        ordered = [
+            (name, [trial(name, panel="terms", rep=i, passed=int(i == 2)) for i in (1, 2)])
+            for name in ("substring", "callnames")
+        ]
+        data = [t for _, part in ordered for t in part]
+        header = "panel,task,model,arm,rep,selection,file,line\n"
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "openings.csv"
+
+            def check(values):
+                path.write_text(
+                    header
+                    + "".join(
+                        ",".join(map(str, (*t.key, *values[i]))) + "\n" for i, t in enumerate(data[: len(values)])
+                    )
+                )
+                return openings(data, path)
+
+            rows = [(0, 0, 0), (1, 1, 0), (2, 1, 1), (2, 1, 1)]
+            doc = "\n".join(evidence(ordered, check(rows)))
+            self.assertIn("differed in 2/2", doc)
+            self.assertIn("Substring | 2 | 1/1 | 1 | 0 | — | 1/2", doc)
+            self.assertIn("Named calls | 2 | 0/1 | 2 | 2 | 1/2 | —", doc)
+            for bad in (rows[:-1], [*rows[:-1], (2, 1, 0)], [(0, 1, 0), *rows[1:]], [(3, 0, 1), *rows[1:]]):
+                with self.assertRaises(ValueError):
+                    check(bad)
