@@ -34,7 +34,16 @@ While a task is running, you can ask for progress or redirect the work. System 1
 
 ![Callosum runs a test suite, answers a progress question and adds a test for negative prices while repairing a parser.](../assets/duplex.gif)
 
-In this [recorded session](../scripts/readme_assets/duplex_gif.py), the user messages are scripted. The models, edits and tests run live in a temporary Python project. The test suite includes a nine-second pause to give the user time to type. System 1 answers the progress question from the running command. The next generation sees both the original request and the follow-up. All seven tests pass, including the new test for negative amounts. F3 shows both edits. The recorder checks the original test bodies, reruns the tests and verifies the requested example in a fresh process.
+In this [recorded session](../scripts/readme_assets/duplex_gif.py), scripted user messages go to live
+models in a temporary Python project. The test suite pauses for nine seconds to leave time for a
+follow-up. System 1 answers the progress question from the running command. System 2 sees both
+requirements and edits the parser and its test in one generation. System 1 runs the tests again.
+All seven pass. The recorder checks the original test bodies, reruns the tests and verifies the
+requested example in a fresh process.
+
+At the end of the recording, **F3** shows both edits and `/usage` shows 24 decision questions
+across 10 System 1 requests and one System 2 call. The combined estimate was $0.011024 for
+this example. Model output, cached tokens and charges vary between runs.
 
 If you enable the optional tree walk, open **Decisions** to see the ranked files. Choose **details** on a narrow screen for the tree, comparison votes and search statistics. **Replay** redraws a completed search from memory without model calls. A batch may include several decisions and can hit the cache. The **Loop** tab counts model requests, including retries.
 

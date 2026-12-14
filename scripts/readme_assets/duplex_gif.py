@@ -36,7 +36,7 @@ SIZE = (120, 36)
 FRAME_S = 0.3
 HOLD_S = 6.0  # how long the finished session stays before the GIF starts over
 WIDTH = 1400
-COLOURS = 128
+COLOURS = 256
 KEY_S = 0.035  # the user's typing, a key
 
 FILES = {
@@ -191,7 +191,9 @@ async def gif(frames: list[tuple[str, float]], folder: Path, out: Path) -> None:
             image = Image.open(png).convert("RGB")
             images.append(image.resize((WIDTH, round(image.height * WIDTH / image.width)), Image.Resampling.LANCZOS))
         await browser.close()
-    sample = [*images[:: max(1, len(images) // 8)], images[-1]]  # colours from across the session
+    # Include the two-tone artwork as well as the longer-lived transcript.
+    # Otherwise the palette can assign the wordmark the same grey as the labels.
+    sample = [images[min(3, len(images) - 1)], *images[:: max(1, len(images) // 8)], images[-1]]
     sheet = Image.new("RGB", (images[0].width, images[0].height * len(sample)))
     for i, im in enumerate(sample):
         sheet.paste(im, (0, i * im.height))
@@ -241,6 +243,10 @@ async def main() -> None:
             if not kept.is_file():
                 ap.error("Missing frames.json. Capture a session with --capture-only first.")
             frames = [(svg, seconds) for svg, seconds in json.loads(kept.read_text())]
+            # Textual can draw an empty shell before mounting the welcome view.
+            # Use the first painted welcome as the poster in clients that pause GIFs.
+            start = next((i for i, (svg, _) in enumerate(frames[:5]) if "F4" in svg and "F5" in svg), 0)
+            frames = frames[start:]
             (root / "frames").mkdir()
             await gif(frames, root / "frames", args.out)
             print(f"wrote {args.out} ({len(frames)} frames, {args.out.stat().st_size / 1e6:.1f} MB)")
