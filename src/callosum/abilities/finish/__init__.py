@@ -21,13 +21,14 @@ from typing import TYPE_CHECKING
 
 from callosum import prompts
 from callosum.abilities import Ability
+from callosum.abilities.checks import check_command
 from callosum.abilities.finish import gate
-from callosum.abilities.look import FAILURE
 from callosum.decisions import MORE_WORK, REVIEW, UNFINISHED, Decision
 from callosum.llm.messages import AssistantMessage
 from callosum.secret_files import secret
 from callosum.system1.protocol import NoulAnswer, NoulQuestion
-from callosum.tools import check_part, command_of, summary
+from callosum.tools import summary
+from callosum.verification import FAILED_SUMMARY
 from callosum.workspace.index import walk
 
 if TYPE_CHECKING:
@@ -352,20 +353,22 @@ class Finish(Ability):
             return ""
         last_edit = max([j.number for j in mine if j.change is not None] + [self.after])
         checks = [
-            j
+            (j, command)
             for j in sorted(mine, key=lambda j: j.number)
-            if j.call.name == "bash" and (j.number > last_edit or (j.number == last_edit and check_part(j.call)))
+            if j.number >= last_edit and (command := check_command(j))
         ]
         lines = ["Done. Changed: " + ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:12]) + "."]
         if checks:
             lines.append("\nChecks after the last change:")
-            for j in checks[-3:]:
+            for j, command in checks[-3:]:
                 assert j.result is not None
-                tail = next((x.strip() for x in reversed(j.result.content.splitlines()) if x.strip()), "")
-                # `pytest | tail -1` exits as tail does: its last line says how the check went ("4 failed, 62 passed")
-                mark = "✓" if j.result.status == "ok" and not FAILURE.search(tail) else "✗"
-                command = check_part(j.call) if j.number == last_edit else command_of(j)
+                output = [line.strip() for line in j.result.content.splitlines() if line.strip()]
+                failure = next((line for line in reversed(output) if FAILED_SUMMARY.search(line)), "")
+                tail = failure or (output[-1] if output else "")
+                mark = "✓" if j.result.status == "ok" and not failure else "✗"
                 lines.append(f"- {mark} `{command[:120]}` → {tail[:160]}")
+        elif any(j.number > last_edit and j.call.name in ("bash", "py") for j in mine):
+            lines.append("\nNo check has completed since the last change.")
         else:
             lines.append("\nNo command has run since the last change.")
         if self.reviewed[1] is not None:

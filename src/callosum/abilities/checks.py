@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from callosum.abilities.guard.shell import plainly_safe
-from callosum.tools import Job, summary
+from callosum.tools import Job, check_part, command_of, summary, writes
+from callosum.verification import INCIDENTAL
 from callosum.workspace.job import too_broad
 
 PYTEST_FILE = re.compile(r"(?:test_.*|.*_test)\.py$")
@@ -41,6 +42,14 @@ class Plan:
     command: str
     previous: Job | None = None
     before_edit: bool = False
+
+
+def check_command(job: Job) -> str:
+    """Only count a completed command after the last write. Ignore routine orientation."""
+    if job.call.name not in {"bash", "py"} or not job.attached or job.status != "done" or job.result is None:
+        return ""
+    command = (check_part(job.call) if writes(job.call) else command_of(job)).strip()
+    return "" if INCIDENTAL.fullmatch(command) else command
 
 
 def local_target(arg: str, cwd: Path) -> bool:

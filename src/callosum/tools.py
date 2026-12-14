@@ -27,6 +27,7 @@ from callosum.images import image_part, images_in, is_image, unescape
 from callosum.llm.base import ToolSpec
 from callosum.llm.messages import ToolCall, ToolResult
 from callosum.secret_files import secret
+from callosum.verification import FAILED_SUMMARY, RUNNER
 from callosum.workspace.tools import SQL_ROWS, SqlSession, is_document, read_document, table_folder
 
 HEAD_CHARS = 8_000
@@ -442,10 +443,14 @@ class Toolbox:
     async def _bash(self, job: Job, command: str) -> ToolResult:
         # Output goes to a pipe of our own, not one asyncio owns: asyncio's wait() would also wait for every process
         # holding its pipe, and a command that leaves a server in the background would then never end.
+        # Preserve the test exit status when a generator limits its output with a pipe.
+        runner = RUNNER.search(command) is not None
+        options = ("-o", "pipefail") if runner and "|" in command else ()
         read_fd, write_fd = os.pipe()
         try:
             proc = await asyncio.create_subprocess_exec(
                 "bash",
+                *options,
                 "-c",
                 command,
                 cwd=self.cwd,
@@ -500,5 +505,9 @@ class Toolbox:
             transport.close()
         code = proc.returncode
         body = bounded(job.output).rstrip() or "(no output)"
+        if code == 0 and runner and FAILED_SUMMARY.search(body):
+            return _result(
+                job.call, "error", f"{body}\n[the shell exited 0 but the test summary reports failure]", job.started
+            )
         status: Literal["ok", "error"] = "ok" if code == 0 else "error"
         return _result(job.call, status, f"{body}\n[exit {code}]" if code else body, job.started)

@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 # What a failed run prints, whatever its exit status says
 FAILURE = re.compile(
-    r"Traceback \(most recent call last\)|\bFAILED\b|\bFAIL:|\b\d+ (failed|errors?)\b|\b\w+(Error|Exception)\b:"
+    r"Traceback \(most recent call last\)|\bFAILED\b|\bFAIL:|\b[1-9]\d* (failed|errors?)\b|\b\w+(Error|Exception)\b:"
     r"|\berror(\[\w+\])?:|panicked at"
 )
 # Steps of System 2's in a row that only ask to see more and are followed by the same cue with no ask of System 1

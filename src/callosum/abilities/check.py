@@ -14,11 +14,20 @@ from typing import TYPE_CHECKING
 
 from callosum import prompts
 from callosum.abilities import Ability
-from callosum.abilities.checks import FULL_SUITE, PYTEST_FILE, SKIP, START_WITH_TESTS, Plan, project_check, repeatable
+from callosum.abilities.checks import (
+    FULL_SUITE,
+    PYTEST_FILE,
+    SKIP,
+    START_WITH_TESTS,
+    Plan,
+    check_command,
+    project_check,
+    repeatable,
+)
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall
 from callosum.state import ago
-from callosum.tools import Job, check_part, command_of, writes
+from callosum.tools import Job, command_of, writes
 
 if TYPE_CHECKING:
     from callosum.runtime import Runtime
@@ -108,9 +117,9 @@ class Check(Ability):
             how = "it passed" if check.result.status == "ok" else "it failed"
             return (
                 f"\nBefore its latest change the agent ran `{command_of(check)[:300]}` ({how}, in "
-                f"{ago(check.elapsed)}). No command has run since the change: System 1 can run that one again (check)."
+                f"{ago(check.elapsed)}). No check has passed since the change: System 1 can run that one again (check)."
             )
-        return "\nNo command has run since the agent's latest change." if self.unchecked else ""
+        return "\nNo check has passed since the agent's latest change." if self.unchecked else ""
 
     async def run(self, plan: Plan) -> None:
         call = ToolCall(id=new_id(), name="bash", arguments={"command": plan.command})
@@ -149,10 +158,7 @@ class Check(Ability):
         ran = [
             i
             for i, j in enumerate(self.rt.batch)
-            if j.call.name in ("bash", "py")
-            and (not writes(j.call) or check_part(j.call))  # a command that runs the tests after its own change too
-            and j.result is not None
-            and j.result.status == "ok"
+            if check_command(j) and j.result is not None and j.result.status == "ok"
         ]
         if changes and not any(i >= changes[-1] for i in ran):
             self.unchecked = True

@@ -218,3 +218,44 @@ async def test_multiple_project_runners_are_not_a_clear_first_check(make_runtime
     rt.say("Run all tests.")
     await asyncio.wait_for(rt.wait_idle(), 3)
     assert "check" not in next(options for kind, options in s1.options if kind == "move")
+
+
+@pytest.mark.parametrize(
+    ("command", "status"),
+    [
+        ("pytest -q | tail -1", "error"),
+        ("pytest -q 2>&1 | tail -1", "error"),
+        ("pytest -q; echo finished", "error"),
+        ("printf 'FAILED from an old log\\n' | tail -1", "ok"),
+        ("printf '0 failed, 0 errors\\n'", "ok"),
+        ("false | tail -1", "ok"),  # unrelated commands keep the usual shell semantics
+    ],
+)
+async def test_runner_failures_are_visible_to_both_systems(make_runtime, tmp_path, monkeypatch, command, status):
+    example(tmp_path, monkeypatch)
+    runner = tmp_path / "pytest"
+    runner.write_text("#!/bin/sh\necho '1 failed, 2 passed in 0.14s'\nexit 1\n")
+    runner.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.getenv('PATH')}")
+    replies = iter([bash(command), say("I saw the result.")])
+    rt, provider, _, events = make_runtime(decide, lambda *_: next(replies), max_steps=2)
+    rt.say("Inspect the result.")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    assert [e["ok"] for e in events if e["type"] == "tool_done"] == [status == "ok"]
+    check_thread(provider.requests[1][0])
+
+
+@pytest.mark.parametrize("command", ["pwd", "git status --short", "git log -1", "which python", "date"])
+async def test_incidental_commands_are_not_checks(make_runtime, tmp_path, monkeypatch, command):
+    example(tmp_path, monkeypatch)
+    if command.startswith("git "):
+        from test_scope import commit
+
+        commit(tmp_path)
+    first = call("edit", path="calc.py", old_text="a - b", new_text="a + b")
+    first.tool_calls.extend(bash(command).tool_calls)
+    rt, _, _, _ = make_runtime(decide, lambda *_: first, max_steps=2)
+    rt.say("Fix the calculation.")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    assert "pytest" in (await rt.finish.receipt())
+    assert command not in (await rt.finish.receipt())
