@@ -65,6 +65,21 @@ def _candidates(text: str) -> Iterator[str]:
             yield repaired
 
 
+# Providers can encode whole files as strings, but tool argument *structures* are shallow.
+# json.loads accepts different nesting depths across interpreters. Bound what we pass into
+# recursive schema validation and session serialization independently of the decoder.
+_MAX_ARGUMENT_DEPTH = 64
+
+
+def _too_deep(value: object, depth: int = 0) -> bool:
+    if not isinstance(value, dict | list):
+        return False
+    if depth >= _MAX_ARGUMENT_DEPTH:
+        return True
+    children = value.values() if isinstance(value, dict) else value
+    return any(_too_deep(child, depth + 1) for child in children)
+
+
 def parse_arguments(raw: str) -> tuple[JsonObject | None, str | None]:
     """Parse tool-call arguments, repairing common damage. Returns (arguments, error)."""
     text = raw.strip()
@@ -81,6 +96,8 @@ def parse_arguments(raw: str) -> tuple[JsonObject | None, str | None]:
             with contextlib.suppress(ValueError, RecursionError):
                 value = json.loads(value)
         if isinstance(value, dict):
+            if _too_deep(value):
+                return None, f"arguments exceed {_MAX_ARGUMENT_DEPTH} levels of nesting"
             return value, None  # pyright: ignore[reportUnknownVariableType]
         return None, f"arguments must be a JSON object, got {type(value).__name__}"
     return None, f"arguments are not valid JSON ({first_error})"

@@ -81,6 +81,17 @@ def test_native_argument_repair_retains_string_literals(raw):
     assert repair.parse_arguments(raw) == ({"ok": True, "n": None, "s": "None"}, None)
 
 
+def test_argument_nesting_limit_is_independent_of_the_decoder_and_string_contents():
+    value = '{"a":' + "[" * 63 + '"][[["' + "]" * 63 + "}"
+    assert repair.parse_arguments(value) == (json.loads(value), None)
+    too_deep = '{"extra":' + value + "}"
+    for raw in (too_deep, json.dumps(too_deep), too_deep[:-1] + ",}"):
+        args, error = repair.parse_arguments(raw)
+        assert args is None and "nesting" in error
+    source = "[" * 10000 + "]" * 10000
+    assert repair.parse_arguments(json.dumps({"source": source})) == ({"source": source}, None)
+
+
 def test_extremely_deep_arguments_are_invalid():
     raw = '{"a":' + "[" * 10000 + "]" * 10000 + "}"
     args, error = repair.parse_arguments(raw)
