@@ -7,7 +7,7 @@ Start with the [plan](plan.toml), [cost and timing definitions](README.md) and
 |---|---|
 | Every table and interval | Python 3.12 or later and the trial CSV. No models or private repositories. |
 | The 14 everyday tasks, 46 drive tasks, 16 cold or warm paper cases and one reworded question | [Prompts and checks](cases.toml), [input builder](prepare.py) and [worker](worker.py). Bring a matching Django checkout and the paper corpus for those cases. |
-| The Verified and Terminal-Bench panels | Public pinned tasks, official graders, the model settings and protocol below. Our orchestration service is private. Other runners can differ in the prompt wrapper, sandbox, caches, hardware and timing. |
+| The Verified and Terminal-Bench panels | Public pinned tasks, [exact prompt builder](benchmark_request.py), [worker](worker.py), official graders and the model settings below. Our orchestration service is private. Other runners can differ in the prompt wrapper, sandbox, caches, hardware and timing. |
 
 The remaining 25 questions use a private codebase. Their task IDs, individual results and costs are
 included. The source, prompts and answer keys are unavailable. Treat those scores as internal evidence.
@@ -141,6 +141,25 @@ for a successful HTTP fetch in the transcript and does not prove the server stay
 
 ## Larger benchmarks
 
+The [request builder](benchmark_request.py) produces the same `request.json` format as the local cases.
+Run it **outside** the agent, with the pinned test split or a checkout of the pinned task set. Only
+the resulting JSON goes to the worker. The Parquet reader requires DuckDB and selects only the problem
+statement for the given instance. The [prompt wrapper](verified-prompt.txt) reproduces the measured
+input verbatim. The Terminal-Bench reader takes the task’s `instruction.md` and skips the leading
+canary. Some tasks mention a time allowance in their text. The external runner enforced 3,600 seconds
+for every Terminal-Bench task.
+
+```sh
+python benchmarks/benchmark_request.py django__django-11740 /data/test.parquet > verified.json
+python benchmarks/benchmark_request.py session-window-debug /data/terminal-bench/tasks > terminal.json
+```
+
+Use the same worker invocation as for a local task, passing one of the generated requests instead.
+For these requests the adapter invokes pi in single-prompt JSON mode. Callosum strips outer whitespace
+on receipt. Keep the original working directory inside each Terminal-Bench image. The scripts here
+reconstruct the model inputs and command lines. Provision the following environments and graders
+separately.
+
 * **SWE-bench Verified** uses the [test split at the pinned revision](https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified/tree/c104f840cc67f8b6eec6f759ebc8b2693d585d4a).
   Use the IDs in the plan and fresh checkouts at the corresponding base commits. To verify the
   additional sample, run `python benchmarks/sample.py /path/to/test.parquet` with DuckDB installed,
@@ -157,7 +176,7 @@ for a successful HTTP fetch in the transcript and does not prove the server stay
   Allow 3,600 seconds for the agent. Preserve directory traversal for the verifier user. Record full
   reward and the reported fraction of tests passed separately. A high fraction can still be a failure.
 
-For these two suites, pass a single prompt to Callosum with `--json -m MODEL --effort EFFORT -p PROMPT`
-and to pi with `--mode json -p --model MODEL --thinking EFFORT -- PROMPT` plus the isolation flags
-in [worker.py](worker.py). The public worker only covers the local cases. It does not provision
-benchmark images or implement the official graders.
+On Verified set `CALLOSUM_ALLOW=swe-exec` for both Callosum builds only inside the sandbox with the
+dedicated test bridge. This allows the harness to trust that executable. Keep all credentials,
+unrelated local services, test answers and container management sockets outside both the agent
+and the test environment. The worker provides no access controls of its own.

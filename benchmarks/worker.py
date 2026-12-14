@@ -14,10 +14,7 @@ MODELS = {
     "ds": ("openrouter/deepseek/deepseek-v4.1-flash-1017", "high"),
     "sonnet": ("anthropic/claude-sonnet-5-5", "medium"),
 }
-PI_ARGS = (
-    "--mode",
-    "rpc",
-    "--no-session",
+PI_ISOLATION = (
     "--no-context-files",
     "--no-skills",
     "--no-prompt-templates",
@@ -30,7 +27,12 @@ PI_ARGS = (
 def command(agent: str, model: str, job: dict, binary: str | None = None) -> list[str]:
     name, effort = MODELS[model]
     if agent == "pi":
-        return [binary or "pi", *PI_ARGS, "--model", name, "--thinking", effort]
+        flags = [*PI_ISOLATION, "--model", name, "--thinking", effort]
+        if job.get("single"):
+            if job["say"]:
+                raise ValueError("Cannot deliver follow-ups in one-shot mode")
+            return [binary or "pi", "-p", "--no-session", "--mode", "json", *flags, "--", job["prompt"]]
+        return [binary or "pi", "--mode", "rpc", "--no-session", *flags]
     args = [binary or "callosum", "--json", "-m", name, "--effort", effort, "-p", job["prompt"]]
     for when, text in job["say"]:
         args += ["--say", f"{when}:{text}"]
@@ -108,18 +110,18 @@ async def rpc(proc, job):
 
 
 async def run(args, job):
-    pi = args.agent == "pi"
+    pi_rpc = args.agent == "pi" and not job.get("single")
     proc = await asyncio.create_subprocess_exec(
         *command(args.agent, args.model, job, args.binary),
         cwd=args.work,
         start_new_session=True,
-        stdin=asyncio.subprocess.PIPE if pi else asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE if pi else None,
+        stdin=asyncio.subprocess.PIPE if pi_rpc else asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE if pi_rpc else None,
         limit=1 << 26,
     )
     try:
         async with asyncio.timeout(job["timeout"]):
-            return await rpc(proc, job) if pi else await proc.wait()
+            return await rpc(proc, job) if pi_rpc else await proc.wait()
     except TimeoutError:
         return 124
     finally:

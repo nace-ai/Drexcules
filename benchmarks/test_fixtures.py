@@ -14,6 +14,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 
+from benchmark_request import TERMINAL, VERIFIED, request
 from prepare import CASES, HERE, MANIFEST, git, prepare
 from results import PANELS
 from worker import command, event, rpc, run
@@ -39,6 +40,52 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(len({line.split()[1] for line in lines}), 867)
         for line in lines:
             self.assertRegex(line, r"^[0-9a-f]{64}  \d{4}\.\d{5}v\d+\.pdf$")
+
+    def test_terminal_prompt_and_single_turn_flags(self):
+        self.assertEqual((len(TERMINAL), len(VERIFIED)), (16, 73))
+        task = sorted(TERMINAL)[0]
+        folder = self.root / task
+        folder.mkdir()
+        file = folder / "instruction.md"
+        body = "--do-work\n\n# Retain this canary example.\n"
+        file.write_text("<!-- task-canary -->\n# CANARY\n \n" + body)
+        job = request(self.root, task)
+        self.assertEqual(job, {"prompt": body, "say": [], "timeout": 3600, "single": True})
+        flags = command("pi", "ds", job)
+        self.assertEqual(flags[1:5], ["-p", "--no-session", "--mode", "json"])
+        self.assertIn("--no-approve", flags)
+        self.assertEqual(flags[-2:], ["--", body])
+        self.assertEqual(command("callosum", "ds", job)[-2:], ["-p", body])
+        with self.assertRaises(ValueError):
+            command("pi", "ds", dict(job, say=[[1, "follow up"]]))
+        file.write_text("# canary\n")
+        with self.assertRaises(ValueError):
+            request(self.root, task)
+        with self.assertRaises(ValueError):
+            request(self.root, "../outside")
+
+    def test_verified_prompt_contains_only_problem_statement(self):
+        try:
+            import duckdb
+        except ImportError:
+            self.skipTest("DuckDB is optional when generating reports")
+        task = sorted(VERIFIED)[0]
+        dataset = self.root / "test.parquet"
+        with duckdb.connect() as con:
+            con.execute("CREATE TABLE issues(instance_id TEXT, problem_statement TEXT, patch TEXT)")
+            con.execute(
+                "INSERT INTO issues VALUES (?, ?, ?), ('other', 'secret', 'secret')",
+                [task, "  fix `x` {issue} \n", "secret"],
+            )
+            con.execute("COPY issues TO ? (FORMAT parquet)", [str(dataset)])
+        job = request(dataset, task)
+        self.assertTrue(job["single"])
+        self.assertEqual(job["timeout"], 1500)
+        self.assertIn("<pr_description>\nfix `x` {issue}\n</pr_description>", job["prompt"])
+        self.assertIn("swe-exec", job["prompt"])
+        self.assertNotIn("secret", job["prompt"])
+        with self.assertRaises(ValueError):
+            request(dataset, sorted(VERIFIED)[1])
 
     def test_index_timings(self):
         from statistics import median
