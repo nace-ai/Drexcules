@@ -87,6 +87,22 @@ def render(rows: list[Trial]):
         if panel in UNRELIABLE:
             yield "**Grading uncertain.** Do not use these outcomes to infer an effect on success."
             yield ""
+        if panel == "checkout":
+            yield "The [command scan](signals.py) uses the same patterns as the offline Verified report. A match can include a local package install or a blocked call. Counts alone do not show successful access."
+            yield ""
+            yield from table(
+                ["Build", "Attempts", "With marker", "Matching commands", "With connection error"],
+                (
+                    [
+                        f"`{arm}`",
+                        len(r),
+                        sum(bool(t.fetch_markers) for t in r),
+                        sum(t.fetch_markers for t in r),
+                        sum(bool(t.connect_errors) for t in r),
+                    ]
+                    for (arm,), r in group(subset, "arm").items()
+                ),
+            )
         if panel in NOTES:
             yield NOTES[panel]
             yield ""

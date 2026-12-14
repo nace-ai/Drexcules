@@ -156,6 +156,27 @@ class TestSupplement(unittest.TestCase):
         rows = [trial(rep=1, seconds=8), trial(rep=2, seconds=12), trial(task="steer", seconds=5)]
         self.assertEqual(per_pass(rows, "test"), ["test", "3/3", "0.6000", "0.0000", "15.0", "0.0", "2.0"])
 
+    def test_command_signals_require_paired_results(self):
+        from signals import control
+
+        command = {"command": "python -m pip download something"}
+        stream = [
+            {"type": "s2_done", "calls": [{"id": "b", "name": "bash", "arguments": command}]},
+            {"type": "tool_done", "id": "other", "content": "connection refused"},
+            {"type": "tool_done", "id": "b", "content": "local cache"},
+        ]
+        result = control(stream, pi=False)
+        self.assertEqual((result["fetch_markers"], result["connect_errors"]), (1, 0))
+        stream[-1]["content"] = "could not resolve host"
+        self.assertEqual(control(stream, False)["connect_errors"], 1)
+        log = [
+            {"type": "tool_execution_start", "toolCallId": "b", "toolName": "bash", "args": command},
+            {"type": "tool_execution_end", "toolCallId": "b", "result": {"content": [{"text": "Connection refused"}]}},
+        ]
+        entry = control(log, pi=True)
+        self.assertEqual((entry["fetch_markers"], entry["connect_errors"]), (1, 1))
+        self.assertEqual(control([log[0] | {"toolName": "write"}], True)["fetch_markers"], 0)
+
     def test_pi_background_requests_count_inside_http_attempts(self):
         from signals import control
 

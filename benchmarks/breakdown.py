@@ -232,6 +232,27 @@ def additional(data, table, labels, paired):
             for (model,), r in group([t for t in data if t.arm == "pi" and test(t)], "model").items()
         ),
     )
+    yield "## Network-related commands on offline Verified"
+    yield ""
+    yield "Count attempts containing a generated shell or Python command mentioning common fetch tools, package installs or HTTP client calls. The final column requires a connection error in an associated result. The [patterns](signals.py) can miss indirect attempts and count local commands, examples or blocked calls. They do not establish intent or successful access. The sandbox restricted all agents to the model and test relays."
+    yield ""
+    yield from table(
+        ["Panel", "Model", "Harness", "Attempts", "With marker", "Matching commands", "With connection error"],
+        (
+            [
+                PANELS[panel]["title"],
+                labels[model],
+                labels[arm],
+                len(r),
+                sum(bool(t.fetch_markers) for t in r),
+                sum(t.fetch_markers for t in r),
+                sum(bool(t.connect_errors) for t in r),
+            ]
+            for (panel, model, arm), r in group(
+                [t for t in data if t.panel.startswith("swe-")], "panel", "model", "arm"
+            ).items()
+        ),
+    )
     yield "## Live context compaction on Terminal-Bench"
     yield ""
     yield "Each row sums changes across attempts. Before is the last input plus its generated output. After is the next recorded input, including any new tool results. The two token columns use only events with a subsequent measured prompt. Removing reasoning from replay affects older steps. Previous charges stand. Prompt cache writes and reads overlap ordinary work, so these numbers alone cannot establish a dollar saving."

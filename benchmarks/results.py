@@ -59,6 +59,8 @@ class Trial:
     off_edit: int
     pi_package: int
     pi_cache_warm: int
+    fetch_markers: int
+    connect_errors: int
     compactions: int
     removed_chars: int
     removed_steps: int
@@ -119,6 +121,8 @@ class Trial:
             raise ValueError(f"Unexpected package path for {self.key}")
         if self.pi_cache_warm > self.s2_requests or (self.arm != "pi" and self.pi_cache_warm):
             raise ValueError(f"Invalid pi cache warm count for {self.key}")
+        if self.connect_errors > self.fetch_markers:
+            raise ValueError(f"Invalid count of command markers for {self.key}")
         if self.off_edit > min(self.off_cue, self.edit_cues):
             raise ValueError(f"Inconsistent edit cues for {self.key}")
         if (
