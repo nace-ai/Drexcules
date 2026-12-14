@@ -585,3 +585,61 @@ async def test_controller_sees_the_actual_patch_before_choosing_a_check(make_run
     states = [text for name, text in s1.asked if name == "move"]
     assert any("Patch excerpt" in s and "+def add(a, b): return a + b" in s for s in states)
     assert len(provider.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("declaration", "usage", "prompt", "hint"),
+    [
+        ('p.add_argument("--page-size", type=int)', "", "Add --page-size to set the chunk length.", True),
+        ('p.add_argument("--page-size")', "print(a.page_size)", "Add --page-size.", False),
+        ('p.add_argument("--page-size")', 'print(getattr(a, "page_size"))', "Add --page-size.", False),
+        ('p.add_argument("--page-size")', "main(**vars(a))", "Add --page-size.", False),
+        ('p.add_argument("--page-size")', "", "Add --page-size-limit.", False),
+        ('p.add_argument("--foo", "--page-size")', "", "Add --page-size.", False),
+        ('p.add_argument("--page-size", dest="ps")', "print(a.ps)", "Add --page-size.", False),
+        ('p.add_argument("--debug", action="store_true")', "", "Honor --debug.", True),
+        ('p.add_argument("--version", action="version")', "", "Add --version.", False),
+        ('p.add_argument("--debug")\nmain(a)', "", "Add --debug.", False),
+        ('p.add_argument("--debug",', "", "Add --debug.", False),
+    ],
+)
+def test_only_an_isolated_declaration_warrants_a_wiring_hint(tmp_path, declaration, usage, prompt, hint):
+    from callosum.abilities.wiring import declaration_only
+    from callosum.changes import Change
+
+    src = f"import argparse\np = argparse.ArgumentParser()\n{declaration}\na = p.parse_args()\n{usage}\n"
+    (tmp_path / "pager.py").write_text(src)
+    patch = "\n".join(f"+{line}" for line in declaration.splitlines())
+    change = Change("pager.py", False, len(declaration.splitlines()), 0, patch)
+    assert bool(declaration_only(tmp_path, change, prompt)) == hint
+
+
+async def test_controller_follows_new_option_before_a_green_but_unrelated_suite(make_runtime, tmp_path, monkeypatch):
+    example(tmp_path, monkeypatch)
+    (tmp_path / "calc.py").write_text("def add(a, b): return a + b\n")
+    (tmp_path / "pager.py").write_text(
+        "import argparse\np = argparse.ArgumentParser()\na = p.parse_args()\nprint(25)\n"
+    )
+    edits = iter(
+        [
+            call(
+                "edit",
+                path="pager.py",
+                old_text="a = p.parse_args()",
+                new_text='p.add_argument("--page-size", type=int, default=25)\na = p.parse_args()',
+            ),
+            call("edit", path="pager.py", old_text="print(25)", new_text="print(a.page_size)"),
+        ]
+    )
+    rt, provider, _, events = make_runtime(decide, lambda *_: next(edits), user_present=False)
+    rt.say("Add --page-size for the number of rows displayed.")
+    await asyncio.wait_for(rt.wait_idle(), 10)
+    assert sum(e.get("name") == "wiring" for e in events) == 1
+    assert "No use of .page_size" in cue(provider.requests[1][0])
+    assert [e["name"] for e in events if e["type"] == "tool_start" and e["name"] in ("edit", "bash")] == [
+        "edit",
+        "edit",
+        "bash",
+    ]
+    assert any(e.get("receipt") and "pytest" in e["text"] for e in events)
+    check_thread(rt.thread)

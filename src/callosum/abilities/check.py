@@ -27,6 +27,8 @@ from callosum.abilities.checks import (
     repeatable,
     requested_check,
 )
+from callosum.abilities.wiring import declaration_only
+from callosum.decisions import Decision
 from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall
 from callosum.state import ago
@@ -41,6 +43,7 @@ class Check(Ability):
         super().__init__(rt)
         self.last_ok = False  # the latest batch's calls all succeeded
         self.unchecked = False  # the latest change has had no command run after it
+        self.flagged = False
         self.initial: set[str] = set()  # a project check, as distinct from a repeat
         self.tests: set[str] = set()
         self.since = 0.0
@@ -50,6 +53,7 @@ class Check(Ability):
 
     def new_request(self) -> None:
         self.last_ok = self.unchecked = self.rechecked = self.failed = False
+        self.flagged = False
         self.tests.clear()
         self.initial.clear()
         self.nearby = self.verified = ""
@@ -66,6 +70,29 @@ class Check(Ability):
     def observed(self, path: str) -> None:
         if PYTEST_FILE.fullmatch(Path(path).name):
             self.tests.add(path)
+
+    async def incomplete(self, moment: str) -> bool:
+        """A new option can leave every pre-existing test green. Follow the consumer once."""
+        if self.flagged or not self.unchecked or not self.last_ok or self.settings.checks != "s1":
+            return False
+        if "--" not in self.rt.request:
+            return False
+        since = max(self.since, self.rt.request_at)
+        edits = [j for j in self.rt.jobs.values() if j.started >= since and j.changed]
+        if len(edits) != 1:
+            return False
+        change = edits[0].change
+        if change is None or not (lead := await asyncio.to_thread(declaration_only, self.cwd, change, self.rt.request)):
+            return False
+        self.flagged = True
+        self.timeline.add("note", lead)
+        self.emit(Decision("wiring", moment, "edit", extra={"evidence": lead}).event())
+        self.inbox.append(
+            f"[callosum] {lead} Follow the parsed value to its consumer. Complete any missing wiring "
+            "for the requested behavior before testing. If already handled elsewhere, leave it alone."
+        )
+        self.rt.launch("edit")
+        return True
 
     async def due(self) -> Plan | None:
         """Reproduce on request, then reuse that check after a successful change."""
