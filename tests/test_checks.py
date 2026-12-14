@@ -229,6 +229,12 @@ async def test_multiple_project_runners_are_not_a_clear_first_check(make_runtime
         ("pytest -q | tail -1", "error"),
         ("pytest -q 2>&1 | tail -1", "error"),
         ("pytest -q; echo finished", "error"),
+        ("make test | tail -1", "error"),
+        ("make check; echo finished", "error"),
+        ("npm run test | tail -1", "error"),
+        ("npx vitest run | tail -1", "error"),
+        ("make testdata | tail -1", "ok"),
+        ("npm run testdata | tail -1", "ok"),
         ("printf 'FAILED from an old log\\n' | tail -1", "ok"),
         ("printf '0 failed, 0 errors\\n'", "ok"),
         ("missing_program_550 - <<'PY'\nprint(1)\nPY\nprintf 'done\\n'", "error"),
@@ -243,6 +249,10 @@ async def test_runner_failures_are_visible_to_both_systems(make_runtime, tmp_pat
     runner = tmp_path / "pytest"
     runner.write_text("#!/bin/sh\necho '1 failed, 2 passed in 0.14s'\nexit 1\n")
     runner.chmod(0o755)
+    for program in ("make", "npm", "npx"):
+        fake = tmp_path / program
+        fake.write_text("#!/bin/sh\necho 'an earlier line'\necho 'make: *** [test] Error 1'\nexit 1\n")
+        fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.getenv('PATH')}")
     replies = iter([bash(command), say("I saw the result.")])
     rt, provider, _, events = make_runtime(decide, lambda *_: next(replies), max_steps=2)
@@ -264,6 +274,10 @@ async def test_runner_failures_are_visible_to_both_systems(make_runtime, tmp_pat
         "true",
         "printf success",
         "git diff --stat",
+        "git diff --stat; grep -n def calc.py | head -1",
+        "git diff --stat && git status --short",
+        "cd . && printf 'success' | tail -1",
+        "pwd; echo 'all tests passed'",
     ],
 )
 async def test_incidental_commands_are_not_checks(make_runtime, tmp_path, monkeypatch, command):
@@ -461,6 +475,10 @@ async def test_empty_node_project_cannot_verify_a_change_even_with_exit_zero(mak
     runner = tmp_path / "node"
     runner.write_text("#!/bin/sh\necho 'ℹ tests 0\nℹ pass 0\nℹ fail 0\nℹ duration_ms 0.9'\n")
     runner.chmod(0o755)
+    for program in ("make", "npm", "npx"):
+        fake = tmp_path / program
+        fake.write_text("#!/bin/sh\necho 'an earlier line'\necho 'make: *** [test] Error 1'\nexit 1\n")
+        fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.getenv('PATH')}")
     edit = call("edit", path="fees.js", old_text="fee = 1", new_text="fee = 2")
     replies = iter([edit, say("The suite has no tests.")])
@@ -741,3 +759,25 @@ async def test_conventional_checks_respect_the_project_runner(tmp_path, monkeypa
     rt.check.last_ok = rt.check.unchecked = True
     assert await rt.check.due() is None
     assert rt.check.unchecked
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git diff --check",
+        "git diff --exit-code",
+        "git diff --quiet HEAD",
+        "git status --short; pytest -q",
+        "cd src && python -m unittest",
+        "grep -nc 'value' app.py",
+        "rg --quiet value app.py",
+        "git diff --stat; grep --count item f",
+        "pwd && test -s result.pdf",
+        "printf '%s' $(python3 run_tests.py)",
+        "cd app && npm run test",
+    ],
+)
+def test_meaningful_check_is_preserved_inside_a_compound_command(command):
+    from callosum.abilities.guard.shell import orientation_only
+
+    assert not orientation_only(command)

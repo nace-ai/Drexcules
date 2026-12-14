@@ -9,16 +9,13 @@ import re
 RUNNER = re.compile(
     r"(?:^|&&|[;\n])\s*(?:[\w./-]+=\S+\s+)*(?:uv\s+run\s+(?:--(?:no-sync|isolated|offline|frozen|locked)\s+)*)?"
     r"(?:[\w./-]+/)?(?:(?:python(?:3(?:\.\d+)?)?\s+-m\s+)?(?:pytest|unittest)|"
-    r"node\s+--test|(?:go|cargo|npm|pnpm|yarn)\s+test)\b"
-)
-INCIDENTAL = re.compile(
-    r"(?:pwd|date|hostname|whoami|true|:|(?:echo|printf|which|type|git\s+(?:status|log|rev-parse|branch|ls-files))"
-    r"(?:\s+[^;&|]+)?|git\s+diff(?!.*--check)(?:\s+[^;&|]+)?)$"
+    r"node\s+--test|(?:go|cargo|bun)\s+test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test|"
+    r"(?:npx\s+)?(?:jest|vitest)|g?make\s+(?:check|test|tests))(?=$|[\s;&|])"
 )
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Limit matches to summary lines. A traceback or an expected error printed during a passing test is data.
 FAILED = re.compile(
-    r"^(?:FAILED \((?:failures|errors)=|FAIL(?:\s|$)|test result: FAILED\b|"
+    r"^(?:FAILED \((?:failures|errors)=|FAIL(?:\s|$)|test result: FAILED\b|g?make(?:\[\d+\])?: \*\*\* |"
     r"(?:=+ *)?(?:no tests ran\b|(?:Tests?:\s*|Test Files\s+|Tests\s+)?(?:\d+ [\w-]+,\s*)*"
     r"[1-9]\d* (?:failed|errors?)(?:,| in \d| +[=(]|$)))"
 )

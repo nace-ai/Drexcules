@@ -833,7 +833,8 @@ async def test_a_receipt_lists_no_check_from_before_a_file_was_changed_again(mak
 async def test_a_receipt_marks_a_check_by_what_its_last_line_says(make_runtime, tmp_path, last, mark):
     """`pytest | tail -3` exits as tail does: receipts read "✓ ... → 4 failed, 62 passed in 9.38s"."""
     (tmp_path / "vendors.csv").write_text("vendor,terms\nAcme,net 30\n")
-    steps = iter([bash("sed -i.orig 's/net 30/net 45/' vendors.csv"), bash(f"echo '{last}' | tail -1")])
+    report = f"python3 -c \"print('{last}')\" | tail -1"
+    steps = iter([bash("sed -i.orig 's/net 30/net 45/' vendors.csv"), bash(report)])
 
     def rule(name, state):
         done = "tail -1" in state.split("NOW")[-1]
@@ -843,7 +844,7 @@ async def test_a_receipt_marks_a_check_by_what_its_last_line_says(make_runtime, 
     runtime.say("Acme moved us to net 45")
     await asyncio.wait_for(runtime.wait_idle(), 10)
     receipt = [e for e in events if e["type"] == "agent"][-1]["text"]
-    assert f"{mark} `echo '{last}' | tail -1` → {last}" in receipt
+    assert f"{mark} `{report}` → {last}" in receipt
 
 
 async def test_a_step_that_says_what_comes_next_is_not_cut_off(make_runtime):

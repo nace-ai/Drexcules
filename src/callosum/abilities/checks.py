@@ -13,9 +13,9 @@ from dataclasses import dataclass, replace
 from itertools import islice
 from pathlib import Path
 
-from callosum.abilities.guard.shell import plainly_safe
+from callosum.abilities.guard.shell import orientation_only, plainly_safe
 from callosum.tools import Job, LocalCheck, check_part, command_of, summary, writes
-from callosum.verification import INCIDENTAL, RUNNER, inline_check
+from callosum.verification import RUNNER, inline_check
 from callosum.workspace.job import too_broad
 
 UV_ISOLATED = ("--isolated", "--offline", "--frozen")
@@ -71,7 +71,7 @@ def check_command(job: Job) -> str:
     command = (check_part(job.call) if writes(job.call) else command_of(job)).strip()
     if not command and job.call.name == "bash":
         return inline_check(command_of(job))
-    return "" if INCIDENTAL.fullmatch(command) else command
+    return "" if job.call.name == "bash" and orientation_only(command) else command
 
 
 # Distinguish a run that checks expectations from simply launching the program.

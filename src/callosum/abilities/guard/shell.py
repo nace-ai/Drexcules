@@ -243,6 +243,60 @@ def only_looks(command: str) -> bool:
     return looks
 
 
+ORIENTATION = {
+    ":",
+    "cd",
+    "pwd",
+    "date",
+    "hostname",
+    "whoami",
+    "true",
+    "echo",
+    "printf",
+    "which",
+    "type",
+    "uname",
+    "ls",
+    "cat",
+    "head",
+    "tail",
+    "nl",
+    "less",
+    "more",
+    "tree",
+}
+GREP = {"grep", "egrep", "fgrep", "rg"}
+GIT_VIEW = {"status", "log", "rev-parse", "branch", "ls-files", "show", "diff"}
+
+
+def orientation_only(command: str) -> bool:
+    """A string of status, display or lookup commands provides no verification by itself.
+
+    A count or an exit-code assertion can be evidence. This distinction is only for
+    reporting and planning a check. It never permits execution or a replay.
+    """
+    if not command or "$(" in command or "`" in command:
+        return False
+    if re.split(r"[\s;|&]", command, maxsplit=1)[0] not in ORIENTATION | GREP | {"git"}:
+        return False
+    segments = _segments(command)
+    if not segments:
+        return False
+    for prog, *args in segments:
+        if prog in ORIENTATION:
+            continue
+        if prog == "git" and args and args[0] in GIT_VIEW:
+            if args[0] == "diff" and {"--check", "--exit-code", "--quiet"} & set(args):
+                return False
+            continue
+        if prog in GREP and not any(
+            a in {"--quiet", "--count", "--count-matches"} or re.fullmatch(r"-[A-Za-z]*[cq][A-Za-z]*", a) for a in args
+        ):
+            continue
+        return False
+    return True
+
+
 def _segments(text: str) -> list[list[str]] | None:
     """Simple commands, split at operators outside quotes. None when the text cannot be read."""
     lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|<>()\n")
