@@ -5,13 +5,15 @@ import math
 import tomllib
 from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PLAN = tomllib.loads((HERE / "plan.toml").read_text())
 ARMS = tuple(PLAN["arms"])
 PANELS = PLAN["panels"]
+FOLLOWUP = PLAN["followup"]
+ALL_ARMS = (*ARMS, FOLLOWUP["arm"])
 DREX = 0.04  # USD per million input tokens on the console at measurement time
 HISTORICAL = 0.06  # sensitivity to the rate used in the previous README
 
@@ -193,6 +195,19 @@ def expected():
             yield key
 
 
+def revised_keys():
+    """Reuse the plan's ordering. The follow-up has its own arm and trial IDs."""
+    for panel, task, model, arm, rep in expected():
+        if arm == FOLLOWUP["replace"] and panel not in FOLLOWUP["exclude"]:
+            yield panel, task, model, FOLLOWUP["arm"], rep
+
+
+def measured_keys():
+    """The request and verdict ledgers cover both runs without changing any primary ID."""
+    yield from expected()
+    yield from revised_keys()
+
+
 def comparable(rows: Iterable[Trial]) -> list[Trial]:
     """Only tasks completed by all four agents. The cutoff is independent of the scores."""
     return [r for r in rows if not r.panel.startswith("tb-") or set(TERMINAL[r.task]) == set(ARMS)]
@@ -228,6 +243,41 @@ def read(path: Path = HERE / "trials.csv", *, check_plan: bool = True) -> list[T
             raise ValueError(f"Unexpected attempt {min(extra)}")
         return [rows[k] for k in keys]
     return list(rows.values())
+
+
+def followup(rows: Iterable[Trial]) -> list[Trial]:
+    """Require a fresh measurement for every planned cell, including failures."""
+    keys = list(revised_keys())
+    data = list(rows)
+    by_key = {t.key: t for t in data}
+    if len(data) != len(keys) or set(keys) != by_key.keys():
+        raise ValueError("Missing, extra or duplicate follow-up attempt")
+    if any(t.missing for t in data):
+        raise ValueError("Unreconciled follow-up usage")
+    return [by_key[k] for k in keys]
+
+
+def measured() -> list[Trial]:
+    return read() + followup(read(HERE / "followup.csv", check_plan=False))
+
+
+def latest(rows: list[Trial]) -> list[Trial]:
+    """For the four-column view only, substitute the entire later run outside Terminal-Bench.
+
+    The input contains two distinctly named versions of the same configuration.
+    Preserve the frozen build on both Terminal-Bench panels, including unmatched grades.
+    """
+    alt, original = FOLLOWUP["arm"], FOLLOWUP["replace"]
+    rerun = followup(t for t in rows if t.arm == alt)
+    earlier = [t for t in rows if t.arm != alt]
+    keys = set(expected())
+    if len(earlier) != len(keys) or {t.key for t in earlier} != keys:
+        raise ValueError("Incomplete primary attempts")
+    by_key = {}
+    for t in rerun:
+        substitute = replace(t, arm=original)
+        by_key[substitute.key] = substitute
+    return [by_key.get(t.key, t) for t in earlier]
 
 
 def group(trials: Iterable[Trial], *attributes: str) -> dict[tuple, list[Trial]]:

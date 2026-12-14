@@ -12,6 +12,7 @@ from results import ARMS, HERE, PANELS, Trial, comparable, group, read
 
 LABEL = {
     "current": "Callosum",
+    "revised": "Revised",
     "candidate": "Candidate",
     "baseline": "Previous",
     "pi": "pi",

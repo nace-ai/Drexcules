@@ -11,7 +11,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 
 from report import LABEL, SUITES, by_model, score, table
-from results import ARMS, DREX, HERE, Trial, comparable, expected, group, read
+from results import ALL_ARMS, ARMS, DREX, HERE, Trial, comparable, group, measured, measured_keys
 from usage import Receipt
 
 
@@ -133,7 +133,7 @@ def load(path: Path, trials: list[Trial]):
         for line in reader:
             r = Request(*(field.type(v) for field, v in zip(columns, line, strict=True)))
             by[r.attempt].append(r)
-    indices = {key: i for i, key in enumerate(expected(), 1)}
+    indices = {key: i for i, key in enumerate(measured_keys(), 1)}
     result = {}
     for t in trials:
         rows = by.pop(indices[t.key], [])
@@ -144,11 +144,13 @@ def load(path: Path, trials: list[Trial]):
     return result
 
 
-def rate_effects(trials):
+def rate_effects(trials, reference="current"):
     """Show both the full comparison and the selected pairs that never saw a 429."""
     for title, model, trials_for_model in by_model(trials, SUITES):
+        if not any(t.arm == reference for t in trials_for_model):
+            continue
         for other in ARMS[1:]:
-            names = ("current", other)
+            names = (reference, other)
             selected = [t for t in trials_for_model if t.arm in names]
             if not any(t.rate_limited for t in selected):
                 continue
@@ -197,7 +199,9 @@ def audit(trials, data, receipts=None):
     rows = [item for t in trials for item in data[t.key]]
     yield "# Model request audit"
     yield ""
-    yield f"The [request ledger](requests.csv.gz) contains {len(rows):,} gateway POSTs across {len(trials):,} primary attempts. Recomputing the token counts, model costs, request counts, error counts and active times from these rows matches [trials.csv](trials.csv) within rounding. Attempts retain failed calls. No trial relies on a final agent cost summary."
+    yield f"The [request ledger](requests.csv.gz) contains {len(rows):,} gateway POSTs across {len(trials):,} primary and follow-up attempts. Recomputing the token counts, model costs, request counts, error counts and active times from these rows matches [trials.csv](trials.csv) and [followup.csv](followup.csv) within rounding. Attempts retain failed calls. No trial relies on a final agent cost summary."
+    yield ""
+    yield "The Callosum column here is the frozen run. Revised is the later build used for the README outside Terminal-Bench. Both use the same baseline and pi controls."
     yield ""
     yield "## Generator routing"
     yield ""
@@ -206,8 +210,10 @@ def audit(trials, data, receipts=None):
 
     def routing():
         for route, effort in (("ds", "high"), ("sonnet", "medium")):
-            for arm in ARMS:
+            for arm in ALL_ARMS:
                 subset = [r for t in trials if t.arm == arm for r in data[t.key] if r.route == route]
+                if not subset:
+                    continue
                 providers = Counter(p.backend or "unknown" for p in subset)
                 levels = Counter(p.effort or "unspecified" for p in subset if p.effort != effort)
                 summary = ", ".join(f"{n:,} {k}" for k, n in levels.most_common()) or "0"
@@ -293,7 +299,7 @@ def audit(trials, data, receipts=None):
                         for is_drex in (True, False)
                     ),
                 ]
-                for arm in ARMS
+                for arm in ALL_ARMS
                 if (subset := [t for t in trials if t.arm == arm])
             ),
         )
@@ -303,9 +309,16 @@ def audit(trials, data, receipts=None):
             ["Workload", "Generator", "Against", "Selection", "Tasks", "Pass", "Pass/$", "USD", "Wall s"],
             rate_effects(comparable(trials)),
         )
+        if any(t.arm == "revised" for t in trials):
+            yield "The same filters below use **Revised vs the named comparator**. Only non-terminal tasks have a later measurement."
+            yield ""
+            yield from table(
+                ["Workload", "Generator", "Against", "Selection", "Tasks", "Pass", "Pass/$", "USD", "Wall s"],
+                rate_effects(comparable(trials), reference="revised"),
+            )
     yield "## Reading the file"
     yield ""
-    yield "`attempt` is the one-based position in `results.expected()`, the ordered [plan](plan.toml). Within an attempt, `number` counts requests by start time. `body` identifies the first identical payload in that attempt. It does not distinguish a retry from an intentional repeat. Times are microseconds relative to the first gateway request. `status` 0 means no response. Active time counts overlapping intervals once per system and can extend beyond the client’s exit. It differs from task wall time."
+    yield "`attempt` is the one-based position in `results.measured_keys()`, the primary positions followed by the follow-up positions in the ordered [plan](plan.toml). Within an attempt, `number` counts requests by start time. `body` identifies the first identical payload in that attempt. It does not distinguish a retry from an intentional repeat. Times are microseconds relative to the first gateway request. `status` 0 means no response. Active time counts overlapping intervals once per system and can extend beyond the client’s exit. It differs from task wall time."
     yield ""
     yield "Input includes cache reads and writes. `reported_usd` is the upstream charge when supplied. For a zero field, use the [measurement rates](README.md#measurement). `recovered` marks a receipt obtained after a stream stopped. The ledger omits request and response text, payload hashes, credentials, provider IDs and absolute timestamps."
     yield ""
@@ -315,7 +328,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    trials = read()
+    trials = measured()
     data = load(HERE / "requests.csv.gz", trials)
     receipts = verify_receipts(HERE / "receipts.csv", data)
     text = "\n".join(audit(trials, data, receipts))

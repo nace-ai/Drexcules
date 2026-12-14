@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from report import LABEL, SUITES, table
-from results import ARMS, HERE, Trial, read
+from results import ALL_ARMS, HERE, Trial, measured
 
 
 def before_generation(events):
@@ -112,7 +112,7 @@ def rows_by_panel(rows):
             continue
         part = [r for r in rows if r.trial.panel in panels]
         for model in sorted({r.trial.model for r in part}):
-            for arm in ARMS:
+            for arm in ALL_ARMS:
                 group = [r for r in part if r.trial.model == model and r.trial.arm == arm]
                 if group:
                     yield [title, LABEL[model], LABEL[arm]], group
@@ -125,7 +125,7 @@ def audit(rows):
             solved[row.trial.task, row.trial.model].append(row.changed)
     yield "# Diagnosing Verified failures"
     yield ""
-    yield "A passing local check can miss required behavior. These [grader summaries](verdicts.csv) cover every primary Verified attempt. They use submitted paths and official outcomes. No reference solution enters the analysis."
+    yield "A passing local check can miss required behavior. These [grader summaries](verdicts.csv) cover every primary and follow-up Verified attempt. Callosum is the frozen build and Revised is the follow-up used in the README. They use submitted paths and official outcomes. No reference solution enters the analysis."
     yield ""
     yield "## Official tests"
     yield ""
@@ -237,7 +237,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    rows = load(HERE / "verdicts.csv", read())
+    rows = load(HERE / "verdicts.csv", measured())
     report = "\n".join(audit(rows))
     out = HERE / "verified.md"
     if args.check:

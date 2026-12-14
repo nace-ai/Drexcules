@@ -337,3 +337,11 @@ cad-model = ["baseline", "pi"]
 [terminal_cutoff.replays]
 baseline = ["fin-saccr-rwa", "glycan-ms2-elucidation", "gsea-proteomics", "music-harmony", "roy-polymorph-cn"]
 candidate = ["fin-saccr-rwa", "glycan-ms2-elucidation", "gsea-proteomics", "mp-checkpoint-consolidation", "music-harmony", "roy-polymorph-cn"]
+
+# Reevaluate the selected revision once, using the same cases, generators and
+# repetition counts as "current". Earlier attempts stay in the primary ledger.
+# Neither Terminal-Bench panel will run again.
+[followup]
+arm = "revised"
+replace = "current"
+exclude = ["tb-fast", "tb-ext"]
