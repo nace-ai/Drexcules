@@ -1,0 +1,122 @@
+"""Time local candidate generation on archived Verified base commits. No models or grading."""
+
+import argparse
+import asyncio
+import csv
+import hashlib
+import importlib.util
+import math
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from statistics import median
+from time import perf_counter
+
+from benchmark_request import issue
+
+HERE = Path(__file__).resolve().parent
+CASES = list(csv.DictReader((HERE / "search-cases.csv").read_text(encoding="utf-8").splitlines()))
+COLUMNS = ["task", "mode", "build", "seconds", "processes", "target_rank", "shortlist_sha256"]
+BEFORE = "9209878"
+BEFORE_HASH = "5f40b38e1106ec72b263726eaaf9e43952dd645ece6317b94d6baf347002402f"
+
+
+def previous(folder):
+    """Load only the reviewed pre-change scout module. Its imports use the installed harness."""
+    source = subprocess.check_output(["git", "show", f"{BEFORE}:src/callosum/abilities/look/scout.py"], cwd=HERE)
+    if hashlib.sha256(source).hexdigest() != BEFORE_HASH:
+        raise ValueError("Unexpected pre-change scout")
+    path = folder / "before.py"
+    path.write_bytes(source)
+    spec = importlib.util.spec_from_file_location("previous_scout", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+async def run(split: Path, snapshots: Path, folder: Path):
+    from callosum.abilities.look import scout
+
+    rg = scout.RG
+    if not rg:
+        raise SystemExit("Install ripgrep for the comparison.")
+    counter = 0
+
+    def audit(event, args):
+        nonlocal counter
+        if event == "subprocess.Popen":
+            counter += 1
+
+    sys.addaudithook(audit)
+    old = previous(folder)
+    output = csv.writer(sys.stdout, lineterminator="\n")
+    output.writerow(COLUMNS)
+    os.environ["GIT_CEILING_DIRECTORIES"] = str(snapshots)
+    for i, case in enumerate(CASES):
+        root = snapshots / case["task"]
+        if not root.is_dir() or (root / ".git").exists():
+            raise ValueError(f"Expected an unpacked source archive at {root}")
+        prompt = issue(split, case["task"])
+        for j, mode in enumerate(("rg", "fallback") if i % 2 else ("fallback", "rg")):
+            builds = (("before", old), ("after", scout))
+            for label, lib in builds if (i // 2 + j) % 2 else builds[::-1]:
+                lib.RG = rg if mode == "rg" else None
+                terms = lib.terms(lib.subject(prompt), root)
+                counter = 0
+                start = perf_counter()
+                *_, paths = await asyncio.wait_for(lib._shortlist(root, terms), timeout=30)
+                seconds = perf_counter() - start
+                references = case["reference_paths"].split()
+                rank = next((k for k, p in enumerate(paths, 1) if p in references), 0)
+                fingerprint = hashlib.sha256("\n".join(paths).encode()).hexdigest()
+                output.writerow([case["task"], mode, label, f"{seconds:.6f}", counter, rank, fingerprint])
+                sys.stdout.flush()
+
+
+def summary(source: Path):
+    with source.open(encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    expected = {(r["task"], mode, build) for r in CASES for mode in ["rg", "fallback"] for build in ["before", "after"]}
+    if len(rows) != len(expected) or {(r["task"], r["mode"], r["build"]) for r in rows} != expected:
+        raise ValueError("Incomplete or mismatched measurements")
+    for row in rows:
+        if not (
+            math.isfinite(float(row["seconds"]))
+            and float(row["seconds"]) > 0
+            and int(row["processes"]) >= 0
+            and 0 <= int(row["target_rank"]) <= 24
+            and re.fullmatch(r"[a-f0-9]{64}", row["shortlist_sha256"])
+        ):
+            raise ValueError(f"Invalid measurement for {row['task']}")
+    for mode in ("rg", "fallback"):
+        for build in ("before", "after"):
+            group = [r for r in rows if r["mode"] == mode and r["build"] == build]
+            ranks = [int(r["target_rank"]) for r in group]
+            elapsed = median(float(r["seconds"]) for r in group)
+            procs = median(int(r["processes"]) for r in group)
+            print(
+                f"{mode} {build} · {elapsed:.3f}s median · {procs:g} processes · {ranks.count(1)}/{len(group)} first · {sum(k > 0 for k in ranks)} listed"
+            )
+        identical = sum(
+            len({r["shortlist_sha256"] for r in rows if r["task"] == c["task"] and r["mode"] == mode}) == 1
+            for c in CASES
+        )
+        print(f"{identical}/{len(CASES)} identical ordered lists")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--run", nargs=2, type=Path, metavar=("VERIFIED_PARQUET", "SNAPSHOTS"), help="time both builds and emit CSV"
+    )
+    parser.add_argument("--file", type=Path, default=HERE / "search.csv", help="read a recorded measurement")
+    args = parser.parse_args()
+    if args.run:
+        with tempfile.TemporaryDirectory() as tmp:
+            asyncio.run(run(args.run[0], args.run[1].resolve(), Path(tmp)))
+    else:
+        summary(args.file)

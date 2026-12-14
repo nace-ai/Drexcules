@@ -139,6 +139,32 @@ Exit zero passes. Record the check even after an agent timeout. Some checks are 
 narrow. A location question matches alternatives in the final answer. The server check looks
 for a successful HTTP fetch in the transcript and does not prove the server stayed up indefinitely.
 
+## Timing local code search
+
+Use a full Callosum clone with the `b5aaed9` package installed, the pinned Verified Parquet file,
+DuckDB and ripgrep. We ran on macOS 26.5.1, Apple M4 Pro, Python 3.12.12 and ripgrep 15.2.0.
+For each [case](search-cases.csv) make a fresh directory under one common parent, named exactly
+as the task ID. From the indicated project repository, unpack `git archive <base>` there without
+a `.git` directory. For example, the first snapshot can be prepared as follows.
+
+```sh
+snapshots=$(mktemp -d)
+target="$snapshots/sphinx-doc__sphinx-8475"
+mkdir "$target"
+git -C /path/to/sphinx archive 3ea1ec84cc610f7a9f4f6b354e264565254923ff | tar -x -C "$target"
+```
+
+Once all 27 are unpacked, run the following from the Callosum project root. The script loads the
+previous search module from `9209878` after checking its SHA-256 and uses the installed candidate
+generator for the second build. It counts Python subprocess launches including Git. Rank zero
+means no reference file was listed. Each digest hashes the ordered paths joined by LF without a
+trailing newline. Operating system caching and concurrent jobs affect the timing.
+
+```sh
+python benchmarks/time_search.py --run /path/to/test.parquet "$snapshots" > /tmp/search-repeat.csv
+python benchmarks/time_search.py --file /tmp/search-repeat.csv
+```
+
 ## Larger benchmarks
 
 The [request builder](benchmark_request.py) produces the same `request.json` format as the local cases.

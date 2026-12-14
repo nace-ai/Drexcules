@@ -109,6 +109,28 @@ Use `uv run python benchmarks/guard_probe.py` to read the [recorded data](guard.
 send the synthetic cases to Drex and write CSV to stdout. This requires a key and incurs model charges.
 The cases repeat some patterns. No generator is involved.
 
+## Local code search
+
+We timed file ranking without calling a model. The [27 development snapshots](search-cases.csv)
+come from six Verified repositories, including 15 from Django. They are separate from all scored
+task panels. Each ranking lists up to 24 files. We look for the first file also changed by the
+reference patch. The ranker sees the request and source tree only.
+
+| Search | Median before | Median after | Median subprocesses before → after | Reference first, both | Reference listed, both |
+|---|---:|---:|---:|---:|---:|
+| With ripgrep | 0.356 s | 0.261 s | 3 → 3 | 18/27 | 27/27 |
+| Without ripgrep | 6.193 s | 0.526 s | 27 → 2 | 18/27 | 27/27 |
+
+With ripgrep the ordered lists matched each time. Without it, 26 lists changed when we replaced
+repeated grep processes with a single local scan. The first reference rank changed on one issue,
+from 12 to 10. Broad matches and large workspaces can exceed the sample limits. Ripgrep output
+is capped at 8 MiB per invocation. The fallback scans up to 100,000 files or 256 MiB, checking
+a six-second time limit between files. A miss does not establish that a symbol is absent.
+
+[Raw timings](search.csv) cover one run per setting with warm filesystem caches, alternating build
+order under concurrent load. They exclude query extraction, model decisions and editing. They cannot
+predict end-to-end success or time. [Reproduce the comparison](reproduce.md#timing-local-code-search).
+
 ## Standalone indexing
 
 We built a fresh index of the paper folder [six times](index.csv), one run at a time while other
@@ -154,6 +176,7 @@ The report and tests use only the Python standard library. Run these commands fr
 
 ```sh
 python -m unittest discover -s benchmarks
+python benchmarks/time_search.py
 python benchmarks/report.py --check
 python benchmarks/experiments.py --check
 ```
