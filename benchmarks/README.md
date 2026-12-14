@@ -1,25 +1,31 @@
 # Measuring Callosum
 
-The goal is to solve at least as many tasks with lower total inference cost and less waiting. A pass costs the
-same whether it took one request or fifty only if the sum of their charges is the same. We compare **passes per
-dollar** within the same panel and model. A faster failure can raise that ratio. Always read the pass count
-and elapsed time beside it.
+We want more correct results per dollar, with at least as many successes and less waiting.
+**Passes per dollar** divides a row’s pass count by the cost of every attempt, including failures.
+An agent that gives up early can look efficient by that measure. Check the pass count and wall time too.
+We compare harnesses on the same workload and generator. We avoid a single overall score because the
+balance of quick questions and long engineering tasks would dominate it.
 
 ## What runs
 
-[The plan](plan.toml) names every task, repetition and model in the comparison. Every row has three arms.
-The starting point is the version on main when work began, with client identification added to Drex calls.
-The other two are Callosum with the new defaults and pi 1.5.2. Both Callosum builds use the same model
-credentials, effort settings and guard policy for a given task. We use a fresh workspace and session per trial.
-These panels test particular workloads. Combining tiny questions with hour-long tasks would produce a number
-that says more about the mix than the agent.
+[The plan](plan.toml) fixes the tasks, models and repetitions. For every combination we run three agents.
+
+| Agent | Revision | Configuration |
+|---|---|---|
+| Callosum | [`4d1904b`](https://github.com/nace-ai/callosum/commit/4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b) | Default controller, checks and stopping policy. Tree walk available via `--walk`. |
+| Previous | [`e166169`](https://github.com/nace-ai/callosum/commit/e1661695a1680e5b9a90b16fa206a7f8029837a9) | Starting point `5fefebc` plus the required client headers. Original defaults, including the tree walk. |
+| pi | `@earendil-works/pi-coding-agent@1.5.2` | Fresh configuration, skills, extensions, prompt templates, MCP and context files disabled. `--no-approve`. |
+
+Both Callosum revisions keep the guard enabled. On Verified, both trust `swe-exec`, the bridge to
+the project’s test environment. No other workflow setting is overridden. Each attempt has a new workspace
+and session. The generator, reasoning effort and provider route are held equal across the three agents.
 
 * The everyday, code location, drive, editing and paper tasks reuse the previous fixtures and checkers. Each
   prompt runs three times, except the papers, which run twice from each starting state. Three reworded prompts
   stay separate. A preindexed folder starts with the same index for all three agents.
 * The 36 SWE-bench Verified issues in the original comparison have two or four trials each. The 13 additional
-  search cases run twice per model. All SWE-bench work runs with network access closed to the agent except
-  for model calls. The official grader tests the patch in the project's own environment.
+  search cases run twice per model. In the measured runs, agents are restricted to the model gateway and
+  the test relay. The project container has no network. The official grader tests the patch in the project's own environment.
 * Terminal-Bench 4.1 has two attempts on eight tasks and one on eight more per model. Each attempt gets
   60 minutes. Success requires the full verifier reward. The fraction of tests passed is a separate metric.
 * An additional SWE-bench Verified sample has 24 issues and one attempt per arm with Sonnet. We fixed the
@@ -30,6 +36,66 @@ that says more about the mix than the agent.
   establish that the models have never seen the issues.
 
 Earlier runs on the other panels informed implementation choices. We keep those comparisons separate from
-the additional sample and distinguish development experiments from the main results. A refusal, fallback,
-timeout or agent crash counts in the score. A broken grading environment is investigated before interpreting
-a result. A repeat made to diagnose a failure does not replace the original attempt.
+the additional sample. The task checker or verifier decides pass or fail even when an agent times out,
+crashes or falls back to a local rule. We keep unsuccessful attempts and rate limits. We investigate broken
+infrastructure separately. A diagnostic rerun never replaces a scored attempt.
+
+## Measurement
+
+* DeepSeek V4.1 Flash (`deepseek/deepseek-v4.1-flash-1017`, high) uses chat completions. Claude Sonnet
+  5.5 (`claude-sonnet-5-5`, medium) uses Messages. Both go through OpenRouter. These routes differ from
+  some earlier runs, so comparisons use the freshly measured controls. System 1 uses `drex-latest` on the
+  Nace console. Model aliases and backend routing can change.
+* A local proxy tags each trial, counts physical POSTs including retries, and records usage independently
+  of whether the agent finishes. One Drex request can carry several typed questions. The report gives
+  both counts. A response without usage after cancellation is reconciled against the generation receipt
+  when available. Error responses without usage contribute a request and zero observed tokens.
+* Costs are USD for model inference. We apply the [Drex console rate](https://console.nace.ai/docs/drex/reference/pricing)
+  of $0.04 per million input tokens to **both** versions. Output tokens are recorded separately. For
+  DeepSeek we use reported request charges. For Sonnet, where the stream can report zero cost, we use
+  $2 per million fresh input tokens, $0.10 per million cache reads, $2.50 per million cache writes and
+  $10 per million output tokens. We checked those rates against sampled upstream generation receipts.
+  Input totals already include the cache columns. Dollar estimates exclude local CPU, storage, Docker,
+  subscriptions, markup outside the reported price and grading costs.
+* The sensitivity table recalculates costs with DeepSeek at $0.30 per million fresh, $0.006 cached and
+  $1.20 output. Another column restores the previous README’s $0.06 per million Drex input rate.
+  Cache hits, concurrency and service load still vary.
+* Wall time includes process startup, tool execution, retries and waiting. Setup and external grading
+  are excluded. A preindexed run excludes building the index. Local runs use the task timeout (normally
+  ten minutes), Verified uses 25 minutes and Terminal-Bench uses 60. We rotate agent order. In the
+  everyday suites we launch each matched group together. Paper trials run one at a time to limit disk
+  contention. For the larger benchmarks we queue one issue per panel at a time, with limited parallelism.
+  A matched pair shares a task, model and repetition, which does not guarantee simultaneous execution.
+* A 95% paired bootstrap interval samples task IDs with replacement inside each panel, keeping all of
+  each task’s repetitions and all agents together. We use 5,000 draws with seed `20261214`. The reported
+  means weight attempts equally, so a four-repeat issue has twice the weight of a two-repeat issue.
+  The report also separates those panels. The intervals describe variability across these tasks and
+  can collapse at perfect accuracy. They cannot establish equivalence or predict a new workload.
+
+## Run integrity
+
+Two problems in development runs changed the protocol before the primary comparison.
+
+* An offline Verified pilot could still reach a host container service. We discarded that pilot, closed
+  local socket access and tested the network restrictions with local canaries. A subsequent setup check
+  exposed a Git home-directory error. We discarded that group too and verified Git in a clean home.
+  A network flag alone does not isolate a coding agent.
+* On `react-lead-form` the artifact collector created directories with mode `0700`, making the files
+  unreadable to the separate verifier user. All 12 pilot submissions got 58/167. We replayed **all 12**
+  with traversable directories and verified every file byte for byte. Eleven passed 167 tests and one
+  passed 160. The [audit CSV](react-regrade.csv) preserves both grades and the SHA-256 of each submission
+  (sorted relative paths encoded in UTF-8, each followed by its file contents). The experimental build
+  was `73ce6aa`. These runs contribute no scores to the main comparison. The primary runs use ordinary
+  artifact directory permissions from the start.
+
+## Recompute
+
+The report and tests use only the Python standard library. Run these commands from the project root with Python 3.12 or later.
+
+```sh
+python -m unittest discover -s benchmarks
+python benchmarks/report.py --check
+```
+
+The reader checks the expected task × model × repetition × agent keys from the plan and rejects duplicate
+or missing attempts. Run `python benchmarks/report.py` to regenerate the tables.

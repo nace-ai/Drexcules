@@ -1,0 +1,166 @@
+"""Test accounting and pairing without access to the models or fixtures."""
+
+import csv
+import hashlib
+import tempfile
+import unittest
+from dataclasses import asdict, fields, replace
+from pathlib import Path
+
+from report import SUITES, interactions, paired, score
+from results import HERE, PANELS, PLAN, Trial, expected, read
+
+
+def trial(arm="current", **values):
+    defaults = {f.name: 0 for f in fields(Trial)}
+    defaults.update(
+        panel="code",
+        task="status",
+        model="ds",
+        arm=arm,
+        rep=1,
+        passed=1,
+        seconds=2.0,
+        s2_requests=1,
+        s2_input=1_000_000,
+        s2_usd=0.3,
+    )
+    return Trial(**(defaults | values))
+
+
+class TestAccounting(unittest.TestCase):
+    def test_cost_and_failures(self):
+        t = trial(s1_input=1_000_000, s1_output=100_000, s1_requests=2, s1_questions=5, s2_usd=0.06)
+        self.assertAlmostEqual(t.usd, 0.1)
+        self.assertAlmostEqual(t.fixed_usd, 0.34)
+        self.assertAlmostEqual(t.legacy_usd, 0.12)
+        fail = replace(t, rep=2, passed=0, timeout=1, s2_usd=0.36, seconds=8)
+        self.assertEqual(score([t, fail]), ["1/2", "2.00", "0.25000", "5.0", "5.0"])
+
+    def test_cache_is_inside_input(self):
+        t = trial(
+            model="sonnet",
+            s2_input=3_000_000,
+            cache_read=1_000_000,
+            cache_write=1_000_000,
+            s2_output=100_000,
+            s2_usd=5.60,
+        )
+        t.validate()
+        self.assertAlmostEqual(t.fixed_usd, 5.60)
+        with self.assertRaisesRegex(ValueError, "cached tokens"):
+            replace(t, s2_input=1_000_000).validate()
+
+    def test_forbid_invalid_and_nonfinite_measures(self):
+        for t in (
+            trial("pi", s1_requests=1),
+            trial(seconds=float("nan")),
+            trial(passed=3),
+            trial(rate_limited=3),
+            trial(s2_usd=-0.01),
+            trial(s2_requests=0),
+            trial(tests_fraction=1.1),
+        ):
+            with self.subTest(t=t), self.assertRaises(ValueError):
+                t.validate()
+
+    def test_interaction_excludes_missed_answer_from_time_only(self):
+        results = list(interactions([trial(answer_s=0.4), trial(rep=2, passed=0, answer_s=10.1)]))
+        self.assertEqual(results[0][-3:], ["1/2", 1, "0.40"])
+
+
+class TestDesign(unittest.TestCase):
+    def test_fixed_panel_and_additional_sample(self):
+        rows = list(expected())
+        self.assertEqual(len(rows), 2400)
+        self.assertEqual(len(set(rows)), len(rows))
+        self.assertCountEqual(PANELS, [p for subset in SUITES.values() for p in subset])
+        excluded = set((HERE / "excluded.txt").read_text().splitlines())
+        self.assertEqual(len(excluded), 133)
+        for panel in ("swe-24", "swe-12", "swe-light"):
+            self.assertTrue(set(PANELS[panel]["tasks"]) <= excluded)
+        tasks = PANELS["swe-extra"]["tasks"]
+        self.assertTrue(excluded.isdisjoint(tasks))
+        prefix = PLAN["selection_prefix"]
+        self.assertEqual(tasks, sorted(tasks, key=lambda task: hashlib.sha256((prefix + task).encode()).digest()))
+
+    def test_pairs_keep_repeats_together(self):
+        rows = [
+            trial(s2_usd=0.5),
+            trial("pi", seconds=4, s2_usd=1),
+            trial(rep=2, passed=0, s2_usd=0.5),
+            trial("pi", rep=2, seconds=4, s2_usd=1),
+        ]
+        out = paired(rows, "pi", draws=200)
+        self.assertEqual(out[0], "-50.0 [-50.0, -50.0]")
+        self.assertEqual(out[1], "+0.0 [+0.0, +0.0]")
+        self.assertEqual(out[2:], ["-50.0 [-50.0, -50.0]"] * 2)
+        with self.assertRaisesRegex(ValueError, "Unpaired"):
+            paired(rows[1:], "pi")
+        with self.assertRaisesRegex(ValueError, "one model"):
+            paired([*rows, trial(model="sonnet")], "pi")
+
+    def test_reject_duplicates_and_missing_rows(self):
+        record = asdict(trial())
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "test.csv"
+            with path.open("w") as f:
+                writer = csv.DictWriter(f, list(record))
+                writer.writeheader()
+                writer.writerow(record)
+            self.assertEqual(read(path, check_plan=False), [trial()])
+            with self.assertRaisesRegex(ValueError, "Missing attempt"):
+                read(path)
+            with path.open("a") as f:
+                csv.DictWriter(f, list(record)).writerow(record)
+            with self.assertRaisesRegex(ValueError, "Duplicate attempt"):
+                read(path, check_plan=False)
+
+
+class TestSupplement(unittest.TestCase):
+    def test_matches_previous_walk_on_repetition(self):
+        from breakdown import matched_by_route
+        from report import LABEL
+
+        rows = [
+            trial(
+                arm,
+                rep=rep,
+                walks=int((arm == "baseline" and rep == 2) or (arm == "current" and rep == 1)),
+                seconds=rep * 10,
+            )
+            for arm in ("current", "baseline", "pi")
+            for rep in (1, 2)
+        ]
+        cut = list(matched_by_route(rows, "test", ("code",), [("Walk", lambda t: t.walks)], LABEL))
+        self.assertEqual([r[6] for r in cut], ["20.0"] * 3)
+        self.assertEqual([r[4] for r in cut], ["1/1"] * 3)
+
+    def test_per_pass_means_then_sums(self):
+        from breakdown import per_pass
+
+        rows = [trial(rep=1, seconds=8), trial(rep=2, seconds=12), trial(task="steer", seconds=5)]
+        self.assertEqual(per_pass(rows, "test"), ["test", "3/3", "0.6000", "0.0000", "15.0", "0.0", "2.0"])
+
+    def test_reject_unattributed_batches_and_pi_controller(self):
+        with self.assertRaisesRegex(ValueError, "batch"):
+            trial(s1_requests=1, s1_questions=0).validate()
+        with self.assertRaisesRegex(ValueError, "System 1"):
+            trial("pi", confident=1).validate()
+
+    def test_all_panels_render(self):
+        from unittest.mock import patch
+
+        import report
+
+        attempts = [
+            trial(arm, panel=panel, task=task, rep=rep, model=model) for panel, task, model, arm, rep in expected()
+        ]
+        compare = report.paired
+        with patch.object(report, "paired", side_effect=lambda rows, arm: compare(rows, arm, draws=10)):
+            document = "\n".join(report.report(attempts))
+        for name in SUITES:
+            self.assertIn("| " + name + " |", document)
+        self.assertIn("Without interruptions or hang | Sonnet | Callosum | 30/30", document)
+        self.assertIn("Verified, original 36 | Sonnet | Previous | 96/96", document)
+        self.assertNotIn("None", document)
