@@ -82,9 +82,12 @@ def ignored(root: Path) -> frozenset[str]:
     return names
 
 
-def walk(root: Path) -> Iterator[tuple[str, os.stat_result]]:
-    """Every file under `root` as (relative path, stat), sorted, without hidden folders, tool caches, folders marked
-    not to be indexed (macOS's `*.noindex`) and what git ignores."""
+def walk(root: Path, *, dotfiles: bool = False) -> Iterator[tuple[str, os.stat_result]]:
+    """List project files and metadata, excluding hidden directories, tool caches and ignored paths.
+
+    The receipt also needs to know about hidden files a command creates. Content search
+    and indexing leave those files alone.
+    """
     skip = ignored(root)
     for folder, dirs, files in os.walk(root):
         rel_folder = os.path.relpath(folder, root).replace(os.sep, "/")
@@ -98,7 +101,7 @@ def walk(root: Path) -> Iterator[tuple[str, os.stat_result]]:
             dirs[:] = []
             continue
         for name in sorted(files):
-            if name.startswith(".") or under + name in skip or secret(name):
+            if (not dotfiles and name.startswith(".")) or under + name in skip or secret(name):
                 continue
             path = os.path.join(folder, name)
             with contextlib.suppress(OSError):

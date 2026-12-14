@@ -146,7 +146,7 @@ class Finish(Ability):
         if not self.settings.workspace:
             return "none", {}
         out: dict[str, str] = {}
-        for n, (rel, st) in enumerate(walk(self.cwd)):
+        for n, (rel, st) in enumerate(walk(self.cwd, dotfiles=True)):
             if n >= self.settings.snapshot_files:
                 return "none", {}
             if not JUNK.search(rel):

@@ -98,3 +98,29 @@ async def test_finish_gate_uses_dirty_files_as_the_request_found_them(make_runti
 def test_gate_skips_unresolved_paths(tmp_path):
     (tmp_path / "parent").symlink_to("parent")
     assert gate.broken(tmp_path, ["parent/file.py", "missing\0.py", "../outside.py"]) == []
+
+
+async def test_non_git_receipt_tracks_hidden_files_without_indexing_them(make_runtime, tmp_path):
+    from callosum.workspace.index import walk
+
+    finish = finish_for(make_runtime)
+    finish.rt.settings.workspace = True
+    (tmp_path / ".keep").touch()
+    (tmp_path / ".editorconfig").write_text("root = false")
+    folder = tmp_path / "data"
+    folder.mkdir()
+    finish.before = finish.found()
+    assert finish.before[0] == "files"
+    (tmp_path / ".editorconfig").write_text("root = true")
+    (folder / ".backup.xlsx").write_bytes(b"private backup contents")
+    (tmp_path / ".env").write_text("KEY=private")
+    (tmp_path / ".netrc").touch()
+    (tmp_path / ".link").symlink_to(".env")
+    (tmp_path / ".folder").mkdir()
+    (tmp_path / ".folder" / "hidden").touch()
+    (tmp_path / ".DS_Store").touch()
+    assert await finish.changed() == {".editorconfig": "M", "data/.backup.xlsx": "A"}
+    assert list(walk(tmp_path)) == []
+    receipt = await finish.receipt()
+    assert "data/.backup.xlsx" in receipt and ".editorconfig" in receipt
+    assert "private" not in receipt and ".env" not in receipt
