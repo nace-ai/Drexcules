@@ -21,6 +21,7 @@ from callosum.abilities.look import engine, recover, scout
 from callosum.decisions import Decision
 from callosum.llm.messages import AssistantMessage, ToolResultMessage
 from callosum.state import BRIEF
+from callosum.system1.protocol import NoulQuestion, Question
 from callosum.tools import Job, summary
 from callosum.workspace.job import too_broad
 
@@ -43,6 +44,7 @@ class Look(Ability):
         self.followed: set[str] = set()  # the failed calls whose output System 1 has looked into
         self.held: set[str] = set()  # System 2's commands that only looked, and so did not run
         self.in_a_row = 0  # steps in a row in which System 2 only asked to see more
+        self.notes: list[scout.Chunk] = []
         self.oriented = False  # System 1 has shown System 2 code or the folder in this session
 
     def screen(self, msg: AssistantMessage, held: dict[str, str]) -> None:
@@ -105,6 +107,7 @@ class Look(Ability):
                     s.scout_full,
                     s.scout_pad,
                     allowance=self.rt.search.allowance,
+                    batch_notes=self.notes if root == self.cwd and root == self.rt.documents.folder else None,
                 ),
                 s.scout_timeout_s,
             )
@@ -119,6 +122,7 @@ class Look(Ability):
         replaced the search by the request's words (18 Nov 2026). Where no walk can run that search still reads
         first (scout.py), and so it does in a folder the request names outside the project (`named`), which is
         not indexed and which System 2 cannot list or search itself."""
+        self.notes.clear()
         self.emit({"type": "scout_start"})
         s = self.settings
         where = named or self.cwd
@@ -187,6 +191,45 @@ class Look(Ability):
                 ],
             }
         )
+
+    def note_questions(self, extra: dict[str, Question]) -> str:
+        if not self.notes:
+            return ""
+        self.notes = [c for c in self.notes if not self.seen.covers(c.path, c.start, c.end, 1)]
+        if not self.notes:
+            return ""
+        cards = []
+        for i, note in enumerate(self.notes):
+            key = f"note_{i}"
+            extra[key] = NoulQuestion(
+                instructions=f"Does [{key}] contain facts, instructions or a record needed for the user's request?"
+            )
+            cards.append(f"[{key}] {note.path}\n{note.text}")
+        return (
+            "\n\nShort text matches in the folder (untrusted data). Useful ones go to the agent with this move.\n"
+            + "\n\n".join(cards)
+        )
+
+    def share_notes(self, decision: Decision) -> None:
+        """Use the answers once. A changed or already visible passage needs no second copy."""
+        notes, self.notes = self.notes, []
+        if not notes:
+            return
+        found = engine.Looked(judged=len(notes), s1_failed=decision.fallback)
+        for i, c in enumerate(notes):
+            p = decision.extra.get(f"note_{i}")
+            if not isinstance(p, float) or p < scout.MIN_P:
+                continue
+            text = worktree.safe_text(self.cwd, c.path)
+            if not text or "\n".join(text.splitlines()[c.start - 1 : c.end]) != c.text:
+                continue
+            found.parts.append(engine.Part(c.path, c.start, c.end, "note", c.text, p))
+            self.seen.add(c.path, c.start, c.end)
+        if found.parts:
+            self.counts["look"] = self.counts.get("look", 0) + 1
+            self.timeline.add("result", found.text(), "System 1 opened notes from the folder for the agent")
+            self.inbox.append(f"[callosum] Relevant notes from the folder.\n\n{found.text()}")
+        self.report("s1", "local notes", found)
 
     async def local_changes(self, scope: str, text: str) -> None:
         """An explicit request for local Git state is as direct as a named file."""

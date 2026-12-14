@@ -525,6 +525,7 @@ async def scout(
     allowance: outline.Allowance | None = None,
     within: str | None = None,
     use_outlines: bool = True,
+    batch_notes: list[Chunk] | None = None,
 ) -> Scouted:
     started = time.monotonic()
     result = Scouted()
@@ -581,6 +582,25 @@ async def scout(
         if scores[i] > 0:
             fused[i] += BM25_WEIGHT / (RRF + rank)
     pool = [pool[i] for i in sorted(range(len(pool)), key=lambda i: -fused[i]) if fused[i] > 0]
+    # In a document folder the only source matches can be short notes. Rank these
+    # with the next move instead of spending a separate round on a handful of lines.
+    # Keep direct paths, custom excerpts and every mixed code shortlist on the usual route.
+    if (
+        batch_notes is not None
+        and initial
+        and not named
+        and not within
+        and not full
+        and not pad
+        and min_p == MIN_P
+        and 0 < len(pool) <= 4
+        and not any(Path(name).name.casefold() in task.casefold() for name in best)
+        and all(Path(name).suffix.lower() in {".txt", ".md", ".rst"} for name in best)
+        and sum(len(c.path) + len(c.text) + 80 for c in pool) <= min(1600, budget_chars)
+    ):
+        batch_notes.extend(pool)
+        result.seconds = time.monotonic() - started
+        return result
     judged = pool[:JUDGED]
     s1_started = time.monotonic()
     locate = use_outlines and len(task) <= 480 and outline.LOCATE.search(task)
