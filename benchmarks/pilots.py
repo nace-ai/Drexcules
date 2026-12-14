@@ -12,6 +12,7 @@ from variants.restore import BUILDS
 PILOTS = tomllib.loads((HERE / "pilots.toml").read_text(encoding="utf-8"))
 
 NOTES = {
+    "outline": "Eight location prompts where an initial search gave a second file a probability of at least 0.65. The paired variant compares symbols in both files within one decision request. These prompts include rewordings of the same question.",
     "markup": "Two phrasings of the same question about recovering tool calls. A previous trial retried a correct answer after mistaking a quoted example for malformed tool arguments. The second build requires an explicit tool finish signal by default.",
     "doc": "These questions include two edits. Both touch spreadsheets and were investigated again below.",
     "cells": "The four builds were run in stages. The first adds an exact cell editor, the next suggests it when relevant and the last uses sheet labels to disambiguate repeated values.",

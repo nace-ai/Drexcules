@@ -188,3 +188,10 @@ arms = ["asprose", "markup"]
 models = ["ds"]
 repetitions = 8
 tasks = ["loc_q01", "locr_q01"]
+
+[outline]
+title = "Choosing symbols in two plausible files together"
+arms = ["single", "paired"]
+models = ["ds", "sonnet"]
+repetitions = 3
+tasks = ["loc2_q05", "loc_q09", "loc_q14", "loc_q15", "locr_q14", "qa_watch", "reword_q01", "reword_q03"]
