@@ -42,7 +42,7 @@ All seven pass. The recorder checks the original test bodies, reruns the tests a
 requested example in a fresh process.
 
 At the end of the recording, **F3** shows both edits and `/usage` shows 24 decision questions
-across 10 System 1 requests and one System 2 call. The combined estimate was $0.011024 for
+across 10 System 1 requests and one System 2 call. The combined estimate was $0.011854 for
 this example. Model output, cached tokens and charges vary between runs.
 
 If you enable the optional tree walk, open **Decisions** to see the ranked files. Choose **details** on a narrow screen for the tree, comparison votes and search statistics. **Replay** redraws a completed search from memory without model calls. A batch may include several decisions and can hit the cache. The **Loop** tab counts model requests, including retries.
