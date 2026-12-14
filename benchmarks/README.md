@@ -299,10 +299,11 @@ From the project root, choose a new output file and open it in a browser.
 python benchmarks/explore.py callosum-results.html
 ```
 
-The [viewer](explorer.html.in) embeds only the selected numerical columns, IDs and labels from the
-primary trials. It needs no server, network, credentials or JavaScript packages. Select one workload,
-one generator and a comparator. The top summaries always include the entire selection. Filter the task
-list for fewer passes, more passes or a tie, then sort by the largest absolute change in mean cost,
+The [viewer](explorer.html.in) compares the same Callosum and pi attempts as the project README.
+Add `--archive` to include earlier builds and stopped panels with complete comparisons. Each file
+embeds selected numerical columns, IDs and labels. It needs no server, network, credentials or
+JavaScript packages. Select a workload and a generator. The summaries cover all attempts in that
+selection. Filter the task list for fewer passes, more passes or a tie, then sort by the largest absolute change in mean cost,
 time, total requests or total tokens. Negative differences mean Callosum used less. Open any row to
 see individual attempts. Scroll the table horizontally for the two systems’ costs, request and token
 counts, rate limits, walks and compactions. The price menu holds usage fixed and changes only the

@@ -3,11 +3,10 @@
 import argparse
 
 from report import LABEL, LEDGER_LABEL, SUITES, avg, interactions, score, table
-from results import FOLLOWUP, HERE, group, measured
+from results import COMPARATORS, FOLLOWUP, HERE, group, headline, measured
 
 START = "<!-- scores:start -->"
 END = "<!-- scores:end -->"
-COMPARATORS = (FOLLOWUP["arm"], "pi")
 MODELS = (("sonnet", "Claude Sonnet 5.5 · medium"), ("ds", "DeepSeek V4.1 Flash · high"))
 
 
@@ -46,11 +45,7 @@ def workloads():
 
 
 def render(data):
-    # Select directly from the two ledgers. Never substitute an earlier build.
-    data = [t for t in data if t.arm in COMPARATORS and t.panel not in FOLLOWUP["exclude"]]
-    for key, pair in group(data, "panel", "task", "model", "rep").items():
-        if len(pair) != 2 or {t.arm for t in pair} != set(COMPARATORS) or any(t.missing for t in pair):
-            raise ValueError(f"Missing, unpriced or duplicate comparison for {key}")
+    data = headline(data)
     yield "Each cell shows **passes/attempts** and passes per dollar, then mean model cost and wall time per attempt. Failures and timeouts count. Repetitions of an issue share the same tests. Compare agents within a row."
     yield ""
     for model, title in MODELS:

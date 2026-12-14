@@ -26,13 +26,17 @@
   header div, .line {display: flex; gap: 16px; justify-content: space-between; align-items: center}
   header div {height: 58px}
   header b {display: flex; align-items: center; gap: 13px; font-size: 18px; letter-spacing: -.5px}
-  header i {width: 26px; height: 14px; transform: skew(-34deg); background: linear-gradient(90deg,var(--teal) 49%,transparent 49% 54%,var(--violet) 54%)}
+  header svg {width: 42px; display: block}
+  header svg use {color: var(--teal); fill: currentColor}
+  header svg use:last-child {color: var(--violet)}
+  header svg circle[stroke-width="3.7"] {stroke: var(--warm)}
   h1, h2, p {margin: 0}
   h1 {margin: 30px 0 18px; font-size: clamp(24px,3vw,34px); letter-spacing: -1px}
   h2 {font-size: 19px; letter-spacing: -.35px}
   p, small, label, footer {color: var(--sub)}
   small, p, footer {font-size: 13px}
   .filters {display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: 12px}
+  .filters.pair {grid-template-columns: 1.6fr 1fr 1fr}
   label, .th {font-size: 12px; font-weight: 600}
   select, input {font: 500 14px system-ui; min-width: 0; width: 100%; border: 1px solid var(--line); color: var(--ink); background: var(--base); border-radius: 6px; padding: 9px; margin-top: 4px}
   :focus-visible {outline: 3px solid var(--focus); outline-offset: -2px}
@@ -72,7 +76,8 @@
   th:first-child, td:first-child {text-align: left}
   footer {padding: 22px 0 40px}
   @media(max-width: 850px) {
-    .filters, .metrics {grid-template-columns: repeat(2,minmax(0,1fr))}
+    .filters, .filters.pair, .metrics {grid-template-columns: repeat(2,minmax(0,1fr))}
+    .filters.pair label:first-child {grid-column: 1 / -1}
     .metric {padding: 13px}
     .metric:nth-child(3) {border-left: none}
     .metric:nth-child(n+3) {border-top: 1px solid var(--line)}
@@ -94,7 +99,7 @@
     .work {gap: 6px}
   }
 </style>
-<header><div><b><i></i>callosum</b><small id="count">Offline report</small></div></header>
+<header><div><b><span aria-hidden="true"><!-- OWL --></span>Callosum</b><small id="count">Offline report</small></div></header>
 <main>
   <h1>Benchmark explorer</h1>
   <div class="filters">
@@ -125,7 +130,7 @@
     <div id="tasks"></div>
   </section>
   <p class="reading">Pass counts appear for both agents. Each bar shows the mean per-attempt difference, Callosum minus the comparator. Open a row to compare attempts.</p>
-  <footer><p><span id="version"></span> · Previous e166169 · Candidate 4d1904b · pi 1.5.2</p><p>Claude Sonnet 5.5 at medium effort and DeepSeek V4.1 Flash at high effort. Both use OpenRouter. System 1 uses Drex on the Nace console.</p><br>All summaries include failures and timeouts. Filters affect only the task list. Cost includes both models and excludes local compute and grading. Input counts include cache reads and writes. The request totals include retries. Repeated attempts share tests. These task samples are small. See benchmarks/measurements.md for paired intervals and benchmarks/README.md for conditions.</footer>
+  <footer><p><span id="version"></span> · pi 1.5.2</p><p>Claude Sonnet 5.5 at medium effort and DeepSeek V4.1 Flash at high effort. Both use OpenRouter. System 1 uses Drex on the Nace console.</p><br>All summaries include failures and timeouts. Filters affect only the task list. Cost includes both models and excludes local compute and grading. Input counts include cache reads and writes. The request totals include retries. Repeated attempts share tests. These task samples are small. See benchmarks/measurements.md for paired intervals and benchmarks/README.md for conditions.</footer>
 </main>
 <script type="application/json" id="data"><!-- MEASUREMENTS --></script>
 <script>
@@ -184,7 +189,7 @@ function refresh() {
     agent[0].panel.startsWith("tb-")
       ? "Stopped early. Only frozen build e5003e8 is available for Callosum. These tasks are a small, nonrandom subset."
       : agent[0].panel === "swe-extra"
-        ? "Reserved sample, one attempt per agent."
+        ? "Reserved sample, one attempt per agent. The starting agent rotates across issues."
         : ["locr", "loc2", "reword"].includes(agent[0].panel)
           ? "Includes questions on private source code."
           : "Earlier trials informed development.";
@@ -195,7 +200,9 @@ function refresh() {
     agent.length +
     " attempts per agent · " +
     note +
-    (agent[0].panel.startsWith("tb-") ? "" : " Callosum " + version + " generally ran later.");
+    (agent[0].panel.startsWith("tb-") || agent[0].panel === "swe-extra"
+      ? ""
+      : " Callosum " + version + " ran later.");
   const name = labels[$("arm").value],
     price = $("rates").value;
   $("other").textContent = name;
@@ -344,7 +351,12 @@ function draw() {
     $("tasks").append(row);
   }
 }
-$("version").textContent = "Callosum " + version + (arms.includes("frozen") ? " · Frozen e5003e8" : "");
+const pair = arms.length === 2;
+$("arm").closest("label").hidden = pair;
+$("arm").closest(".filters").classList.toggle("pair", pair);
+$("version").textContent = "Callosum " + version +
+  (arms.includes("frozen") ? " · Frozen e5003e8" : "") +
+  (pair ? "" : " · Previous e166169 · Candidate 4d1904b");
 setup(
   "suite",
   Object.keys(suites).filter((s) => rows.some((t) => suites[s].includes(t.panel))),

@@ -14,6 +14,7 @@ ARMS = tuple(PLAN["arms"])
 PANELS = PLAN["panels"]
 FOLLOWUP = PLAN["followup"]
 ALL_ARMS = (*ARMS, FOLLOWUP["arm"])
+COMPARATORS = (FOLLOWUP["arm"], "pi")
 DREX = 0.04  # USD per million input tokens on the console at measurement time
 HISTORICAL = 0.06  # sensitivity to the rate used in the previous README
 
@@ -259,6 +260,17 @@ def followup(rows: Iterable[Trial]) -> list[Trial]:
 
 def measured() -> list[Trial]:
     return read() + followup(read(HERE / "followup.csv", check_plan=False))
+
+
+def headline(rows: Iterable[Trial]) -> list[Trial]:
+    """The same strict pairs for the README and viewer. Never fill gaps with an earlier build."""
+    data = [t for t in rows if t.arm in COMPARATORS and t.panel not in FOLLOWUP["exclude"]]
+    if not data:
+        raise ValueError("No comparisons")
+    for key, pair in group(data, "panel", "task", "model", "rep").items():
+        if len(pair) != 2 or {t.arm for t in pair} != set(COMPARATORS) or any(t.missing for t in pair):
+            raise ValueError(f"Missing, unpriced or duplicate comparison for {key}")
+    return data
 
 
 def latest(rows: list[Trial]) -> list[Trial]:

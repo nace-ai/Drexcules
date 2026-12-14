@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from report import LABEL, SUITES
-from results import ALL_ARMS, ARMS, FOLLOWUP, HERE, comparable, group, measured
+from results import ALL_ARMS, ARMS, FOLLOWUP, HERE, comparable, group, headline, measured
 
 COLUMNS = (
     "panel",
@@ -52,16 +52,24 @@ def display(trials):
                 yield t
 
 
-def page(trials) -> str:
+def page(trials, *, archive=False) -> str:
     template = (HERE / "explorer.html.in").read_text(encoding="utf-8")
     if not trials:
         raise ValueError("No trials")
-    trials = list(display(trials))
-    revised = any(t.arm == "frozen" for t in trials)
+    if archive:
+        trials = list(display(trials))
+        revised = any(t.arm == "frozen" for t in trials)
+        arms = [*ARMS, "frozen"] if revised else ARMS
+    else:
+        trials = [replace(t, arm="current") if t.arm == FOLLOWUP["arm"] else t for t in headline(trials)]
+        revised = True
+        arms = ("current", "pi")
+    panels = {t.panel for t in trials}
+    labels = {**LABEL, "frozen": "Frozen"}
     payload = {
-        "suites": SUITES,
-        "labels": {**LABEL, "frozen": "Frozen"},
-        "arms": [*ARMS, "frozen"] if revised else ARMS,
+        "suites": {name: group for name, group in SUITES.items() if panels.intersection(group)},
+        "labels": {k: labels[k] for k in (*arms, "ds", "sonnet")},
+        "arms": arms,
         "version": FOLLOWUP["revision"][:7] if revised else "e5003e8",
         "columns": COLUMNS,
         "trials": [[getattr(t, k) for k in COLUMNS] for t in trials],
@@ -70,16 +78,18 @@ def page(trials) -> str:
     marker = "<!-- MEASUREMENTS -->"
     if template.count(marker) != 1:
         raise ValueError("Missing or ambiguous data slot")
-    return template.replace(marker, data)
+    owl = (HERE.parent / "docs/assets/owl-light.svg").read_text(encoding="utf-8")
+    return template.replace("<!-- OWL -->", owl).replace(marker, data)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("destination", type=Path, help="New .html file")
+    p.add_argument("--archive", action="store_true", help="Also show historical builds and stopped panels")
     args = p.parse_args()
     if args.destination.suffix != ".html" or args.destination.exists():
         p.error("Choose a new path ending in .html")
-    html = page(comparable(measured()))
+    html = page(comparable(measured()), archive=args.archive)
     with args.destination.open("x", encoding="utf-8") as out:
         out.write(html)
     print(f"Open {args.destination.resolve().as_uri()} in a browser.")

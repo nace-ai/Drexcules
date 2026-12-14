@@ -13,12 +13,12 @@ class TestExplorer(unittest.TestCase):
         rows = [trial(a) for a in ARMS]
         for invalid in ([], rows[1:], rows + rows[:1]):
             with self.assertRaises(ValueError):
-                page(invalid)
+                page(invalid, archive=True)
 
     def test_escaped_tasks_and_all_prices(self):
         name = '</script><script src="https://example.org/">'
         rows = [trial(a, task=name, passed=int(a != "current"), s1_input=0 if a == "pi" else 3000) for a in ARMS]
-        rendered = page(rows)
+        rendered = page(rows, archive=True)
         self.assertNotIn(name, rendered)
         data = json.loads(rendered.partition('id="data">')[2].partition("</script>")[0])
         items = [dict(zip(data["columns"], values, strict=True)) for values in data["trials"]]
@@ -28,6 +28,23 @@ class TestExplorer(unittest.TestCase):
             self.assertEqual(item["passed"], t.passed)
             for field in ("usd", "fixed_usd", "legacy_usd"):
                 self.assertEqual(item[field], getattr(t, field))
+
+    def test_default_view_matches_the_readme(self):
+        from unittest.mock import patch
+
+        from results import FOLLOWUP
+
+        archive = [trial(a) for a in ARMS] + [trial(a, panel="tb-ext") for a in ARMS]
+        with self.assertRaisesRegex(ValueError, "comparison"):
+            page(archive)
+        with patch.dict(FOLLOWUP, revision="abcdef0123"):
+            doc = page([*archive, trial("revised", passed=0)])
+        data = json.loads(doc.partition('id="data">')[2].partition("</script>")[0])
+        self.assertEqual(data["version"], "abcdef0")
+        self.assertEqual(data["arms"], ["current", "pi"])
+        self.assertEqual(data["suites"], {"Everyday coding": ["code"]})
+        rows = [dict(zip(data["columns"], row, strict=True)) for row in data["trials"]]
+        self.assertEqual(sorted((t["arm"], t["passed"]) for t in rows), [("current", 0), ("pi", 1)])
 
     def test_frozen_agent_is_an_extra_comparator_only_for_rerun_tasks(self):
         from explore import display
