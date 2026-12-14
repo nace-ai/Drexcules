@@ -1,14 +1,7 @@
-"""The masthead: the mark, the name in its own letters, a row for each system, and the session's phase and folder.
+"""The welcome screen's interlocking links and pixel wordmark.
 
-The mark is two links of a chain, one through the other: System 1's in its cyan, System 2's in its violet, each a
-rounded ring two pixels thick, lit from the upper left, passing over the other link at one crossing and under it at
-the other. It stands still while the session is idle. While the session works a light runs round System 1's link,
-since System 1 holds the loop, and System 2's link stands back; while System 2 writes, a light runs round its link
-too, at half the pace. The name is set in letters drawn for it on the same grid, in the same stroke, running from
-System 1's colour to System 2's; while the work runs a glint passes over them now and then.
-
-Both are drawn as intern's marks are (`tui/widgets.py` on intern's brand refresh): whole pixels, two to a cell, one
-over the other.
+Two half-block pixels share each terminal cell. The separate parts are cached so changing
+models or settings never requires repainting the artwork.
 """
 
 from __future__ import annotations
@@ -21,8 +14,7 @@ from textual.containers import Horizontal, Vertical
 from textual.content import Content
 from textual.widgets import Static
 
-from callosum import __version__
-from callosum.tui.theme import DARK, INK, LIGHT, MUTED, S_CHIP, S_CHIP_MUTED, S_HEAD, blend
+from callosum.tui.theme import DARK, LIGHT, blend
 
 Part = tuple[str, str]
 
@@ -70,9 +62,6 @@ GLINT_STEPS = 48
 """The steps from one glint to the next: it crosses the name in the first of them and is away for the rest."""
 GLINT_PACE = 4
 """The pixels the glint moves a step."""
-
-LABEL_WIDTH = 10
-PIPS = ("▰", "▱")
 
 
 def merged(cells: list[Part]) -> list[Part]:
@@ -209,79 +198,36 @@ def wordmark(dark: bool = True, glint: int = -1) -> tuple[Content, ...]:
     return pixels(grid, c["paper"])
 
 
-def pips(level: str | None, levels: tuple[str, ...]) -> str:
-    if level not in levels:
-        return ""
-    lit = levels.index(level) + 1
-    return PIPS[0] * lit + PIPS[1] * (len(levels) - lit)
-
-
 class Masthead(Horizontal):
-    """The mark; beside it the name in its letters, with the session's phase, clock, folder and journal at the
-    right of it; and under the name a row for each system: model, setting, spend."""
+    """Brand and the two selected models. Only visible before the conversation starts."""
 
     def __init__(self, id: str) -> None:
         super().__init__(id=id)
-        self.shown: dict[str, object] = {}  # what each part last drew: a tick draws only the parts that changed
+        self.shown: dict[str, object] = {}
 
     def compose(self) -> ComposeResult:
         yield Static(id="mast-mark")
         with Vertical(id="mast-main"):
-            with Horizontal(id="mast-top"):
-                yield Static(id="mast-name")
-                yield Static(id="mast-side")
-            yield Static(id="mast-title")  # in a short terminal, in place of the mark and the letters
+            yield Static(id="mast-name")
             yield Static(id="mast-table")
 
     def show(
         self,
-        rows: list[list[Part]],
-        side: list[list[Part]],
+        rows: list[Content],
         *,
         step: int = 0,
         working: str = "",
         glint: int = -1,
     ) -> None:
-        """`rows`: the two systems', drawn under the name; `side`: the lines at the right. `step` and `working`
-        are the mark's, `glint` the name's."""
         dark = self.app.current_theme.dark
         step = step % STEPS if working else 0
         glint = glint if 0 <= glint * GLINT_PACE < NAME_COLUMNS + 4 * GLINT else -1
-
-        def name() -> Content:
-            rows = list(wordmark(dark, glint))
-            rows[-1] = Content("").join([rows[-1], Content.styled(f"  v{__version__}", MUTED)])
-            return Content("\n").join(rows)
-
-        def title() -> Content:
-            c = DARK if dark else LIGHT
-            last = len(NAME) - 1
-            typed = [(letter, f"bold {blend(c['s1'], c['s2'], i / last)}") for i, letter in enumerate(NAME)]
-            return Content.assemble(*typed, (f"  v{__version__}   ", MUTED), *(side[0] if side else []))
-
         parts = {
             "mark": ((step, working, dark), lambda: Content("\n").join(mark(step, working, dark))),
-            "name": ((glint, dark), name),
-            "title": ((side[:1], dark), title),
-            "table": (rows, lambda: Content("\n").join(Content.assemble(*row) for row in rows)),
-            "side": (side, lambda: Content("\n").join(Content.assemble(*r) for r in side)),
+            "name": ((glint, dark), lambda: Content("\n").join(wordmark(dark, glint))),
+            "table": (rows, lambda: Content("\n").join(rows)),
         }
         for part, (key, draw) in parts.items():
             if self.shown.get(part) != key:
                 self.shown[part] = key
                 self.query_one(f"#mast-{part}", Static).update(draw())
-
-
-def row(label: str, style: str, *parts: Part) -> list[Part]:
-    return [(label.ljust(LABEL_WIDTH), style), *parts]
-
-
-def chip(label: str, value: str, extra: str = "", width: int = 0) -> list[Part]:
-    """A setting on a wash, so a change is seen at once; `width` pads the chips of a column to one width."""
-    end = f" {extra} " if extra else " "
-    end += " " * max(0, width - len(label) - len(value) - len(end) - 2)
-    return [(f" {label} ", S_CHIP_MUTED), (value, S_CHIP), (end, S_CHIP)]
-
-
-def phase_row(phase: tuple[str, str], clock: str) -> list[Part]:
-    return [("● ", phase[1]), (phase[0].upper(), S_HEAD), (f"  {clock}", INK)]

@@ -1,74 +1,77 @@
-/* A near-black page, hairlines with round corners, and a colour for each system: see theme.py for the colours. */
-
 Screen {
     layout: vertical;
     background: $background;
     color: $foreground;
 }
 
-/* The masthead: the mark; beside it the name in its letters, with the phase, the folder and the journal at the right
-of it; and under the name a row for each system. */
+#top, #hints {
+    height: 1;
+    padding: 0 2;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#top {
+    background: $surface;
+}
+
+#hints {
+    color: $muted;
+    margin-bottom: 1;
+}
+
+.-short #hints, .-medium #hints {
+    margin-bottom: 0;
+}
+
+/* The welcome fits into the space above the prompt, even with a short terminal. */
+#body, #left, #landing {
+    height: 1fr;
+    width: 1fr;
+}
+
+#body {
+    margin: 1 0;
+}
+
+.-short #body, .-medium #body {
+    margin: 0;
+}
+
+#landing {
+    align: center middle;
+}
+
+#landing-card {
+    width: 80;
+    max-width: 100%;
+    height: auto;
+    align-horizontal: center;
+}
+
 #status {
-    height: 8;
-    padding: 1 2;
+    width: 80;
+    max-width: 100%;
+    height: 6;
+    align-horizontal: center;
 }
 
 #mast-mark {
     width: 25;
     height: 6;
+    text-wrap: nowrap;
 }
 
 #mast-main {
-    width: 1fr;
-    height: 6;
-}
-
-#mast-top {
-    height: 4;
+    width: 55;
+    max-width: 96%;
+    height: auto;
 }
 
 #mast-name {
-    width: auto;
     height: 3;
     text-wrap: nowrap;
-}
-
-.-slim #mast-mark {
-    display: none;
-}
-
-/* In a short terminal the masthead is three lines: the name in type with the phase, then the systems' rows. */
-#mast-title {
-    display: none;
-    height: 1;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
-}
-
-.-short #status {
-    height: 4;
-    padding: 0 2 1 2;
-}
-
-.-short #mast-mark, .-short #mast-top {
-    display: none;
-}
-
-.-short #mast-main {
-    height: 3;
-}
-
-.-short #mast-title {
-    display: block;
-}
-
-#mast-side {
-    width: 1fr;
-    height: 3;
-    padding-left: 2;
-    text-align: right;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
+    margin-bottom: 1;
 }
 
 #mast-table {
@@ -77,74 +80,150 @@ of it; and under the name a row for each system. */
     text-overflow: ellipsis;
 }
 
-.-narrow #mast-side, .-slim #mast-side {
+.-slim #mast-mark, .-tiny #mast-mark,
+.-tiny #mast-name, .-short #mast-name, .-short #mast-mark {
     display: none;
 }
 
-#body {
-    height: 1fr;
+.-tiny #status, .-short #status {
+    height: 2;
 }
 
-/* The footer: the keys worth knowing at a glance. */
-#hints {
-    height: 1;
-    padding: 0 2;
-    color: $muted;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
+#landing.-completing #starters, #landing.-completing #tagline,
+.-short #landing.-completing #status, .-medium #landing.-completing #status {
+    display: none;
 }
 
-/* Left: the conversation with you, the main page. Right: the two systems behind it, System 2's thread over System 1's
-view of it. */
-#left {
-    width: 55%;
-    min-width: 44;
-    height: 1fr;
+#tagline {
+    height: auto;
+    width: 100%;
+    text-align: center;
+    margin-top: 2;
 }
 
-#side {
-    width: 1fr;
-    height: 1fr;
+#starters {
+    align-horizontal: center;
+    height: 3;
+    margin-top: 1;
 }
 
-/* Each panel a window: a hairline frame with its name on it as a tab in its colour. A system's frame is a dim shade
-of its colour, and lights up while that system is at work; what it is doing is said at the frame's foot. */
-#conversation, #system2, #system1 {
-    padding: 0 1;
+.starter {
+    width: 16;
+    margin: 0 1;
+    text-align: center;
+    color: $primary;
+    background: $surface;
+    text-style: bold;
     border: round $rule;
-    border-subtitle-align: right;
 }
 
-#conversation {
-    height: 1fr;
-    border: round $faint;
-    scrollbar-size-vertical: 1;
-}
-
-/* The two systems split the side down the middle. */
-#system2, #system1 {
-    height: 1fr;
-}
-
-#system2 {
-    border: round $s2-dim;
-}
-
-#system1 {
+.starter:hover {
+    color: $brand;
+    background: $wash;
     border: round $s1-dim;
 }
 
-#system2.-live {
-    border: round $s2;
+.-medium #tagline {
+    margin-top: 1;
 }
 
-#system1.-live {
-    border: round $s1;
+.-short #tagline, .-tiny #tagline {
+    display: none;
 }
 
-#work, #decisions {
+.-tiny .starter {
+    width: 1fr;
+    margin: 0;
+}
+
+/* One conversation with an optional trace. The view is selected by the app. */
+#conversation {
+    height: 1fr;
+    padding: 0 2;
+    scrollbar-size-vertical: 1;
+}
+
+#side {
+    width: 46%;
+    height: 1fr;
+    background: $surface;
+    margin-right: 2;
+    padding: 1 1;
+}
+
+#side.-overview {
+    width: 36%;
+    min-width: 38;
+    max-width: 54;
+}
+
+#side.-solo {
+    width: 1fr;
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
+}
+
+#tabs {
+    height: 2;
+    margin: 0 1;
+    border-bottom: solid $rule;
+}
+
+.trace-tab {
+    width: auto;
+    height: 1;
+    padding-right: 2;
+    color: $muted;
+}
+
+.trace-tab.-selected {
+    text-style: bold;
+    color: $foreground;
+}
+
+.trace-tab:hover {
+    color: $brand;
+}
+
+#tab-system1.-selected {
+    color: $s1;
+}
+
+#tab-system2.-selected {
+    color: $s2;
+}
+
+#tab-close {
+    width: 1fr;
+    padding: 0;
+    text-align: right;
+}
+
+#overview {
+    height: 1fr;
+    margin: 1 1 0 1;
+    text-wrap: nowrap;
+}
+
+#system2, #system1, #work, #decisions {
     height: 1fr;
     scrollbar-size-vertical: 1;
+}
+
+.trace-page {
+    height: auto;
+}
+
+.earlier {
+    height: 1;
+    margin: 1;
+    color: $brand;
+    text-style: bold;
+}
+
+.earlier:hover {
+    background: $wash;
 }
 
 .empty {
@@ -163,6 +242,7 @@ of its colour, and lights up while that system is at work; what it is doing is s
 runs, with what is happening now on it. It grows with what is written in it, up to a few lines, and scrolls past
 them. */
 #prompt-box {
+    margin: 0 2;
     height: auto;
     padding: 0 1;
     background: $surface;
@@ -171,6 +251,10 @@ them. */
 }
 
 #prompt-box:focus-within {
+    border: round $s1-dim;
+}
+
+#prompt-box.-s1, #prompt-box.-you {
     border: round $brand;
 }
 
@@ -200,7 +284,7 @@ them. */
 #prompt {
     width: 1fr;
     height: auto;
-    max-height: 10;
+    max-height: 30vh;
     padding: 0;
     border: none;
     background: transparent;
@@ -222,6 +306,7 @@ them. */
 
 /* The commands a command being typed could be, listed over the prompt. */
 #command-menu {
+    margin: 0 2;
     display: none;
     height: auto;
     max-height: 14;
@@ -246,22 +331,7 @@ them. */
     height: auto;
 }
 
-/* The conversation. Its first lines say who is who; your messages: a bar in the accent on a wash. */
-.welcome {
-    height: auto;
-    margin: 1 1;
-}
-
-.welcome-title {
-    height: 1;
-    margin-bottom: 1;
-}
-
-.welcome-start {
-    height: auto;
-    margin-top: 1;
-}
-
+/* The conversation. */
 .user {
     height: auto;
     margin: 1 0 1 0;
@@ -270,9 +340,22 @@ them. */
     border-left: wide $brand;
 }
 
+.reading, .operation, .receipt {
+    height: auto;
+    margin: 1 0;
+}
+
+.-medium .reading, .-medium .operation, .-short .reading, .-short .operation {
+    margin: 0;
+}
+
+.-short #side, .-medium #side {
+    padding: 0 1;
+}
+
 .agent {
     height: auto;
-    margin: 0 0 1 0;
+    margin: 1 0;
 }
 
 .agent .head {
@@ -300,13 +383,13 @@ them. */
 .notice {
     height: auto;
     color: $muted;
-    margin: 0 1 1 1;
+    margin: 1 0;
 }
 
 /* /help: the commands and the keys, each beside what it does. */
 .help {
     height: auto;
-    margin: 0 1 1 1;
+    margin: 1 0;
 }
 
 .help-title {
