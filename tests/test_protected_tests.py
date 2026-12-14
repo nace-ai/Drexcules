@@ -4,10 +4,10 @@ import asyncio
 
 import pytest
 
-from callosum.abilities.guard.scope import protect_tests
-from callosum.ids import new_id
-from callosum.llm.messages import AssistantMessage, ToolCall
 from conftest import bash, check_thread, cue, say
+from drexon.abilities.guard.scope import protect_tests
+from drexon.ids import new_id
+from drexon.llm.messages import AssistantMessage, ToolCall
 
 
 @pytest.mark.parametrize(
@@ -112,7 +112,7 @@ async def test_first_failed_check_after_change_rides_with_next_generation(make_r
     ],
 )
 def test_known_shell_mutations(command, tmp_path):
-    from callosum.abilities.guard.scope import protects
+    from drexon.abilities.guard.scope import protects
 
     assert protects(bash(command).tool_calls[0], tmp_path, "all")
 
@@ -132,13 +132,13 @@ def test_known_shell_mutations(command, tmp_path):
     ],
 )
 def test_reading_tests_and_writing_elsewhere_remains_possible(command, tmp_path):
-    from callosum.abilities.guard.scope import protects
+    from drexon.abilities.guard.scope import protects
 
     assert not protects(bash(command).tool_calls[0], tmp_path, "all")
 
 
 def test_existing_files_and_aliases_are_project_relative(tmp_path):
-    from callosum.abilities.guard.scope import protects
+    from drexon.abilities.guard.scope import protects
 
     root = tmp_path / "tests" / "example"
     root.mkdir(parents=True)
@@ -195,7 +195,7 @@ async def test_protected_edit_does_not_run_or_hide_a_sibling_change(tmp_path, ma
 
 
 async def test_screening_reuses_request_scope_and_still_notices_new_input(make_runtime, monkeypatch):
-    from callosum.abilities import guard
+    from drexon.abilities import guard
 
     reads = []
 
@@ -228,7 +228,7 @@ def test_an_instruction_to_preserve_source_does_not_freeze_tests(message):
 
 
 def test_guard_holds_a_move_of_the_whole_test_directory(tmp_path):
-    from callosum.abilities.guard.scope import protects
+    from drexon.abilities.guard.scope import protects
 
     (tmp_path / "tests").mkdir()
     assert protects(bash("mv tests old").tool_calls[0], tmp_path, "existing")

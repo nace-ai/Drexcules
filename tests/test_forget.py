@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import asyncio
 
-from callosum.abilities import forget
-from callosum.ids import new_id
-from callosum.llm.messages import AssistantMessage, ToolCall, ToolResult, ToolResultMessage, Usage, UserMessage
 from conftest import check_thread
+from drexon.abilities import forget
+from drexon.ids import new_id
+from drexon.llm.messages import AssistantMessage, ToolCall, ToolResult, ToolResultMessage, Usage, UserMessage
 
 LONG = "\n".join(f"line {i} of a long output" for i in range(200))  # ~5,000 characters
 
@@ -177,7 +177,7 @@ async def test_many_large_distinct_outputs_get_a_bounded_decision_budget(make_ru
 
 
 async def test_compaction_bounds_wide_tool_batches_and_keeps_the_latest_user_correction():
-    from callosum.system1.client import Asked
+    from drexon.system1.client import Asked
 
     thread = step("read", "initial", LONG)
     for _ in range(forget.KEEP_STEPS):

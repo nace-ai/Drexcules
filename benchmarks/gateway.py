@@ -30,6 +30,9 @@ MODELS = {
 }
 PROJECT = tomllib.loads((HERE.parent / "pyproject.toml").read_text())["project"]
 CLIENT = f"{PROJECT['name']}/{PROJECT['version']}"
+# All measured releases predate the package rename. Forward their actual identity,
+# even when running the meter from a newer checkout.
+MEASURED_CLIENT = "callosum/0.1.0"
 GENERATOR_HEADERS = ("anthropic-version", "anthropic-beta", "user-agent", "x-title", "http-referer")
 RETURN_HEADERS = ("content-type", "retry-after", "request-id", "x-request-id")
 
@@ -127,10 +130,10 @@ class Meter:
         if route == "drex":
             if pi or not data.get("questions"):
                 raise web.HTTPBadRequest(text="Unexpected decision request")
-            for name in ("X-Nace-Client", "User-Agent"):
-                if request.headers.get(name) != CLIENT:
-                    raise web.HTTPBadRequest(text="Check the Callosum source headers")
-                headers[name] = CLIENT
+            source = request.headers.get("X-Nace-Client")
+            if source not in (CLIENT, MEASURED_CLIENT) or request.headers.get("User-Agent") != source:
+                raise web.HTTPBadRequest(text="Check the harness source headers")
+            headers["X-Nace-Client"] = headers["User-Agent"] = source
             target = "https://console.nace.ai/v1/systemone"
             token = os.environ["DREX_API_KEY"]
         else:

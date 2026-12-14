@@ -14,8 +14,8 @@ from xml.etree import ElementTree
 
 from playwright.async_api import async_playwright
 
-from callosum.cli import build, parser
-from callosum.tui.app import CallosumApp
+from drexon.cli import build, parser
+from drexon.tui.app import DrexonApp
 
 OUT = Path(__file__).resolve().parents[2] / "docs" / "assets"
 
@@ -34,13 +34,13 @@ async def capture(folder: Path) -> dict[str, str]:
     frames = {}
     with patch.dict(os.environ, env, clear=True):
         args = parser().parse_args(["--cwd", str(cwd), "--no-session"])
-        app = CallosumApp(args, build(args, None))
+        app = DrexonApp(args, build(args, None))
         app.animation_level = "none"
         async with app.run_test(size=(124, 38)) as pilot:
             for mode in ("dark", "light"):
                 app.command("/" + mode, "")
                 await pilot.pause(0.4)
-                svg = app.export_screenshot(title="callosum")
+                svg = app.export_screenshot(title="DREXON")
                 if str(folder) in svg or app.rt.s1.usage.asks or app.rt.s2.calls:
                     raise RuntimeError("Unexpected path or model traffic.")
                 frames[mode] = svg

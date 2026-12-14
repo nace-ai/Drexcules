@@ -4,11 +4,11 @@ import json
 
 import pytest
 
-from callosum.llm import repair
-from callosum.llm.base import ProviderRequest, ToolSpec
-from callosum.llm.openai_compat import OpenAICompatProvider, _Reply
-from callosum.llm.profile import Compat
-from callosum.llm.registry import resolve_endpoint
+from drexon.llm import repair
+from drexon.llm.base import ProviderRequest, ToolSpec
+from drexon.llm.openai_compat import OpenAICompatProvider, _Reply
+from drexon.llm.profile import Compat
+from drexon.llm.registry import resolve_endpoint
 
 EXAMPLE = '<tool_call>{"name":"look","arguments":{"what":"hello"}}</tool_call>'
 XML = "<tool_call><function=look><parameter=what>one</parameter></function></tool_call>"

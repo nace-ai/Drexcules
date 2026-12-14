@@ -1,38 +1,38 @@
-# Using Callosum
+# Using DREXON
 
 [Quick start](../README.md#quick-start) · [Interactive use](#in-the-terminal) · [Headless runs](#headless-runs) · [Costs](#limits-and-cost) · [Documents](#documents-and-data) · [Data access](#what-can-leave-your-machine)
 
 ## Choose the two models
 
-Callosum reads exported environment variables. Start with `callosum --doctor`. It checks local configuration and installed packages offline. A passing check tells you nothing about account balance, endpoint availability or model access.
+DREXON reads exported environment variables. Start with `drexon --doctor`. It checks local configuration and installed packages offline. A passing check tells you nothing about account balance, endpoint availability or model access.
 
 | Role | Default | Configuration |
 |---|---|---|
-| System 1 decides the next step | `drex-latest` | Set `DREX_API_KEY`. Use `--system1` or `CALLOSUM_SYSTEM1` to select a model. |
-| System 2 generates code, commands and replies | `anthropic/claude-sonnet-5-5` | Set `ANTHROPIC_API_KEY` or choose a different provider with `-m provider/model` or `CALLOSUM_SYSTEM2`. |
+| System 1 decides the next step | `drex-latest` | Set `DREX_API_KEY`. Use `--system1` or `DREXON_SYSTEM1` to select a model. |
+| System 2 generates code, commands and replies | `anthropic/claude-sonnet-5-5` | Set `ANTHROPIC_API_KEY` or choose a different provider with `-m provider/model` or `DREXON_SYSTEM2`. |
 
-Sign in at [console.nace.ai/dashboard](https://console.nace.ai/dashboard) and create a key under **API Keys**. Callosum also accepts `NACE_API_KEY` for the console. Each generator provider controls access to its own models. A Nace console key covers only System 1.
+Sign in at [console.nace.ai/dashboard](https://console.nace.ai/dashboard) and create a key under **API Keys**. DREXON also accepts `NACE_API_KEY` for the console. Each generator provider controls access to its own models. A Nace console key covers only System 1.
 
 Some other System 2 configurations are shown below. Replace `MODEL` with an identifier you have access to. The generator needs tool calling.
 
 | Example | Environment |
 |---|---|
-| `callosum -m openai/MODEL` | `OPENAI_API_KEY` |
-| `callosum -m openrouter/MODEL` | `OPENROUTER_API_KEY` |
-| `callosum -m fireworks/MODEL` | `FIREWORKS_API_KEY` |
-| `callosum -m ollama/MODEL` | Local endpoint at `http://localhost:11434/v1` by default. System 1 still uses the console. |
+| `drexon -m openai/MODEL` | `OPENAI_API_KEY` |
+| `drexon -m openrouter/MODEL` | `OPENROUTER_API_KEY` |
+| `drexon -m fireworks/MODEL` | `FIREWORKS_API_KEY` |
+| `drexon -m ollama/MODEL` | Local endpoint at `http://localhost:11434/v1` by default. System 1 still uses the console. |
 
-Check the [provider registry](../src/callosum/llm/registry.py) for routes and URL overrides. `--system1 decisions:MODEL` selects the OpenRouter Decisions API and needs `OPENROUTER_API_KEY`. The benchmark [measurement guide](../benchmarks/README.md) identifies the exact models and providers evaluated. Protocol support alone says little about a model's ability to follow a specific cue.
+Check the [provider registry](../src/drexon/llm/registry.py) for routes and URL overrides. `--system1 decisions:MODEL` selects the OpenRouter Decisions API and needs `OPENROUTER_API_KEY`. The benchmark [measurement guide](../benchmarks/README.md) identifies the exact models and providers evaluated. Protocol support alone says little about a model's ability to follow a specific cue.
 
 ## In the terminal
 
-Start `callosum` in a project, or use `callosum --cwd /path/to/project`. The [welcome screen](../README.md#work-with-the-agent) shows both models and their roles. The left half of the owl uses System 1’s mint, the right half System 2’s lavender. Click a model or enter `/system1` or `/system2` to open its picker. Opening the picker can fetch the providers’ model lists. Cancelling preserves your draft.
+Start `drexon` in a project, or use `drexon --cwd /path/to/project`. The [welcome screen](../README.md#work-with-the-agent) shows both models and their roles. The T. rex has two parts. Its periwinkle skull represents System 1, which runs the loop. Its jaw represents System 2, which writes on demand. Click a model or enter `/system1` or `/system2` to open its picker. Opening the picker can fetch the providers’ model lists. Cancelling preserves your draft.
 
 Click a starter or use **F4** to explore the project, **F5** to review uncommitted changes or **F6** to repair a failing test. These fill an empty draft for you to edit. **Enter** sends it. Inspection mode leaves out Repair. On a small terminal, the artwork shrinks to leave room for your prompt. Set `TEXTUAL_ANIMATIONS=none` to skip the opening sweep.
 
 While a task is running, you can ask for progress or redirect the work. System 1 can answer a status question from its record of changed files and running commands. A request for an explanation may need System 2.
 
-![Callosum runs a test suite, answers a progress question and adds a test for negative prices while repairing a parser.](../assets/duplex.gif)
+![DREXON runs a test suite, answers a progress question and adds a test for negative prices while repairing a parser.](../assets/duplex.gif)
 
 In this [recorded session](../scripts/readme_assets/duplex_gif.py), scripted user messages go to live
 models in a temporary Python project. The test suite pauses for nine seconds to leave time for a
@@ -75,24 +75,24 @@ On narrow screens, F2 brings the trace into view without squeezing the conversat
 `-p` accepts a task. The default prints a running transcript. Choose one of `-q` for the answer, `-v` for decision details or `--json` for a stream of JSON objects.
 
 ```bash
-callosum --inspect --no-session -q -p "Which code handles a failed check?"
-git diff | callosum --inspect -p "Review this diff and identify missing tests."
-callosum -p "Fix the failing parser test." --json > run.jsonl
-callosum -p "Run the tests." --say "6:How is it going?"
+drexon --inspect --no-session -q -p "Which code handles a failed check?"
+git diff | drexon --inspect -p "Review this diff and identify missing tests."
+drexon -p "Fix the failing parser test." --json > run.jsonl
+drexon -p "Run the tests." --say "6:How is it going?"
 ```
 
 - `--inspect` limits actions to built-in local lookups and answers. It turns off edits, generated commands, project checks, web search, tree walks and document indexing. Models still receive the request and selected content. A session that enters inspection stays in that mode on resume.
 - Piped text joins the request. Input is bounded to 100,000 characters and three seconds. The CLI reports truncation on stderr.
 - `--say` schedules a user message in seconds. You can pass it multiple times. A scripted user changes which conversation actions System 1 can take.
 - A nonzero exit can mean a configuration failure, interrupted work, a model error or a limit. A normal exit does not certify correctness. Inspect the result, changes and checks.
-- `callosum --demo --json` produces an example event stream without credentials. It uses real file operations and tests with scripted model replies.
+- `drexon --demo --json` produces an example event stream without credentials. It uses real file operations and tests with scripted model replies.
 
 ### Read a trace
 
 With `jq` installed, try this offline example to see the controller’s actions and model usage.
 
 ```bash
-callosum --demo --json | jq -cr '
+drexon --demo --json | jq -cr '
   if .type == "decision" then .action
   elif .type == "finished" then
     .this_request | {s1_questions, s1_requests, s2_calls, model_requests}
@@ -112,19 +112,30 @@ and command output. Review them before sharing.
 ### Resume a session
 
 ```bash
-callosum -c
-callosum -r
-callosum --session SESSION_ID -p "Run the focused test again."
+drexon -c
+drexon -r
+drexon --session SESSION_ID -p "Run the focused test again."
 ```
 
 `-c` continues the latest session in the current folder. `-r` opens the picker. Tab can expand it to other folders. `--session` takes a full or unambiguous partial ID or a path to a journal. A resumed session uses its original working directory, even if you invoke the CLI elsewhere.
 
-Journals live under `~/.callosum/sessions/`. Use `CALLOSUM_HOME` to change the parent. The `.jsonl` file records events and the neighboring `.state.json` holds the thread, decisions, usage, limits and context needed to continue. State is saved when the session waits for you and on clean shutdown. After an interruption, inspect the worktree before continuing. Files can have changed since the last saved state. Treat both files like private source code. `--no-session` skips these files.
+Journals live under `~/.drexon/sessions/`. Use `DREXON_HOME` to change the parent. The `.jsonl` file records events and the neighboring `.state.json` holds the thread, decisions, usage, limits and context needed to continue. State is saved when the session waits for you and on clean shutdown. After an interruption, inspect the worktree before continuing. Files can have changed since the last saved state. Treat both files like private source code. `--no-session` skips these files.
+
+### Upgrading from Callosum
+
+The command and Python package are now `drexon`. Use the [installation steps](../README.md#quick-start)
+and replace `callosum` with `drexon` in scripts. Rename `CALLOSUM_*` settings to `DREXON_*`.
+Each new setting takes precedence, including an empty allow list. Provider keys keep their names.
+
+New sessions go to `~/.drexon/sessions/`. With the default home, `-r`, `-c` and `--session` can
+also find sessions in `~/.callosum/sessions/`. Continuing appends to the original journal. An
+explicit `DREXON_HOME` or `CALLOSUM_HOME` limits the picker to that home. Project indexes are
+rebuilt on demand under the new names. The old indexes are left in place and skipped during search.
 
 ## Limits and cost
 
 ```bash
-callosum --max-requests 40 --budget-usd 0.25 -p "Fix the failing tests."
+drexon --max-requests 40 --budget-usd 0.25 -p "Fix the failing tests."
 ```
 
 | Control | Scope and behavior |
@@ -136,15 +147,15 @@ callosum --max-requests 40 --budget-usd 0.25 -p "Fix the failing tests."
 | `--forget-above TOKENS` | Starts context compaction at 80,000 tokens by default. Zero disables compaction. Rebuilding a prompt can incur fresh cache writes. |
 | `--checks s1` | Default. System 1 can run a known local check or ask System 2 for a custom command. `s2` also asks the generator to verify changes. `off` disables automatic checks. |
 
-Dollar and request limits are optional and apply to the entire session. Saved sessions retain each limit unless you specify a replacement. For example, `callosum -c --max-requests 60` adds room for 20 more requests to a session that has used 40. The existing dollar limit still applies. `/clear` starts a new session and resets usage.
+Dollar and request limits are optional and apply to the entire session. Saved sessions retain each limit unless you specify a replacement. For example, `drexon -c --max-requests 60` adds room for 20 more requests to a session that has used 40. The existing dollar limit still applies. `/clear` starts a new session and resets usage.
 
-Use `/usage` to see both systems side by side, including batched decision questions and generator cache reads and writes. Cache tokens are already included in input. This view reads session counters locally. An asterisk marks an incomplete cost and a dash means pricing is unavailable. Charges can arrive after a call finishes. Use provider billing records for the final bill. Set `CALLOSUM_S1_PRICE` to override the System 1 estimate in USD per million input tokens. Model totals exclude third-party tools, compute and storage.
+Use `/usage` to see both systems side by side, including batched decision questions and generator cache reads and writes. Cache tokens are already included in input. This view reads session counters locally. An asterisk marks an incomplete cost and a dash means pricing is unavailable. Charges can arrive after a call finishes. Use provider billing records for the final bill. Set `DREXON_S1_PRICE` to override the System 1 estimate in USD per million input tokens. Model totals exclude third-party tools, compute and storage.
 
 ## Optional search
 
 Default code search uses local candidate generation, exact locations and bounded ranking. Installing `rg` (ripgrep) speeds up text search. There is a Python fallback. Two additional capabilities are off by default.
 
-- **Tree walk** requires `callosum[walk]`. Enable with `--walk` or `/s1_caps tree walk on`. A weak match can trigger a project-wide index in `.callosum_code/` and hundreds of extra decisions. Check the [trade-offs](../benchmarks/README.md#single-setting-comparisons) before using it across many tasks.
+- **Tree walk** requires `drexon[walk]`. Enable with `--walk` or `/s1_caps tree walk on`. A weak match can trigger a project-wide index in `.drexon_code/` and hundreds of extra decisions. Check the [trade-offs](../benchmarks/README.md#single-setting-comparisons) before using it across many tasks.
 - **Web search** requires `TAVILY_API_KEY` and `--web-search` or `/s1_caps web search on`. If System 1 selects it, the current request, including any piped text, goes to Tavily. The built-in search accepts at most 2,000 characters, runs once per request and returns up to five excerpts with URLs. Check the underlying sources. The `web_search` event reports credits separately. Leave it off for confidential requests.
 
 ## Documents and data
@@ -153,13 +164,13 @@ From a checkout, install the extras you need. This command replaces the existing
 
 ```bash
 uv tool install --force '.[workspace,ocr]'
-callosum --doctor
-callosum --cwd ./reports -p "Find the lease renewal date and cite the page."
+drexon --doctor
+drexon --cwd ./reports -p "Find the lease renewal date and cite the page."
 ```
 
 The workspace extra handles PDF, Word, workbooks, CSV and Parquet. It includes the AGPL-licensed PyMuPDF package. The OCR extra adds local recognition for scanned pages with bundled RapidOCR models. If an older installation contains both OpenCV wheels and import fails, reinstall in a clean tool environment. In a development checkout, use `uv sync --locked --reinstall-package opencv-python-headless`.
 
-Callosum indexes a selected folder in the background and stores extracted text under `.callosum_workspace/` there. Use a project folder with only the materials you intend to share. System 1 can select passages before indexing finishes. A failed search in a large folder can mean indexing is incomplete. System 2 can request a page or sheet, write a query over tabular data or propose a cell change. Check formulas, formats and sheet names after an edit.
+DREXON indexes a selected folder in the background and stores extracted text under `.drexon_workspace/` there. Use a project folder with only the materials you intend to share. System 1 can select passages before indexing finishes. A failed search in a large folder can mean indexing is incomplete. System 2 can request a page or sheet, write a query over tabular data or propose a cell change. Check formulas, formats and sheet names after an edit.
 
 ## Coding-only development
 
@@ -170,7 +181,7 @@ controller, local code search or terminal UI, run these commands at the reposito
 
 ```bash
 uv sync --frozen --no-dev --python 3.12
-uv run --frozen --no-dev callosum --demo --json
+uv run --frozen --no-dev drexon --demo --json
 uv run --frozen --no-dev --with pytest --with pytest-asyncio pytest -q \
   tests/test_evidence.py tests/test_bounded_search.py tests/test_system1.py tests/test_tui.py
 ```
@@ -181,9 +192,9 @@ You can still [audit the measurements](../benchmarks/README.md#recompute) with P
 
 ## Keep the tests unchanged
 
-When you need a source-only repair, say “Keep the tests unchanged.” To allow new tests, say “Keep existing tests unchanged and add a regression test.” Callosum checks common paths such as `tests/`, `test_*.py` and `*.spec.ts` and can hold a proposed change before it runs. The guard recognizes some literal writes in shell and Python commands. An unusual filename, indirect write or command with a computed path can escape detection. Review the diff or use a read-only mount for files that must stay unchanged.
+When you need a source-only repair, say “Keep the tests unchanged.” To allow new tests, say “Keep existing tests unchanged and add a regression test.” DREXON checks common paths such as `tests/`, `test_*.py` and `*.spec.ts` and can hold a proposed change before it runs. The guard recognizes some literal writes in shell and Python commands. An unusual filename, indirect write or command with a computed path can escape detection. Review the diff or use a read-only mount for files that must stay unchanged.
 
-An exit code of zero can come from the last command in a pipeline. Callosum also checks recognizable test summaries for failures and empty suites. A passing check only covers what the command exercised. Use **F2** to inspect the command and its output.
+An exit code of zero can come from the last command in a pipeline. DREXON also checks recognizable test summaries for failures and empty suites. A passing check only covers what the command exercised. Use **F2** to inspect the command and its output.
 
 ## What can leave your machine
 
@@ -191,6 +202,6 @@ System 1 receives the request, decision context and selected excerpts. System 2 
 
 Regular sessions can **write files and run shell commands, tests and project code** with your permissions. Commands can access the network, environment variables and local services. The guard can miss risks. Use an isolated environment with limited credentials and access for unfamiliar projects. Keep host service sockets out of that environment. Review diffs and verification output.
 
-Callosum removes known model and web API keys from the environment it passes to project commands. `CALLOSUM_PASS_ENV` explicitly shares named variables as a comma-separated list. This filter cannot protect secrets stored elsewhere. Inspect logs, traces, session files and indexes before sharing anything. Skipping journals with `--no-session` still allows indexes, project changes and output you redirect yourself.
+DREXON removes known model and web API keys from the environment it passes to project commands. `DREXON_PASS_ENV` explicitly shares named variables as a comma-separated list. This filter cannot protect secrets stored elsewhere. Inspect logs, traces, session files and indexes before sharing anything. Skipping journals with `--no-session` still allows indexes, project changes and output you redirect yourself.
 
 For questions or support, reach out in the Nace Discord: https://discord.com/invite/nace-ai

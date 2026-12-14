@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from callosum.ids import new_id
-from callosum.llm.messages import AssistantMessage, ToolCall, ToolResultMessage
 from conftest import bash, check_thread, cue, say
+from drexon.ids import new_id
+from drexon.llm.messages import AssistantMessage, ToolCall, ToolResultMessage
 
 
 def py(code: str) -> AssistantMessage:
@@ -179,7 +179,7 @@ async def test_a_check_run_in_the_step_of_the_change_is_in_the_receipt(make_runt
 async def test_with_checks_off_a_change_alone_can_end_the_work(make_runtime):
     """--checks off: System 2 is not told to check, a change with no command after it is not sent back for one, and
     System 1's done ends the work on its receipt, which says no command ran."""
-    from callosum import prompts
+    from drexon import prompts
 
     assert "System 1 chooses how to verify" in prompts.system_prompt(Path("."))[0]
     assert "check it (run it, test it)" in prompts.system_prompt(Path("."), checks="s2")[0]

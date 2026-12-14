@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from callosum.llm.base import retry_after
-from callosum.llm.messages import UserMessage
-from callosum.system2 import from_ref
+from drexon.llm.base import retry_after
+from drexon.llm.messages import UserMessage
+from drexon.system2 import from_ref
 
 RESPONSES = "openai/gpt-5.5"
 MESSAGES = "anthropic/claude-sonnet-5-5"
@@ -123,7 +123,7 @@ async def test_credentials_and_long_backoff_never_retried_or_echoed(ref, status)
 
 
 def test_retry_after_dates_and_invalid_values(monkeypatch):
-    monkeypatch.setattr("callosum.llm.base.time.time", lambda: 100)
+    monkeypatch.setattr("drexon.llm.base.time.time", lambda: 100)
     assert retry_after("Thu, 01 Jan 1970 00:02:00 GMT") == 20
     assert retry_after("Thu, 01 Jan 1970 00:01:00 GMT") == 0
     for bad in (-1, "nan", "inf", "monkey", None, ""):
@@ -224,7 +224,7 @@ def function(status="completed"):
 
 @pytest.mark.parametrize("with_final_list", [True, False])
 async def test_responses_replays_a_completed_call_and_reasoning_once_to_the_same_model(with_final_list):
-    from callosum.llm.openai_responses import wire_input
+    from drexon.llm.openai_responses import wire_input
 
     reasoning = {
         "type": "reasoning",

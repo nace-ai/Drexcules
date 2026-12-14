@@ -1,4 +1,4 @@
-"""The command line: what `callosum -p` takes in besides its task."""
+"""The command line: what `drexon -p` takes in besides its task."""
 
 from __future__ import annotations
 
@@ -6,12 +6,12 @@ import os
 
 import pytest
 
-from callosum.cli import with_piped
+from drexon.cli import with_piped
 
 
 @pytest.mark.parametrize("given", ["piped", "held open", "partial", "terminal"])
 def test_what_is_piped_in_goes_with_the_task(given, capsys):
-    """`git diff | callosum -p "review this"` dropped the diff. Nothing is read from a terminal, nor waited on for good
+    """`git diff | drexon -p "review this"` dropped the diff. Nothing is read from a terminal, nor waited on for good
     from a pipe a parent holds open and never writes to."""
     read, write = os.openpty() if given == "terminal" else os.pipe()
     if given in ("piped", "partial"):
@@ -33,7 +33,7 @@ def test_what_is_piped_in_goes_with_the_task(given, capsys):
 
 
 def test_piped_input_is_bounded_and_decodes_split_unicode(tmp_path, monkeypatch, capsys):
-    import callosum.cli as cli
+    import drexon.cli as cli
 
     path = tmp_path / "input"
     content = "a" * 8191 + "€" + "b" * 100
@@ -50,15 +50,23 @@ def test_piped_input_is_bounded_and_decodes_split_unicode(tmp_path, monkeypatch,
 def invoke(monkeypatch, capsys, tmp_path):
     import sys
 
-    from callosum import cli
-    from callosum.environment import CREDENTIALS
+    from drexon import cli
+    from drexon.environment import CREDENTIALS
 
     monkeypatch.chdir(tmp_path)
-    for key in (*CREDENTIALS, "CALLOSUM_SYSTEM1", "CALLOSUM_SYSTEM2", "DREX_BASE_URL", "ANTHROPIC_BASE_URL"):
+    for key in (
+        *CREDENTIALS,
+        "DREXON_SYSTEM1",
+        "DREXON_SYSTEM2",
+        "CALLOSUM_SYSTEM1",
+        "CALLOSUM_SYSTEM2",
+        "DREX_BASE_URL",
+        "ANTHROPIC_BASE_URL",
+    ):
         monkeypatch.delenv(key, raising=False)
 
     def run(*argv):
-        monkeypatch.setattr(sys, "argv", ["callosum", *argv])
+        monkeypatch.setattr(sys, "argv", ["drexon", *argv])
         with pytest.raises(SystemExit) as exc:
             cli.main()
         out, err = capsys.readouterr()
@@ -70,7 +78,7 @@ def invoke(monkeypatch, capsys, tmp_path):
 def test_help_starts_with_an_offline_path_and_uses_valid_example_commands(invoke, tmp_path, monkeypatch):
     import shlex
 
-    from callosum.cli import parser, validate
+    from drexon.cli import parser, validate
 
     monkeypatch.setenv("COLUMNS", "80")
     monkeypatch.setenv("NO_COLOR", "1")
@@ -81,7 +89,7 @@ def test_help_starts_with_an_offline_path_and_uses_valid_example_commands(invoke
     assert "--no-gate" not in out and "--budget-usd" in out and "--max-requests" in out
     assert "hundreds of decisions" in " ".join(out.split())
     assert "Both models can see project content" in out
-    examples = [line for line in out.splitlines() if line.startswith("  callosum ")]
+    examples = [line for line in out.splitlines() if line.startswith("  drexon ")]
     assert len(examples) >= 3
     for line in examples:
         validate(parser().parse_args(shlex.split(line)[1:]))
@@ -103,7 +111,7 @@ def test_doctor_json_honors_model_and_key_alias_without_showing_secrets(invoke, 
     import json
 
     monkeypatch.setenv("NACE_API_KEY", "fake-secret")
-    monkeypatch.setenv("CALLOSUM_SYSTEM2", "openai/something")
+    monkeypatch.setenv("DREXON_SYSTEM2", "openai/something")
     monkeypatch.setenv("DREX_BASE_URL", "https://test.invalid/fake-secret")
     status, out, err = invoke("--doctor", "--json", "-m", "ollama/local-model")
     assert status == 0 and json.loads(out)["ok"]
@@ -111,7 +119,7 @@ def test_doctor_json_honors_model_and_key_alias_without_showing_secrets(invoke, 
     assert "ollama/local-model" in out and "drex-latest" in out
     monkeypatch.setenv("FIREWORKS_API_KEY", "fake-secret")
     status, out, _ = invoke("--doctor", "--system1", "decisions:test-model")
-    assert "fireworks" in out and "CALLOSUM_SYSTEM2" in out and "fake-secret" not in out
+    assert "fireworks" in out and "DREXON_SYSTEM2" in out and "fake-secret" not in out
     assert status == 1 and "OPENAI_API_KEY" in out and "OPENROUTER_API_KEY" in out
 
 
@@ -191,7 +199,7 @@ def test_demo_is_an_offline_isolated_real_repair(invoke, tmp_path, monkeypatch):
     import json
     import socket
 
-    from callosum import demo
+    from drexon import demo
 
     monkeypatch.setenv("DREX_API_KEY", "private-placeholder")
     monkeypatch.setattr(socket, "getaddrinfo", lambda *a: pytest.fail("demo must not connect"))
@@ -240,7 +248,7 @@ def test_demo_transcript_is_compact_and_decisions_can_be_expanded(invoke):
 
 
 def test_quiet_output_keeps_only_the_answer_and_strips_terminal_controls(capsys):
-    from callosum.terminal import AnswerOnly
+    from drexon.terminal import AnswerOnly
 
     printer = AnswerOnly()
     printer({"type": "user", "text": "Question"})
@@ -258,21 +266,21 @@ def test_module_command_uses_the_installed_cli(tmp_path):
     import subprocess
     import sys
 
-    from callosum import __version__
+    from drexon import __version__
 
     result = subprocess.run(
-        [sys.executable, "-m", "callosum", "--version"],
+        [sys.executable, "-m", "drexon", "--version"],
         cwd=tmp_path,
         capture_output=True,
         text=True,
         check=True,
     )
-    assert result.stdout.strip() == f"callosum {__version__}"
+    assert result.stdout.strip() == f"drexon {__version__}"
     assert not result.stderr
 
 
 def test_prices_mark_unknown_or_incomplete_bills():
-    from callosum.terminal import price_label
+    from drexon.terminal import price_label
 
     assert price_label(0, 0) == ""
     assert price_label(0, 1) == "cost unavailable"
@@ -285,11 +293,11 @@ def test_prices_mark_unknown_or_incomplete_bills():
 
 @pytest.mark.parametrize("value", ["bad-price", "nan", "-0.1", "inf"])
 def test_doctor_diagnoses_invalid_price_offline(invoke, monkeypatch, value):
-    monkeypatch.setenv("CALLOSUM_S1_PRICE", value)
+    monkeypatch.setenv("DREXON_S1_PRICE", value)
     monkeypatch.setenv("DREX_API_KEY", "test")
     status, out, err = invoke("--doctor", "-m", "ollama/local-model")
     assert status == 1
-    assert "CALLOSUM_S1_PRICE" in out and "Traceback" not in err
+    assert "DREXON_S1_PRICE" in out and "Traceback" not in err
 
 
 def test_demo_enforces_the_request_limit_and_reports_a_nonzero_exit(invoke):
@@ -306,7 +314,7 @@ def test_demo_enforces_the_request_limit_and_reports_a_nonzero_exit(invoke):
 def test_tree_walk_extra_is_needed_only_when_requested(invoke, monkeypatch):
     import json
 
-    from callosum.abilities import search
+    from drexon.abilities import search
 
     original = search.importlib.util.find_spec
     monkeypatch.setattr(
@@ -318,13 +326,13 @@ def test_tree_walk_extra_is_needed_only_when_requested(invoke, monkeypatch):
         status, out, _ = invoke(*args, flag)
         assert status == code
         row = next(r for r in json.loads(out)["checks"] if r["name"] == "Tree walk")
-        assert row["state"] == state and "callosum[walk]" in row["detail"]
+        assert row["state"] == state and "drexon[walk]" in row["detail"]
     status, out, err = invoke("--walk", "-p", "find a function")
-    assert status != 0 and "callosum[walk]" in err + out
+    assert status != 0 and "drexon[walk]" in err + out
 
 
 def test_web_search_requires_opt_in_even_with_a_key(invoke, monkeypatch):
-    from callosum.cli import parser
+    from drexon.cli import parser
 
     monkeypatch.setenv("TAVILY_API_KEY", "sensitive-value")
     assert not parser().parse_args([]).web_search
@@ -337,3 +345,29 @@ def test_web_search_requires_opt_in_even_with_a_key(invoke, monkeypatch):
     monkeypatch.setenv("TAVILY_API_KEY", "  ")
     status, out, _ = invoke("--doctor", "--web-search")
     assert status and "Set TAVILY_API_KEY" in out
+
+
+def test_drexon_settings_override_legacy_model_selection(invoke, monkeypatch):
+    monkeypatch.setenv("DREX_API_KEY", "test")
+    monkeypatch.setenv("CALLOSUM_SYSTEM1", "drex-older")
+    monkeypatch.setenv("CALLOSUM_SYSTEM2", "ollama/old-model")
+    status, out, _ = invoke("--doctor", "--json")
+    assert status == 0 and "drex-older" in out and "ollama/old-model" in out
+    monkeypatch.setenv("DREXON_SYSTEM1", "drex-latest")
+    monkeypatch.setenv("DREXON_SYSTEM2", "ollama/new-model")
+    status, out, _ = invoke("--doctor", "--json")
+    assert status == 0 and "drex-latest" in out and "ollama/new-model" in out
+    assert "drex-older" not in out and "old-model" not in out
+
+
+def test_empty_drexon_permissions_override_older_allow_lists(monkeypatch):
+    from drexon.commands import allowed_programs
+    from drexon.environment import process_env
+
+    monkeypatch.setenv("DREX_API_KEY", "fake")
+    monkeypatch.setenv("CALLOSUM_ALLOW", "local-check")
+    monkeypatch.setenv("CALLOSUM_PASS_ENV", "DREX_API_KEY")
+    monkeypatch.setenv("DREXON_ALLOW", "")
+    monkeypatch.setenv("DREXON_PASS_ENV", "")
+    assert not allowed_programs()
+    assert "DREX_API_KEY" not in process_env()

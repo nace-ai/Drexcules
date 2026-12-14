@@ -29,7 +29,7 @@ class TestReplay(unittest.TestCase):
 
         class Unavailable:
             async def ask(self, state, questions):
-                from callosum.system1.protocol import Answers
+                from drexon.system1.protocol import Answers
 
                 return Answers(answers={})
 

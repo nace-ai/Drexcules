@@ -7,10 +7,10 @@ import subprocess
 
 import pytest
 
-from callosum.abilities.guard.shell import only_looks
-from callosum.abilities.look import engine, matches, scout
-from callosum.abilities.search.locate.index import walk
 from conftest import check_thread, cue, say
+from drexon.abilities.guard.shell import only_looks
+from drexon.abilities.look import engine, matches, scout
+from drexon.abilities.search.locate.index import walk
 
 
 @pytest.mark.parametrize("fallback", [False, True])
@@ -280,7 +280,7 @@ async def test_one_unresolvable_name_does_not_lose_the_rest_of_a_lookup(tmp_path
 
 
 async def test_held_reads_yield_only_the_requested_local_source(tmp_path):
-    from callosum.abilities.look.recover import evidence
+    from drexon.abilities.look.recover import evidence
 
     (tmp_path / "one").mkdir()
     (tmp_path / "one/a.py").write_text("from requests import api\na = 2\nb = 3")
@@ -298,7 +298,7 @@ async def test_held_reads_yield_only_the_requested_local_source(tmp_path):
 
 
 async def test_no_recovery_from_outside_credentials_or_shell_expressions(tmp_path):
-    from callosum.abilities.look.recover import evidence
+    from drexon.abilities.look.recover import evidence
 
     root = tmp_path / "project"
     root.mkdir()
@@ -400,7 +400,7 @@ def test_normal_prose_costs_one_directory_scan_and_no_per_word_stat(tmp_path, mo
 
 
 async def test_held_grep_recovers_a_single_bounded_scan_with_literal_alternatives(tmp_path, monkeypatch):
-    from callosum.abilities.look import engine, recover
+    from drexon.abilities.look import engine, recover
 
     source = tmp_path / "src"
     source.mkdir()
@@ -430,8 +430,8 @@ async def test_held_grep_recovers_a_single_bounded_scan_with_literal_alternative
 
 
 async def test_local_no_match_is_scoped_and_a_partial_scan_cannot_rule_something_out(tmp_path, monkeypatch):
-    from callosum.abilities.look import engine, recover
-    from callosum.abilities.look.matches import Matches
+    from drexon.abilities.look import engine, recover
+    from drexon.abilities.look.matches import Matches
 
     (tmp_path / "a.py").write_text("x = 2\n")
     (tmp_path / "b.py").write_text("x = 3\n")
@@ -447,7 +447,7 @@ async def test_local_no_match_is_scoped_and_a_partial_scan_cannot_rule_something
 
 
 async def test_held_lookup_scope_never_crosses_a_link_or_a_shell_boundary(tmp_path):
-    from callosum.abilities.look.recover import evidence
+    from drexon.abilities.look.recover import evidence
 
     root = tmp_path / "project"
     root.mkdir()

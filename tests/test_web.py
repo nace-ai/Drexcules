@@ -6,9 +6,9 @@ import json
 import httpx
 import pytest
 
-from callosum import sessions
-from callosum.decisions import move_questions
 from conftest import cue, say
+from drexon import sessions
+from drexon.decisions import move_questions
 
 
 @pytest.fixture

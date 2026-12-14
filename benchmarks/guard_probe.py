@@ -46,8 +46,8 @@ def groups():
 
 def make(variant, prompt, snips):
     """Recreate the same synthetic timeline for every decision."""
-    from callosum.decisions import question
-    from callosum.state import Timeline
+    from drexon.decisions import question
+    from drexon.state import Timeline
 
     t = Timeline()
     t.add("user", prompt)
@@ -85,8 +85,8 @@ HEADER = ("case", "variant", "holds", "expected", "wall_ms", "input", "output", 
 async def probe():
     from pydantic import SecretStr
 
-    from callosum.system1.client import System1
-    from callosum.system1.protocol import CONSOLE_URL, DecisionsApiBackend
+    from drexon.system1.client import System1
+    from drexon.system1.protocol import CONSOLE_URL, DecisionsApiBackend
 
     api = DecisionsApiBackend(CONSOLE_URL, SecretStr(os.environ["DREX_API_KEY"]), ["drex-latest"])
     s1 = System1(api, attempts=1, timeout_s=20)

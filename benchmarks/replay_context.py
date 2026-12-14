@@ -8,8 +8,19 @@ subset only. Never run commands or call the generation model from a replay.
 import argparse
 import asyncio
 import json
+from importlib.util import find_spec
 from pathlib import Path
 from time import perf_counter
+
+# An archived wheel supplies its own message classes and compaction policy.
+if find_spec("drexon") is not None:
+    from drexon.abilities import forget
+    from drexon.llm.messages import AssistantMessage, ToolCall, ToolResult, ToolResultMessage, UserMessage
+    from drexon.system1.client import from_env
+else:
+    from callosum.abilities import forget
+    from callosum.llm.messages import AssistantMessage, ToolCall, ToolResult, ToolResultMessage, UserMessage
+    from callosum.system1.client import from_env
 
 
 def events(path: Path):
@@ -20,8 +31,6 @@ def events(path: Path):
 
 
 def prefix(stream):
-    from callosum.llm.messages import AssistantMessage, ToolCall, ToolResult, ToolResultMessage, UserMessage
-
     thread = []
     requests = []
     pending = {}
@@ -61,8 +70,6 @@ def outputs(thread):
 
 
 async def replay(data, s1):
-    from callosum.abilities import forget
-
     request, thread, size = data
     before = outputs(thread)
     start = perf_counter()
@@ -91,8 +98,6 @@ async def replay(data, s1):
 
 
 async def score(data, env=None):
-    from callosum.system1.client import from_env
-
     system = from_env(env=env)
     try:
         result = await replay(data, system)

@@ -10,25 +10,25 @@ import pytest
 from textual import events
 from textual.widgets import Markdown, OptionList
 
-from callosum.runtime import Runtime, Settings
-from callosum.system1.client import System1
-from callosum.system2 import System2
-from callosum.tui.app import (
+from conftest import FakeProvider, FakeS1, bash, say
+from drexon.runtime import Runtime, Settings
+from drexon.system1.client import System1
+from drexon.system2 import System2
+from drexon.tui.app import (
     AgentMessage,
-    CallosumApp,
     CueView,
     DecisionView,
+    DrexonApp,
     EntryView,
     ToolView,
     UserMessage,
     readout,
     spark,
 )
-from callosum.tui.masthead import layout
-from callosum.tui.owl import STEPS, mark
-from callosum.tui.prompt import Prompt
-from callosum.tui.wordmark import LARGE, SMALL, wordmark
-from conftest import FakeProvider, FakeS1, bash, say
+from drexon.tui.masthead import layout
+from drexon.tui.prompt import Prompt
+from drexon.tui.rex import STEPS, mark
+from drexon.tui.wordmark import LARGE, SMALL, wordmark
 
 
 def rule(name: str, state: str) -> dict[str, float]:
@@ -37,15 +37,15 @@ def rule(name: str, state: str) -> dict[str, float]:
     return {"routine": 1.0, "yes": 0.0}
 
 
-def app_on(tmp_path: Path, script, *, inspect: bool = False) -> CallosumApp:
-    """The app on a scripted session it starts itself, as `callosum` does (the runtime's tasks in the app's context)."""
+def app_on(tmp_path: Path, script, *, inspect: bool = False) -> DrexonApp:
+    """The app on a scripted session it starts itself, as `drexon` does (the runtime's tasks in the app's context)."""
     runtime = Runtime(
         System1(FakeS1(rule), timeout_s=2, attempts=1),
         System2(provider=FakeProvider(script), ref="fake/s2", model="s2"),
         tmp_path,
         Settings(scout_budget=0, inspect=inspect),
     )
-    return CallosumApp(argparse.Namespace(prompt=None), runtime, lister=listed)
+    return DrexonApp(argparse.Namespace(prompt=None), runtime, lister=listed)
 
 
 async def listed() -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
@@ -55,7 +55,7 @@ async def listed() -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     return system2, system1
 
 
-async def run(app: CallosumApp, pilot, seconds: float = 10) -> None:
+async def run(app: DrexonApp, pilot, seconds: float = 10) -> None:
     await asyncio.wait_for(app.rt.wait_idle(), seconds)
     await pilot.pause(0.2)
 
@@ -149,7 +149,7 @@ async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_
         assert "tree walk  off" in await switched()
         assert runtime.settings.walk is installed
         if not installed:
-            assert "callosum[walk]" in " ".join(str(n.render()) for n in app.query(".notice"))
+            assert "drexon[walk]" in " ".join(str(n.render()) for n in app.query(".notice"))
         assert ("tree walk  on" if installed else "tree walk  off") in await switched()
         assert runtime.settings.walk is False
         app.command("/s1_caps", "tree walk on")
@@ -246,10 +246,10 @@ async def test_the_pickers_list_what_the_providers_serve_grouped_by_provider(tmp
 
 
 async def test_resume_alone_lists_the_sessions_and_goes_on_with_the_one_picked(tmp_path: Path, monkeypatch):
-    from callosum import cli
-    from callosum.llm.messages import UserMessage as Said
+    from drexon import cli
+    from drexon.llm.messages import UserMessage as Said
 
-    monkeypatch.setenv("CALLOSUM_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("DREXON_HOME", str(tmp_path / "home"))
     (tmp_path / "home" / "sessions").mkdir(parents=True)
     journal = tmp_path / "home" / "sessions" / "20261118-120000-abc123.jsonl"
     project = tmp_path / "project"
@@ -273,7 +273,7 @@ async def test_resume_alone_lists_the_sessions_and_goes_on_with_the_one_picked(t
     later = FakeProvider(lambda m, c: say("Yes."))
     monkeypatch.setattr(cli, "build", lambda args, emit, journal=None: made(args.cwd, journal, later))
     args = argparse.Namespace(prompt=None, resume=True, cwd=tmp_path, model=None, system1=None)
-    app = CallosumApp(args, made(tmp_path, None, later), lister=listed)
+    app = DrexonApp(args, made(tmp_path, None, later), lister=listed)
     async with app.run_test(size=(180, 50)) as pilot:
         await pilot.pause(0.3)
         assert app.screen.__class__.__name__ == "Picker"
@@ -296,7 +296,7 @@ async def test_resume_alone_lists_the_sessions_and_goes_on_with_the_one_picked(t
 
 
 async def test_the_session_picker_lists_this_folders_sessions_and_tab_every_folders(tmp_path: Path):
-    from callosum.tui.app import Picker
+    from drexon.tui.app import Picker
 
     here = [("this folder", "a.jsonl", "fix the parser", "Nov 18 12:00 · 1 request")]
     every = [*here, ("~/elsewhere", "b.jsonl", "add a flag", "Nov 18 11:00 · 2 requests")]
@@ -386,7 +386,7 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
             "threshold": 0.5,
             "walk": False,
             "web_search": False,
-            "theme": "callosum-dark",
+            "theme": "drexon-dark",
         }
         assert not app.is_running
 
@@ -522,26 +522,21 @@ def look(rows) -> tuple:
 
 
 @pytest.mark.parametrize("width, height", [(14, 6), (26, 10), (48, 19)])
-def test_owls_two_halves_share_a_silhouette_and_light_independently(width, height):
+def test_the_skull_and_jaw_light_independently(width, height):
     idle = mark(width, height, True)
     assert len(idle) == height and all(line.cell_length == width for line in idle)
     assert look(idle) != look(mark(width, height, False))
 
-    def flip(glyph: str) -> str:
-        if glyph == " ":
-            return glyph
-        bits = ord(glyph) - 0x2800
-        assert 0 < bits <= 255
-        mirrored = ((bits & 7) << 3) | ((bits & 56) >> 3) | ((bits & 64) << 1) | ((bits & 128) >> 1)
-        return chr(0x2800 + mirrored)
-
-    for row in idle:
-        assert "".join(map(flip, row.plain[::-1])) == row.plain
+    assert all(ch == " " or 0x2800 < ord(ch) <= 0x28FF for row in idle for ch in row.plain)
+    assert any(ch.strip() for ch in idle[0].plain)
+    for side in ("1", "2", "12"):
+        active = mark(width, height, True, STEPS // 2, side)
+        assert [row.plain for row in active] == [row.plain for row in idle]
     assert len({look(mark(width, height, True, STEPS // 2, side)) for side in ("", "1", "2", "12")}) == 4
     assert mark(width, height, True, STEPS, "12") == mark(width, height, True, 0, "12")
 
 
-@pytest.mark.parametrize("width, height", [(LARGE, 6), (SMALL, 4)])
+@pytest.mark.parametrize("width, height", [(LARGE, 5), (SMALL, 3)])
 def test_the_wordmark_fits_and_the_glint_never_moves_a_letter(width, height):
     name = wordmark(width)
     assert len(name) == height and all(line.cell_length == width for line in name)
@@ -551,7 +546,7 @@ def test_the_wordmark_fits_and_the_glint_never_moves_a_letter(width, height):
     assert look(name) == look(wordmark(width, glint=STEPS))
     mono = wordmark(width, monochrome=True)
     assert "█" in mono[0].plain and all(line.cell_length == width for line in mono)
-    assert wordmark(15)[0].plain == "C A L L O S U M"
+    assert wordmark(15)[0].plain == "D R E X O N"
 
 
 @pytest.mark.parametrize("columns", [46, 60, 74, 100])
@@ -560,7 +555,7 @@ def test_the_offline_intro_fits_and_does_not_clear_the_terminal(columns, monkeyp
 
     from rich.console import Console
 
-    from callosum.tui.intro import introduction
+    from drexon.tui.intro import introduction
 
     monkeypatch.setenv("TERM", "xterm-256color")
     output = StringIO()
@@ -614,7 +609,7 @@ async def test_quitting_says_what_it_stopped_in_the_background(tmp_path: Path):
         tmp_path,
         Settings(scout_budget=0, first_watch_s=0.3),
     )
-    app = CallosumApp(argparse.Namespace(prompt=None), runtime, lister=listed)
+    app = DrexonApp(argparse.Namespace(prompt=None), runtime, lister=listed)
     async with app.run_test(size=(180, 50)) as pilot:
         app.rt.say("start the server and leave it running")
         await run(app, pilot)
@@ -622,14 +617,14 @@ async def test_quitting_says_what_it_stopped_in_the_background(tmp_path: Path):
 
 
 async def test_demo_cannot_switch_to_live_providers_or_open_a_journal():
-    from callosum import demo
+    from drexon import demo
 
     async def forbidden():
         pytest.fail("the offline demo must not list models")
 
     with demo.project() as folder:
         runtime = demo.build(folder, None, interactive=False)
-        app = CallosumApp(argparse.Namespace(prompt=demo.TASK, demo=True), runtime, lister=forbidden)
+        app = DrexonApp(argparse.Namespace(prompt=demo.TASK, demo=True), runtime, lister=forbidden)
         async with app.run_test(size=(90, 28)) as pilot:
             await asyncio.wait_for(runtime.wait_idle(), 5)
             app.command("/system2", "openai/test")
@@ -649,7 +644,7 @@ async def test_demo_cannot_switch_to_live_providers_or_open_a_journal():
 
 @pytest.mark.parametrize("columns, rows", [(44, 14), (80, 24), (124, 38)])
 async def test_welcome_and_starters_fill_the_draft_without_acting(tmp_path: Path, columns: int, rows: int):
-    from callosum.tui.overview import STARTERS
+    from drexon.tui.overview import STARTERS
 
     app = app_on(tmp_path, lambda m, c: pytest.fail("a starter should not run"))
     async with app.run_test(size=(columns, rows)) as pilot:
@@ -666,7 +661,7 @@ async def test_welcome_and_starters_fill_the_draft_without_acting(tmp_path: Path
 
 
 async def test_welcome_pickers_and_keycaps_preserve_an_existing_draft(tmp_path: Path):
-    from callosum.tui.overview import STARTERS
+    from drexon.tui.overview import STARTERS
 
     app = app_on(tmp_path, lambda *_: pytest.fail("picking and drafting should be free"))
     async with app.run_test(size=(80, 24)) as pilot:
@@ -701,6 +696,13 @@ async def test_the_welcome_fits_after_resizing_and_opening_a_menu(tmp_path: Path
             assert box.contains_region(app.query_one("#status").region)
             assert app.query_one("#starter-2").region.bottom <= app.query_one("#prompt-box").region.y
             assert app.query_one("#mast-banner").display == (width >= 54)
+        # A shorter terminal keeps room above the large type by dropping the subtitle.
+        for height in (25, 26, 25):
+            await pilot.resize_terminal(80, height)
+            await pilot.pause(0.2)
+            banner = app.query_one("#mast-banner")
+            assert banner.region.y > app.query_one("#landing").region.y
+            assert ("D E C I S I O N" in str(banner.render())) == (height >= 26)
         await pilot.press("slash")
         await pilot.pause(0.2)
         assert not app.query_one("#starters").display
@@ -761,13 +763,13 @@ async def test_a_small_command_list_keeps_the_last_selection_in_view(tmp_path: P
 
 
 async def test_live_demo_shows_the_change_and_both_check_outcomes(tmp_path: Path):
-    from callosum import demo
-    from callosum.tui.overview import Overview
-    from callosum.tui.progress import Operation, Reading, ReceiptView
+    from drexon import demo
+    from drexon.tui.overview import Overview
+    from drexon.tui.progress import Operation, Reading, ReceiptView
 
     with demo.project() as folder:
         runtime = demo.build(folder, None, interactive=False)
-        app = CallosumApp(argparse.Namespace(prompt=demo.TASK, demo=True), runtime)
+        app = DrexonApp(argparse.Namespace(prompt=demo.TASK, demo=True), runtime)
         async with app.run_test(size=(126, 38)) as pilot:
             await run(app, pilot)
             assert runtime.display_error is None
@@ -790,7 +792,7 @@ async def test_live_demo_shows_the_change_and_both_check_outcomes(tmp_path: Path
 
 
 def test_receipts_never_collapse_a_failed_check_or_drop_a_note():
-    from callosum.tui.progress import ReceiptView
+    from drexon.tui.progress import ReceiptView
 
     failed = "Changed file.\n\nChecks after the last change\n- ✗ 1 failed"
     assert "1 failed" in ReceiptView(failed).render().plain
@@ -799,7 +801,7 @@ def test_receipts_never_collapse_a_failed_check_or_drop_a_note():
 
 
 def test_diff_preview_tracks_line_numbers_and_respects_terminal_width():
-    from callosum.tui.progress import patch_lines
+    from drexon.tui.progress import patch_lines
 
     rows = patch_lines(
         "@@ -8,3 +8,2 @@\n-old\n-wrong\n+new\n still here\n@@ -77 +76 @@\n-old\n+long line🎨" + "x" * 40, 28
@@ -817,7 +819,7 @@ def test_diff_preview_tracks_line_numbers_and_respects_terminal_width():
 
 
 async def test_older_trace_pages_are_available_from_the_keyboard(tmp_path: Path, monkeypatch):
-    from callosum.tui.app import TraceFeed
+    from drexon.tui.app import TraceFeed
 
     monkeypatch.setattr(TraceFeed, "PAGE", 12)
     app = app_on(tmp_path, lambda m, c: say("ok"))
@@ -885,22 +887,22 @@ async def test_inspect_keeps_ui_and_actions_consistent(tmp_path: Path):
 
 
 async def test_missing_tree_walk_extra_preserves_bounded_search(tmp_path: Path, monkeypatch):
-    from callosum.abilities import search
+    from drexon.abilities import search
 
     app = app_on(tmp_path, lambda m, c: say("ok"))
-    monkeypatch.setattr(search, "walk_issue", lambda: "Install callosum[walk]")
+    monkeypatch.setattr(search, "walk_issue", lambda: "Install drexon[walk]")
     async with app.run_test(size=(86, 26)) as pilot:
         app.command("/s1_caps", "tree walk on")
         await pilot.pause()
         assert app.rt.settings.search and not app.rt.settings.walk
-        assert "callosum[walk]" in " ".join(str(n.render()) for n in app.query(".notice"))
+        assert "drexon[walk]" in " ".join(str(n.render()) for n in app.query(".notice"))
 
 
 async def test_edit_review_preserves_draft_and_keeps_a_stable_snapshot(tmp_path: Path):
     from textual.containers import VerticalScroll
     from textual.widgets import Static
 
-    from callosum.tui.progress import EditReview, Operation
+    from drexon.tui.progress import EditReview, Operation
 
     app = app_on(tmp_path, lambda m, c: pytest.fail("Opening a preview cannot call the generator"))
     async with app.run_test(size=(60, 18)) as pilot:
@@ -970,7 +972,7 @@ async def test_edit_review_preserves_draft_and_keeps_a_stable_snapshot(tmp_path:
 def test_wrapped_patch_preserves_spacing_and_words_that_fit(width):
     from textual.content import Content
 
-    from callosum.tui.progress import wrap_code
+    from drexon.tui.progress import wrap_code
 
     text = " + " + " " * 18 + "a" * 107 + "   変更  END_OF_LINE  🎨"
     rows = wrap_code(Content(text), width)
@@ -980,7 +982,7 @@ def test_wrapped_patch_preserves_spacing_and_words_that_fit(width):
 
 
 def test_wrapped_patch_lines_keep_wide_text_and_line_numbers():
-    from callosum.tui.progress import patch_lines
+    from drexon.tui.progress import patch_lines
 
     rows = patch_lines("@@ -11117 +11117 @@\n-之前🎨🎨🎨🎨🎨\n+新しい🎨🎨🎨🎨🎨🎨", 19, wrap=True)
     joined = "".join(row.plain for row in rows)
@@ -1043,7 +1045,7 @@ async def test_only_a_substantive_generated_summary_can_fold_an_answer_in_its_ow
 
 
 async def test_a_headless_pilot_ignores_the_physical_keyboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr("callosum.tui.prompt.shift_held", lambda: True)
+    monkeypatch.setattr("drexon.tui.prompt.shift_held", lambda: True)
     app = app_on(tmp_path, lambda m, c: say("ok"))
     async with app.run_test() as pilot:
         await pilot.press("a", "shift+enter", "b", "enter")
@@ -1052,7 +1054,7 @@ async def test_a_headless_pilot_ignores_the_physical_keyboard(tmp_path: Path, mo
 
 
 def test_session_usage_counts_cached_input_once_and_marks_partial_prices(tmp_path):
-    from callosum.tui.usage import dollars, usage_view
+    from drexon.tui.usage import dollars, usage_view
 
     rt = app_on(tmp_path, lambda *_: say("Unexpected")).rt
     s1, s2 = rt.s1.usage, rt.s2.usage
@@ -1081,7 +1083,7 @@ def test_session_usage_counts_cached_input_once_and_marks_partial_prices(tmp_pat
 async def test_usage_is_local_refreshes_and_keeps_an_unsubmitted_draft(tmp_path):
     from textual.widgets import Static
 
-    from callosum.tui.usage import SessionUsage
+    from drexon.tui.usage import SessionUsage
 
     app = app_on(tmp_path, lambda *_: pytest.fail("opening usage must never start work"))
     async with app.run_test(size=(80, 24)) as pilot:

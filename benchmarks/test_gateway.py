@@ -178,6 +178,23 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(a.duration_us, b.duration_us)
         self.assertEqual((a.start_us, a.effort, a.input, a.cache_read, a.usd), (0, "high", 11, 4, 0.0007))
 
+    async def test_meter_preserves_measured_build_identity_and_rejects_mixed_headers(self):
+        import httpx
+        from gateway import CLIENT
+
+        async def respond(request):
+            self.assertEqual(request.headers["X-Nace-Client"], "callosum/0.1.0")
+            self.assertEqual(request.headers["User-Agent"], "callosum/0.1.0")
+            return httpx.Response(200, json={"usage": {"input_tokens": 43, "output_tokens": 1}})
+
+        payload = {"model": "drex-latest", "questions": {"a": {}}}
+        async with self.server(respond) as client:
+            for ua, status in ((CLIENT, 400), ("callosum/0.1.0", 200)):
+                headers = {**self.auth, "X-Nace-Client": "callosum/0.1.0", "User-Agent": ua}
+                result = await client.post("/v1/systemone", headers=headers, json=payload)
+                self.assertEqual(result.status, status)
+        self.assertEqual(len(self.sent), 1)
+
     async def test_disconnect_does_not_erase_a_decision_charge(self):
         import httpx
         from gateway import CLIENT

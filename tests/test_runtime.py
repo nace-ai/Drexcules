@@ -10,10 +10,10 @@ import time
 
 import pytest
 
-from callosum.ids import new_id
-from callosum.llm.messages import REFUSED, AssistantMessage, ToolCall, ToolResultMessage, Usage, UserMessage
-from callosum.tools import cpu_seconds
 from conftest import bash, check_thread, cue, say
+from drexon.ids import new_id
+from drexon.llm.messages import REFUSED, AssistantMessage, ToolCall, ToolResultMessage, Usage, UserMessage
+from drexon.tools import cpu_seconds
 
 
 def moves(**probs):
@@ -527,7 +527,7 @@ async def test_watch_preserves_a_cpu_limited_command_until_a_confident_stop(make
         return {"move": {"done": 0.9}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
 
     rt, _, _, events = make_runtime(rule, lambda *_: next(replies), first_watch_s=0.2, max_watch_s=0.2)
-    monkeypatch.setattr("callosum.abilities.watch.cpu_seconds", lambda _: share * rt.batch[0].elapsed)
+    monkeypatch.setattr("drexon.abilities.watch.cpu_seconds", lambda _: share * rt.batch[0].elapsed)
     rt.say("Run it")
     await asyncio.wait_for(rt.wait_idle(), 4)
     assert len(attempts) == calls
@@ -540,7 +540,7 @@ async def test_watch_preserves_a_cpu_limited_command_until_a_confident_stop(make
 async def test_watch_does_not_report_a_negative_cpu_delta(make_runtime, monkeypatch):
     """A child finishing between samples can reduce the reported processor time."""
     samples = iter([0.2, 0.1, 0.18])
-    monkeypatch.setattr("callosum.abilities.watch.cpu_seconds", lambda _: next(samples))
+    monkeypatch.setattr("drexon.abilities.watch.cpu_seconds", lambda _: next(samples))
     attempts = []
     replies = iter([bash("sleep 30"), say("Stopped.")])
 
@@ -559,9 +559,9 @@ async def test_watch_does_not_report_a_negative_cpu_delta(make_runtime, monkeypa
 
 
 def test_missing_cpu_statistics_are_distinct_from_a_sleeping_command(monkeypatch):
-    monkeypatch.setattr("callosum.tools.sys.platform", "darwin")
+    monkeypatch.setattr("drexon.tools.sys.platform", "darwin")
     out = "  123  1-00:00:01.20\n  123  0:01.00\n  234  0:00.00\n"
-    monkeypatch.setattr("callosum.tools.subprocess.run", lambda *a, **kw: subprocess.CompletedProcess(a, 0, out))
+    monkeypatch.setattr("drexon.tools.subprocess.run", lambda *a, **kw: subprocess.CompletedProcess(a, 0, out))
     assert cpu_seconds(123) == pytest.approx(86402.2)
     assert cpu_seconds(234) == 0
     assert cpu_seconds(345) is None
@@ -1015,7 +1015,7 @@ async def test_an_answer_that_says_the_work_is_not_done_does_not_end_it(make_run
 async def test_headless_system1_ends_the_work_only_past_a_next_step_that_finds_nothing_new(make_runtime):
     """end=next, with nobody there to ask for more: before System 1's done ends the work, System 2 is asked once
     whether anything is left. A new check (a fuzz run) would go ahead; a repeat of a passed check does not.
-    (Terminal-Bench, 14 Nov 2026: Callosum stopped at half a plain loop's steps; the plain loop's fuzz test after its
+    (Terminal-Bench, 14 Nov 2026: DREXON stopped at half a plain loop's steps; the plain loop's fuzz test after its
     own tests passed won the hidden tests.)"""
 
     def script(messages, choice):
@@ -1224,18 +1224,18 @@ async def test_a_call_that_just_failed_is_not_run_again_unchanged(make_runtime, 
 
 
 async def test_a_headless_run_stops_when_nobody_reads_its_output(tmp_path, monkeypatch):
-    """`callosum --json -p ... | head -1`: the reader takes a line and closes the pipe. The next event could not be
+    """`drexon --json -p ... | head -1`: the reader takes a line and closes the pipe. The next event could not be
     printed, the error rose inside the runtime's loop and ended it, and the run waited for good (15 Nov 2026: a 1.3 s
     task was still there at 45 s). Nobody reads the run any more, so it stops, and its command with it."""
     import argparse
     import os
     import sys
 
-    from callosum import cli
-    from callosum.runtime import Runtime, Settings
-    from callosum.system1.client import System1
-    from callosum.system2 import System2
     from conftest import FakeProvider, FakeS1
+    from drexon import cli
+    from drexon.runtime import Runtime, Settings
+    from drexon.system1.client import System1
+    from drexon.system2 import System2
 
     command = "touch started; while true; do echo tick-61735; sleep 0.1; done"
 
@@ -1262,14 +1262,14 @@ async def test_a_headless_run_stops_when_nobody_reads_its_output(tmp_path, monke
 
 @pytest.mark.parametrize(("reply", "code"), [(say("Done."), 0), (AssistantMessage(stop="error", error="HTTP 404"), 1)])
 async def test_a_headless_run_exits_1_when_system2_fails(tmp_path, monkeypatch, reply, code):
-    """`callosum -p` with a model the provider does not know printed "System 2 failed: HTTP 404" and exited 0."""
+    """`drexon -p` with a model the provider does not know printed "System 2 failed: HTTP 404" and exited 0."""
     import argparse
 
-    from callosum import cli
-    from callosum.runtime import Runtime, Settings
-    from callosum.system1.client import System1
-    from callosum.system2 import System2
     from conftest import FakeProvider, FakeS1
+    from drexon import cli
+    from drexon.runtime import Runtime, Settings
+    from drexon.system1.client import System1
+    from drexon.system2 import System2
 
     def build(args, emit, journal=None):
         s1 = System1(FakeS1(moves(move={"answer": 1.0})), timeout_s=2, attempts=1)

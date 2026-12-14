@@ -2,8 +2,8 @@
 
 import pytest
 
-from callosum.decisions import MOVE_GROUPS, MOVES, move_answer, move_questions
-from callosum.system1.protocol import ChoiceAnswer
+from drexon.decisions import MOVE_GROUPS, MOVES, move_answer, move_questions
+from drexon.system1.protocol import ChoiceAnswer
 
 
 def answer(**probs):
@@ -77,7 +77,7 @@ async def test_runtime_batches_tree_and_extra_questions_and_records_path(make_ru
     rt, _, _, events = make_runtime(
         lambda name, _: {"edit": 0.8, "run": 0.2} if name == "move" else {"met": 1}, lambda *_: None
     )
-    from callosum.decisions import question
+    from drexon.decisions import question
 
     decision = await rt.decide(
         "move", ["edit", "run"], "run", "ready", "step 0", extra={"finish": question("finish")}, threshold=0

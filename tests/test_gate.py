@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import subprocess
 
-from callosum.abilities.finish.gate import broken
+from drexon.abilities.finish.gate import broken
 
 
 def test_a_file_that_no_longer_parses_is_named_with_why(tmp_path):

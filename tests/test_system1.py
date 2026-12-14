@@ -9,11 +9,11 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from callosum.llm import catalog
-from callosum.names import USER_AGENT
-from callosum.system1.client import System1
-from callosum.system1.protocol import MAX_QUESTIONS_PER_CALL, ChoiceQuestion, DecisionsApiBackend, NoulQuestion
 from conftest import bash, check_thread, say
+from drexon.llm import catalog
+from drexon.names import USER_AGENT
+from drexon.system1.client import System1
+from drexon.system1.protocol import MAX_QUESTIONS_PER_CALL, ChoiceQuestion, DecisionsApiBackend, NoulQuestion
 
 
 async def test_every_batch_and_retry_identifies_the_installed_harness():
@@ -237,7 +237,7 @@ async def test_malformed_decision_still_costs_what_the_api_reported():
 
 @pytest.mark.parametrize("status", [429, 529])
 async def test_busy_endpoint_does_not_multiply_retries_or_hedge(status, monkeypatch):
-    from callosum.system1 import protocol
+    from drexon.system1 import protocol
 
     monkeypatch.setattr(protocol, "PACE_S", 0.001)
     sent = []
@@ -310,9 +310,9 @@ async def test_server_backoff_applies_to_other_batches_using_the_same_endpoint()
     ],
 )
 async def test_uses_endpoint_rate_only_when_usage_has_no_charge(model, price, charge, partial):
-    from callosum.system1.client import from_env
+    from drexon.system1.client import from_env
 
-    env = {"DREX_API_KEY": "test", "OPENROUTER_API_KEY": "test", "CALLOSUM_S1_PRICE": price}
+    env = {"DREX_API_KEY": "test", "OPENROUTER_API_KEY": "test", "DREXON_S1_PRICE": price}
     client = from_env(model, env)
 
     def reply(request):
@@ -335,7 +335,7 @@ async def test_uses_endpoint_rate_only_when_usage_has_no_charge(model, price, ch
 
 @pytest.mark.parametrize("delay", ["60", "Wed, 01 Jan 2098 00:00:00 GMT"])
 async def test_capping_one_wait_does_not_shorten_the_shared_retry_window(delay, monkeypatch):
-    from callosum.system1 import protocol
+    from drexon.system1 import protocol
 
     monkeypatch.setattr(protocol, "RETRY_LONGEST_S", 0.02)
     monkeypatch.setattr(protocol, "PACED_S", 0.001)

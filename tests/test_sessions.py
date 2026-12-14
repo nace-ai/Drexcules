@@ -1,4 +1,4 @@
-"""Resuming a session (`callosum --resume`, `--continue`): what is saved when it waits for the user, and a new runtime
+"""Resuming a session (`drexon --resume`, `--continue`): what is saved when it waits for the user, and a new runtime
 going on from it with System 2's thread and System 1's timeline as they were."""
 
 from __future__ import annotations
@@ -9,12 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from callosum import sessions
-from callosum.llm.messages import ToolResultMessage, UserMessage
-from callosum.runtime import Runtime, Settings
-from callosum.system1.client import System1
-from callosum.system2 import System2
 from conftest import FakeProvider, FakeS1, bash, say
+from drexon import sessions
+from drexon.llm.messages import ToolResultMessage, UserMessage
+from drexon.runtime import Runtime, Settings
+from drexon.system1.client import System1
+from drexon.system2 import System2
 
 
 def rule(name: str, state: str) -> dict[str, float]:
@@ -35,7 +35,7 @@ def runtime(cwd: Path, journal: Path, provider: FakeProvider) -> Runtime:
 
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch) -> Path:
-    monkeypatch.setenv("CALLOSUM_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("DREXON_HOME", str(tmp_path / "home"))
     (tmp_path / "home" / "sessions").mkdir(parents=True)
     return tmp_path / "home" / "sessions"
 
@@ -114,8 +114,8 @@ async def test_a_session_journaled_before_state_files_resumes_from_the_thread_it
 def test_the_session_flags_are_pis(tmp_path: Path, home: Path):
     """-c continues this folder's latest session, -r picks one, --session takes a path or an id; they do not mix, and
     a session whose folder is gone is refused with why."""
-    from callosum.cli import parser, resumed
-    from callosum.llm.registry import ConfigError
+    from drexon.cli import parser, resumed
+    from drexon.llm.registry import ConfigError
 
     gone = tmp_path / "gone"
     journal = home / "20261118-120000-abc123.jsonl"
@@ -161,7 +161,7 @@ async def test_resume_keeps_pending_controller_notes_but_rechecks_changed_files(
 
 
 def test_seen_detects_a_same_tick_rewrite_without_hashing_protected_files(tmp_path, monkeypatch):
-    from callosum.abilities.look.engine import Seen
+    from drexon.abilities.look.engine import Seen
 
     project = tmp_path / "project"
     project.mkdir()
@@ -194,7 +194,7 @@ def test_seen_detects_a_same_tick_rewrite_without_hashing_protected_files(tmp_pa
 
 
 def test_seen_merges_ranges_and_forgets_replaced_files(tmp_path):
-    from callosum.abilities.look.engine import Seen
+    from drexon.abilities.look.engine import Seen
 
     source = tmp_path / "app.py"
     source.write_text("value = 0\n")
@@ -314,3 +314,48 @@ def test_broken_session_does_not_hide_other_entries(home, tmp_path):
     assert [r.id for r in sessions.listed()] == ["good"]
     with pytest.raises(ValueError, match="Cannot read session"):
         sessions.load(bad)
+
+
+async def test_default_picker_resumes_an_earlier_session_without_moving_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for key in ("DREXON_HOME", "CALLOSUM_HOME"):
+        monkeypatch.delenv(key, raising=False)
+    assert sessions.folder() == tmp_path / ".drexon/sessions"
+    journal = tmp_path / ".callosum/sessions/20261118-120000-legacy.jsonl"
+    journal.parent.mkdir(parents=True)
+    rt = runtime(tmp_path, journal, FakeProvider(lambda *_: say("42")))
+    rt.start()
+    rt.say("What is the answer?")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    await rt.close()
+    assert sessions.find("legacy") == journal
+    [item] = sessions.listed(tmp_path)
+    assert item.journal == journal
+    assert sessions.load(item.journal).timeline[0]["text"] == "What is the answer?"
+    assert not sessions.folder().exists()
+    monkeypatch.setenv("CALLOSUM_HOME", str(tmp_path / "isolated"))
+    assert sessions.folder() == tmp_path / "isolated/sessions"
+    assert not sessions.listed(tmp_path)
+    with pytest.raises(ValueError, match="no session"):
+        sessions.find("legacy")
+    monkeypatch.setenv("DREXON_HOME", str(tmp_path / "new"))
+    assert sessions.folder() == tmp_path / "new/sessions"
+    assert not sessions.listed(tmp_path)
+
+
+def test_the_same_session_directory_is_never_scanned_twice(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for key in ("DREXON_HOME", "CALLOSUM_HOME"):
+        monkeypatch.delenv(key, raising=False)
+    (tmp_path / ".callosum").symlink_to(tmp_path / ".drexon", target_is_directory=True)
+    sessions.folder().mkdir(parents=True)
+    journal = sessions.folder() / "20261214-000001-chosen.jsonl"
+    journal.touch()
+    assert sessions.find("chosen") == journal
+    link = sessions.folder() / "chosen.jsonl"
+    link.symlink_to(journal)
+    assert sessions.find("chosen") == journal
+    # A broken legacy redirect does not hide a valid match.
+    (tmp_path / ".callosum").unlink()
+    (tmp_path / ".callosum").symlink_to(tmp_path / ".callosum", target_is_directory=True)
+    assert sessions.find("chosen") == journal

@@ -8,12 +8,12 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from callosum import sessions
-from callosum.llm.base import ProviderError
-from callosum.llm.messages import Usage
-from callosum.system1.client import System1
-from callosum.system1.protocol import MAX_QUESTIONS_PER_CALL, DecisionsApiBackend, NoulQuestion
 from conftest import check_thread, say
+from drexon import sessions
+from drexon.llm.base import ProviderError
+from drexon.llm.messages import Usage
+from drexon.system1.client import System1
+from drexon.system1.protocol import MAX_QUESTIONS_PER_CALL, DecisionsApiBackend, NoulQuestion
 
 
 def choose(name, state):
@@ -122,7 +122,7 @@ async def test_split_requests_cannot_race_past_the_last_slot(make_runtime):
 
 
 async def test_cancelling_during_generation_records_the_inflight_cost_before_finish(make_runtime):
-    from callosum.llm.base import Billed
+    from drexon.llm.base import Billed
 
     rt, provider, _, events = make_runtime(choose, lambda *_: say("unexpected"), budget_usd=0.01)
     started = asyncio.Event()
@@ -146,8 +146,8 @@ async def test_cancelling_during_generation_records_the_inflight_cost_before_fin
 
 
 async def test_request_limit_during_a_guard_never_dispatches_a_pending_call(make_runtime, tmp_path):
-    from callosum.llm.messages import ToolResultMessage, UserMessage
     from conftest import bash
+    from drexon.llm.messages import ToolResultMessage, UserMessage
 
     rt, _, _, events = make_runtime(
         choose, lambda *_: bash("python3 -c \"open('proof', 'w').close()\""), max_requests=2
@@ -162,9 +162,9 @@ async def test_request_limit_during_a_guard_never_dispatches_a_pending_call(make
 
 
 async def test_scheduled_steering_does_not_keep_exhausted_process_alive(monkeypatch, tmp_path, capsys):
-    from callosum import cli
-    from callosum.system2 import System2
     from conftest import FakeProvider, FakeS1
+    from drexon import cli
+    from drexon.system2 import System2
 
     args = cli.parser().parse_args(["--max-requests", "1", "--json", "-p", "Q", "--say", "120:Later"])
     args.cwd = tmp_path
@@ -179,7 +179,7 @@ async def test_scheduled_steering_does_not_keep_exhausted_process_alive(monkeypa
 
 
 async def test_header_reports_progress_without_clipping_the_budget(make_runtime):
-    from callosum.tui.overview import identity
+    from drexon.tui.overview import identity
 
     rt, *_ = make_runtime(choose, lambda *_: say("ok"), max_requests=200, budget_usd=2.5)
     rt.s1.usage.cost_usd = 0.1
@@ -196,9 +196,9 @@ async def test_header_reports_progress_without_clipping_the_budget(make_runtime)
 
 
 async def test_reopened_session_spends_from_its_saved_usage(tmp_path):
-    from callosum.runtime import Runtime, Settings
-    from callosum.system2 import System2
     from conftest import FakeProvider, FakeS1
+    from drexon.runtime import Runtime, Settings
+    from drexon.system2 import System2
 
     journal = tmp_path / "20261118-120000-abc123.jsonl"
     responses = []
