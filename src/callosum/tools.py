@@ -126,6 +126,13 @@ LOOK = ToolSpec(
 SPECS.append(LOOK)
 # For a folder with no documents or tables: no `sql` and no `read`. Fewer tokens in every session's first request.
 CODE_SPECS = [SPECS[0], LOOK, *SPECS[2:4]]
+# Add workbook fields only to the document tool set. Keep the small text edit for code.
+SPECS[3] = SPECS[3].model_copy(deep=True)
+SPECS[3].description += (
+    " For one existing .xlsx number or inline string, supply tab, old_text and new_text as plain values. "
+    "Add cell (A1 address) if ambiguous. This checks the result automatically. Only change requested cells."
+)
+SPECS[3].parameters["properties"].update(tab={"type": "string"}, cell={"type": "string"})
 # Code mode: one program for a whole piece of work, so a System 2 round is not spent on each command.
 PY = ToolSpec(
     name="py",
@@ -152,6 +159,10 @@ def validate_call(call: ToolCall, specs: list[ToolSpec]) -> str | None:
     spec = next((tool for tool in specs if tool.name == call.name), None)
     if not spec:
         return f"[callosum] {call.name!r} is unavailable. Available tools: {', '.join(t.name for t in specs)}."
+    if call.name in ("edit", "write") and any(
+        k in call.arguments and k not in spec.parameters["properties"] for k in ("tab", "cell")
+    ):
+        return "[callosum] Workbook fields are available only on a document edit. No action taken."
     for name in spec.parameters["required"]:
         if name not in call.arguments:
             return f"[callosum] {call.name} needs {name!r}. No action taken."
@@ -219,7 +230,9 @@ def summary(call: ToolCall) -> str:
     if call.name == "write":
         return f"{a.get('path', '')} ({len(str(a.get('content', '')))} chars)"
     if call.name == "edit":
-        return f"{a.get('path', '')}"
+        tab = f" · {a['tab']}" if a.get("tab") else ""
+        cell = f"!{a['cell']}" if a.get("cell") else ""
+        return f"{a.get('path', '')}{tab}{cell}"
     return ", ".join(f"{k}={str(v)[:60]}" for k, v in a.items())
 
 
@@ -450,7 +463,16 @@ class Toolbox:
                     call, "error", "The target of this path changed. Check it before trying again.", job.started
                 )
             try:
-                note, job.change = changes.apply(self.cwd, path, call.name, a)
+                if "tab" in a or "cell" in a or path.suffix.lower() == ".xlsx" or target.suffix.lower() == ".xlsx":
+                    if call.name != "edit":
+                        raise changes.Conflict(
+                            "Use edit for existing workbook cells. A text write cannot create a workbook."
+                        )
+                    from callosum.workspace import cells
+
+                    note, job.change = await cells.edit(self.cwd.resolve(), path, target, a)
+                else:
+                    note, job.change = changes.apply(self.cwd, path, call.name, a)
             except changes.Conflict as error:
                 if not secret(str(path)) and not secret(str(target)) and target.is_relative_to(self.cwd.resolve()):
                     rel = target.relative_to(self.cwd.resolve()).as_posix()

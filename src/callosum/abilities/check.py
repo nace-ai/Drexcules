@@ -267,7 +267,9 @@ class Check(Ability):
         and the answer was written for nothing.)"""
         if self.settings.checks == "off" or SKIP.search(self.rt.request):
             return
-        changes = [i for i, j in enumerate(self.rt.batch) if j.changed]
+        # A verified cell patch covers exactly itself. It cannot clear a
+        # pending verification for an earlier code edit in the same batch.
+        changes = [i for i, j in enumerate(self.rt.batch) if j.changed and not (j.change and j.change.verified)]
         ran = [
             i
             for i, j in enumerate(self.rt.batch)

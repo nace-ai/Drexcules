@@ -23,6 +23,7 @@ class Change:
     added: int | None = None
     removed: int | None = None
     preview: str = ""
+    verified: str = ""  # a precise value verified as part of an atomic data edit
 
 
 class Conflict(ValueError):
@@ -91,13 +92,13 @@ def _preview(path: str, old: str, new: str, created: bool, private: bool) -> Cha
     return Change(path, created, added, removed, "\n".join(body)[:MAX_PREVIEW])
 
 
-def _commit(path: Path, info: os.stat_result | None, content: str) -> None:
+def commit(path: Path, info: os.stat_result | None, content: str | bytes) -> None:
     """Commit only after a complete write, in the same directory, to the file we read."""
     tmp = path.with_name(f".callosum-{secrets.token_hex(10)}")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600 if info else 0o666)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
-            handle.write(content)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(content.encode("utf-8") if isinstance(content, str) else content)
         if info is None:
             os.link(tmp, path)  # fail rather than clobber a file created concurrently
             return
@@ -143,5 +144,5 @@ def apply(root: Path, path: Path, tool: str, args: dict) -> tuple[str, Change | 
         return f"unchanged {path} (already identical)", None
     change = _preview(relative, before, after, info is None, private)
     target.parent.mkdir(parents=True, exist_ok=True)
-    _commit(target, info, after)
+    commit(target, info, after)
     return note, change

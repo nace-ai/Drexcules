@@ -337,6 +337,8 @@ class Finish(Ability):
         files = ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:12])
         remaining = f" and {len(changed) - 12} more" if len(changed) > 12 else ""
         lines = [f"Changed {files}{remaining}."]
+        verified = [j.change.verified for j in mine if j.change and j.change.verified]
+        lines.extend(f"- Verified {detail}" for detail in verified[-5:])
         if checks:
             lines.append("\nChecks after the last change")
             for j, command in checks[-3:]:
@@ -346,7 +348,7 @@ class Finish(Ability):
                 lines.append(f"- {mark} `{command[:120]}` → {tail[:160]}")
         elif any(j.number > last_edit and j.call.name in ("bash", "py") for j in mine):
             lines.append("\nNo check has completed since the last change.")
-        else:
+        elif not verified or self.rt.check.unchecked:
             lines.append("\nNo command has run since the last change.")
         if self.reviewed[1] is not None:
             lines.append(f"\nSystem 1 read the change against the request: {self.reviewed[1]:.2f} that it resolves it.")
