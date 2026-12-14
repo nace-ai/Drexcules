@@ -127,7 +127,10 @@ async def test_threshold_takes_a_share_or_a_percentage_and_nothing_out_of_range(
 
 
 async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_path: Path):
-    """The optional full tree walk is independent of the default bounded code search."""
+    """Exercise the real picker in both the base install and a checkout with the walk extra."""
+    from importlib.util import find_spec
+
+    installed = all(find_spec(package) is not None for package in ("networkx", "numpy", "scipy"))
     app = app_on(tmp_path, lambda m, c: say("ok"))
     runtime = app.rt
     async with app.run_test(size=(180, 50)) as pilot:
@@ -143,18 +146,23 @@ async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_
             await pilot.pause(0.1)
             return shown
 
-        assert "tree walk  off" in await switched() and runtime.settings.walk is True
-        assert "tree walk  on" in await switched() and runtime.settings.walk is False
+        assert "tree walk  off" in await switched()
+        assert runtime.settings.walk is installed
+        if not installed:
+            assert "callosum[walk]" in " ".join(str(n.render()) for n in app.query(".notice"))
+        assert ("tree walk  on" if installed else "tree walk  off") in await switched()
+        assert runtime.settings.walk is False
         app.command("/s1_caps", "tree walk on")
-        assert runtime.settings.walk is True
+        assert runtime.settings.walk is installed
         app.command("/s1_caps", "code search off")
         assert runtime.settings.walk is False
-        app.command("/s1_caps", "code search")  # no on or off: flipped
-        assert runtime.settings.walk is True
+        app.command("/s1_caps", "code search")  # no on or off: flipped if available
+        assert runtime.settings.walk is installed
         app.command("/s1_caps", "telepathy on")
         await pilot.pause(0.1)
         assert "No capability called 'telepathy'" in "\n".join(str(w.render()) for w in app.query(".notice"))
-        assert runtime.settings.walk is True
+        assert runtime.settings.walk is installed
+        assert runtime.settings.search
 
 
 async def test_web_capability_switches_independently_and_explains_a_missing_key(tmp_path: Path, monkeypatch):

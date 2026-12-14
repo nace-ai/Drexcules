@@ -161,6 +161,24 @@ The workspace extra handles PDF, Word, workbooks, CSV and Parquet. It includes t
 
 Callosum indexes a selected folder in the background and stores extracted text under `.callosum_workspace/` there. Use a project folder with only the materials you intend to share. System 1 can select passages before indexing finishes. A failed search in a large folder can mean indexing is incomplete. System 2 can request a page or sheet, write a query over tabular data or propose a cell change. Check formulas, formats and sheet names after an edit.
 
+## Coding-only development
+
+The [quick start](../README.md#quick-start) needs no document or graph libraries. The full
+development environment installs all extras. In this checkout, `uv.lock` pins `onnxruntime`
+to 1.32.0, which has no Intel Mac wheel or source archive in the lockfile. For work on the
+controller, local code search or terminal UI, run these commands at the repository root.
+
+```bash
+uv sync --frozen --no-dev --python 3.12
+uv run --frozen --no-dev callosum --demo --json
+uv run --frozen --no-dev --with pytest --with pytest-asyncio pytest -q \
+  tests/test_evidence.py tests/test_bounded_search.py tests/test_system1.py tests/test_tui.py
+```
+
+Keep `--no-dev` on subsequent `uv run` commands in this environment. The final command
+adds the test runner for that invocation. It leaves out tests that require the optional extras.
+You can still [audit the measurements](../benchmarks/README.md#recompute) with Python alone.
+
 ## Keep the tests unchanged
 
 When you need a source-only repair, say “Keep the tests unchanged.” To allow new tests, say “Keep existing tests unchanged and add a regression test.” Callosum checks common paths such as `tests/`, `test_*.py` and `*.spec.ts` and can hold a proposed change before it runs. The guard recognizes some literal writes in shell and Python commands. An unusual filename, indirect write or command with a computed path can escape detection. Review the diff or use a read-only mount for files that must stay unchanged.

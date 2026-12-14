@@ -123,6 +123,9 @@ prompt variants use a private codebase. The published measurements include those
 
 ## Development
 
+The full test suite installs the document, OCR and tree-walk extras. For an Intel Mac or
+a smaller checkout, use the [coding-only setup](docs/guide.md#coding-only-development).
+
 ```bash
 uv sync --locked
 uv run --frozen pytest -q
