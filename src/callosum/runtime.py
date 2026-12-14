@@ -786,10 +786,8 @@ class Runtime:
         if status:
             extra["status"] = NoulQuestion(instructions=SPEAK_STATUS.format(status=status))
         now += self.related.questions(related, extra)
-        now += self.look.note_questions(extra)
         # System 1's likeliest option stands (threshold 0): the fallback is only for when it does not answer
         decision = await self.decide("move", allowed, fallback, now, moment=moment, extra=extra, threshold=0.0)
-        self.look.share_notes(decision)
         opened = self.related.open(related, decision)
         # An answer or a known check can consume high-confidence auxiliary
         # reads immediately. An explicit open still follows a chain of calls.
