@@ -8,21 +8,22 @@ balance of quick questions and long engineering tasks would dominate it.
 
 ## What runs
 
-[The plan](plan.toml) fixes the tasks, models and repetitions. For every combination we run three agents.
+[The plan](plan.toml) fixes the tasks, models and repetitions. For every combination we run four configurations. The earlier candidate stays in the data so you can see how iteration changed results, including any regressions.
 
 | Agent | Revision | Configuration |
 |---|---|---|
-| Callosum | [`4d1904b`](https://github.com/nace-ai/callosum/commit/4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b) | Default controller, checks and stopping policy. Tree walk available via `--walk`. |
+| Callosum | Release build | Actual defaults with no workflow flags. |
+| Candidate | [`4d1904b`](https://github.com/nace-ai/callosum/commit/4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b) | Default controller, checks and stopping policy. Tree walk available via `--walk`. |
 | Previous | [`e166169`](https://github.com/nace-ai/callosum/commit/e1661695a1680e5b9a90b16fa206a7f8029837a9) | Starting point `5fefebc` plus the required client headers. Original defaults, including the tree walk. |
 | pi | `@earendil-works/pi-coding-agent@1.5.2` | Fresh configuration, skills, extensions, prompt templates, MCP and context files disabled. `--no-approve`. |
 
-Both Callosum revisions keep the guard enabled. On Verified, both trust `swe-exec`, the bridge to
+All Callosum revisions keep the guard enabled. On Verified, they trust `swe-exec`, the bridge to
 the project’s test environment. No other workflow setting is overridden. Each attempt has a new workspace
-and session. The generator, reasoning effort and provider route are held equal across the three agents.
+and session. The generator, reasoning effort and provider route are held equal across all four configurations.
 
 * The everyday, code location, drive, editing and paper tasks reuse the previous fixtures and checkers. Each
   prompt runs three times, except the papers, which run twice from each starting state. Three reworded prompts
-  stay separate. A preindexed folder starts with the same index for all three agents.
+  stay separate. A preindexed folder starts with the same index for every agent.
 * The 36 SWE-bench Verified issues in the original comparison have two or four trials each. The 13 additional
   search cases run twice per model. In the measured runs, agents are restricted to the model gateway and
   the test relay. The project container has no network. The official grader tests the patch in the project's own environment.
@@ -50,9 +51,13 @@ The [supplementary plan](experiments.toml) isolates the following decisions.
   also try 1.01, which disables that early exit, and `--end next`, which requests one more generated step.
   These settings affect work the generator has yet to finish.
 * Repeat two image tasks with Sonnet and replay the original wording of 15 location questions.
-  The image comparison tests current agent behavior on those tasks. Both builds can already show images.
+  The image comparison tests current agent behavior on those tasks. All builds can already show images.
+* Run both default and disabled compaction on five long tasks where the previous and candidate builds
+  both compacted context with DeepSeek. Each setting starts fresh. This test measures whole trajectories
+  where the extra context can change later actions. The [matched replay](reproduce.md#replay-a-compaction)
+  holds tool results fixed.
 
-The supplementary analysis adds 468 trials. The other 48 observations are the matching primary attempts
+The supplementary analysis adds 686 trials. The other 64 observations are the matching primary attempts
 on Terminal-Bench. We match on task, generator, agent and repetition and reuse only the trials specified
 in the plan. Supplementary attempts never enter the main comparisons.
 
@@ -78,10 +83,12 @@ in the plan. Supplementary attempts never enter the main comparisons.
   Cache hits, concurrency and service load still vary.
 * Wall time includes process startup, tool execution, retries and waiting. Setup and external grading
   are excluded. A preindexed run excludes building the index. Local runs use the task timeout (normally
-  ten minutes), Verified uses 25 minutes and Terminal-Bench uses 60. We rotate agent order. In the
-  everyday suites we launch each matched group together. Paper trials run one at a time to limit disk
-  contention. For the larger benchmarks we queue one issue per panel at a time, with limited parallelism.
-  A matched pair shares a task, model and repetition, which does not guarantee simultaneous execution.
+  ten minutes), Verified uses 25 minutes and Terminal-Bench uses 60. We rotated agent order for the
+  previous build, candidate and pi. In the everyday suites those three started each group together.
+  Paper trials ran one at a time to limit disk contention. The larger benchmarks queue one issue
+  per panel at a time with limited parallelism. The final build generally ran later on the same
+  machine and routes. The new 24-issue panel rotates all four. Matching on task, model and repetition
+  leaves possible effects from provider routing, cache state, time of day and machine load.
 * A 95% paired bootstrap interval samples task IDs with replacement inside each panel, keeping all of
   each task’s repetitions and all agents together. We use 5,000 draws with seed `20261214`. The reported
   means weight attempts equally, so a four-repeat issue has twice the weight of a two-repeat issue.

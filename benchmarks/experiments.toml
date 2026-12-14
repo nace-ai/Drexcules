@@ -1,7 +1,13 @@
 # Supplementary comparisons reuse matched primary rows where indicated. Never count
-# them twice in the main report. Historical variants use the current executable.
+# them twice in the main report. Candidate variants use the earlier experimental build.
 [variants]
 current = []
+candidate = []
+candidate_walk = ["--walk"]
+candidate_early = ["--done-sure", "0.5"]
+candidate_never = ["--done-sure", "1.01"]
+candidate_next = ["--end", "next"]
+retain = ["--forget-above", "0"]
 baseline = []
 pi = []
 walk = ["--walk"]
@@ -14,7 +20,7 @@ title = "Optional tree walk on the 36 original issues"
 panels = ["swe-24", "swe-12"]
 models = ["sonnet"]
 repetitions = 1
-arms = ["current", "walk"]
+arms = ["current", "walk", "candidate", "candidate_walk"]
 
 [experiments.light]
 title = "Stopping confidence on 13 Verified issues"
@@ -28,7 +34,7 @@ title = "Alternative stopping policies"
 tasks = ["session-window-debug", "mvcc-lsm-compaction", "embedding-drift-monitor", "react-lead-form"]
 models = ["ds"]
 repetitions = 3
-arms = ["current", "baseline", "pi", "early", "never", "next"]
+arms = ["current", "baseline", "pi", "early", "never", "next", "candidate", "candidate_early", "candidate_never", "candidate_next"]
 reuse_primary = true
 
 [experiments.harder]
@@ -36,7 +42,7 @@ title = "Stopping confidence on four more Terminal-Bench tasks"
 tasks = ["bun-sourcemap-leak", "nextjs-performance", "roy-polymorph-cn", "gsea-proteomics"]
 models = ["ds"]
 repetitions = 2
-arms = ["current", "baseline", "pi", "early"]
+arms = ["current", "baseline", "pi", "early", "candidate"]
 reuse_primary = true
 
 [experiments.images]
@@ -44,7 +50,7 @@ title = "Image inputs on Terminal-Bench"
 tasks = ["cad-model", "music-harmony"]
 models = ["sonnet"]
 repetitions = 3
-arms = ["current", "baseline", "pi"]
+arms = ["current", "baseline", "pi", "candidate"]
 reuse_primary = true
 
 [experiments.wording]
@@ -56,4 +62,11 @@ tasks = [
 ]
 models = ["ds", "sonnet"]
 repetitions = 3
-arms = ["current", "baseline", "pi"]
+arms = ["current", "baseline", "pi", "candidate"]
+
+[experiments.compaction]
+title = "Keeping full context on five long tasks"
+tasks = ["fin-saccr-rwa", "music-harmony", "gsea-proteomics", "glycan-ms2-elucidation", "roy-polymorph-cn"]
+models = ["ds"]
+repetitions = 1
+arms = ["current", "retain"]

@@ -74,7 +74,7 @@ class TestAccounting(unittest.TestCase):
 class TestDesign(unittest.TestCase):
     def test_fixed_panel_and_additional_sample(self):
         rows = list(expected())
-        self.assertEqual(len(rows), 2400)
+        self.assertEqual(len(rows), 3200)
         self.assertEqual(len(set(rows)), len(rows))
         self.assertCountEqual(PANELS, [p for subset in SUITES.values() for p in subset])
         excluded = set((HERE / "excluded.txt").read_text().splitlines())
@@ -91,12 +91,12 @@ class TestDesign(unittest.TestCase):
 
         rows = [trial(arm, panel=p, task=t, rep=r, model=m) for p, t, m, arm, r in expected()]
         first, second = verified_rounds(rows)
-        self.assertEqual(len(first), 48 * 3)
+        self.assertEqual(len(first), 48 * 4)
         self.assertEqual(len(second), len(first))
         self.assertTrue({t.key for t in first}.isdisjoint(t.key for t in second))
         for batch in (first, second):
             self.assertEqual(len({t.task for t in batch}), 36)
-            self.assertEqual(sum(t.panel == "swe-12" for t in batch), 24 * 3)
+            self.assertEqual(sum(t.panel == "swe-12" for t in batch), 24 * 4)
 
     def test_pairs_keep_repeats_together(self):
         rows = [
@@ -143,12 +143,12 @@ class TestSupplement(unittest.TestCase):
                 walks=int((arm == "baseline" and rep == 2) or (arm == "current" and rep == 1)),
                 seconds=rep * 10,
             )
-            for arm in ("current", "baseline", "pi")
+            for arm in ("current", "baseline", "pi", "candidate")
             for rep in (1, 2)
         ]
         cut = list(matched_by_route(rows, "test", ("code",), [("Walk", lambda t: t.walks)], LABEL))
-        self.assertEqual([r[6] for r in cut], ["20.0"] * 3)
-        self.assertEqual([r[4] for r in cut], ["1/1"] * 3)
+        self.assertEqual([r[6] for r in cut], ["20.0"] * 4)
+        self.assertEqual([r[4] for r in cut], ["1/1"] * 4)
 
     def test_per_pass_means_then_sums(self):
         from breakdown import per_pass
@@ -200,15 +200,15 @@ class TestExperiments(unittest.TestCase):
 
         controls, extras = self.records()
         plan = design()
-        self.assertEqual(len(plan), 516)
-        self.assertEqual(len(extras), 468)
+        self.assertEqual(len(plan), 750)
+        self.assertEqual(len(extras), 686)
         key = ("stop", "session-window-debug", "ds", "current", 2)
         self.assertEqual(plan[key], ("tb-fast", *key[1:]))
         self.assertIsNone(plan[(*key[:-1], 3)])
         self.assertIsNone(plan[("light", PANELS["swe-light"]["tasks"][0], "ds", "current", 1)])
         rows = assemble(controls, list(reversed(extras)))
         self.assertEqual([r.key for r in rows], list(plan))
-        self.assertEqual(len({v for v in plan.values() if v}), 48)
+        self.assertEqual(len({v for v in plan.values() if v}), 64)
 
     def test_extra_data_cannot_replace_missing_controls(self):
         from experiments import assemble
@@ -228,10 +228,10 @@ class TestExperiments(unittest.TestCase):
 
         from experiments import assemble, render
 
-        with patch("experiments.paired", side_effect=lambda r, a: paired(r, a, draws=50)):
+        with patch("experiments.paired", side_effect=lambda r, a, **kw: paired(r, a, draws=50, **kw)):
             text = "\n".join(render(assemble(*self.records())))
-        self.assertEqual(text.count("## "), 7)
-        self.assertEqual(text.count("Passes/$ Δ"), 7)
+        self.assertEqual(text.count("## "), 8)
+        self.assertEqual(text.count("Passes/$ Δ"), 8)
         self.assertIn("With walk", text)
         self.assertIn("`--done-sure 1.01`", text)
         self.assertIn("45/45", text)

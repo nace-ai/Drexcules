@@ -10,7 +10,14 @@ from statistics import mean, median
 from breakdown import additional
 from results import ARMS, HERE, PANELS, Trial, group, read
 
-LABEL = {"current": "Callosum", "baseline": "Previous", "pi": "pi", "ds": "DeepSeek", "sonnet": "Sonnet"}
+LABEL = {
+    "current": "Callosum",
+    "candidate": "Candidate",
+    "baseline": "Previous",
+    "pi": "pi",
+    "ds": "DeepSeek",
+    "sonnet": "Sonnet",
+}
 DRAWS = 5_000
 SEED = 20261214
 SUITES = {
@@ -61,16 +68,16 @@ def score(rows):
     ]
 
 
-def paired(rows: list[Trial], other: str, draws: int = DRAWS) -> list[str]:
+def paired(rows: list[Trial], other: str, draws: int = DRAWS, *, reference: str = "current") -> list[str]:
     """One draw samples task IDs with replacement inside each panel, keeping whole matched attempts."""
     if len({r.model for r in rows}) != 1:
         raise ValueError("Pair exactly one model at a time")
     pairs = {}
     for (panel, task, rep), attempts in group(rows, "panel", "task", "rep").items():
         arms = {t.arm: t for t in attempts}
-        if len(arms) != len(attempts) or "current" not in arms or other not in arms:
+        if len(arms) != len(attempts) or reference not in arms or other not in arms:
             raise ValueError(f"Unpaired task {panel}/{task}/{rep}")
-        pairs.setdefault(panel, {}).setdefault(task, []).append((arms["current"], arms[other]))
+        pairs.setdefault(panel, {}).setdefault(task, []).append((arms[reference], arms[other]))
     # Counts are constant across draws since each panel has its own fixed repeat count.
     strata = []
     for tasks in pairs.values():
@@ -147,6 +154,8 @@ def report(data: list[Trial]) -> Iterable[str]:
     yield "# Trial measurements"
     yield ""
     yield "Rebuild with `python benchmarks/report.py`. See the [method](README.md) and [individual attempts](trials.csv)."
+    yield ""
+    yield "Callosum uses the final defaults. Previous uses the starting defaults. Candidate is the earlier experimental build run alongside Previous and pi. All four ran every case. The release rerun generally came later, so provider and load changes can affect the comparisons."
     yield ""
     yield "## Outcomes"
     yield ""

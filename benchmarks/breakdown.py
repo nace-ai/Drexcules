@@ -131,7 +131,7 @@ def additional(data, table, labels, paired):
     )
     yield "## Where the previous default walked the tree"
     yield ""
-    yield "Each triplet is grouped by whether **the baseline** actually took the expensive search path on that attempt. The matching issue, model and repetition are then used for every arm. These are observational splits. Harder tasks can also prompt a walk."
+    yield "Each matched set is grouped by whether **the baseline** actually took the expensive search path on that attempt. The matching issue, model and repetition are then used for every arm. These are observational splits. Harder tasks can also prompt a walk."
     yield ""
     split = [("Walk", lambda t: t.walks > 0), ("No walk", lambda t: not t.walks)]
     yield from table(

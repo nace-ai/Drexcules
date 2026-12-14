@@ -11,7 +11,18 @@ from results import HERE, PANELS, Trial, expected, group, read
 
 PLAN = tomllib.loads((HERE / "experiments.toml").read_text(encoding="utf-8"))
 EXPERIMENTS = PLAN["experiments"]
-NAMES = {**LABEL, "walk": "With walk", "early": "0.5", "never": "1.01", "next": "Next"}
+NAMES = {
+    **LABEL,
+    "candidate_walk": "Candidate with walk",
+    "candidate_early": "Candidate 0.5",
+    "candidate_never": "Candidate 1.01",
+    "candidate_next": "Candidate Next",
+    "retain": "Keep full context",
+    "walk": "With walk",
+    "early": "0.5",
+    "never": "1.01",
+    "next": "Next",
+}
 
 
 def design():
@@ -79,7 +90,7 @@ def render(data: list[Trial]) -> Iterable[str]:
     )
     yield ""
     yield (
-        "Differences compare the current defaults with each listed alternative. Brackets are 95% paired "
+        "Differences subtract each alternative from the defaults for its build. Ratios use the listed alternative as denominator. Brackets are 95% paired "
         "task bootstrap intervals. They preserve all attempts for a sampled task. These are small diagnostic "
         "sets, especially the two image tasks. Paired runs can still differ in time of day, provider, "
         "load and cache state. A difference between builds can reflect multiple changes."
@@ -90,6 +101,9 @@ def render(data: list[Trial]) -> Iterable[str]:
         arms = group(rows, "arm")
         ordered = [(a, arms[(a,)]) for a in spec["arms"]]
         yield f"## {spec['title']} · {NAMES[model]}"
+        if panel == "compaction":
+            yield ""
+            yield "The first five completed tasks with a live DeepSeek compaction in both Previous and Candidate were chosen before the release runs. Both settings use fresh runs. The model can take a different path and never reach the threshold. All attempts count."
         if panel == "wording":
             pi = arms[("pi",)]
             yield ""
@@ -136,8 +150,13 @@ def render(data: list[Trial]) -> Iterable[str]:
             ),
         )
         yield from table(
-            ["Default vs", "Pass Δ (points)", "Passes/$ Δ", "Cost Δ (%)", "Time Δ (%)"],
-            ([NAMES[a], *paired(rows, a)] for a, _ in ordered if a != "current"),
+            ["Reference", "Alternative", "Pass Δ (points)", "Passes/$ Δ", "Cost Δ (%)", "Time Δ (%)"],
+            (
+                [NAMES[ref], NAMES[a], *paired(rows, a, reference=ref)]
+                for a, _ in ordered
+                if a != "current"
+                for ref in ["candidate" if a.startswith("candidate_") else "current"]
+            ),
         )
 
 
