@@ -1186,8 +1186,13 @@ class Runtime:
             }
         )
         verb = {"done": "ended", "killed": "was stopped", "refused": "was held"}[job.status]
+        evidence = r.content
+        # A successful edit reports that bytes changed. The controller also needs to
+        # see what changed before choosing another edit, a check or a receipt.
+        if job.change and job.change.preview:
+            evidence += "\nPatch excerpt:\n" + job.change.preview
         self.timeline.add(
-            "result", r.content, f"#{job.number} {verb} ({r.status}) after {ago(job.elapsed)}, {len(r.content):,} chars"
+            "result", evidence, f"#{job.number} {verb} ({r.status}) after {ago(job.elapsed)}, {len(r.content):,} chars"
         )
 
     async def _on_tool_done(self, job: Job) -> None:

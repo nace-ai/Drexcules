@@ -199,6 +199,28 @@ def standalone_unittest(root: Path, focused: list[str]) -> bool:
     )
 
 
+def focused_tests(changed: list[str], observed: set[str], request: str) -> set[str]:
+    """A file seen while exploring only justifies narrowing a run when it covers the edited module.
+
+    An explicit test path in the request takes priority. Otherwise a change spanning
+    multiple modules or a test with an unrelated name falls back to project discovery.
+    """
+    if FULL_SUITE.search(request):
+        return set()
+    tests = {p for p in observed if PYTEST_FILE.fullmatch(Path(p).name)}
+    named = {p for p in tests if re.search(rf"(?<![\w./-])(?:\./)?{re.escape(p)}(?![\w/-])", request)}
+    if named:
+        return named
+    paths = [Path(p) for p in changed]
+    if len(paths) == 1 and PYTEST_FILE.fullmatch(paths[0].name):
+        return {changed[0]}
+    modules = {p.parent.name if p.stem == "__init__" else p.stem for p in paths}
+    if len(modules) != 1:
+        return set()
+    name = modules.pop()
+    return {p for p in tests if Path(p).stem in {f"test_{name}", f"{name}_test"}}
+
+
 def pytest_command(root: Path) -> str:
     """Use an existing project environment, or build an isolated one entirely from the local cache."""
     if not (root / "uv.lock").is_file():

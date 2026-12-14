@@ -561,3 +561,27 @@ async def test_inline_check_is_credited_without_replaying_the_script(make_runtim
     assert not rt.check.unchecked
     assert len([e for e in events if e["type"] == "tool_start" and e.get("name") == "bash"]) == 1
     assert "inline assertions" in await rt.finish.receipt()
+
+
+def test_focus_requires_a_related_module_an_edited_test_or_an_explicit_request():
+    from callosum.abilities.checks import focused_tests
+
+    observed = {"tests/test_storage.py", "parser_test.py"}
+    assert not focused_tests(["src/main.py"], {"tests/test_storage.py"}, "Fix the command line.")
+    assert focused_tests(["src/parser.py"], observed, "Fix parsing.") == {"parser_test.py"}
+    assert focused_tests(["storage/__init__.py"], observed, "Fix storage.") == {"tests/test_storage.py"}
+    assert not focused_tests(["storage.py", "main.py"], observed, "Fix both.")
+    assert not focused_tests(["parser.py"], observed, "Run all tests.")
+    assert focused_tests(["tests/test_new.py"], observed, "Add the test.") == {"tests/test_new.py"}
+    assert focused_tests(["main.py"], observed, "Check `parser_test.py`.") == {"parser_test.py"}
+
+
+async def test_controller_sees_the_actual_patch_before_choosing_a_check(make_runtime, tmp_path, monkeypatch):
+    example(tmp_path, monkeypatch)
+    edit = call("edit", path="calc.py", old_text="a - b", new_text="a + b")
+    rt, provider, s1, _ = make_runtime(decide, lambda *_: edit, user_present=False)
+    rt.say("Fix the calculator.")
+    await asyncio.wait_for(rt.wait_idle(), 10)
+    states = [text for name, text in s1.asked if name == "move"]
+    assert any("Patch excerpt" in s and "+def add(a, b): return a + b" in s for s in states)
+    assert len(provider.requests) == 1

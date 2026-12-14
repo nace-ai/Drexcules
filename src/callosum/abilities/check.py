@@ -17,11 +17,11 @@ from callosum import prompts
 from callosum.abilities import Ability
 from callosum.abilities.checks import (
     CUSTOM_RUNNER,
-    FULL_SUITE,
     PYTEST_FILE,
     SKIP,
     Plan,
     check_command,
+    focused_tests,
     inventory,
     project_check,
     repeatable,
@@ -113,7 +113,7 @@ class Check(Ability):
             return Plan(command_of(latest), latest)
         if not changed:
             return None
-        tests = set() if FULL_SUITE.search(self.rt.request) else self.tests
+        tests = focused_tests(changed, self.tests, self.rt.request)
         return project_check(self.cwd, changed, tests)
 
     def says(self, plan: Plan | None) -> str:
