@@ -231,6 +231,10 @@ async def test_multiple_project_runners_are_not_a_clear_first_check(make_runtime
         ("pytest -q; echo finished", "error"),
         ("printf 'FAILED from an old log\\n' | tail -1", "ok"),
         ("printf '0 failed, 0 errors\\n'", "ok"),
+        ("missing_program_550 - <<'PY'\nprint(1)\nPY\nprintf 'done\\n'", "error"),
+        ("cd .; missing_program_550 -c 'print(1)'; echo done", "error"),
+        ("printf 'bash: line 1: missing_program_550: command not found\\n'", "ok"),
+        ("missing_program_550 || echo 'fallback'", "ok"),
         ("false | tail -1", "ok"),  # unrelated commands keep the usual shell semantics
     ],
 )

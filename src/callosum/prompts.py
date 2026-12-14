@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime
 import platform
+import shutil
 from pathlib import Path
 
 # The rules are the same in every session and stand first, before anything of the session (the folder, the date): a
@@ -214,4 +215,8 @@ def system_prompt(
         assert CHECK_RULE in rules
         rules = rules.replace(CHECK_RULE, S1_CHECKS if checks == "s1" else ".")
     rules = rules.rstrip("\n")
-    return [rules + extra, ENV.format(**facts, instructions=instructions(cwd)).rstrip("\n")]
+    local = ""
+    if shutil.which("python") is None and shutil.which("python3") is not None:
+        local = "Local shell: use `python3`. There is no `python` on PATH here. "
+        local += "Respect any separate project or container command for running tests.\n"
+    return [rules + extra, ENV.format(**facts, instructions=local + instructions(cwd)).rstrip("\n")]

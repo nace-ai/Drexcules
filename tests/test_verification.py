@@ -35,3 +35,16 @@ from callosum.verification import outcome
 def test_runner_summary(output, failed, detail):
     failure, tail = outcome(output)
     assert failure is failed and detail in tail
+
+
+def test_interpreter_hint_only_describes_the_local_path(tmp_path, monkeypatch):
+    from callosum import prompts
+
+    monkeypatch.setattr(prompts.shutil, "which", lambda name: name if name == "python3" else None)
+    rules, env = prompts.system_prompt(tmp_path)
+    assert "Local shell: use `python3`" in env
+    assert "Local shell" not in rules
+    monkeypatch.setattr(prompts.shutil, "which", lambda name: name)
+    assert "Local shell" not in prompts.system_prompt(tmp_path)[1]
+    monkeypatch.setattr(prompts.shutil, "which", lambda name: None)
+    assert "Local shell" not in prompts.system_prompt(tmp_path)[1]

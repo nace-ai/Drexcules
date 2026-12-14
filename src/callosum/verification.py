@@ -28,6 +28,24 @@ CARGO = re.compile(r"^test result: ok\. (\d{1,12}) passed; \d+ failed\b")
 EMPTY = "No tests ran."
 
 
+MISSING_COMMAND = re.compile(r"^(?:[\w./-]*/)?bash: (?:line \d+: )?([\w./+-]{1,180}): command not found$", re.M)
+
+
+def missing_command(command: str, output: str) -> str:
+    """A later success can hide an earlier missing program in a compound command.
+
+    Require a shell diagnostic and a matching invocation. Leave explicit
+    fallbacks and printed examples alone.
+    """
+    if "command not found" not in output or "||" in command:
+        return ""
+    for missing in MISSING_COMMAND.finditer(output):
+        program = missing[1]
+        if re.search(rf"(?:^|;|&&)\s*{re.escape(program)}(?=$|[\s;|<>])", command, re.M):
+            return program
+    return ""
+
+
 def _node(counts: dict[str, int]) -> tuple[bool, str]:
     counts = {"passed": counts["pass"], "failed": counts["fail"], **counts}
     detail = ", ".join(
