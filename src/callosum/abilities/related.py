@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from callosum import worktree
 from callosum.abilities import Ability
 from callosum.abilities.look import engine, matches, scout
 from callosum.decisions import Decision
@@ -42,6 +43,7 @@ QUESTION = (
 class Candidate:
     part: engine.Part
     reason: str
+    location: str = ""
 
     def card(self, i: int) -> str:
         return f"[{i}] {self.reason} · {self.part.card(lines=8, chars=340)}"
@@ -82,6 +84,34 @@ def symbols(parts: list[engine.Part]) -> list[str]:
     ]
 
 
+def imported_calls(root: Path, parts: list[engine.Part]) -> dict[str, set[str]]:
+    """Map a called Python import to plausible module suffixes without executing the project."""
+    called: dict[str, set[str]] = {}
+    for part in parts:
+        path = Path(part.path)
+        if path.suffix == ".py" and not path.is_absolute():
+            called.setdefault(part.path, set()).update(engine.CALL.findall(part.text))
+    imports: dict[str, set[str]] = {}
+    for path, calls in called.items():
+        if not calls or not (text := worktree.safe_text(root, path)) or len(text) > 180_000:
+            continue
+        try:
+            body = ast.parse(text).body
+        except (SyntaxError, ValueError, RecursionError):
+            continue
+        for stmt in body:
+            if not isinstance(stmt, ast.ImportFrom) or not stmt.module:
+                continue
+            module = stmt.module.replace(".", "/")
+            if stmt.level:
+                prefix = Path(path).parts[: -stmt.level]
+                module = Path(*prefix, module).as_posix()
+            for alias in stmt.names:
+                if (alias.asname or alias.name) in calls and len(alias.name) <= 100:
+                    imports.setdefault(alias.name, set()).update((f"/{module}.py", f"/{module}/__init__.py"))
+    return imports
+
+
 def request_names(text: str, cwd: Path) -> list[str]:
     """Keep exact spellings. A file stem or stemmed English word is not a user-named identifier."""
     terms = scout.terms(text, cwd)
@@ -99,7 +129,9 @@ def request_names(text: str, cwd: Path) -> list[str]:
     ]
 
 
-def candidates(root: Path, found: matches.Matches, seen: engine.Seen, direct: set[str]) -> list[Candidate]:
+def candidates(
+    root: Path, found: matches.Matches, seen: engine.Seen, direct: set[str], imports: dict[str, set[str]]
+) -> list[Candidate]:
     """Rank definitions, nearby tests and call sites. Send short previews, never an entire result set."""
     by_file: dict[str, list[tuple[int, str]]] = {}
     rare = {name: 1 / sum(map(len, files.values())) for name, files in found.hits.items() if files}
@@ -111,9 +143,12 @@ def candidates(root: Path, found: matches.Matches, seen: engine.Seen, direct: se
                         by_file.setdefault(path, []).append((n, name))
     ranked: list[tuple[float, Candidate]] = []
 
+    def linked(path: str, name: str) -> bool:
+        return any(("/" + path).endswith(suffix) for suffix in imports.get(name, ()))
+
     def priority(path: str) -> tuple[float, str]:
         names = {name for _, name in by_file[path]}
-        return -sum(rare[name] + (1 if name in direct else 0) for name in sorted(names)), path
+        return -sum(rare[name] + (1 if name in direct else 0) + int(linked(path, name)) for name in sorted(names)), path
 
     paths = sorted(by_file, key=priority)
     for path in paths[:MAX_FILES]:
@@ -138,6 +173,11 @@ def candidates(root: Path, found: matches.Matches, seen: engine.Seen, direct: se
             test = bool(TEST.search(path))
             reason = "definition" if definition else "test" if test else "reference"
             rank = (4 if name in direct else 0) + (4 if definition else 2 if test else 1) + rare[name]
+            location = ""
+            if definition and linked(path, name):
+                rank += 3
+                reason = "imported definition"
+                location = f"{name} in {path}:{n}"
             if whole:
                 start, end, label = 1, len(lines), "the whole file"
             elif part := next(
@@ -152,7 +192,7 @@ def candidates(root: Path, found: matches.Matches, seen: engine.Seen, direct: se
                 continue
             body = "\n".join(lines[start - 1 : end])
             if len(body) <= MAX_SNIPPET:
-                candidate = Candidate(engine.Part(path, start, end, label, body), f"{reason} · {name}")
+                candidate = Candidate(engine.Part(path, start, end, label, body), f"{reason} · {name}", location)
                 places[key] = rank, candidate
         ranked.extend(places.values())
     ranked.sort(key=lambda item: -item[0])
@@ -209,8 +249,11 @@ class Related(Ability):
         if self.first:
             self.first = False
             direct = request_names(self.rt.request, self.cwd)
+        imports = await asyncio.to_thread(imported_calls, self.cwd, self.pending) if self.pending else {}
         names = [
-            n for n in dict.fromkeys([*direct, *self.patch_names, *symbols(self.pending)]) if n not in self.searched
+            n
+            for n in dict.fromkeys([*direct, *self.patch_names, *imports, *symbols(self.pending)])
+            if n not in self.searched
         ][:MAX_NAMES]
         self.pending = []
         if not names:
@@ -247,7 +290,7 @@ class Related(Ability):
                 for path in self.patch_paths:
                     found.hits.get(name, {}).pop(path, None)
             self.patch_names = []
-        return await asyncio.to_thread(candidates, self.cwd, found, self.rt.look.seen, set(direct))
+        return await asyncio.to_thread(candidates, self.cwd, found, self.rt.look.seen, set(direct), imports)
 
     @staticmethod
     def questions(items: list[Candidate], extra: dict[str, Question]) -> str:
@@ -285,6 +328,10 @@ class Related(Ability):
             self.rt.look.seen.add(part.path, part.start, part.end)
             left -= len(part.text)
         if not out.parts:
+            if decision.action == "answer" and (links := [c.location for c in items if c.location]):
+                note = "Imported definitions matching calls in the excerpts (locations only): " + "; ".join(links[:3])
+                self.timeline.add("result", note, "System 1 matched imports")
+                self.inbox.append(f"[callosum] {note}")
             return False
         text = out.text()
         self.counts["open"] = self.counts.get("open", 0) + 1

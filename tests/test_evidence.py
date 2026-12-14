@@ -339,3 +339,27 @@ async def test_auxiliary_read_goes_straight_into_an_answer(make_runtime, tmp_pat
     assert len(provider.requests) == 1 and rt.s1.usage.asks == 2
     assert any(key.startswith("open_") for key, _ in s1.asked)
     assert [e["action"] for e in events if e.get("name") == "move"] == ["answer", "done"]
+
+
+async def test_imported_helpers_outrank_same_name_decoys_without_extra_requests(make_runtime, tmp_path):
+    folder = tmp_path / "src" / "billing"
+    folder.mkdir(parents=True)
+    (folder / "entry.py").write_text("from .policy import duration as span\n\ndef expires(): return span()\n")
+    (folder / "policy.py").write_text("def duration(): return 35\n")
+    for i in range(9):
+        (tmp_path / f"aaa_{i}.py").write_text("def duration(): return 365\n")
+
+    def rule(key, state):
+        if key == "move":
+            return {"done": 1} if "has just written to the user" in state else {"answer": 1}
+        return {"yes": 0}
+
+    rt, provider, s1, _ = make_runtime(rule, lambda *_: say("See the duration helper."), scout_budget=3000)
+    rt.say("Where does expires in src/billing/entry.py get its value?")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    prompt = cue(provider.requests[0][0])
+    assert "duration in src/billing/policy.py:1" in prompt
+    assert "return 365" not in prompt and "return 35" not in prompt
+    assert "src/billing/policy.py" not in rt.look.seen.spans
+    assert any("imported definition" in state for key, state in s1.asked if key == "move")
+    assert len(provider.requests) == 1
