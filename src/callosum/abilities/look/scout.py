@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import ast
 import asyncio
-import contextlib
 import math
 import re
 import shutil
@@ -17,8 +16,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from callosum.abilities.look import outline
-from callosum.environment import process_env
+from callosum.abilities.look import lexical, outline
 from callosum.secret_files import secret
 from callosum.system1.client import System1
 from callosum.system1.protocol import NoulAnswer, NoulQuestion, Question
@@ -208,7 +206,8 @@ def terms(task: str, root: Path | None = None) -> list[Term]:
     for m in re.finditer(r'File "([^"]+)", line \d+, in (\w+)', task):
         add(Path(m[1]).name, 3.0, word=False)
         add(m[2], 2.5)
-    for m in re.finditer(r"[\w./-]+\.(?:py|js|ts|tsx|go|rs|java|rb|c|h|cpp|rst|txt|cfg|toml|html)\b", task):
+    # A pasted identifier or encoded blob may be enormous. Start only at a path boundary.
+    for m in re.finditer(r"(?<![\w./-])[\w./-]+\.(?:py|js|ts|tsx|go|rs|java|rb|c|h|cpp|rst|txt|cfg|toml|html)\b", task):
         if "/" in m[0] or not m[0].startswith("filename"):
             add(m[0].lstrip("./"), 3.0, word=False)
     for m in re.finditer(r"\b[A-Za-z_][\w]*(?:\.[A-Za-z_]\w*)+\b", task):  # dotted: a.b.c
@@ -239,86 +238,10 @@ def terms(task: str, root: Path | None = None) -> list[Term]:
             if low not in found:
                 found[low] = Term(low, 1.2 if word.isupper() else 0.6, word=False, plain=True)
     ranked = sorted(found.values(), key=lambda t: -t.weight)
-    return ranked[:MAX_TERMS]
-
-
-async def _run(*argv: str, cwd: Path) -> str:
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *argv,
-            env=process_env(),
-            cwd=cwd,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-    except FileNotFoundError:
-        # a task container with neither ripgrep nor git: no output, as from an empty search, so plain grep takes over
-        # (Terminal-Bench, 14 Nov 2026: the scout died on the missing git in every run in the task container)
-        return ""
-    try:
-        out, _ = await proc.communicate()
-    except asyncio.CancelledError:  # the scout's time ran out: the search must not go on alone (it ran for minutes)
-        with contextlib.suppress(ProcessLookupError):
-            proc.kill()
-        raise
-    return out.decode(errors="replace")
+    return [t for t in ranked if len(t.text) <= 256 and not re.search(r"[\x00\r\n]", t.text)][:MAX_TERMS]
 
 
 RG = shutil.which("rg")
-GREPS = 8  # per-term greps at once, without ripgrep: each is multithreaded, and parallel ones wait on each other
-
-
-async def _hits(root: Path, ts: list[Term], word: bool, plain: bool = False) -> dict[str, dict[str, int]]:
-    """For each term, the files holding it and how often. Ripgrep finds every term in one pass (`--only-matching`
-    names the term of each hit), in a tenth of a second on large trees; `git grep -o` with many terms took up to 20 s,
-    so without ripgrep each term gets its own counting grep."""
-    if not ts:
-        return {}
-    counts: dict[str, dict[str, int]] = {}
-    if RG:
-        argv = [
-            RG,
-            "--no-config",
-            "--no-ignore-parent",  # the project's own ignore files, not those of a folder it sits in
-            "-o",
-            "-F",
-            "--null",
-            "--no-heading",
-            "--max-filesize",
-            "2M",
-            *(["-w"] if word else ["-i"] if plain else []),
-        ]
-        # the folder named outright: given none, ripgrep reads stdin whenever it is not a terminal (a headless run)
-        out = await _run(*argv, *[x for t in ts for x in ("-e", t.text)], ".", cwd=root)
-        for line in out.splitlines():
-            path, _, match = line.partition("\0")
-            path = path.removeprefix("./")
-            match = match.lower() if plain else match
-            if match and Path(path).suffix in SOURCE:
-                per = counts.setdefault(match, {})
-                per[path] = per.get(path, 0) + 1
-        return counts
-    git = bool((await _run("git", "rev-parse", "--git-dir", cwd=root)).strip())
-    gate = asyncio.Semaphore(GREPS)
-
-    async def count(t: Term) -> None:
-        flags = ["-c", "-I", "-F", *(["-w"] if word else ["-i"] if plain else []), "-e", t.text]
-        async with gate:
-            if git:
-                out = await _run("git", "grep", *flags, cwd=root)
-            else:
-                out = await _run(
-                    "grep", "-r", *flags, "--exclude-dir=.git", "--exclude-dir=node_modules", ".", cwd=root
-                )
-        for line in out.splitlines():
-            path, _, n = line.rpartition(":")
-            path = path.removeprefix("./")
-            if n.isdigit() and int(n) > 0 and Path(path).suffix in SOURCE:
-                counts.setdefault(t.text, {})[path] = int(n)
-
-    await asyncio.gather(*(count(t) for t in ts))
-    return counts
 
 
 def _resolve(text: str, listed: list[str]) -> list[str]:
@@ -482,9 +405,9 @@ def _widened(root: Path, chunks: list[Chunk], pad: int) -> list[Chunk]:
             lines = (root / path).read_text(errors="replace").splitlines()
         except OSError:
             return chunks
-        for start, end, score, name, lexical in runs:
+        for start, end, score, name, weight in runs:
             start, end = max(start, 1), min(end, len(lines))
-            out.append(Chunk(path, start, end, name, "\n".join(lines[start - 1 : end]), lexical, score))
+            out.append(Chunk(path, start, end, name, "\n".join(lines[start - 1 : end]), weight, score))
     return sorted(out, key=lambda c: -c.score)
 
 
@@ -547,15 +470,18 @@ async def _shortlist(
     root: Path, ts: list[Term]
 ) -> tuple[dict[str, float], dict[str, float], dict[str, float], list[str]]:
     """Rank by the rarity of the task's terms and named paths."""
-    git = (root / ".git").exists() or bool((await _run("git", "rev-parse", "--git-dir", cwd=root)).strip())
-    listed = (await _run("git", "ls-files", cwd=root)).splitlines() if git else []
-    words, literal, plain = await asyncio.gather(
-        _hits(root, [t for t in ts if t.word], True),
-        _hits(root, [t for t in ts if not t.word and not t.plain], False),
-        _hits(root, [t for t in ts if t.plain], False, plain=True),
-    )
-    every = [(words if t.word else plain if t.plain else literal).get(t.text, {}) for t in ts]
-    total = max(1, len(listed)) if git else 5000
+    if RG:
+        listed, words, literal, plain = await asyncio.gather(
+            lexical.tracked(root),
+            lexical.counts(root, RG, [t for t in ts if t.word], SOURCE, word=True),
+            lexical.counts(root, RG, [t for t in ts if not t.word and not t.plain], SOURCE),
+            lexical.counts(root, RG, [t for t in ts if t.plain], SOURCE, plain=True),
+        )
+        hits = words | literal | plain
+    else:
+        listed, hits = await asyncio.gather(lexical.tracked(root), asyncio.to_thread(lexical.scan, root, ts, SOURCE))
+    every = [hits.get(t.text, {}) for t in ts]
+    total = len(listed) or 5000
     weights: dict[str, float] = {}
     files: dict[str, float] = {}
     for t, counts in zip(ts, every, strict=True):
