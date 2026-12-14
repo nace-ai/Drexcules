@@ -34,6 +34,36 @@ Every DREXON build uses its default workflow with the guard enabled. On Verified
 We set the same generator, initial reasoning effort and OpenRouter API route within each comparison.
 The [gateway audit](routing.md) records the upstream providers and effort actually used.
 
+### What the 24 reserved issues showed
+
+With Sonnet, DREXON and pi both passed 20 issues and both missed three. pi also passed
+`django__django-15128`. DREXON reached the relevant file and changed it, but the
+official test for combining queries with conflicting aliases still failed. In fact, on all
+four DREXON failures, [the first lookup](verified.md#did-the-first-lookup-reach-the-reference-change)
+already covered a line from the reference patch. File discovery alone cannot explain these misses.
+
+* **Success and cost.** The [paired comparison](comparison.md#paired-differences) gives
+  27.62 passes per dollar for DREXON and 25.63 for pi. The 95% paired interval for the
+  difference spans −1.3 to +6.3. DREXON made fewer generator requests (92 vs 123), but
+  the [213 Drex requests](comparison.md#how-much-work-went-through-each-model) brought the total
+  to 305. They averaged 5.81 questions each and accounted for 3.1% of model spend.
+* **Latency.** DREXON took 30.6 seconds per issue on average and pi took 16.8. The
+  medians were 18.6 and 14.5 seconds. DREXON used the [test bridge](verified.md#time-spent-in-test-environments)
+  on 24 issues and pi on 12. A DREXON command running the gradient boosting test module on
+  `scikit-learn__scikit-learn-14710` took 203.64 seconds. The issue passed. Leaving out
+  [each issue in turn](comparison.md#could-a-single-task-change-the-conclusion) still left
+  DREXON 5.2 to 14.7 seconds slower on average. The headline includes all 24.
+* **Edit scope.** The previous build passed 22 issues, including three submissions that
+  changed [recognized test paths](verified.md#did-the-patch-respect-the-request-to-leave-tests-alone).
+  Neither DREXON nor pi changed a flagged path. We use the official grades for the primary
+  comparison and report the effect of excluding those passes separately.
+
+The [13 harder searches](comparison.md#where-did-the-pass-counts-differ) were development
+issues. Results also varied by generator. With DeepSeek, DREXON saved 38.5% of model cost
+relative to pi and took 64.9 seconds per attempt versus 172.9, but passed 19/26 versus 20/26.
+With Sonnet it passed 21/26 versus 20/26, at nearly the same passes per dollar.
+The different directions and small samples limit what we can infer about other projects.
+
 ### What changed after the first run
 
 The revised build [recognizes failed checks behind shell wrappers](constraints.md) and respects
