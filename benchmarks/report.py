@@ -8,7 +8,7 @@ from collections.abc import Iterable, Iterator
 from statistics import mean, median
 
 from breakdown import additional
-from results import ARMS, HERE, PANELS, Trial, comparable, group, read
+from results import ARMS, HERE, PANELS, Trial, comparable, group, latest, measured
 
 LABEL = {
     "current": "Callosum",
@@ -151,13 +151,47 @@ def interactions(data):
                 ]
 
 
+def versions(data: list[Trial]) -> Iterable[str]:
+    """Compare all scheduled attempts of both versions, including any decline."""
+    yield "## What changed since the frozen run"
+    yield ""
+    yield "Each row compares the frozen Callosum build (`current` in [trials.csv](trials.csv))"
+    yield "with the revised defaults (`revised` in [followup.csv](followup.csv)). We keep failures"
+    yield "in both runs. The follow-up covers every planned attempt outside Terminal-Bench."
+    yield "Changes can reflect model responses, caches and server load as well as the code."
+    yield ""
+    rows = [t for t in data if t.arm in ("revised", "current") and not t.panel.startswith("tb-")]
+
+    def changes():
+        for name, model, part in by_model(rows, SUITES):
+            sets = group(part, "arm")
+            before, after = sets["current",], sets["revised",]
+            shown = [[*score(t)[:4], avg(t, "s1_requests", 1), avg(t, "s2_requests", 1)] for t in (before, after)]
+            yield [name, model, *[" → ".join(v) for v in zip(*shown, strict=True)]]
+
+    yield "Values show frozen → revised. Dollars, seconds and requests are means per attempt."
+    yield ""
+    yield from table(["Workload", "Model", "Pass", "Pass/$", "USD", "Seconds", "S1 requests", "S2 requests"], changes())
+    yield "The differences below subtract the frozen build from the revision. Estimated uncertainty follows the same paired procedure as above."
+    yield ""
+    yield from table(
+        ["Workload", "Model", "Pass Δ (points)", "Passes/$ Δ", "Cost Δ (%)", "Time Δ (%)"],
+        ([name, model, *paired(part, "current", reference="revised")] for name, model, part in by_model(rows, SUITES)),
+    )
+
+
 def report(data: list[Trial]) -> Iterable[str]:
-    data = comparable(data)
+    measured_versions = data if any(t.arm == "revised" for t in data) else []
+    data = comparable(latest(data) if measured_versions else data)
     yield "# Trial measurements"
     yield ""
     yield "Rebuild with `python benchmarks/report.py`. See the [method](README.md) and [individual attempts](trials.csv)."
     yield ""
-    yield "Callosum uses the final defaults. Previous uses the starting defaults. Candidate is the earlier experimental build run alongside Previous and pi. Every comparison requires all four builds on the same task, model and repetition. [Terminal-Bench stopped early](terminal.md). The three completed tasks are a small, nonrandom subset. The other graded attempts remain in the ledger. The release rerun generally came later, so provider and load changes can affect the comparisons."
+    if measured_versions:
+        yield "Callosum uses the [revised defaults](followup.csv) **except on Terminal-Bench**, which uses the frozen `e5003e8` run. The [version comparison](#what-changed-since-the-frozen-run) keeps both runs separate. The controls are shared."
+    else:
+        yield "Callosum uses the frozen `e5003e8` defaults."
+    yield "Previous uses the starting defaults. Candidate is the earlier experimental build run alongside Previous and pi. Every comparison requires all four builds on the same task, model and repetition. [Terminal-Bench stopped early](terminal.md). The three completed tasks are a small, nonrandom subset. The other graded attempts remain in the ledger. The release rerun generally came later, so provider and load changes can affect the comparisons."
     yield ""
     yield "## Outcomes"
     yield ""
@@ -352,6 +386,8 @@ def report(data: list[Trial]) -> Iterable[str]:
     splits = {PANELS[p]["title"]: (p,) for panels in SUITES.values() if len(panels) > 1 for p in panels}
     yield from table(head, ([*k, *score(r)] for k, r in cells(data, splits)))
     yield from additional(data, table, LABEL, paired)
+    if measured_versions:
+        yield from versions(measured_versions)
 
 
 def main():
@@ -359,7 +395,7 @@ def main():
     parser.add_argument("--check", action="store_true", help="fail if the committed report differs")
     args = parser.parse_args()
     target = HERE / "measurements.md"
-    data = read()
+    data = measured()
     rendered = "\n".join(report(data))
     if args.check:
         if target.read_text(encoding="utf-8") != rendered:

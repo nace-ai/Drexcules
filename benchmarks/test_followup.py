@@ -50,3 +50,21 @@ class Followup(unittest.TestCase):
         ]
         self.assertEqual(next(rate_effects(rows))[5], "1/1 vs 1/1")
         self.assertEqual(next(rate_effects(rows, reference="revised"))[5], "0/1 vs 1/1")
+
+    def test_headline_tables_include_losses_and_distinguish_the_cutoff(self):
+        from unittest.mock import patch
+
+        import report
+        from readme import render
+
+        rows = build(measured_keys())
+        compare = report.paired
+        with patch.object(report, "paired", side_effect=lambda r, a, **kw: compare(r, a, draws=20, **kw)):
+            body = "\n".join(report.report(rows))
+        self.assertIn("Verified, original 36 | Sonnet | Callosum | 0/96", body)
+        self.assertIn("96/96 → 0/96", body)
+        self.assertIn("Terminal-Bench 4.1, partial | Sonnet | Callosum | 5/5", body)
+        headline = "\n".join(render(comparable(latest(rows))))
+        self.assertIn("24 issues × 2 | **0/48**", headline)
+        self.assertIn("12 issues × 4 | **0/48**", headline)
+        self.assertIn("partial (`e5003e8`) | **5/5**", headline)

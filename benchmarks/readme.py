@@ -3,7 +3,7 @@
 import argparse
 
 from report import LABEL, SUITES, avg, interactions, score, table
-from results import HERE, comparable, group, read
+from results import HERE, comparable, group, latest, measured
 
 START = "<!-- scores:start -->"
 END = "<!-- scores:end -->"
@@ -35,6 +35,17 @@ def response_times(data):
                 yield [scenario, LABEL[model], *(entries[LABEL[a]] for a in COMPARATORS)]
 
 
+def workloads():
+    for name, panels in SUITES.items():
+        if panels[0] == "tb-fast":
+            yield "Terminal-Bench 4.1, partial (`e5003e8`)", panels
+        else:
+            yield name, panels
+        if panels == ("swe-24", "swe-12"):
+            yield "↳ 24 issues × 2", ("swe-24",)
+            yield "↳ 12 issues × 4", ("swe-12",)
+
+
 def render(data):
     yield "Each cell shows **passes/attempts** and passes per dollar, then mean model cost and wall time per attempt. Failures and timeouts count. Repetitions of an issue share the same tests. Compare agents within a row."
     yield ""
@@ -42,7 +53,7 @@ def render(data):
         yield "### " + title
         yield ""
         summary = []
-        for name, panels in SUITES.items():
+        for name, panels in workloads():
             subset = [t for t in data if t.model == model and t.panel in panels]
             if not subset:
                 continue
@@ -58,15 +69,13 @@ def render(data):
     yield from table(["Scenario", "Generator", *(LABEL[a] for a in COMPARATORS)], response_times(data))
     yield "### Requests and tokens"
     yield ""
-    yield "The [full comparison](benchmarks/measurements.md) includes total spend, tokens, cache usage, requests to each model, paired intervals and response times for mid-task messages. The [request audit](benchmarks/routing.md) checks those counts against individual API calls. The [ablations](benchmarks/ablations.md) isolate search, stopping and context settings. The [Verified diagnostics](benchmarks/verified.md) separate failures by test outcome and file coverage."
+    yield "The [full comparison](benchmarks/measurements.md) includes total spend, tokens, cache usage, requests to each model, paired intervals and response times for mid-task messages. The [version comparison](benchmarks/measurements.md#what-changed-since-the-frozen-run) keeps every attempt before and after iteration. The [request audit](benchmarks/routing.md) checks those counts against individual API calls. The [ablations](benchmarks/ablations.md) isolate search, stopping and context settings. The [Verified diagnostics](benchmarks/verified.md) separate failures by test outcome and file coverage."
     yield ""
     yield "<details>"
-    yield "<summary>Mean requests and tokens per attempt on the two engineering benchmarks</summary>"
+    yield "<summary>Mean requests and tokens per attempt, including failures</summary>"
     yield ""
     lines = []
-    for name, panels in SUITES.items():
-        if not panels[0].startswith(("swe-", "tb-")):
-            continue
+    for name, panels in workloads():
         for model, _ in MODELS:
             rows = [r for r in data if r.panel in panels and r.model == model]
             if not rows:
@@ -104,12 +113,12 @@ def main():
     args = p.parse_args()
     path = HERE.parent / "README.md"
     doc = path.read_text(encoding="utf8")
-    latest = update(doc, comparable(read()))
+    rendered = update(doc, comparable(latest(measured())))
     if args.check:
-        if doc != latest:
+        if doc != rendered:
             raise SystemExit("Stale README. Run python benchmarks/readme.py")
     else:
-        path.write_text(latest, encoding="utf8")
+        path.write_text(rendered, encoding="utf8")
 
 
 if __name__ == "__main__":
