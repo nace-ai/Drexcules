@@ -49,6 +49,20 @@ class TestExplorer(unittest.TestCase):
         rows = [dict(zip(data["columns"], row, strict=True)) for row in data["trials"]]
         self.assertEqual(sorted((t["arm"], t["passed"]) for t in rows), [("current", 0), ("pi", 1)])
 
+    def test_opens_on_reserved_set_and_preserves_the_difference_between_batches_and_questions(self):
+        rows = [
+            trial(
+                arm, panel=panel, task=panel, s1_requests=0 if arm == "pi" else 2, s1_questions=0 if arm == "pi" else 9
+            )
+            for panel in ("code", "swe-24", "swe-extra")
+            for arm in ("revised", "pi")
+        ]
+        doc = page(rows)
+        data = json.loads(doc.partition('id="data">')[2].partition("</script>")[0])
+        self.assertEqual(data["suites"][data["first"]], ["swe-extra"])
+        items = [dict(zip(data["columns"], row, strict=True)) for row in data["trials"]]
+        self.assertEqual({(t["s1_requests"], t["s1_questions"]) for t in items}, {(2, 9), (0, 0)})
+
     def test_repricing_changes_the_efficiency_interval_but_preserves_passes_and_time(self):
         from explore import intervals
 

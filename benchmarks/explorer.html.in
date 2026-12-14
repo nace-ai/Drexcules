@@ -49,10 +49,25 @@
   .metric span {font-size: 13px; color: var(--sub)}
   .prices, .note {padding: 11px 18px; background: var(--tint)}
   .prices {display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap}
-  #toggle {border: 0; font: 600 13px system-ui; background: transparent; color: var(--teal); padding: 4px; cursor: pointer}
-  #toggle::before {content: "+ "; font-weight: 700}
-  #toggle[aria-expanded=true]::before {content: "− "}
-  #differences {padding: 14px 18px}
+  .prices button {border: 0; font: 600 13px system-ui; background: transparent; color: var(--teal); padding: 4px; cursor: pointer}
+  .prices button::before {content: "+ "; font-weight: 700}
+  .prices button[aria-expanded=true]::before {content: "− "}
+  .buttons {display: flex; align-items: center; gap: 12px; flex-wrap: wrap}
+  .prices p {flex: 1 1 480px}
+  #usage, #differences {padding: 14px 18px}
+  #usage {border-bottom: 1px solid var(--line)}
+  #breakdown {display: grid; gap: 22px; grid-template-columns: repeat(auto-fit, minmax(min(100%,370px), 1fr))}
+  #breakdown table {font-size: 13px; white-space: normal; overflow-wrap: anywhere}
+  #breakdown thead th {font-weight: 650; color: var(--ink)}
+  #breakdown tbody td {white-space: nowrap}
+  #breakdown th:first-child {padding-left: 0}
+  #breakdown :is(td,th):last-child {padding-right: 0}
+  #usage p {margin-top: 12px}
+  @media(max-width: 480px) {
+    #usage {padding: 10px}
+    #breakdown :is(th,td) {padding: 7px 3px; font-size: 12px}
+    .buttons {gap: 3px 10px}
+  }
   #differences p {margin-top: 7px}
   #estimates {display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,218px), 1fr)); gap: 8px; font-size: 14px}
   #estimates small {display: block; margin-bottom: 3px}
@@ -123,8 +138,17 @@
     <div id="metrics" class="metrics"></div>
     <div class="prices">
       <p id="price"></p>
-      <button id="toggle" aria-expanded="false" aria-controls="differences" hidden>Paired differences</button>
+      <div class="buttons">
+        <button id="totals" aria-expanded="false" aria-controls="usage">Usage and timing</button>
+        <button id="toggle" aria-expanded="false" aria-controls="differences" hidden>Paired differences</button>
+      </div>
     </div>
+    <section id="usage" aria-label="Usage and timing" hidden>
+      <div id="breakdown"></div>
+      <p>Totals include retries and failed attempts. One System 1 request can contain several questions.
+      P90 is the time within which at least 90% of these attempts finished. Failed attempts include timeouts.
+      Their time and cost already count toward the workload.</p>
+    </section>
     <section id="differences" aria-label="Paired differences" hidden>
       <div id="estimates"></div>
       <p>Callosum minus pi. Cost and time show the percent change in the mean. Brackets give 95% intervals
@@ -154,7 +178,7 @@
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const { suites, arms, labels, columns, trials, version, draws, intervals } = JSON.parse($("data").textContent);
+const { suites, first, arms, labels, columns, trials, version, draws, intervals } = JSON.parse($("data").textContent);
 const rows = trials.map((values) => Object.fromEntries(columns.map((name, i) => [name, values[i]])));
 const number = (n, d = 0) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const money = (n) => "$" + number(n, 5);
@@ -186,6 +210,53 @@ function setup(id, keys) {
   const old = $(id).value;
   $(id).replaceChildren(...keys.map((k) => new Option(labels[k] || k, k)));
   if (keys.includes(old)) $(id).value = old;
+}
+const decisionCost = (t, price) => price === "legacy_usd" ? t[price] - t.s2_usd : t.s1_usd;
+function breakdown(name, price, agent, control) {
+  const columns = [agent, control].map((trials) => {
+    const times = trials.map((t) => t.seconds).sort((a, b) => a - b);
+    const n = times.length;
+    const middle = (times[Math.floor((n - 1) / 2)] + times[Math.floor(n / 2)]) / 2;
+    const failed = trials.filter((t) => !t.passed);
+    const s1 = trials.reduce((cost, r) => cost + decisionCost(r, price), 0);
+    return [
+      [
+        number(sum(trials, "s1_requests")),
+        number(sum(trials, "s1_questions")),
+        money(s1),
+        number(sum(trials, "s2_requests")),
+        money(sum(trials, price) - s1),
+        number(sum(trials, "s1_input") + sum(trials, "s2_input")),
+        number(sum(trials, "s1_output") + sum(trials, "s2_output")),
+      ],
+      [
+        ticks(middle),
+        ticks(times[Math.ceil(9 * n / 10) - 1]),
+        ticks(times[n - 1]),
+        number(failed.length),
+        number(sum(trials, "timeout")),
+        ticks(sum(failed, "seconds")),
+        money(sum(failed, price)),
+      ],
+    ];
+  });
+  const sections = [
+    ["Model totals", "S1 requests", "S1 questions", "S1 cost", "S2 requests", "S2 cost", "Input tokens", "Output tokens"],
+    ["Timing and failures", "Median", "P90", "Longest", "Failed attempts", "Timeouts", "Time on failures", "Cost of failures"],
+  ];
+  $("breakdown").replaceChildren(...sections.map(([title, ...metrics], i) => {
+    const table = node("table", "");
+    table.setAttribute("aria-label", title);
+    const head = table.createTHead().insertRow();
+    head.append(...[title, "Callosum", name].map((value) => node("th", value)));
+    const body = table.createTBody();
+    metrics.forEach((label, j) => {
+      const heading = node("th", label);
+      heading.scope = "row";
+      body.insertRow().append(heading, ...columns.map((values) => node("td", values[i][j])));
+    });
+    return table;
+  }));
 }
 let agent, control;
 function refresh() {
@@ -250,6 +321,7 @@ function refresh() {
     money(sum(control, price)) +
     ". " +
     pricing[price];
+  breakdown(name, price, agent, control);
   if (pair) {
     const values = intervals[suite][$("model").value][price];
     const names = ["Success (percentage points)", "Passes per dollar", "Cost (%)", "Wall time (%)"];
@@ -300,7 +372,7 @@ function attempts(list) {
     if (t.tests_fraction !== null) outcome += " · " + number(t.tests_fraction * 100, 1) + "% tests";
     const price = $("rates").value,
       total = t[price];
-    const first = price === "legacy_usd" ? total - t.s2_usd : t.s1_usd;
+    const first = decisionCost(t, price);
     const used = [
       "s1_input",
       "s1_output",
@@ -381,11 +453,13 @@ function draw() {
 const pair = arms.length === 2;
 $("toggle").hidden = !pair;
 $("draws").textContent = number(draws);
-$("toggle").addEventListener("click", () => {
-  const panel = $("differences");
-  panel.hidden = !panel.hidden;
-  $("toggle").setAttribute("aria-expanded", String(!panel.hidden));
-});
+for (const button of [$("toggle"), $("totals")]) {
+  button.addEventListener("click", () => {
+    const panel = $(button.getAttribute("aria-controls"));
+    panel.hidden = !panel.hidden;
+    button.setAttribute("aria-expanded", String(!panel.hidden));
+  });
+}
 $("arm").closest("label").hidden = pair;
 $("arm").closest(".filters").classList.toggle("pair", pair);
 $("version").textContent = "Callosum " + version +
@@ -395,8 +469,7 @@ setup(
   "suite",
   Object.keys(suites).filter((s) => rows.some((t) => suites[s].includes(t.panel))),
 );
-const original = rows.find((t) => t.panel === "swe-24");
-if (original) $("suite").value = Object.keys(suites).find((s) => suites[s].includes(original.panel));
+$("suite").value = first;
 $("count").textContent = number(rows.length) + " attempts · Offline";
 $("suite").addEventListener("change", () => {
   $("find").value = "";

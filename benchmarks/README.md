@@ -326,7 +326,9 @@ The [viewer](explorer.html.in) compares the same Callosum and pi attempts as the
 Add `--archive` to include earlier builds and stopped panels with complete comparisons. Each file
 embeds selected numerical columns, IDs and labels. It needs no server, network, credentials or
 JavaScript packages. Select a workload and a generator. The summaries cover all attempts in that
-selection. In the two-agent view, open **Paired differences** to see success, passes per dollar,
+selection. The report opens on the 24 reserved issues. **Usage and timing** gives each system’s
+spending, request counts, token totals across systems, the longest waits and spending on failures.
+In the two-agent view, open **Paired differences** to see success, passes per dollar,
 cost and wall time with intervals. The [bootstrap](measurements.md#paired-differences) keeps
 all attempts on one task together. Changing prices also refreshes the cost and efficiency intervals.
 

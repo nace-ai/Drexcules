@@ -23,6 +23,7 @@ COLUMNS = (
     "legacy_usd",
     "s1_usd",
     "s2_usd",
+    "s1_questions",
     "s1_requests",
     "s2_requests",
     "s1_input",
@@ -80,8 +81,20 @@ def page(trials, *, archive=False) -> str:
         arms = ("current", "pi")
     panels = {t.panel for t in trials}
     labels = {**LABEL, "frozen": "Frozen"}
+    suites = {name: group for name, group in SUITES.items() if panels.intersection(group)}
+    first = next(
+        (
+            name
+            for panel in ("swe-extra", "swe-24")
+            if panel in panels
+            for name, group in suites.items()
+            if panel in group
+        ),
+        next(iter(suites)),
+    )
     payload = {
-        "suites": {name: group for name, group in SUITES.items() if panels.intersection(group)},
+        "suites": suites,
+        "first": first,
         "labels": {k: labels[k] for k in (*arms, "ds", "sonnet")},
         "arms": arms,
         "version": FOLLOWUP["revision"][:7] if revised else "e5003e8",
