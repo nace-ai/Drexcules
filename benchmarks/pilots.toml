@@ -209,3 +209,10 @@ arms = ["linked", "checkout"]
 models = ["ds"]
 repetitions = 2
 tasks = ["scikit-learn__scikit-learn-14629", "sympy__sympy-13551", "sympy__sympy-13798", "sympy__sympy-21379"]
+
+[repro]
+title = "Rerunning a supplied example when the user requests it"
+arms = ["usual", "repro"]
+models = ["sonnet"]
+repetitions = 2
+tasks = ["matplotlib__matplotlib-25287", "pytest-dev__pytest-5262", "scikit-learn__scikit-learn-14087", "sphinx-doc__sphinx-9591", "sympy__sympy-22714"]
