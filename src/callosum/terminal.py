@@ -107,6 +107,8 @@ class Printer:
                 out = self.line("S1", "Open  " + (", ".join(paths) or e["error"]))
             elif self.verbose:
                 out = self.line("S1", f"Inspect  {e.get('what') or 'project'}")
+        elif t == "git":
+            out = self.line("S1", f"Git {e['scope']}  ·  {count(len(e['paths']), 'path')} shown")
         elif t == "forget":
             out = self.line("S1", f"Condense context  ·  {e['chars']:,} characters set aside")
         elif t in ("index_start", "index_done"):

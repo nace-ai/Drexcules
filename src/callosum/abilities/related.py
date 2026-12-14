@@ -177,7 +177,19 @@ class Related(Ability):
         self.rounds = 0
         self.searched: set[str] = set()
         self.pending: list[engine.Part] = []
+        self.patch_names: list[str] = []
+        self.patch_paths: set[str] = set()
         self.first = True
+
+    def read_changes(self, patch: str, paths: list[str]) -> None:
+        """Look for tests and callers of definitions the patch touches. The changed files are already shown."""
+        self.patch_paths.update(paths)
+        defined = engine.DEFINES.format(name=r"([A-Za-z_]\w*)")
+        self.patch_names = [
+            name
+            for name in dict.fromkeys(re.findall(defined, patch))
+            if 3 <= len(name) <= 100 and name not in engine.COMMON and not name.startswith(("__", "test_"))
+        ][:MAX_NAMES]
 
     def read(self, parts: list[engine.Part]) -> None:
         if self.rounds < MAX_ROUNDS:
@@ -197,7 +209,9 @@ class Related(Ability):
         if self.first:
             self.first = False
             direct = request_names(self.rt.request, self.cwd)
-        names = [n for n in dict.fromkeys([*direct, *symbols(self.pending)]) if n not in self.searched][:MAX_NAMES]
+        names = [
+            n for n in dict.fromkeys([*direct, *self.patch_names, *symbols(self.pending)]) if n not in self.searched
+        ][:MAX_NAMES]
         self.pending = []
         if not names:
             return []
@@ -228,6 +242,11 @@ class Related(Ability):
                     note = note[:1600] + "… (list truncated)"
                 self.timeline.add("result", note, "System 1 checked the names in the request")
                 self.inbox.append(f"[callosum] {note}")
+        if self.patch_paths:
+            for name in self.patch_names:
+                for path in self.patch_paths:
+                    found.hits.get(name, {}).pop(path, None)
+            self.patch_names = []
         return await asyncio.to_thread(candidates, self.cwd, found, self.rt.look.seen, set(direct))
 
     @staticmethod

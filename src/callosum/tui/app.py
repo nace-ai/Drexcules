@@ -49,7 +49,7 @@ from callosum.terminal import change_size, count, plain
 from callosum.tools import summary
 from callosum.tui.masthead import GLINT_STEPS, Masthead
 from callosum.tui.overview import STARTERS, TABS, Overview, aligned, hints, identity
-from callosum.tui.progress import Operation, Reading, ReceiptView, search_line
+from callosum.tui.progress import Operation, Reading, ReceiptView, action, search_line
 from callosum.tui.prompt import Prompt
 from callosum.tui.search_view import SearchPanel, SearchState
 from callosum.tui.theme import (
@@ -1601,6 +1601,12 @@ class CallosumApp(App):
         elif t == "search":
             self.search_ended(e)
             self.mount_in("#conversation", search_line(e))
+        elif t == "git":
+            detail = f"{e['scope']} · {count(len(e['paths']), 'path')} shown"
+            self.mount_in(
+                "#conversation",
+                Static(action("Git", system1=True) + Content.styled(detail, INK_SOFT), classes="reading"),
+            )
         elif t == "scout":
             self.mount_in("#decisions", scout_view(e))
         elif t == "look":

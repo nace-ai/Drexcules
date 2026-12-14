@@ -19,7 +19,7 @@ import stat
 import subprocess
 from typing import TYPE_CHECKING
 
-from callosum import prompts
+from callosum import prompts, worktree
 from callosum.abilities import Ability
 from callosum.abilities.checks import check_command
 from callosum.abilities.finish import gate
@@ -56,25 +56,6 @@ def moved(before: dict[str, str], now: dict[str, str]) -> dict[str, str]:
     return out
 
 
-def _text(root, name: str) -> str | None:
-    """Only ordinary, small project text is allowed in a review, including its before image."""
-    path = root / name
-    if secret(name) or path.is_symlink():
-        return None
-    try:
-        info = path.lstat()
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_size > 1_000_000
-            or not path.resolve().is_relative_to(root.resolve())
-        ):
-            return None
-        body = path.read_text(encoding="utf-8")
-        return None if "\x00" in body else body
-    except (OSError, ValueError, RuntimeError):
-        return None
-
-
 class Finish(Ability):
     def __init__(self, rt: Runtime) -> None:
         super().__init__(rt)
@@ -104,16 +85,7 @@ class Finish(Ability):
             return result.stdout.decode("utf-8", errors="replace")
 
         try:
-            status = git("status", "--porcelain", "-z", "--no-renames", "-uall", "--", ".")
-            if not status:
-                return "git", {}
-            # Porcelain paths are always rooted at the top of the tree. Restrict both snapshots to cwd.
-            prefix = "" if (self.cwd / ".git").exists() else git("rev-parse", "--show-prefix").rstrip("\n")
-            out = {
-                item[3:].removeprefix(prefix): item[:2].strip()
-                for item in status.split("\0")
-                if item and item[3:].startswith(prefix) and not JUNK.search(item[3:])
-            }
+            out = {p: code.strip() for p, code in worktree.status(self.cwd).items() if not JUNK.search(p)}
         except (OSError, subprocess.SubprocessError):
             return self._snapshot()
         if any(flag != "??" for flag in out.values()):
@@ -188,7 +160,7 @@ class Finish(Ability):
         self.kept = {
             path: body
             for path in (list(before[1])[:50] if before[0] == "git" else [])
-            if (body := _text(self.cwd, path)) is not None
+            if (body := worktree.safe_text(self.cwd, path)) is not None
         }
         return before
 
@@ -198,7 +170,7 @@ class Finish(Ability):
         file read "M +47 -0" for the 21 lines it added (22 Nov 2026)."""
         out = {path: "new" if how == "??" else how for path, how in changed.items()}
         for path, how in changed.items():
-            if path in self.kept and (body := _text(self.cwd, path)) is not None:
+            if path in self.kept and (body := worktree.safe_text(self.cwd, path)) is not None:
                 was, now = self.kept[path].splitlines(), body.splitlines()
                 ops = difflib.SequenceMatcher(None, was, now).get_opcodes()
                 added = sum(j2 - j1 for tag, _, _, j1, j2 in ops if tag in ("replace", "insert"))
@@ -247,7 +219,7 @@ class Finish(Ability):
         for path, flag in sorted(self.git_delta(now).items())[:40]:
             if secret(path) or (self.cwd / path).is_symlink():
                 continue
-            body = "" if flag.startswith("D") else _text(self.cwd, path)
+            body = "" if flag.startswith("D") else worktree.safe_text(self.cwd, path)
             if body is None:
                 continue
             if path in self.kept:

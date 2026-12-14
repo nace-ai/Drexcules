@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from callosum import worktree
 from callosum.abilities.look.matches import Matches
 from callosum.abilities.look.matches import find as exact_matches
 from callosum.abilities.look.scout import CHUNK_LINES, SOURCE, _kind, chunks_of, scout
@@ -475,6 +476,14 @@ def _listed_folder(root: Path, line: str) -> str | None:
 
 async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Looked, find: Find | None = None) -> None:
     """One line of a look call."""
+    if line.lower().startswith("git:"):
+        if match := worktree.SCOPE.fullmatch(line):
+            out.notes.append((await worktree.inspect(root, match[1].lower(), budget, match[2])).text)
+        else:
+            out.notes.append(
+                "Use git:status, git:changes, git:staged, git:unstaged or git:untracked with an optional path."
+            )
+        return
     if query := re.fullmatch(r"(refs|text|files):\s*(.+)", line, re.I):
         await _exact(root, query[1].lower(), query[2], budget, out)
         return

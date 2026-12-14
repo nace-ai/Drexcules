@@ -113,7 +113,9 @@ LOOK = ToolSpec(
     "shop/cart.py), or a few words on what you are looking for (where the retry delay is computed; revenue in "
     "/data/reports), in the project or in a repository the words name. This is how you search and read files: ask "
     "for everything you need in one call. Prefix a line with `refs: identifier` for all uses (including tests), "
-    "`text: exact phrase` for a case-sensitive literal, or `files: *cart*.py` for matching project files.",
+    "`text: exact phrase` for a case-sensitive literal, or `files: *cart*.py` for matching project files. "
+    "For local Git state use `git:status`, `git:staged`, `git:unstaged`, `git:untracked` or `git:changes`, "
+    "optionally followed by one relative path.",
     parameters={
         "type": "object",
         "properties": {"what": {"type": "string", "description": "What to find or open, one request per line."}},
