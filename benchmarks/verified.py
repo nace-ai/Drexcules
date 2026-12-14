@@ -193,7 +193,7 @@ def audit(rows, rechecked=None):
             solved[row.trial.task, row.trial.model].append(row.changed)
     yield "# Diagnosing Verified failures"
     yield ""
-    yield "A passing local check can miss required behavior. These [grader summaries](verdicts.csv) cover every primary and follow-up Verified attempt. Frozen is `e5003e8`. Callosum is the later build used in the README. The first comparisons use submitted paths and official outcomes. A separate check at the end compares initial reads with the reference change after grading."
+    yield "A passing local check can miss required behavior. These [grader summaries](verdicts.csv) cover every primary and follow-up Verified attempt. Frozen is `e5003e8`. DREXON is the later build used in the README. The first comparisons use submitted paths and official outcomes. A separate check at the end compares initial reads with the reference change after grading."
     yield ""
     if rechecked:
         yield "## Grader startup failures"

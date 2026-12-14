@@ -14,7 +14,7 @@ PLAIN = {name for name, spec in CASES.items() if "prompt" in spec}
 PRIVATE = {f"e{n:02}" for n in range(1, 13)}
 VERIFIED = set(CASES) - PLAIN
 GROUPS = {"Public questions": PLAIN, "All questions": PLAIN | PRIVATE, "Verified": VERIFIED}
-NAMES = {**LABEL, "current": "Frozen e5003e8", "candidate": "First candidate", "revised": "Callosum"}
+NAMES = {**LABEL, "current": "Frozen e5003e8", "candidate": "First candidate", "revised": "DREXON"}
 # Only the two end points need fresh 3,000-character and tree-search measurements.
 ENDS = ("revised", "baseline")
 BUILDS = {"initial": ENDS, "scout": ("revised", "current", "candidate", "baseline"), "walk": ENDS}

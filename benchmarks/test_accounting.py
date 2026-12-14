@@ -183,7 +183,7 @@ class TestLedger(unittest.TestCase):
         self.assertEqual(
             list(receipt_coverage([a, b, c, excluded, frozen], ledger, checked)),
             [
-                ["Callosum", "DeepSeek", "2/5", "0.300000 / 1.050000", "1/2"],
+                ["DREXON", "DeepSeek", "2/5", "0.300000 / 1.050000", "1/2"],
                 ["pi", "DeepSeek", "1/2", "0.200000 / 0.500000", "0/1"],
             ],
         )

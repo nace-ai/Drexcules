@@ -1,15 +1,19 @@
 <a href="https://nace.ai">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/callosum-dark.gif">
-    <img src="docs/assets/callosum-light.gif" alt="Callosum. System 1 finds a shipping rule, runs a failing test and reads the assertion. System 2 edits the rule. System 1 runs the tests again." width="100%">
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/drexon-dark.png">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/drexon-light.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/drexon-dark.gif">
+    <img src="docs/assets/drexon-light.gif" alt="DREXON. System 1 finds a shipping rule, runs a failing test and reads the assertion. System 2 edits the rule. System 1 runs the tests again." width="100%">
   </picture>
 </a>
 
-# Callosum
+# DREXON
 
-**A coding agent whose decision model runs the loop.** System 1 finds and opens files, chooses checks,
-monitors commands and decides when to stop. It calls System 2 for an edit, a custom command or an answer.
-Both see evidence from the same session.
+**Drex owns the loop. Your LLM writes on demand.**
+
+DREXON (pronounced “Drex on”) is a coding harness built around a decision model. **System 1** finds
+and opens files, chooses checks, monitors commands and decides when to stop. It calls **System 2**
+for an edit, a custom command or an answer. Both work from the same session.
 
 The [animation](docs/assets/src/hero.html) illustrates the offline demo. In the
 [live terminal recording](docs/guide.md#in-the-terminal), a user asks for progress and adds a requirement
@@ -23,14 +27,14 @@ Use [uv](https://docs.astral.sh/uv/) and Python 3.12 or later. The demo runs rea
 temporary project using scripted models. It makes no API calls.
 
 ```bash
-git clone https://github.com/nace-ai/callosum.git
-cd callosum
+git clone https://github.com/nace-ai/DREXON.git
+cd DREXON
 uv tool install --python 3.12 .
-callosum --demo
+drexon --demo
 ```
 
-If your shell cannot find `callosum`, run `uv tool update-shell` and open a new terminal. From the
-checkout you can also run `uv run --no-dev callosum --demo --verbose` to print every decision
+If your shell cannot find `drexon`, run `uv tool update-shell` and open a new terminal. From the
+checkout you can also run `uv run --no-dev drexon --demo --verbose` to print every decision
 or [inspect the JSON trace](docs/guide.md#read-a-trace) to see how batching affects the request count.
 
 ### Connect the models
@@ -40,10 +44,10 @@ or [inspect the JSON trace](docs/guide.md#read-a-trace) to see how batching affe
 2. Set `DREX_API_KEY` and a separate generator key in your environment. The default generator is
    `anthropic/claude-sonnet-5-5` and requires `ANTHROPIC_API_KEY` with model access.
    [Other providers](docs/guide.md#choose-the-two-models) include OpenAI, OpenRouter and Ollama.
-3. Run `callosum --doctor` to check local configuration. Then try a read-only question in the checkout.
+3. Run `drexon --doctor` to check local configuration. Then try a read-only question in the checkout.
 
 ```bash
-callosum --inspect -p "Where does Callosum decide whether to run a check? Cite the files."
+drexon --inspect -p "Where does DREXON decide whether to run a check? Cite the files."
 ```
 
 **Data and permissions.** Both model providers can receive your request and file excerpts.
@@ -53,13 +57,13 @@ and run code with your permissions. Use an isolated environment for unfamiliar p
 
 ## Work with the agent
 
-Run `callosum` in a project. On the welcome screen, click a model to change it. With an empty prompt,
+Run `drexon` in a project. On the welcome screen, click a model to change it. With an empty prompt,
 **F4** drafts a project tour, **F5** a review of your changes and **F6** a test repair. Edit the draft
 and press **Enter** to send it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/welcome-dark.png">
-  <img src="docs/assets/welcome-light.png" alt="Callosum welcome screen. A two-tone owl next to the selected decision and generation models, with shortcuts to explore, review or repair a project." width="100%">
+  <img src="docs/assets/welcome-light.png" alt="DREXON welcome screen. A periwinkle and white T. rex next to the selected decision and generation models, with shortcuts to explore, review or repair a project." width="100%">
 </picture>
 
 Press **F2** to see the loop, individual decisions and generated output. Press **F3** to review edits.
@@ -68,17 +72,17 @@ type while it works. **Esc** closes a preview or stops work, `/help` lists contr
 **Ctrl+Q** quits.
 
 ```bash
-callosum "Run the tests and fix the first failure."
-callosum -c
-git diff | callosum --inspect -p "Review this patch for regressions."
-callosum --max-requests 40 --budget-usd 0.25 -p "Fix the failing tests." --json
+drexon "Run the tests and fix the first failure."
+drexon -c
+git diff | drexon --inspect -p "Review this patch for regressions."
+drexon --max-requests 40 --budget-usd 0.25 -p "Fix the failing tests." --json
 ```
 
 `-c` continues the latest session in the current directory. `-p` runs without the terminal UI.
 The request limit counts both systems, including retries. The dollar limit uses reported usage.
 Missing prices and calls already in flight can cause overspend. See [limits and cost](docs/guide.md#limits-and-cost).
 
-Callosum can also search PDFs, read spreadsheets, run SQL on tables and edit workbooks.
+DREXON can also search PDFs, read spreadsheets, run SQL on tables and edit workbooks.
 Install the [document and OCR extras](docs/guide.md#documents-and-data) for that workflow.
 
 ## How the loop works
@@ -101,13 +105,14 @@ requests. It is off by default. [Follow a repair through the code](docs/design.m
 
 ## Results
 
-We compare **Callosum and pi 1.5.2** on [everyday coding and documents](benchmarks/cases.toml)
-and SWE-bench Verified. Callosum uses its [default workflow](https://github.com/nace-ai/callosum/commit/97559787bce8dd7f9219a82ede2d73442a3b6901) with Drex as
-System 1. For each comparison we set both agents to the same generator, initial reasoning effort
+We compare **DREXON and pi 1.5.2** on [everyday coding and documents](benchmarks/cases.toml)
+and SWE-bench Verified. We measured the [default workflow](https://github.com/nace-ai/DREXON/commit/97559787bce8dd7f9219a82ede2d73442a3b6901) with Drex as
+System 1 before renaming the package. The decision policy, generator prompts and model defaults are
+unchanged. For each comparison we set both agents to the same generator, initial reasoning effort
 and OpenRouter route. Each attempt starts with a fresh session and workspace.
 
 **Passes per dollar** divides successes by the model cost of all attempts, including failures.
-Callosum’s cost includes both systems. Wall time includes startup, tools and retries. Setup and grading
+DREXON’s cost includes both systems. Wall time includes startup, tools and retries. Setup and grading
 are excluded. Provider routing, cache hits and machine load can differ between runs.
 
 We used 36 original Verified issues and 13 harder searches during development. We reserved

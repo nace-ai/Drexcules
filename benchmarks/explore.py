@@ -107,8 +107,8 @@ def page(trials, *, archive=False) -> str:
     marker = "<!-- MEASUREMENTS -->"
     if template.count(marker) != 1:
         raise ValueError("Missing or ambiguous data slot")
-    owl = (HERE.parent / "docs/assets/owl-light.svg").read_text(encoding="utf-8")
-    return template.replace("<!-- OWL -->", owl).replace(marker, data)
+    rex = (HERE.parent / "docs/assets/rex-light.svg").read_text(encoding="utf-8")
+    return template.replace("<!-- REX -->", rex).replace(marker, data)
 
 
 def main():

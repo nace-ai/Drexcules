@@ -4,7 +4,7 @@
 
 System 1 can propose stopping before System 2 has written a final answer. The default
 requires 0.90 confidence in that choice. A generated answer, a missing change or a promised
-step can each affect how the [controller](../src/callosum/runtime.py) acts. Lowering
+step can each affect how the [controller](../src/drexon/runtime.py) acts. Lowering
 `--done-sure` to 0.50 changes one check. System 1 still owns the next step.
 
 On the 13 search issues, the [first experiment](ablations.md#stopping-confidence-on-13-verified-issues--deepseek)
@@ -15,7 +15,7 @@ after seeing that result. Treat both experiments as development evidence.
 
 We fixed the following plan before starting the replication.
 
-* Use the [same wheel](https://github.com/nace-ai/callosum/commit/97559787bce8dd7f9219a82ede2d73442a3b6901)
+* Use the [same wheel](https://github.com/nace-ai/DREXON/commit/97559787bce8dd7f9219a82ede2d73442a3b6901)
   as the main report. Run all 13 `swe-light` issues in [plan order](plan.toml).
   No issue from the 24-case reserved panel enters this analysis. Keep the primary defaults fixed.
 * Run two **new** repetitions per issue at each setting with each generator, for 104

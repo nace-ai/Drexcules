@@ -1,4 +1,4 @@
-# Measuring Callosum
+# Measuring DREXON
 
 We want more correct results per dollar, with at least as many successes and less waiting.
 **Passes per dollar** divides a row’s pass count by the cost of every attempt, including failures.
@@ -9,23 +9,27 @@ balance of quick questions and long engineering tasks would dominate it.
 ## What runs
 
 [The plan](plan.toml) fixes the tasks, models and repetitions. Start with the
-[task comparison](comparison.md) for the latest Callosum and pi results. The [full measurements](measurements.md) include archived attempts. Use the [version comparison](measurements.md#what-changed-since-the-frozen-run)
+[task comparison](comparison.md) for the latest DREXON and pi results. The [full measurements](measurements.md) include archived attempts. Use the [version comparison](measurements.md#what-changed-since-the-frozen-run)
 to see how the last round of changes affected the same workload.
 
 | Name in the report | Revision | What ran |
 |---|---|---|
-| Callosum | [`9755978`](https://github.com/nace-ai/callosum/commit/97559787bce8dd7f9219a82ede2d73442a3b6901) | System 1 directs search, checks and stopping. Rerun on every panel except Terminal-Bench. |
-| Frozen | [`e5003e8`](https://github.com/nace-ai/callosum/commit/e5003e8046d675852b2da47dc0667c630a5a41b1) | First release build. Used for the Callosum row on Terminal-Bench, which stopped early. |
-| Candidate | [`4d1904b`](https://github.com/nace-ai/callosum/commit/4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b) | Earlier controller, checks and stopping policy. Tree walk available via `--walk`. |
-| Previous | [`e166169`](https://github.com/nace-ai/callosum/commit/e1661695a1680e5b9a90b16fa206a7f8029837a9) | Starting point `5fefebc` plus the required client headers. Original defaults, including the tree walk. |
+| DREXON | [`9755978`](https://github.com/nace-ai/DREXON/commit/97559787bce8dd7f9219a82ede2d73442a3b6901) | System 1 directs search, checks and stopping. Rerun on every panel except Terminal-Bench. |
+| Frozen | [`e5003e8`](https://github.com/nace-ai/DREXON/commit/e5003e8046d675852b2da47dc0667c630a5a41b1) | First release build. Used for the DREXON row on Terminal-Bench, which stopped early. |
+| Candidate | [`4d1904b`](https://github.com/nace-ai/DREXON/commit/4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b) | Earlier controller, checks and stopping policy. Tree walk available via `--walk`. |
+| Previous | [`e166169`](https://github.com/nace-ai/DREXON/commit/e1661695a1680e5b9a90b16fa206a7f8029837a9) | Starting point `5fefebc` plus the required client headers. Original defaults, including the tree walk. |
 | pi | `@earendil-works/pi-coding-agent@1.5.2` | Fresh configuration. Skills, extensions, prompt templates, MCP and context files disabled. `--no-approve`. |
+
+DREXON is the public name of the harness measured as `callosum`. The archived packages,
+worker IDs, benchmark inputs and selection prefix keep the original spelling. The
+[reproduction guide](reproduce.md) uses those exact builds.
 
 The [original ledger](trials.csv) calls the frozen build `current`. The [second ledger](followup.csv)
 calls the revision `revised`. Each matched table uses **one whole build** per workload, including its
 failures. Both comparisons use the same Previous, Candidate and pi attempts. The
 [request ledger](requests.csv.gz) covers both builds, including the unmatched Terminal-Bench grades.
 
-Every Callosum build uses its default workflow with the guard enabled. On Verified, it trusts
+Every DREXON build uses its default workflow with the guard enabled. On Verified, it trusts
 `swe-exec`, the bridge to the project’s test environment. Each attempt has a new workspace and session.
 We set the same generator, initial reasoning effort and OpenRouter API route within each comparison.
 The [gateway audit](routing.md) records the upstream providers and effort actually used.
@@ -34,10 +38,10 @@ The [gateway audit](routing.md) records the upstream providers and effort actual
 
 The revised build [recognizes failed checks behind shell wrappers](constraints.md) and respects
 explicit requests to leave tests alone when directly editing recognized test paths. We also fixed
-[stale source references](https://github.com/nace-ai/callosum/commit/e0a70e4),
-[repeated reads of unchanged files](#local-code-search), [rate-limit backoff](https://github.com/nace-ai/callosum/commit/47a2015)
-and [deeply nested tool arguments](https://github.com/nace-ai/callosum/commit/1618544).
-The [file tracking fix](https://github.com/nace-ai/callosum/commit/e2b969c) catches same-sized edits
+[stale source references](https://github.com/nace-ai/DREXON/commit/e0a70e4),
+[repeated reads of unchanged files](#local-code-search), [rate-limit backoff](https://github.com/nace-ai/DREXON/commit/47a2015)
+and [deeply nested tool arguments](https://github.com/nace-ai/DREXON/commit/1618544).
+The [file tracking fix](https://github.com/nace-ai/DREXON/commit/e2b969c) catches same-sized edits
 that share a timestamp on Linux. All scored attempts used fresh sessions. The terminal interface
 changed too. Runs here use the noninteractive interface.
 
@@ -45,7 +49,7 @@ changed too. Runs here use the noninteractive interface.
 
 These are development decisions. We inspected the tasks and sometimes selected them because of
 a failure. The numbers describe the [individual experiments](ablations.md), each on its own
-build and workload. The [latest comparison](comparison.md) uses fresh Callosum attempts.
+build and workload. The [latest comparison](comparison.md) uses fresh DREXON attempts.
 
 * **Keep a full tree walk optional.** On the 36 original Verified issues, enabling it in the
   [Sonnet experiment](ablations.md#optional-tree-walk-on-the-36-original-issues--sonnet)
@@ -97,8 +101,8 @@ infrastructure separately. A diagnostic rerun never replaces a scored attempt.
 ### Starting agents together
 
 We specified a separate control for the difference in timing between the primary runs. It covers the
-86 local prompts other than the papers, with one fresh launch of Callosum, the previous build and pi
-together per prompt and generator. We updated the planned Callosum revision before the first
+86 local prompts other than the papers, with one fresh launch of DREXON, the previous build and pi
+together per prompt and generator. We updated the planned DREXON revision before the first
 synchronized launch, first to include retry and file tracking fixes, then to use the same revision
 as the full rerun. We kept the same tasks and scoring rules. This [control](synchronized.md)
 has its own ledger and does not enter the primary results.
@@ -136,7 +140,7 @@ The [supplementary plan](experiments.toml) isolates the following decisions.
   paths and ranges with the reference patch after grading.
 
 The supplementary analysis plans 1,034 separate attempts. We match on task, generator, agent and
-repetition. No supplementary attempt enters a primary comparison. The [original supplementary plan](https://github.com/nace-ai/callosum/blob/fbb9046/benchmarks/experiments.toml)
+repetition. No supplementary attempt enters a primary comparison. The [original supplementary plan](https://github.com/nace-ai/DREXON/blob/fbb9046/benchmarks/experiments.toml)
 also lists uncollected attempts.
 
 Two other development comparisons have separate ledgers. The [citation experiment](citations.md)
@@ -158,7 +162,7 @@ against instructions. We also report passes with no recognized test-path changes
   The [rate limit analysis](routing.md#rate-limits-and-matched-latency) also compares matching attempts
   and whole tasks where neither arm received a 429. Those subsets can favor easier tasks.
 * Costs are USD for model inference. We apply the [Drex console rate](https://console.nace.ai/docs/drex/reference/pricing)
-  of $0.04 per million input tokens to every Callosum version. Output tokens are recorded separately. For
+  of $0.04 per million input tokens to every DREXON version. Output tokens are recorded separately. For
   DeepSeek we use reported request charges. For Sonnet, where the stream can report zero cost, we use
   $2 per million fresh input tokens, $0.10 per million cache reads, $2.50 per million cache writes and
   $10 per million output tokens. We checked those rates against sampled upstream generation receipts.
@@ -280,7 +284,7 @@ status stayed clean. The default search no longer builds this index.
 
 | Build | First build | Unchanged rebuild |
 |---|---:|---:|
-| Callosum with `--walk` | 8.24 s | 1.92 s |
+| DREXON with `--walk` | 8.24 s | 1.92 s |
 | Previous with tree search enabled | 7.99 s | 1.83 s |
 
 These are medians across [three pairs](tree.csv), with indexing forced in each version.
@@ -295,7 +299,7 @@ timer covers the first page of every readable PDF. The full timer includes that 
 
 | Agent | First pages | Full index | PDFs indexed | Passages |
 |---|---:|---:|---:|---:|
-| Callosum | 4.5 s | 131.9 s | 866/867 | 17,646 |
+| DREXON | 4.5 s | 131.9 s | 866/867 | 17,646 |
 | Previous | 8.6 s | 232.3 s | 866/867 | 17,646 |
 
 Each version produced the same SHA-256 three times. The versions differ on [12 scanned pages](index-deltas.csv)
@@ -348,10 +352,10 @@ reads without exposing any prompts, solutions, generated code or test names.
 From the project root, choose a new output file and open it in a browser.
 
 ```sh
-python benchmarks/explore.py callosum-results.html
+python benchmarks/explore.py drexon-results.html
 ```
 
-The [viewer](explorer.html.in) compares the same Callosum and pi attempts as the project README.
+The [viewer](explorer.html.in) compares the same DREXON and pi attempts as the project README.
 Add `--archive` to include earlier builds and stopped panels with complete comparisons. Each file
 embeds selected numerical columns, IDs and labels. It needs no server, network, credentials or
 JavaScript packages. Select a workload and a generator. The summaries cover all attempts in that
@@ -362,7 +366,7 @@ cost and wall time with intervals. The [bootstrap](measurements.md#paired-differ
 all attempts on one task together. Changing prices also refreshes the cost and efficiency intervals.
 
 Filter the task list for fewer passes, more passes or a tie, then sort by the largest absolute change in mean cost,
-time, total requests or total tokens. Negative differences mean Callosum used less. Open any row to
+time, total requests or total tokens. Negative differences mean DREXON used less. Open any row to
 see individual attempts. Scroll the table horizontally for the two systems’ costs, request and token
 counts, rate limits, walks and compactions. The price menu holds usage fixed and changes only the
 rates described [above](#measurement).
@@ -379,12 +383,12 @@ python benchmarks/audit.py
 The audit stops at the first discrepancy. Use `python benchmarks/audit.py --write` to regenerate
 the reports and the marked tables in the top-level README. To check one report, run its script
 directly with `--check`, for example `python benchmarks/accounting.py --check`. For the test suite,
-including the replay tests that import Callosum, run `uv sync --locked` and then
+including the replay tests that import DREXON, run `uv sync --locked` and then
 `uv run --frozen python -m unittest discover -s benchmarks`.
 
 The reader checks the graded task × model × repetition × agent keys from the plan and its cutoff list.
 It rejects extra, duplicate or missing attempts. The matched reports restrict the ledger to tasks completed
-by Callosum and all three controls. The version comparison additionally requires both Callosum builds.
+by DREXON and all three controls. The version comparison additionally requires both DREXON builds.
 
 [Reproduce the workloads](reproduce.md) describes the 77 public local cases, required external data,
 pinned benchmark revisions, grader limitations and the 25 private questions.

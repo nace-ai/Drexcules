@@ -1,120 +1,95 @@
 <!doctype html>
-<!-- Based on the Nace Drexbite hero. Use ?theme=light or ?t=4.2 for a still.
-     The actions and the edit come from callosum --demo. Timing is illustrative. -->
+<!-- Based on the Nace Drexbite hero. The sequence comes from drexon --demo.
+     Timing is illustrative. Set ?theme=light or ?t=4.2 for a still. -->
 <html lang="en">
 <meta charset="utf-8">
-<title>Callosum · System 1 runs the coding loop</title>
+<title>DREXON · The decision-native agent harness</title>
 <style>
   :root {
-    --bg: #10141b; --fg: #f4f4ed; --muted: #b3becc; --edge: #344353;
-    --s1: #67e2c5; --s2: #bea9ff; --edit: #1f1e32; --remove: #ff9ba9; --add: #90e7ad;
-    --logo: url(../nace-logo-white.svg);
-    --mark: url(../owl-dark.svg);
+    --paper: #0d1117; --ink: #f8faff; --accent: #a5b4fc; --soft: #b3bfd2; --rule: #303946;
+    --nace: url(../nace-logo-white.svg); --rex: url(../rex-dark.svg);
   }
   .light {
-    --bg: #fafaf6; --fg: #151d2b; --muted: #495a67; --edge: #becacc;
-    --s1: #007460; --s2: #6744bd; --edit: #f0edf9; --remove: #b72947; --add: #117744;
-    --logo: url(../nace-logo-black.svg);
-    --mark: url(../owl-light.svg);
+    --paper: #fafbff; --ink: #192337; --accent: #4b53bd; --soft: #485a74; --rule: #c9d2e2;
+    --nace: url(../nace-logo-black.svg); --rex: url(../rex-light.svg);
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: 1200px; height: 520px; overflow: hidden; }
-  body { background: var(--bg); color: var(--fg); position: relative;
-    font: 22px/1.4 -apple-system, "Helvetica Neue", sans-serif; }
-  code, .mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
-  .grid { position: absolute; inset: 0;
-    background-image: radial-gradient(var(--edge) 1px, transparent 1.3px);
-    background-size: 24px 24px; mask-image: linear-gradient(90deg, #0000 26%, #0009 50%, #0005); }
-  .brand { position: absolute; top: 52px; left: 58px; display: flex; align-items: center; gap: 14px;
-    font-size: 17px; font-weight: 600; letter-spacing: .15em; }
-  .cube { width: 32px; height: 34px; background: var(--logo) center / contain no-repeat; }
-  h1 { position: absolute; top: 120px; left: 164px; font: 87px/1 ui-serif, "New York", Georgia, serif;
-    letter-spacing: -.05em; font-weight: 400; }
-  h1::before { content: ""; width: 94px; height: 74px; position: absolute;
-    top: 6px; left: -109px; background: var(--mark) center / contain no-repeat; }
-  .copy { position: absolute; top: 251px; left: 57px; font-size: 27px; line-height: 1.55; letter-spacing: -.02em; }
-  .one { color: var(--s1); }
-  .two { color: var(--s2); }
-  .prompt { position: absolute; top: 409px; left: 57px; color: var(--muted); font-size: 21px; }
-  .prompt i { display: inline-block; height: 21px; width: 10px; margin-left: 4px; background: var(--s1); vertical-align: -3px; }
-  .task { position: absolute; left: 566px; top: 45px; font-size: 24px; font-weight: 600; letter-spacing: -.015em; }
-  .step { position: absolute; left: 632px; right: 55px; top: var(--y); height: 34px;
-    display: flex; gap: 22px; align-items: baseline; }
-  .step b { font-size: 20px; font-weight: 600; }
-  .step code { color: var(--muted); font-size: 18px; }
-  .step .bad { color: var(--remove); }
-  .step .ok { color: var(--add); }
-  .patch { position: absolute; left: 648px; right: 44px; top: 274px; padding: 12px 0 12px 16px;
-    font-size: 17px; line-height: 1.8; white-space: nowrap; border-radius: 0 9px 9px 0; background: var(--edit); }
-  .patch b { color: var(--s2); margin-right: 16px; }
-  .minus { color: var(--remove); }
-  .plus { color: var(--add); }
-  .minus strong { color: var(--bg); background: var(--remove); }
-  .plus strong { color: var(--bg); background: var(--add); }
-  svg { position: absolute; inset: 0; }
-  path { fill: none; stroke: var(--edge); stroke-width: 2; stroke-linecap: round; }
-  .draw { stroke: var(--s1); stroke-width: 3; }
-  .branch { stroke: var(--s2); }
-  .point { fill: var(--s1); stroke: var(--bg); stroke-width: 5; }
-  .handoff { fill: var(--s2); }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1200px; height: 600px; overflow: hidden; }
+  body { background: var(--paper); color: var(--ink); position: relative; text-align: center;
+    font: 22px/1.2 "Helvetica Neue", Arial, sans-serif; }
+  .nace { position: absolute; top: 35px; left: 48px; display: flex; align-items: center; gap: 13px;
+    font-size: 19px; font-weight: 600; letter-spacing: .21em; }
+  .nace i { width: 31px; height: 33px; background: var(--nace) center / contain no-repeat; }
+  main { display: flex; flex-direction: column; align-items: center; }
+  .rex { width: 204px; height: 163px; background: var(--rex) center / contain no-repeat; margin-top: 29px; }
+  h1 { margin-top: 30px; line-height: 0; }
+  .word { width: 636px; fill: var(--ink); fill-rule: evenodd; }
+  .on { fill: var(--accent); }
+  .tag { margin: 30px 0 0; font-size: 22px; letter-spacing: .205em; font-weight: 500; color: var(--accent); }
+  footer { position: absolute; bottom: 0; width: 100%; height: 197px; border-top: 1px solid var(--rule); }
+  .claim { margin-top: 24px; font-size: 30px; font-weight: 500; letter-spacing: -.02em; }
+  .claim span { color: var(--soft); }
+  .loop { display: grid; grid-template-columns: repeat(5,1fr); position: absolute;
+    width: 1060px; left: 70px; top: 93px; }
+  .rail { position: absolute; left: 10%; width: 80%; height: 2px; top: 7px; background: var(--rule); }
+  #line { height: 100%; background: var(--accent); transform-origin: left; }
+  .step { display: flex; flex-direction: column; align-items: center; color: var(--accent); }
+  .step.writer { color: var(--ink); }
+  .step b { font-size: 21px; font-weight: 600; }
+  .step i { width: 16px; height: 16px; transform: rotate(45deg); background: currentColor;
+    outline: 6px solid var(--paper); margin-bottom: 12px; }
+  .step code { color: var(--soft); font: 18px/1.3 Menlo, monospace; margin-top: 4px; }
+  .step.pending { color: var(--rule); }
+  .step.pending b, .step.pending code { visibility: hidden; }
 </style>
-<div class="grid"></div>
-<div class="brand mono"><div class="cube"></div>NACE.AI</div>
-<h1>Callosum</h1>
-<div class="copy">
-  <b class="one">System 1</b> runs the coding loop.<br>
-  <b class="two">System 2</b> writes code and answers.
-</div>
-<div class="prompt mono"><span class="one">›</span> callosum --demo<i></i></div>
-<div class="task">Fix checkout. Orders of $50 or more ship free.</div>
-<div class="step" style="--y:104px" data-at="0.7"><b>Open</b><code>checkout.py &nbsp; shipping.py</code></div>
-<div class="step" style="--y:164px" data-at="1.5"><b>Test</b><code class="bad">Failed &nbsp; 55 != 50</code></div>
-<div class="step" style="--y:224px" data-at="2.4"><b>Read</b><code>test_checkout.py</code></div>
-<div class="patch mono" data-at="3.3">
-  <div><b>Edit</b>shipping.py</div>
-  <div class="minus" data-at="3.6">− return 0 if subtotal <strong>&gt;</strong> FREE_SHIPPING else 5</div>
-  <div class="plus" data-at="4.1">+ return 0 if subtotal <strong>&gt;=</strong> FREE_SHIPPING else 5</div>
-</div>
-<div class="step" style="--y:420px" data-at="5.4"><b>Retest</b><code class="ok">3 tests passed</code></div>
-<svg width="1200" height="520" aria-hidden="true">
-  <path d="M587 119 V435"/>
-  <path d="M587 239 C587 270 623 268 623 302 V369 C623 402 587 404 587 435"/>
-  <path class="draw" data-from=".3" data-to=".7" d="M587 93 V119"/>
-  <path class="draw" data-from="1" data-to="1.5" d="M587 119 V179"/>
-  <path class="draw" data-from="1.9" data-to="2.4" d="M587 179 V239"/>
-  <path class="draw branch" data-from="2.7" data-to="3.3" d="M587 239 C587 270 623 268 623 302"/>
-  <path class="draw branch" data-from="3.4" data-to="4.1" d="M623 302 V369"/>
-  <path class="draw branch" data-from="4.7" data-to="5.4" d="M623 369 C623 402 587 404 587 435"/>
-  <g id="points"></g>
-</svg>
+<div class="nace"><i></i>NACE</div>
+<main>
+  <div class="rex"></div>
+  <h1 aria-label="DREXON">
+    <svg class="word" viewBox="0 0 655 100" aria-hidden="true">
+      <path d="M0 2H37C70 2 90 20 90 50S70 98 37 98H0Z M23 22V78H37C56 78 66 68 66 50S56 22 37 22Z"/>
+      <path d="M120 2H163C188 2 202 14 202 34C202 48 195 58 182 63L205 98H178L158 67H143V98H120Z M143 22V48H161C172 48 178 44 178 35S172 22 161 22Z"/>
+      <path d="M234 2H305V22H257V40H299V59H257V78H306V98H234Z"/>
+      <path d="M333 2H360L379 33L398 2H425L393 49L426 98H398L379 66L359 98H332L365 49Z"/>
+      <g class="on">
+        <path d="M497 0C527 0 547 21 547 50S527 100 497 100S447 79 447 50S467 0 497 0Z M497 21C481 21 471 33 471 50S481 79 497 79S523 67 523 50S513 21 497 21Z"/>
+        <path d="M575 2H596L633 58V2H655V98H634L597 42V98H575Z"/>
+      </g>
+    </svg>
+  </h1>
+  <p class="tag">THE DECISION-NATIVE AGENT HARNESS</p>
+</main>
+<footer>
+  <div class="claim">Drex owns the loop. <span>Your LLM writes on demand.</span></div>
+  <div class="loop">
+    <div class="rail"><div id="line"></div></div>
+    <div class="step"><i></i><b>S1 &nbsp; Open</b><code>checkout.py</code></div>
+    <div class="step"><i></i><b>S1 &nbsp; Test</b><code>55 != 50</code></div>
+    <div class="step"><i></i><b>S1 &nbsp; Read</b><code>test_checkout.py</code></div>
+    <div class="step writer"><i></i><b>S2 &nbsp; Edit</b><code>&gt; &nbsp;→&nbsp; &gt;=</code></div>
+    <div class="step"><i></i><b>S1 &nbsp; Verify</b><code>3 tests passed</code></div>
+  </div>
+</footer>
 <script>
   const params = new URLSearchParams(location.search)
-  if (params.get("theme") === "light") document.documentElement.classList.add("light")
-  const strokes = [...document.querySelectorAll(".draw")]
-  for (const p of strokes) p.style.strokeDasharray = p.getTotalLength()
-  for (const [x, y, at] of [[587,119,.7], [587,179,1.5], [587,239,2.4], [623,302,3.3], [587,435,5.4]]) {
-    const point = document.createElementNS("http://www.w3.org/2000/svg", "rect")
-    point.setAttribute("width", "20")
-    point.setAttribute("height", "20")
-    point.setAttribute("rx", "3")
-    point.setAttribute("transform", "translate(" + x + " " + y + ") rotate(45) translate(-10 -10)")
-    point.setAttribute("class", x === 623 ? "point handoff" : "point")
-    point.dataset.at = at
-    document.querySelector("#points").appendChild(point)
-  }
-  const items = [...document.querySelectorAll("[data-at]")]
-  const clamp = n => Math.min(1, Math.max(0, n))
+  document.documentElement.classList.toggle("light", params.get("theme") === "light")
+  const steps = [...document.querySelectorAll(".step")]
+  const line = document.querySelector("#line")
+  const clamp = n => Math.max(0, Math.min(n, 1))
   window.END = 9
-  window.POSTER = 1.6
-  window.render = function (t) {
-    for (const node of items) node.style.opacity = t >= +node.dataset.at ? "1" : "0"
-    for (const p of strokes) {
-      const frac = clamp((t - +p.dataset.from) / (+p.dataset.to - +p.dataset.from))
-      p.style.strokeDashoffset = p.getTotalLength() * (1 - frac)
+  window.POSTER = 2
+  window.render = t => {
+    let progress = 0
+    for (const [i, step] of steps.entries()) {
+      const arrival = 0.4 + i * 1.25
+      if (i) progress += clamp((t - arrival + .6) / .6)
+      step.classList.toggle("pending", t < arrival)
+      step.querySelector("i").style.transform = 'rotate(45deg) scale(' + (1 + .28 * clamp(1 - Math.abs(t - arrival - .2) / .3)) + ')'
     }
+    line.style.transform = 'scaleX(' + progress / (steps.length - 1) + ')'
   }
   if (params.has("t")) render(Number(params.get("t")))
-  else if (matchMedia("(prefers-reduced-motion: reduce)").matches) render(window.END - .1)
+  else if (matchMedia("(prefers-reduced-motion: reduce)").matches) render(window.END)
   else requestAnimationFrame(function draw(ms) { render(ms / 1000 % window.END); requestAnimationFrame(draw) })
 </script>
 </html>

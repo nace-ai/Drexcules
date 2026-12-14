@@ -95,7 +95,7 @@ def traffic(callosum, pi):
 def render(data):
     pairs = headline(data)
     groups = list(by_model(pairs, SUITES))
-    yield "# Callosum and pi by task"
+    yield "# DREXON and pi by task"
     yield ""
     yield f"The [README](../README.md#results) compares {len(pairs) // 2:,} attempts per agent. Each pair shares"
     yield "a task, generator, initial effort and repetition number. The models can sample different outputs."
@@ -104,19 +104,19 @@ def render(data):
     yield ""
     yield "## Where did the pass counts differ?"
     yield ""
-    yield "The first three counts give the number of distinct tasks on which Callosum passed more often,"
+    yield "The first three counts give the number of distinct tasks on which DREXON passed more often,"
     yield "equally often or less often than pi. A tie can include failures. The last two columns add up"
     yield "the extra passes on each side. Subtract the last column from the preceding one to recover"
     yield "the difference in the README. A task with four attempts can contribute up to four extra passes."
     yield ""
     yield from table(
-        ["Workload", "Model", "More", "Same", "Fewer", "Extra passes for Callosum", "Extra passes for pi"],
+        ["Workload", "Model", "More", "Same", "Fewer", "Extra passes for DREXON", "Extra passes for pi"],
         ([title, model, *contributions(part)] for title, model, part in groups),
     )
     yield "## Paired differences"
     yield ""
-    yield "Pass rate and passes per dollar use Callosum minus pi. Cost and time show percentage changes"
-    yield "relative to pi. Negative cost or time means less expenditure or waiting with Callosum."
+    yield "Pass rate and passes per dollar use DREXON minus pi. Cost and time show percentage changes"
+    yield "relative to pi. Negative cost or time means less expenditure or waiting with DREXON."
     yield "Brackets show 95% intervals from 5,000 paired bootstrap draws over tasks, keeping repetitions"
     yield "together and sampling separately within each panel. A row of all passes gives a zero-width"
     yield "interval for the pass difference. This cannot establish equal performance on future tasks."
@@ -129,7 +129,7 @@ def render(data):
     )
     yield "## How much did the attempts cost?"
     yield ""
-    yield "Dollar totals include unsuccessful attempts. Callosum uses both models. pi uses the generator."
+    yield "Dollar totals include unsuccessful attempts. DREXON uses both models. pi uses the generator."
     yield "For each agent we also sum wall time across all attempts, including overlapping ones."
     yield "The elapsed time of the whole evaluation varies with concurrency."
     yield ""
@@ -152,7 +152,7 @@ def render(data):
             ]
 
     yield from table(
-        ["Workload", "Model", "S1 USD", "S2 USD", "Callosum USD", "pi USD", "Seconds (Callosum / pi)"],
+        ["Workload", "Model", "S1 USD", "S2 USD", "DREXON USD", "pi USD", "Seconds (DREXON / pi)"],
         totals(),
     )
 
@@ -190,7 +190,7 @@ def render(data):
     yield "## How much work went through each model?"
     yield ""
     yield "System 1 can send multiple questions in one call. Questions per call and share of total cost"
-    yield "are calculated over the full Callosum workload. Paired totals give **Callosum / pi**."
+    yield "are calculated over the full DREXON workload. Paired totals give **DREXON / pi**."
     yield "All calls and token totals include both systems, failed attempts and retries. Input includes"
     yield "cache reads and writes. Tokenizers and prices differ, so a token count alone cannot predict cost."
     yield ""
@@ -211,8 +211,8 @@ def render(data):
 
     yield "## Individual tasks"
     yield ""
-    yield "Within a table, tasks with fewer Callosum passes appear first. The last two columns give"
-    yield "means per attempt in the order **Callosum / pi**, including all failures and retries."
+    yield "Within a table, tasks with fewer DREXON passes appear first. The last two columns give"
+    yield "means per attempt in the order **DREXON / pi**, including all failures and retries."
     yield "For request counts, cache reads and tokens on each attempt, [open the offline viewer](README.md#explore-individual-tasks)."
     yield ""
     for title, model, part in groups:
@@ -220,7 +220,7 @@ def render(data):
         yield ""
         ordered = sorted(tasks(part), key=lambda t: (t.delta, t.name))
         yield from table(
-            ["Task", "Callosum", "pi", "Pass difference", "USD", "Seconds"],
+            ["Task", "DREXON", "pi", "Pass difference", "USD", "Seconds"],
             (list(t.cells()) for t in ordered),
         )
 

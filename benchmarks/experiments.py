@@ -194,7 +194,7 @@ def render(data: list[Trial], relay_counts=None, initial=None, continuations=Non
         "Passes, walks and receipts are totals. Cost, requests and tokens are means per attempt. "
         "Test share averages reported verifier fractions and gives the sample count in parentheses. "
         "Requests count HTTP attempts. Input tokens include cache reads. The walk and stop conditions change "
-        "only the indicated flags on the same build. Previous uses the earlier Callosum build with its own defaults. "
+        "only the indicated flags on the same build. Previous uses the earlier DREXON build with its own defaults. "
         "Frozen is the `e5003e8` build. pi uses the same generator with its own agent loop."
     )
     yield ""
@@ -214,8 +214,8 @@ def render(data: list[Trial], relay_counts=None, initial=None, continuations=Non
             base, changed = PLAN["term_builds"].values()
             yield ""
             yield (
-                f"[The control](https://github.com/nace-ai/callosum/commit/{base}) treated any substring of "
-                f"pasted code as a code mention. [Named calls](https://github.com/nace-ai/callosum/commit/{changed}) "
+                f"[The control](https://github.com/nace-ai/DREXON/commit/{base}) treated any substring of "
+                f"pasted code as a code mention. [Named calls](https://github.com/nace-ai/DREXON/commit/{changed}) "
                 "matches complete identifiers there and gives extra weight to function calls in the first line. "
                 "We selected all issues in this panel whose ordered search terms or weights changed. "
                 "This tests the two changes together. The issues were previously inspected. "
@@ -225,8 +225,8 @@ def render(data: list[Trial], relay_counts=None, initial=None, continuations=Non
             base, changed = PLAN["note_builds"].values()
             yield ""
             yield (
-                f"[Separate request](https://github.com/nace-ai/callosum/commit/{base}) and "
-                f"[Batched](https://github.com/nace-ai/callosum/commit/{changed}) differ only in "
+                f"[Separate request](https://github.com/nace-ai/DREXON/commit/{base}) and "
+                f"[Batched](https://github.com/nace-ai/DREXON/commit/{changed}) differ only in "
                 "when short plain-text matches are ranked. The latter can ask up to four relevance "
                 "questions alongside the next move. Both use the same 104-file drive."
             )
@@ -237,8 +237,8 @@ def render(data: list[Trial], relay_counts=None, initial=None, continuations=Non
             if panel == "before_edges":
                 base, changed = (PLAN["edge_builds"][arm] for arm in spec["arms"])
                 yield (
-                    f"Compared with [the control](https://github.com/nace-ai/callosum/commit/{base}), "
-                    f"[the new cue](https://github.com/nace-ai/callosum/commit/{changed}) asks the generator "
+                    f"Compared with [the control](https://github.com/nace-ai/DREXON/commit/{base}), "
+                    f"[the new cue](https://github.com/nace-ai/DREXON/commit/{changed}) asks the generator "
                     "to find where the first incorrect value appears and include one nearby input in a "
                     "requested reproduction. These are all eight of the 13 additional issues with explicit "
                     "instructions for a before and after check and edge cases but no qualifying Python example. "
@@ -247,8 +247,8 @@ def render(data: list[Trial], relay_counts=None, initial=None, continuations=Non
             elif panel == "before":
                 base, changed = (PLAN["comparison"][arm] for arm in spec["arms"])
                 yield (
-                    f"We compared [the control](https://github.com/nace-ai/callosum/commit/{base}) and "
-                    f"[one extra instruction](https://github.com/nace-ai/callosum/commit/{changed}) in the "
+                    f"We compared [the control](https://github.com/nace-ai/DREXON/commit/{base}) and "
+                    f"[one extra instruction](https://github.com/nace-ai/DREXON/commit/{changed}) in the "
                     "first scheduled generation. The cue asks for a focused check before and after editing. "
                     "The ten issues are the cases from the original 49 with an explicit request for both steps, "
                     "a parseable Python example containing a call, and no Python traceback. The original "

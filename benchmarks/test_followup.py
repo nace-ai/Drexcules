@@ -61,13 +61,13 @@ class Followup(unittest.TestCase):
         compare = report.paired
         with patch.object(report, "paired", side_effect=lambda r, a, **kw: compare(r, a, draws=20, **kw)):
             body = "\n".join(report.report(rows))
-        self.assertIn("Verified, original 36 | Sonnet | Callosum | 0/96", body)
+        self.assertIn("Verified, original 36 | Sonnet | DREXON | 0/96", body)
         self.assertIn("96/96 → 0/96", body)
-        self.assertIn("Terminal-Bench 4.1, partial | Sonnet | Callosum | 5/5", body)
+        self.assertIn("Terminal-Bench 4.1, partial | Sonnet | DREXON | 5/5", body)
         headline = "\n".join(render(rows))
         self.assertIn("24 issues × 2 | **0/48**", headline)
         self.assertIn("12 issues × 4 | **0/48**", headline)
-        self.assertIn("| Task set | Callosum | pi |", headline)
+        self.assertIn("| Task set | DREXON | pi |", headline)
         self.assertIn("Verified, 24 new | **0/24**", headline)
         for old in ("Terminal-Bench", "e5003e8", "Candidate", "Previous", "Frozen", "Revised"):
             self.assertNotIn(old, headline)

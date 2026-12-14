@@ -3,20 +3,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Callosum · Benchmark explorer</title>
+<title>DREXON · Benchmark explorer</title>
 <style>
   :root {
     color-scheme: light dark;
-    --paper: #f7f8f7; --base: white; --ink: #162729; --sub: #506165; --line: #d4dfdc;
-    --teal: #006952; --violet: #65509a; --warm: #ab401a; --tint: #ebf1ef;
-    --bar: #15806b; --cost: #c0572d; --focus: #7358e4;
+    --paper: #f6f8fc; --base: white; --ink: #192337; --sub: #52617a; --line: #d4deeb;
+    --accent: #4b53bd; --reference: #26354d; --warm: #ab401a; --tint: #e8eef6;
+    --bar: #515cc9; --cost: #c0572d; --focus: #545fd0;
     font: 15px/1.5 system-ui, sans-serif;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --paper: #0d1319; --base: #141e26; --ink: #e6edee; --sub: #a6b6bf; --line: #33444c;
-      --teal: #67dfc2; --violet: #bfa6fa; --warm: #ffab86; --tint: #1c2933;
-      --bar: #48bfa4; --cost: #e88f65; --focus: #ab9dff;
+      --paper: #0d1117; --base: #151a24; --ink: #f8faff; --sub: #b7c3d5; --line: #303d53;
+      --accent: #a5b4fc; --reference: #e6ecf7; --warm: #ffab86; --tint: #1e2634;
+      --bar: #a5b4fc; --cost: #e88f65; --focus: #b7c2ff;
     }
   }
   * {box-sizing: border-box}
@@ -25,11 +25,11 @@
   header {background: var(--base); border-bottom: 1px solid var(--line)}
   header div, .line {display: flex; gap: 16px; justify-content: space-between; align-items: center}
   header div {height: 58px}
-  header b {display: flex; align-items: center; gap: 13px; font-size: 18px; letter-spacing: -.5px}
+  header b {display: flex; align-items: center; gap: 13px; font-size: 18px; letter-spacing: .095em}
   header svg {width: 42px; display: block}
-  header svg use {color: var(--teal); fill: currentColor}
-  header svg use:last-child {color: var(--violet)}
-  header svg circle[stroke-width="3.7"] {stroke: var(--warm)}
+  header svg path:first-of-type {fill: var(--accent)}
+  header svg path:last-of-type {fill: var(--ink)}
+  .on {color: var(--accent)}
   h1, h2, p {margin: 0}
   h1 {margin: 30px 0 18px; font-size: clamp(24px,3vw,34px); letter-spacing: -1px}
   h2 {font-size: 19px; letter-spacing: -.35px}
@@ -49,7 +49,7 @@
   .metric span {font-size: 13px; color: var(--sub)}
   .prices, .note {padding: 11px 18px; background: var(--tint)}
   .prices {display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap}
-  .prices button {border: 0; font: 600 13px system-ui; background: transparent; color: var(--teal); padding: 4px; cursor: pointer}
+  .prices button {border: 0; font: 600 13px system-ui; background: transparent; color: var(--accent); padding: 4px; cursor: pointer}
   .prices button::before {content: "+ "; font-weight: 700}
   .prices button[aria-expanded=true]::before {content: "− "}
   .buttons {display: flex; align-items: center; gap: 12px; flex-wrap: wrap}
@@ -85,8 +85,8 @@
   .task::before {content: '›'; display: inline-block; color: var(--sub); font: 20px/1 system-ui}
   [open] .task::before {transform: rotate(90deg)}
   .num {text-align: right}
-  .now {font-weight: 650; color: var(--teal)}
-  .ref {font-weight: 600; color: var(--violet)}
+  .now {font-weight: 650; color: var(--accent)}
+  .ref {font-weight: 600; color: var(--reference)}
   .track {display: block; height: 12px; position:relative}
   .track::after {content: ''; width: 1px; height: 22px; position: absolute; left: 50%; top: -5px; background: var(--sub)}
   .track i {position: absolute; height: 100%; border-radius: 2px; min-width: 1px}
@@ -122,7 +122,7 @@
     .work {gap: 6px}
   }
 </style>
-<header><div><b><span aria-hidden="true"><!-- OWL --></span>Callosum</b><small id="count">Offline report</small></div></header>
+<header><div><b><span aria-hidden="true"><!-- REX --></span><span>DREX<span class="on">ON</span></span></b><small id="count">Offline report</small></div></header>
 <main>
   <h1>Benchmark explorer</h1>
   <div class="filters">
@@ -151,7 +151,7 @@
     </section>
     <section id="differences" aria-label="Paired differences" hidden>
       <div id="estimates"></div>
-      <p>Callosum minus pi. Cost and time show the percent change in the mean. Brackets give 95% intervals
+      <p>DREXON minus pi. Cost and time show the percent change in the mean. Brackets give 95% intervals
       from <span id="draws"></span> paired bootstrap samples. Each sample draws whole tasks within each panel,
       keeping their repeats together. These intervals describe this task mix. If every attempt passes, the
       observed pass gap stays zero in every sample.</p>
@@ -166,12 +166,12 @@
     </div>
   </div>
   <section class="sheet" aria-label="Task breakdown">
-    <div class="th grid"><span>Task</span><span class="now num">Callosum</span><span class="ref num" id="other"></span>
+    <div class="th grid"><span>Task</span><span class="now num">DREXON</span><span class="ref num" id="other"></span>
       <span class="scale"><span>Less</span><span>More</span></span><span class="num" id="unit"></span>
     </div>
     <div id="tasks"></div>
   </section>
-  <p class="reading">Pass counts appear for both agents. Each bar shows the mean per-attempt difference, Callosum minus the comparator. Open a row to compare attempts.</p>
+  <p class="reading">Pass counts appear for both agents. Each bar shows the mean per-attempt difference, DREXON minus the comparator. Open a row to compare attempts.</p>
   <footer><p><span id="version"></span> · pi 1.5.2</p><p>Claude Sonnet 5.5 at medium effort and DeepSeek V4.1 Flash at high effort. Both use OpenRouter. System 1 uses Drex on the Nace console.</p><br>All summaries include failures and timeouts. Filters affect only the task list. Cost includes both models and excludes local compute and grading. Input counts include cache reads and writes. The request totals include retries. Repeated attempts share tests. These task samples are small. See benchmarks/measurements.md for paired intervals and benchmarks/README.md for conditions.</footer>
 </main>
 <script type="application/json" id="data"><!-- MEASUREMENTS --></script>
@@ -248,7 +248,7 @@ function breakdown(name, price, agent, control) {
     const table = node("table", "");
     table.setAttribute("aria-label", title);
     const head = table.createTHead().insertRow();
-    head.append(...[title, "Callosum", name].map((value) => node("th", value)));
+    head.append(...[title, "DREXON", name].map((value) => node("th", value)));
     const body = table.createTBody();
     metrics.forEach((label, j) => {
       const heading = node("th", label);
@@ -276,7 +276,7 @@ function refresh() {
   const tasks = new Set(agent.map((r) => r.task)).size;
   const note =
     agent[0].panel.startsWith("tb-")
-      ? "Stopped early. Only frozen build e5003e8 is available for Callosum. These tasks are a small, nonrandom subset."
+      ? "Stopped early. Only frozen build e5003e8 is available for DREXON. These tasks are a small, nonrandom subset."
       : agent[0].panel === "swe-extra"
         ? "Reserved sample, one attempt per agent. The starting agent rotates across issues."
         : ["locr", "loc2", "reword"].includes(agent[0].panel)
@@ -291,14 +291,14 @@ function refresh() {
     note +
     (agent[0].panel.startsWith("tb-") || agent[0].panel === "swe-extra"
       ? ""
-      : " Callosum " + version + " ran later.");
+      : " DREXON " + version + " ran later.");
   const name = labels[$("arm").value],
     price = $("rates").value;
   $("other").textContent = name;
   $("metrics").replaceChildren();
   const perDollar = (a) => (sum(a, price) ? number(sum(a, "passed") / sum(a, price), 2) : "—");
   for (const [title, fn] of [
-    ["Callosum passes", passes],
+    ["DREXON passes", passes],
     ["Passes per dollar", perDollar],
     ["Mean cost", (a) => money(avg(a, price))],
     ["Mean wall time", (a) => ticks(avg(a, "seconds"))],
@@ -313,7 +313,7 @@ function refresh() {
     fixed_usd: "Fixed generator rates keep observed cache hits. Only DeepSeek prices can differ.",
   };
   $("price").textContent =
-    "Total spend · Callosum " +
+    "Total spend · DREXON " +
     money(sum(agent, price)) +
     " · " +
     name +
@@ -462,7 +462,7 @@ for (const button of [$("toggle"), $("totals")]) {
 }
 $("arm").closest("label").hidden = pair;
 $("arm").closest(".filters").classList.toggle("pair", pair);
-$("version").textContent = "Callosum " + version +
+$("version").textContent = "DREXON " + version +
   (arms.includes("frozen") ? " · Frozen e5003e8" : "") +
   (pair ? "" : " · Previous e166169 · Candidate 4d1904b");
 setup(

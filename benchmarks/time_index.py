@@ -89,7 +89,7 @@ def measure(folder: Path, command: list[str]) -> dict:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="the versioned PDFs listed in papers.sha256")
-    parser.add_argument("--python", type=Path, default=Path(sys.executable), help="interpreter with Callosum installed")
+    parser.add_argument("--python", type=Path, default=Path(sys.executable), help="interpreter with DREXON installed")
     parser.add_argument("--compare-with", type=Path, help="also build with a previous interpreter and compare passages")
     args = parser.parse_args()
     papers(args.source)

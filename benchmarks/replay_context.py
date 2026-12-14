@@ -1,4 +1,4 @@
-"""Reconstruct tool output up to the first live compaction in a Callosum JSON event stream.
+"""Reconstruct tool output up to the first live compaction in a DREXON JSON event stream.
 
 Use each release's own policy on the same transcript. The event log contains tool result
 tails, not full internal messages. The replay measures removable text in that observable

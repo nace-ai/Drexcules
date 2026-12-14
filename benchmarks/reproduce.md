@@ -9,6 +9,13 @@ Start with the [plan](plan.toml), [cost and timing definitions](README.md) and
 | The 14 everyday tasks, 46 drive tasks, 16 cold or warm paper cases and one reworded question | [Prompts and checks](cases.toml), [input builder](prepare.py) and [worker](worker.py). Bring a matching Django checkout and the paper corpus for those cases. |
 | The Verified and Terminal-Bench panels | Public pinned tasks, [exact prompt builder](benchmark_request.py), [worker](worker.py), official graders and the model settings below. Our orchestration service is private. Other runners can differ in the prompt wrapper, sandbox, caches, hardware and timing. |
 
+**Build names.** The measurements use archived wheels from before the DREXON rename.
+Those wheels install `callosum`. Run the commands below with the indicated interpreter,
+including `CALLOSUM_*` settings, old paths and the `callosum` worker ID. The
+[package hashes](plan.toml) identify the measured source. The meter checks and relays
+the identity of the installed wheel. Use the [quick start](../README.md#quick-start)
+for the current `drexon` command.
+
 The remaining 25 questions use a private codebase. Their task IDs, individual results and costs are
 included. The source, prompts and answer keys are unavailable. Treat those scores as internal evidence.
 Even for the open tasks, repeated model calls can return different answers.
@@ -61,7 +68,7 @@ home and no user extensions or settings.
 
 The worker uses `openrouter/deepseek/deepseek-v4.1-flash-1017` at high effort and
 `anthropic/claude-sonnet-5-5` at medium. In the comparison both go through OpenRouter. Route the latter
-through an Anthropic Messages-compatible endpoint. Callosum reads `OPENROUTER_BASE_URL`,
+through an Anthropic Messages-compatible endpoint. DREXON reads `OPENROUTER_BASE_URL`,
 `ANTHROPIC_BASE_URL` and `DREX_BASE_URL`. Configure the equivalent pi provider endpoints in its
 clean agent directory. Use a different request label per trial at the gateway. Preserve
 `X-Nace-Client` and `User-Agent` on Drex requests. See the [accounting method](README.md#measurement)
@@ -81,9 +88,9 @@ uv run benchmarks/test_gateway.py
 ```
 
 For a **paid run**, keep `DREX_API_KEY` and `OPENROUTER_API_KEY` on the trusted host. Only
-Callosum needs the first key. The meter uses one-based positions from `results.measured_keys()`,
+DREXON needs the first key. The meter uses one-based positions from `results.measured_keys()`,
 including the original trial ledger before the follow-up. For example, these commands look up
-the first DeepSeek attempt on `calc_bug` for each agent and start the meter for Callosum.
+the first DeepSeek attempt on `calc_bug` for each agent and start the meter for DREXON.
 
 ```sh
 PYTHONPATH=benchmarks python - <<'PY'
@@ -129,7 +136,7 @@ start and duration in microseconds and the HTTP status, or 0 if the gateway saw 
 * For Messages, add fresh input, cache creation and cache reads to get inclusive input. For chat
   completions use `prompt_tokens` directly. `cached_tokens` is already included. Record the provider
   from each response and the requested effort. On Sonnet, pi 1.5.2 sends a top-level `low` and
-  sets the active effort to `medium` in the last system message. Callosum sets `medium` at the top
+  sets the active effort to `medium` in the last system message. DREXON sets `medium` at the top
   level. Record the last [per-message effort](https://platform.claude.com/docs/en/build-with-claude/effort-per-message)
   if present, otherwise the request-level value. Accumulate the latest value for each usage field in
   the stream. A cumulative count in two chunks must be counted once.
@@ -193,7 +200,7 @@ python benchmarks/prepare.py qa_router "$runs/router" --source /path/to/django
 * `add_info` and `steer` start from the same files as `duration` and `calc_bug`. The scheduled messages
   differ. Give `server` a free port and use that same port during grading.
 * `qa_router` and `qa_csrf` materialize Django at `4884a87e022056eda10534c13d74e49b8cdda632` from a
-  local clone with that commit. Other repository tasks materialize Callosum at
+  local clone with that commit. Other repository tasks materialize DREXON at
   `99c55e866b7d02df350fea998244793d77fdfd52`. `fix_guard` adds a one-line regression in the isolated
   historical checkout. The builder verifies the Git tree for each snapshot.
 
@@ -260,7 +267,7 @@ python /runner/worker.py callosum ds /work --binary /agent/bin/callosum < /reque
 python /runner/worker.py pi ds /work --binary /agent/node_modules/.bin/pi < /request.json > /results/events.jsonl
 ```
 
-Use `sonnet` in place of `ds` for the other generator. The worker emits Callosum’s event stream or
+Use `sonnet` in place of `ds` for the other generator. The worker emits DREXON’s event stream or
 maps pi’s RPC messages to the events the graders read. The RPC adapter sends corrections as steers.
 Count wall time from agent launch to process exit, including waiting for scheduled messages. The
 worker reports time on stderr. Keep the result files outside the agent workspace.
@@ -275,7 +282,7 @@ for a successful HTTP fetch in the transcript and does not prove the server stay
 
 ## Timing local code search
 
-Use a full Callosum clone with the `b5aaed9` package installed, the pinned Verified Parquet file,
+Use a full DREXON clone with the `b5aaed9` package installed, the pinned Verified Parquet file,
 DuckDB and ripgrep. We ran on macOS 26.5.1, Apple M4 Pro, Python 3.12.12 and ripgrep 15.2.0.
 For each [case](search-cases.csv) make a fresh directory under one common parent, named exactly
 as the task ID. From the indicated project repository, unpack `git archive <base>` there without
@@ -288,7 +295,7 @@ mkdir "$target"
 git -C /path/to/sphinx archive 3ea1ec84cc610f7a9f4f6b354e264565254923ff | tar -x -C "$target"
 ```
 
-Once all 27 are unpacked, run the following from the Callosum project root. The script loads the
+Once all 27 are unpacked, run the following from the DREXON project root. The script loads the
 previous search module from `9209878` after checking its SHA-256 and uses the installed candidate
 generator for the second build. It counts Python subprocess launches including Git. Rank zero
 means no reference file was listed. Each digest hashes the ordered paths joined by LF without a
@@ -340,7 +347,7 @@ In `tree.csv` we prefixed each row with the launch order and build. No API keys 
 
 [This experiment](locations.md) measures a single retrieval step. It has no generator calls.
 Run [the search driver](locate.py) with the interpreter from each installation and a Drex key.
-Repeat the 6,000-character scout on all four Callosum builds. Use the installed orientation budget
+Repeat the 6,000-character scout on all four DREXON builds. Use the installed orientation budget
 and the standalone tree walk only for the previous build and final revision. These diagnostic runs
 are separate from graded attempts. Each call to the driver starts a fresh lookup.
 This sends task text and source excerpts to the decision service. Use a clean cache directory
@@ -394,7 +401,7 @@ python benchmarks/benchmark_request.py session-window-debug /data/terminal-bench
 ```
 
 Use the same worker invocation as for a local task, passing one of the generated requests instead.
-For these requests the adapter invokes pi in single-prompt JSON mode. Callosum strips outer whitespace
+For these requests the adapter invokes pi in single-prompt JSON mode. DREXON strips outer whitespace
 on receipt. Keep the original working directory inside each Terminal-Bench image. The scripts here
 reconstruct the model inputs and command lines. Provision the following environments and graders
 separately.
@@ -415,7 +422,7 @@ separately.
   Allow 3,600 seconds for the agent. Preserve directory traversal for the verifier user. Record full
   reward and the reported fraction of tests passed separately. A high fraction can still be a failure.
 
-On Verified set `CALLOSUM_ALLOW=swe-exec` for all Callosum builds only inside the sandbox with the
+On Verified set `CALLOSUM_ALLOW=swe-exec` for all DREXON builds only inside the sandbox with the
 dedicated test bridge. This allows the harness to trust that executable. Keep all credentials,
 unrelated local services, test answers and container management sockets outside both the agent
 and the test environment. The worker provides no access controls of its own.
@@ -514,8 +521,8 @@ event stream, which can contain private inputs, and the dataset. The
 
 Use the `terms` and `terms_light` tasks in [experiments.toml](experiments.toml). For each task, use
 [its pinned Git commit](verified-bases.csv) and unpack `git archive` into `$snapshots/$task`, as for
-[local search timing](#timing-local-code-search). Use a Python environment with DuckDB and Callosum
-[`4f7b3b8`](https://github.com/nace-ai/callosum/commit/4f7b3b8b229444cfbe9c4aab0b0569a760f46a1b) installed.
+[local search timing](#timing-local-code-search). Use a Python environment with DuckDB and DREXON
+[`4f7b3b8`](https://github.com/nace-ai/DREXON/commit/4f7b3b8b229444cfbe9c4aab0b0569a760f46a1b) installed.
 Make ripgrep available. From the checkout containing these scripts, run
 
 ```sh
@@ -534,7 +541,7 @@ ASCII escaping. [Recorded rows](term-rank.csv) include all four settings for eve
 
 ### Replay a compaction
 
-Save a complete Callosum JSON event stream from a task you are allowed to share with the decision
+Save a complete DREXON JSON event stream from a task you are allowed to share with the decision
 backend. Run this script in each build's environment against the **same file**. The first command is
 offline. With `--score` the script sends the request, latest steps and candidate excerpts to Drex,
 using the configured credentials. It does not generate text or execute recorded tool calls.

@@ -1,4 +1,4 @@
-"""Verify the published standalone measurements without API keys, fixtures or a Callosum install."""
+"""Verify the published standalone measurements without API keys, fixtures or a DREXON install."""
 
 import csv
 import io

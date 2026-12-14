@@ -1,4 +1,4 @@
-"""Compare the latest Callosum defaults and pi in the project README."""
+"""Compare the latest DREXON defaults and pi in the project README."""
 
 import argparse
 

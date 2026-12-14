@@ -233,9 +233,9 @@ class TestSupplement(unittest.TestCase):
             document = "\n".join(report.report(attempts))
         for name in SUITES:
             self.assertIn("| " + name + " |", document)
-        self.assertIn("Without interruptions or hang | Sonnet | Callosum | 30/30", document)
+        self.assertIn("Without interruptions or hang | Sonnet | DREXON | 30/30", document)
         self.assertIn("Verified, original 36 | Sonnet | Previous | 96/96", document)
-        self.assertIn("No rating | Callosum | 96/96", document)
+        self.assertIn("No rating | DREXON | 96/96", document)
         self.assertIn("Verified round 2 | Sonnet | pi", document)
         self.assertNotIn("None", document)
 
@@ -484,8 +484,8 @@ class TestTerminalDetails(unittest.TestCase):
         self.assertEqual(
             list(receipts(cases, LABEL)),
             [
-                ["DeepSeek", "Callosum", "Yes", 1, 0, 1, 0, 1, "0.50"],
-                ["DeepSeek", "Callosum", "No", 1, 1, 0, 1, 0, "0.25"],
+                ["DeepSeek", "DREXON", "Yes", 1, 0, 1, 0, 1, "0.50"],
+                ["DeepSeek", "DREXON", "No", 1, 1, 0, 1, 0, "0.25"],
             ],
         )
 

@@ -1,6 +1,6 @@
 # Historical design and experiment notes
 
-> Archived from [the previous revision](https://github.com/nace-ai/callosum/tree/5fefebc3aeb315b6800604be0665ffcc1368dfbb). These notes describe earlier behavior, costs and development measurements. Some tools and workspaces were internal. See [the current design](design.md), [usage guide](guide.md) and [measurement protocol](../benchmarks/README.md) for the release.
+> Archived from [the previous revision](https://github.com/nace-ai/DREXON/tree/5fefebc3aeb315b6800604be0665ffcc1368dfbb). These notes describe earlier behavior, costs and development measurements. Some tools and workspaces were internal. See [the current design](design.md), [usage guide](guide.md) and [measurement protocol](../benchmarks/README.md) for the release.
 
 Callosum is a coding agent whose loop belongs to a small, fast decision model (System 1) instead of the frontier
 model that writes the code (System 2). It is built for **full duplex**: work and conversation run on separate
@@ -469,7 +469,7 @@ cache is rebuilt rarely. What does not shrink: the arguments of System 2's calls
 
 > Everything in this section was measured before 17 Nov 2026, on the loop with the `act` move: System 2 chose its
 > own calls and did its own searching and reading, the next step was speculated, and the scout was an extra. What
-> the loop described above costs beside pi is in the [README](https://github.com/nace-ai/callosum/blob/5fefebc3aeb315b6800604be0665ffcc1368dfbb/README.md#results-against-pi). The flags
+> the loop described above costs beside pi is in the [README](https://github.com/nace-ai/DREXON/blob/5fefebc3aeb315b6800604be0665ffcc1368dfbb/README.md#results-against-pi). The flags
 > `--no-hold` and `--next-step-after` are gone with speculation, and `--scout-budget` now defaults to 3,000.
 
 On twelve SWE-bench Verified tasks (two runs each, 15 Nov 2026), System 2's bill with `main`'s build was $0.0292 a

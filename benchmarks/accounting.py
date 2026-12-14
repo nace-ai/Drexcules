@@ -228,13 +228,13 @@ def audit(trials, data, receipts=None):
     yield ""
     yield f"The [request ledger](requests.csv.gz) contains {len(rows):,} gateway POSTs across {len(trials):,} primary and follow-up attempts. Recomputing the token counts, model costs, request counts, error counts and active times from these rows matches [trials.csv](trials.csv) and [followup.csv](followup.csv) within rounding. Attempts retain failed calls. No trial relies on a final agent cost summary."
     yield ""
-    yield "Frozen is `e5003e8`. Callosum is the later build used for the README outside Terminal-Bench. Both use the same baseline and pi controls."
+    yield "Frozen is `e5003e8`. DREXON is the later build used for the README outside Terminal-Bench. Both use the same baseline and pi controls."
     yield ""
     yield "## Generator routing"
     yield ""
-    yield "Effort records the request that reached the gateway. For Sonnet, pi uses a [per-message setting](https://platform.claude.com/docs/en/build-with-claude/effort-per-message). Its last system message sets the active effort over a top-level `low`. We record the last override. Callosum sets the request-level field. These observations cannot confirm what an upstream provider ultimately executed."
+    yield "Effort records the request that reached the gateway. For Sonnet, pi uses a [per-message setting](https://platform.claude.com/docs/en/build-with-claude/effort-per-message). Its last system message sets the active effort over a top-level `low`. We record the last override. DREXON sets the request-level field. These observations cannot confirm what an upstream provider ultimately executed."
     yield ""
-    yield "All agents start with the same configured effort per model. Callosum can lower it after a reasoning-only reply exhausts the output allowance. OpenRouter selects the upstream provider. The table uses physical requests, so a long run can contribute many observations. A different provider mix or cache hit rate can affect both cost and speed."
+    yield "All agents start with the same configured effort per model. DREXON can lower it after a reasoning-only reply exhausts the output allowance. OpenRouter selects the upstream provider. The table uses physical requests, so a long run can contribute many observations. A different provider mix or cache hit rate can affect both cost and speed."
     yield ""
 
     def routing():
@@ -350,7 +350,7 @@ def audit(trials, data, receipts=None):
             rate_effects(comparable(trials)),
         )
         if any(t.arm == "revised" for t in trials):
-            yield "The same filters below use **Callosum vs the named comparator**. The later build has no Terminal-Bench measurements."
+            yield "The same filters below use **DREXON vs the named comparator**. The later build has no Terminal-Bench measurements."
             yield ""
             yield from table(
                 ["Workload", "Generator", "Against", "Selection", "Tasks", "Pass", "Pass/$", "USD", "Wall s"],
