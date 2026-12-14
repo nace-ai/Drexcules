@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import builtins
+import hashlib
 import keyword
 import os
 import re
@@ -152,7 +153,13 @@ class Seen:
         if self.root is not None:
             try:
                 st = (self.root / path).stat()
-                return st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+                metadata = st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+                # Two same-size saves can share a timestamp, particularly on an overlay filesystem.
+                # Fingerprint only bounded project text. Never put the file itself into the state.
+                body = worktree.safe_text(self.root, path)
+                if body is not None:
+                    return (*metadata, int.from_bytes(hashlib.sha256(body.encode()).digest()[:16]))
+                return metadata
             except (OSError, ValueError):
                 pass
         return ()

@@ -160,6 +160,39 @@ async def test_resume_keeps_pending_controller_notes_but_rechecks_changed_files(
     assert sessions.load(journal).inbox == []
 
 
+def test_seen_detects_a_same_tick_rewrite_without_hashing_protected_files(tmp_path, monkeypatch):
+    from callosum.abilities.look.engine import Seen
+
+    project = tmp_path / "project"
+    project.mkdir()
+    source = project / "value.py"
+    source.write_text("value = 40\n")
+    initial = source.stat()
+    stat = Path.stat
+
+    def same_tick(self, *args, **kwargs):
+        return initial if self == source else stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", same_tick)
+    seen = Seen(project)
+    seen.add(source.name, 1, 1)
+    assert seen.covers(source.name, 1, 1)
+    source.write_text("value = 42\n")
+    assert not seen.covers(source.name, 1, 1)
+    seen.add(source.name, 1, 1)
+    source.write_text("value = 43\n")
+    seen.add(source.name, 3, 3)
+    assert seen.spans[source.name] == [(3, 3)]
+
+    (project / ".env").write_text("PRIVATE=example")
+    (project / "too_big").write_bytes(b" " * 1_000_001)
+    (tmp_path / "elsewhere").write_text("other")
+    (project / "link").symlink_to(tmp_path / "elsewhere")
+    for name in (".env", "too_big", "link", "../elsewhere"):
+        seen.add(name, 1, 1)
+        assert len(seen.stamps[name]) == 4
+
+
 def test_seen_merges_ranges_and_forgets_replaced_files(tmp_path):
     from callosum.abilities.look.engine import Seen
 

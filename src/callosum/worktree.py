@@ -101,8 +101,11 @@ def safe_text(root: Path, name: str) -> str | None:
             or not path.resolve().is_relative_to(root.resolve())
         ):
             return None
-        body = path.read_text(encoding="utf-8")
-        return None if "\x00" in body else body
+        with path.open("rb") as stream:
+            data = stream.read(info.st_size + 1)
+        if len(data) != info.st_size or b"\x00" in data:
+            return None
+        return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     except (OSError, ValueError, RuntimeError):
         return None
 
