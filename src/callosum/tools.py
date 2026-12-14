@@ -459,7 +459,7 @@ class Toolbox:
             return _result(call, "ok" if ok else "error", bounded(text), job.started)
         if call.name in ("write", "edit"):
             path = self.path(a["path"])
-            target = path.resolve()
+            target = changes.destination(path)
             if job.target is not None and target != job.target:
                 return _result(
                     call, "error", "The target of this path changed. Check it before trying again.", job.started
@@ -478,7 +478,7 @@ class Toolbox:
 
                     note, job.change = await cells.edit(self.cwd.resolve(), path, target, a)
                 else:
-                    note, job.change = changes.apply(self.cwd, path, call.name, a)
+                    note, job.change = changes.apply(self.cwd, path, target, call.name, a)
             except changes.Conflict as error:
                 if not secret(str(path)) and not secret(str(target)) and target.is_relative_to(self.cwd.resolve()):
                     rel = target.relative_to(self.cwd.resolve()).as_posix()

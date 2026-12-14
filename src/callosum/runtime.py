@@ -33,7 +33,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
-from callosum import prompts, sessions
+from callosum import changes, prompts, sessions
 from callosum.abilities.check import Check
 from callosum.abilities.checks import Plan
 from callosum.abilities.documents import AGAIN, Documents
@@ -1144,7 +1144,7 @@ class Runtime:
                     held[call.id] = why
                 elif call.name in ("write", "edit"):
                     try:
-                        targets[call.id] = self.toolbox.path(call.arguments["path"]).resolve()
+                        targets[call.id] = changes.destination(self.toolbox.path(call.arguments["path"]))
                     except (ValueError, RuntimeError, OSError):
                         held[call.id] = "The destination path could not be resolved. No action taken."
             self.look.screen(msg, held)

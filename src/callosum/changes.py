@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import os
 import re
@@ -111,9 +112,21 @@ def commit(path: Path, info: os.stat_result | None, content: str | bytes) -> Non
         tmp.unlink(missing_ok=True)
 
 
-def apply(root: Path, path: Path, tool: str, args: dict) -> tuple[str, Change | None]:
-    """Return a short tool result and a bounded local diff. No-ops keep the original inode."""
-    target = path.resolve()
+_ALLOW_MISSING = getattr(os.path, "ALLOW_MISSING", None)
+
+
+def destination(path: Path) -> Path:
+    """Allow new files and directories, but surface cycles and inaccessible parents before approval."""
+    if _ALLOW_MISSING is not None:
+        return Path(os.path.realpath(path, strict=_ALLOW_MISSING))
+    # Older patch releases have no ALLOW_MISSING. Non-strict resolve alone can hide a symlink loop.
+    with contextlib.suppress(FileNotFoundError):
+        path.stat()
+    return path.resolve()
+
+
+def apply(root: Path, path: Path, target: Path, tool: str, args: dict) -> tuple[str, Change | None]:
+    """Apply to the checked target. Keep the original path for messages and private-file detection."""
     private = secret(str(path)) or secret(str(target))
     try:
         relative = target.relative_to(root.resolve()).as_posix()

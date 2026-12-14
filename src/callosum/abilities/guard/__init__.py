@@ -13,7 +13,7 @@ import asyncio
 import re
 from typing import TYPE_CHECKING
 
-from callosum import prompts
+from callosum import changes, prompts
 from callosum.abilities import Ability
 from callosum.abilities.guard.progress import missing_output
 from callosum.abilities.guard.shell import plainly_safe
@@ -176,7 +176,7 @@ class Guard(Ability):
             return True  # a program can do anything: System 1 reads it
         if job_call.name in ("write", "edit"):
             try:
-                path = self.rt.toolbox.path(str(job_call.arguments.get("path", ""))).resolve()
+                path = changes.destination(self.rt.toolbox.path(str(job_call.arguments.get("path", ""))))
                 return not path.is_relative_to(self.cwd.resolve())
             except (OSError, ValueError, RuntimeError):
                 return True

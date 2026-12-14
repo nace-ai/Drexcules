@@ -40,11 +40,11 @@ def test_json_with_comments_is_read_as_such_and_plain_json_is_held_to_its_rules(
 
 
 def test_python_code_is_read_as_the_projects_python_reads_it(tmp_path):
-    """Code Callosum's Python cannot parse, in a project whose own Python can (a newer one): not a break."""
-    (tmp_path / "new.py").write_text("try:\n    pass\nexcept ValueError, TypeError:\n    pass\n")  # 3.14's syntax
+    """Consult the project's interpreter when the host cannot parse the source."""
+    (tmp_path / "new.py").write_text("print 'syntax for another interpreter'\n")
     venv = tmp_path / ".venv" / "bin"
     venv.mkdir(parents=True)
-    (venv / "python").write_text("#!/bin/sh\nexit 0\n")  # stands in for a newer Python that reads it
+    (venv / "python").write_text("#!/bin/sh\nexit 0\n")  # stands in for a Python that reads it
     (venv / "python").chmod(0o755)
     assert broken(tmp_path, ["new.py"]) == []
     (venv / "python").write_text("#!/bin/sh\nexit 1\n")

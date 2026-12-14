@@ -108,3 +108,33 @@ async def test_previews_and_hints_are_bounded_and_respect_secret_files(tmp_path)
     assert not job.change.preview
     job, _ = await execute(tmp_path, "write", path="long.txt", content="number\n" * 5000)
     assert len(job.change.preview) <= 2500 and job.change.added == 5000
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_new_files_are_allowed_but_looping_parents_are_not(tmp_path, monkeypatch, fallback):
+    from callosum import changes
+
+    if fallback:
+        monkeypatch.setattr(changes, "_ALLOW_MISSING", None)
+    (tmp_path / "real").mkdir()
+    (tmp_path / "alias").symlink_to("real")
+    assert changes.destination(tmp_path / "alias/new/module.py") == tmp_path.resolve() / "real/new/module.py"
+    (tmp_path / "cycle").symlink_to("cycle")
+    with pytest.raises((RuntimeError, OSError)):
+        changes.destination(tmp_path / "cycle/file.py")
+
+
+async def test_retargeting_a_link_after_review_does_not_redirect_an_edit(tmp_path):
+    allowed = tmp_path / "planned"
+    allowed.write_text("original")
+    redirected = tmp_path / "other"
+    redirected.write_text("untouched")
+    link = tmp_path / "target"
+    link.symlink_to(allowed)
+    job = Job(call("write", path="target", content="new").tool_calls[0], 1)
+    job.target = link.resolve()
+    link.unlink()
+    link.symlink_to(redirected)
+    result = await Toolbox(tmp_path)._run(job)
+    assert result.status == "error" and "changed" in result.content
+    assert allowed.read_text() == "original" and redirected.read_text() == "untouched"
