@@ -169,3 +169,13 @@ sha256 = "9f42304ce54f8de3e2e70e5f0a0349694d024c5f5812312a840d176c81603d6b"
 [paired]
 revision = "d185b11de733b861fc66b59fc47c76d1aee81fbe"
 sha256 = "ab84aba184e9e54f4816452c08f0efaf6c4ce27f691048edd46b5ae7adf79c47"
+
+[solo]
+revision = "34017cd49a189525e93a738de733f08a457a9644"
+take = "7436b3cc110bea4c9cb14f0692a1a51dd0b1494c"
+files = ["src/callosum/abilities/look/outline.py"]
+sha256 = "a34cd3f366d82a46cc89c9971872f62b5b388d9cd37bd1464cea65855033decb"
+
+[linked]
+revision = "a8e9df3db545ede01743c238cb16aedec1a632d9"
+sha256 = "a8cea8033c572ff5e31d3cfd863cda2720f8481f17a3d88746c360c7fd7879e1"

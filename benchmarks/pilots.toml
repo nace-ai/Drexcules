@@ -195,3 +195,10 @@ arms = ["single", "paired"]
 models = ["ds", "sonnet"]
 repetitions = 3
 tasks = ["loc2_q05", "loc_q09", "loc_q14", "loc_q15", "locr_q14", "qa_watch", "reword_q01", "reword_q03"]
+
+[links]
+title = "Adding matching Python calls to symbol choices"
+arms = ["solo", "linked"]
+models = ["ds", "sonnet"]
+repetitions = 3
+tasks = ["loc2_q05", "loc_q09", "loc_q14", "loc_q15", "locr_q14", "qa_watch", "reword_q01", "reword_q03"]
