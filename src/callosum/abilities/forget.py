@@ -1,14 +1,9 @@
-"""Forgetting: on long work, what System 2 will not read again leaves its context, and nothing is generated to do it.
+"""Reduce long contexts without generating a summary.
 
-A plain agent loop keeps everything it thought and saw in its context until the context is full, then has the model
-write a summary of its own history: a long generation, and the thread starts over from a paraphrase. Here, once a
-request's prompt passes a size:
-- System 2's reasoning from before its latest steps is no longer replayed. It is most of a long thread (Terminal-Bench,
-  14 Nov 2026: 60-65% of prompts of 230-460k tokens); what it concluded is in its words, calls and results, which stay.
-- The controller removes exact duplicates while retaining a complete copy. System 1 judges up to four batches
-  of eight large, distinct outputs. Only outputs it is sure are spent are replaced by a short excerpt.
-Everything else stays word for word and the thread stays valid for its provider, so the prompt cache is rebuilt once
-from the first change. System 2 can make a call again to get an output back.
+Keep recent steps intact. Omit older reasoning from replay and shorten exact
+duplicate tool results while preserving one full copy. For distinct results,
+System 1 judges at most four batches of eight. Keep uncertain outputs intact.
+Changing a previously cached prefix can increase the cost of the next call.
 """
 
 from __future__ import annotations

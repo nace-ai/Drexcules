@@ -1,16 +1,10 @@
-"""Finding and opening code.
+"""Find and open evidence under System 1's control.
 
-In a classic loop this is most of the early rounds: the model writes a grep, reads the hits, writes a `cat`, one
-command a round. Here System 2 has no tool that searches or reads. System 1 does the looking:
-
-- for a new request it shows the folder, once a session. The code itself it searches for as a move of its own, a walk
-  of the project's tree (`abilities/search`); where no walk can run it reads the code first by the request's words
-  (`scout.py`: ripgrep, the best files cut into definitions, ranked by keywords and BM25, the first 24 judged by
-  System 1);
-- when System 2 says what it needs to see (the `look` tool), it finds and opens it (`engine.py`): a path, a place
-  or a name directly, words by a walk of the project's tree (`abilities/search`), or by keywords where none can run;
-- when a command fails, it opens the code the failure points at before System 2 is asked for the fix;
-- a command of System 2's that only searches or prints files is not run: its result says to call `look`.
+Resolve explicit paths, names and locations directly. For requests in words,
+`scout` ranks local candidates and the search ability can optionally walk an
+index. System 2 can name missing evidence with `look`. The controller tracks
+which lines it has already shown, opens code near failures and can satisfy
+recognized read-only shell proposals without executing a generated command.
 """
 
 from __future__ import annotations

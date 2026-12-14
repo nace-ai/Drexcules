@@ -1,25 +1,14 @@
-"""The runtime: an event loop that belongs to System 1.
+"""System 1 owns the event loop.
 
-There are no turns. Events arrive (the user wrote, System 2 finished writing, a tool ended, a command has run for a
-while) and at each one System 1 is asked a typed question; its probabilities become an action. System 1 takes the
-steps that need no writing itself: it searches the code a request names, opens what a failure points at, runs a check
-again after a change, ends the work with a receipt. For the rest it has System 2 write one thing: a change, a
-command, or words. No move hands the loop to System 2 ("carry on"), and System 2 has no tool that looks: what it
-needs to see, it names, and System 1 finds it.
+User messages, generation completions, tool results and timers enter one queue.
+`_loop` serializes state transitions. `step` applies local rules first, then asks
+typed questions about the remaining choices. Abilities can search, check and
+finish directly. `launch` calls System 2 for a specific edit, command or reply.
 
-This module is the loop alone: the events, the decision of what comes next (`step`), asking System 2 for one thing
-(`launch`), and running a step's calls. Each thing System 1 took over from the classic loop (looking, checking,
-ending the work, the status, the user's messages mid-work, watching a command, guarding a call, forgetting,
-documents) is a module of its own under `abilities/`, with its own state; the runtime holds one of each and what
-they share: the thread, the jobs, the timeline, the inbox.
-
-Everything that changes the runtime's state happens in one task (`_loop`), one event at a time. Generations, tools and
-timers run as tasks of their own and post events back, so nothing needs a lock.
-
-System 2's thread stays a valid, append-only conversation for any provider: every assistant message with tool calls
-is followed by a result for each call (a placeholder for a detached one), and every request ends with a user message
-that carries what happened since (user messages, notes) and System 1's cue. The calls System 1 makes itself are not
-in the thread: their results reach System 2 as notes.
+The abilities share a timeline, an inbox, the jobs and the conversation thread.
+Each generated tool call gets a matching result, including placeholders for
+detached work. Independent controller actions reach the next generation as
+evidence alongside its cue. Long sessions can compact older thread content.
 """
 
 from __future__ import annotations
