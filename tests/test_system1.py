@@ -233,3 +233,67 @@ async def test_malformed_decision_still_costs_what_the_api_reported():
     assert result.error and usage.failed == 1
     assert usage.requests == 1 and usage.asks == 0
     assert usage.input_tokens == 800 and usage.cost_usd == 0.0002
+
+
+@pytest.mark.parametrize("status", [429, 529])
+async def test_busy_endpoint_does_not_multiply_retries_or_hedge(status, monkeypatch):
+    from callosum.system1 import protocol
+
+    monkeypatch.setattr(protocol, "PACE_S", 0.001)
+    sent = []
+
+    async def busy(request):
+        sent.append(request)
+        return httpx.Response(status, headers={"retry-after": "0.05"})
+
+    client = System1(backend_for(busy), hedge_s=0.01, timeout_s=1)
+    result = await client.ask("hi", {"go": NoulQuestion(instructions="Go?")})
+    await client.aclose()
+    assert not result.answers and str(status) in result.error
+    assert len(sent) == client.usage.rate_limited == protocol.MAX_RETRIES + 1
+    assert client.usage.failed == 1 and not client.usage.unreported
+
+
+async def test_recovery_waits_for_retry_after_without_sending_a_hedge():
+    clock = asyncio.get_running_loop().time
+    sent = []
+
+    async def respond(request):
+        sent.append(clock())
+        if len(sent) == 1:
+            return httpx.Response(429, headers={"retry-after": "0.1"})
+        return httpx.Response(
+            200, json={"answers": {"go": {"type": "noul", "noul": 0.91}}, "usage": {"input_tokens": 92}}
+        )
+
+    client = System1(backend_for(respond), hedge_s=0.01, timeout_s=1)
+    result = await client.ask("hi", {"go": NoulQuestion(instructions="Go?")})
+    await client.aclose()
+    assert result.answers["go"].noul == 0.91 and len(sent) == 2
+    assert sent[1] - sent[0] >= 0.09
+    assert client.usage.requests == 2 and client.usage.asks == client.usage.rate_limited == 1
+
+
+async def test_server_backoff_applies_to_other_batches_using_the_same_endpoint():
+    clock = asyncio.get_running_loop().time
+    sent = []
+    busy = asyncio.Event()
+
+    async def respond(request):
+        sent.append(clock())
+        if len(sent) == 1:
+            busy.set()
+            return httpx.Response(429, headers={"retry-after": "0.1"})
+        return httpx.Response(
+            200, json={"answers": {"ok": {"type": "noul", "noul": 0.77}}, "usage": {"input_tokens": 8}}
+        )
+
+    client = System1(backend_for(respond), hedge_s=0.01, timeout_s=1)
+    questions = {"ok": NoulQuestion(instructions="Ready?")}
+    first = asyncio.create_task(client.ask("a", questions))
+    await asyncio.wait_for(busy.wait(), 1)
+    results = await asyncio.gather(first, client.ask("b", questions))
+    await client.aclose()
+    assert all(result.answers["ok"].noul == 0.77 for result in results)
+    assert len(sent) == 3 and sent[1] - sent[0] >= 0.09
+    assert client.usage.requests == 3 and client.usage.asks == 2

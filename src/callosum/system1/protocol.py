@@ -108,7 +108,7 @@ def _retry_after(response: httpx.Response, otherwise: float) -> float:
 
 
 class DecisionRejected(RuntimeError):
-    """Repeating this request cannot fix it, for example when credentials were rejected."""
+    """No more attempts for this ask. Credentials failed or the endpoint exhausted its retry budget."""
 
 
 class DecisionBackend(Protocol):
@@ -140,16 +140,22 @@ class DecisionsApiBackend:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._paced_until = 0.0
         self._next_request = 0.0
+        self._retry_at = 0.0
+
+    @property
+    def pacing(self) -> bool:
+        return time.monotonic() < self._paced_until
 
     async def pace(self) -> None:
         """Returns when the next request may leave: at once, unless the endpoint refused one lately; then PACE_S
         after the one before it, in the order they came."""
-        now = time.monotonic()
-        if now >= self._paced_until:
-            return
-        at = max(self._next_request, now)
-        self._next_request = at + PACE_S
-        await asyncio.sleep(at - now)
+        while self.pacing:
+            now = time.monotonic()
+            at = max(self._next_request, self._retry_at, now)
+            self._next_request = at + PACE_S
+            await asyncio.sleep(at - now)
+            if at >= self._retry_at:  # another request may have extended Retry-After while we slept
+                return
 
     def _client(self) -> httpx.AsyncClient:
         """One pooled client per event loop: an ask reuses a kept-alive connection instead of paying for a new
@@ -224,10 +230,15 @@ class DecisionsApiBackend:
                         break
                     if meter:
                         meter.rate_limited += 1
-                    self._paced_until = time.monotonic() + PACED_S
+                    now = time.monotonic()
+                    self._paced_until = now + PACED_S
+                    if "retry-after" in response.headers:
+                        self._retry_at = max(self._retry_at, now + _retry_after(response, 0.0))
                     if attempt < MAX_RETRIES:
                         await asyncio.sleep(_retry_after(response, RATE_LIMIT_RETRY_S * 2**attempt))
                 status = response.status_code
+                if last and status in RETRY_STATUSES:
+                    raise DecisionRejected(f"Decision API still busy after retries (HTTP {status}).")
                 if status in (401, 402, 403) or (last and 400 <= status < 500 and status not in (408, 409, 429)):
                     hint = " Check your API key and account access." if status in (401, 402, 403) else ""
                     raise DecisionRejected(f"Decision API rejected the request (HTTP {status}).{hint}")

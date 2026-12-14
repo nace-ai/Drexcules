@@ -71,7 +71,7 @@ class Asked:
 @dataclass
 class System1:
     """Asks are hedged: when an answer is slow (the console usually takes 0.3-0.5 s), a second identical request goes
-    out and the first answer wins, so one slow request does not hold the loop. A failed request is retried at once."""
+    out and the first answer wins. A busy endpoint manages its own backoff without additional hedges."""
 
     backend: DecisionBackend
     timeout_s: float = 6.0
@@ -90,11 +90,15 @@ class System1:
     async def ask(self, state: str, questions: dict[str, Question]) -> Asked:
         started = time.monotonic()
         deadline = started + self.timeout_s
+
+        def can_hedge() -> bool:
+            return not isinstance(self.backend, DecisionsApiBackend) or not self.backend.pacing
+
         running = {asyncio.create_task(metered(self.backend, state, questions, self.usage))}
         launched, error = 1, "no answer"
         try:
             while running:
-                next_hedge = started + self.hedge_s * launched if launched < self.attempts else deadline
+                next_hedge = started + self.hedge_s * launched if launched < self.attempts and can_hedge() else deadline
                 timeout = max(0.0, min(deadline, next_hedge) - time.monotonic())
                 done, running = await asyncio.wait(running, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
                 # Retrieve every completion even if more than one hedge finished on the same tick.
@@ -119,7 +123,7 @@ class System1:
                 now = time.monotonic()
                 if now >= deadline:
                     break
-                if launched < self.attempts and (not running or now >= next_hedge):
+                if launched < self.attempts and (not running or (now >= next_hedge and can_hedge())):
                     running.add(asyncio.create_task(metered(self.backend, state, questions, self.usage)))
                     launched += 1
         finally:
