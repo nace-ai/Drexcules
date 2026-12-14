@@ -255,6 +255,9 @@ In `tree.csv` we prefixed each row with the launch order and build. No API keys 
 
 [This experiment](locations.md) measures a single retrieval step. It has no generator calls.
 Run [the search driver](locate.py) with the interpreter from each installation and a Drex key.
+Repeat the 6,000-character scout on all four Callosum builds. Use the installed first-lookup budget
+and the standalone tree walk only for the previous build and final revision. These diagnostic runs
+are separate from graded attempts. Each call to the driver starts a fresh lookup.
 This sends task text and source excerpts to the decision service. Use a clean cache directory
 per build. The standalone walk can send thousands of requests across these questions.
 
@@ -265,6 +268,7 @@ uv pip install --target "$sources/packages" --no-deps httpx==0.28.1 rich==15.0.0
 cp -R "$sources/packages/httpx" "$sources/httpx_repo/"
 cp -R "$sources/packages/rich" "$sources/rich_repo/"
 python=../measured-current/.venv/bin/python
+"$python" benchmarks/locate.py plain "$sources" --default-budget > /tmp/plain-initial.jsonl
 "$python" benchmarks/locate.py plain "$sources" > /tmp/plain.jsonl
 "$python" benchmarks/locate.py plain "$sources" --walk > /tmp/plain-walk.jsonl
 ```
@@ -273,6 +277,7 @@ Use [the case list](locations.toml) for the Verified panel. Prepare all 40 unpac
 using the procedure above, including the 13 used in the harder-search evaluation. Then run
 
 ```sh
+"$python" benchmarks/locate.py verified "$snapshots" --split /path/to/test.parquet --default-budget > /tmp/verified-initial.jsonl
 "$python" benchmarks/locate.py verified "$snapshots" --split /path/to/test.parquet > /tmp/verified.jsonl
 ```
 

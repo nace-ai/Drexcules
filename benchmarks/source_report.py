@@ -14,7 +14,11 @@ PLAIN = {name for name, spec in CASES.items() if "prompt" in spec}
 PRIVATE = {f"e{n:02}" for n in range(1, 13)}
 VERIFIED = set(CASES) - PLAIN
 GROUPS = {"Public questions": PLAIN, "All questions": PLAIN | PRIVATE, "Verified": VERIFIED}
-NAMES = {**LABEL, "candidate": "First candidate"}
+NAMES = {**LABEL, "current": "Frozen e5003e8", "candidate": "First candidate", "revised": "Callosum"}
+# Only the two end points need fresh 3,000-character and tree-search measurements.
+ENDS = ("revised", "baseline")
+BUILDS = {"initial": ENDS, "scout": ("revised", "current", "candidate", "baseline"), "walk": ENDS}
+METHODS = {"initial": "Initial (3,000)", "scout": "Scout (6,000)", "walk": "Walk (6,000)"}
 
 
 @dataclass(frozen=True)
@@ -39,10 +43,11 @@ class Location:
 
 def design():
     for task in sorted(PLAIN | PRIVATE | VERIFIED):
-        for build in ("current", "candidate", "baseline"):
-            yield task, "scout", build
-            if build != "candidate" and task not in VERIFIED:
-                yield task, "walk", build
+        for method, builds in BUILDS.items():
+            if method == "walk" and task in VERIFIED:
+                continue
+            for build in builds:
+                yield task, method, build
 
 
 def validate(rows):
@@ -85,8 +90,8 @@ def read(path):
 
 
 def summary(rows, tasks):
-    for method in ("scout", "walk"):
-        for build in ("current", "candidate", "baseline"):
+    for method, builds in BUILDS.items():
+        for build in builds:
             rr = [r for r in rows if r.task in tasks and r.method == method and r.build == build]
             if not rr:
                 continue
@@ -97,10 +102,10 @@ def summary(rows, tasks):
 
             yield [
                 NAMES[build],
-                method,
+                METHODS[method],
                 f"{total('shown')}/{len(rr)}",
                 total("first"),
-                f"{sum(r.shown for r in sure)}/{len(sure)}" if method == "scout" else "—",
+                f"{sum(r.shown for r in sure)}/{len(sure)}" if method != "walk" else "—",
                 f"{median(r.seconds for r in rr):.2f}",
                 f"{mean(r.seconds for r in rr):.2f}",
                 f"{total('index_s'):.2f}",
@@ -129,7 +134,9 @@ def summarize(rows):
     yield ""
     yield "The 20 [public questions](locations.toml) concern HTTPX and Rich. All 32 include 12 more questions about a private project. The 40 Verified development issues include 13 from the uncertain search panel. For comparability the target includes patch context and the line just after each original hunk. Overlap can be incidental. See [the end-to-end runs](measurements.md) for actual success."
     yield ""
-    yield "The scout runs the installed revision’s initial ranking with a 6,000-character budget. Walk runs the standalone tree search from a local index, even on easy questions. The two search methods run separately. Median search time excludes index building. Index time is summed once per source tree. Requests include retries and rate limits. Asks count logical batches. The money column prices reported input at $0.04 per million. All volume and cost columns are totals."
+    yield "Initial uses the installed CLI’s 3,000-character excerpt budget. Scout retains the historical 6,000-character setting. Both run the standalone scout once. A live session may open a direct match, follow another lead, or stop. The larger budget and the optional walk cannot establish the default agent’s task success."
+    yield ""
+    yield "Walk runs the standalone tree search from a local index, even on easy questions. The two search methods run separately. Median search time excludes index building. Index time is summed once per source tree. Requests include retries and rate limits. Asks count logical batches. The money column prices reported input at $0.04 per million. All volume and cost columns are totals."
     yield ""
     for name, tasks in GROUPS.items():
         yield f"## {name}"

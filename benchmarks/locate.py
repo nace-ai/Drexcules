@@ -12,7 +12,16 @@ from benchmark_request import issue
 from results import HERE
 
 CASES = tomllib.loads((HERE / "locations.toml").read_text(encoding="utf-8"))
-BUDGET = 6000
+BUDGET = 6000  # Historical standalone comparison, distinct from the first lookup in a session.
+
+
+def budget(initial: bool) -> int:
+    """Read the default from the actual installed harness without starting either model."""
+    if not initial:
+        return BUDGET
+    from callosum.cli import parser
+
+    return parser().get_default("scout_budget")
 
 
 def prompt(task: str, spec: dict, split: Path | None) -> str:
@@ -30,7 +39,7 @@ def hits(parts, ranges) -> tuple[int, int]:
     return int(any(matched)), int(any(matched[:1]))
 
 
-async def measure(root: Path, text: str, system, walk: bool, indexes: dict) -> dict:
+async def measure(root: Path, text: str, system, walk: bool, indexes: dict, chars: int) -> dict:
     from callosum.abilities.look.scout import scout
 
     setup = 0.0
@@ -48,30 +57,32 @@ async def measure(root: Path, text: str, system, walk: bool, indexes: dict) -> d
         client = DecisionClient(system.backend, usage=system.usage)
         start = perf_counter()
         result = await search(indexes[root], root, text, client, CODE, lexical=True)
-        parts = opened(root, indexes[root], result, BUDGET).parts
+        parts = opened(root, indexes[root], result, chars).parts
     else:
         start = perf_counter()
-        found = await scout(root, text, system, BUDGET)
+        found = await scout(root, text, system, chars)
         parts = found.chunks
         probability = 0 if found.s1_failed else max((p.p or 0 for p in found.pool), default=0)
     return dict(seconds=round(perf_counter() - start, 6), index_s=round(setup, 6), confidence=probability, parts=parts)
 
 
-async def locate(task, spec, root, text, walk, indexes, env=None):
+async def locate(task, spec, root, text, walk, indexes, env=None, *, initial=False):
     from callosum.system1.client import from_env
 
+    if walk and initial:
+        raise ValueError("The default budget applies only to the initial scout")
     if not root.is_dir() or (root / ".git").exists():
         raise ValueError(f"Expected an unpacked source archive at {root}")
     s1 = from_env(env=env or dict(os.environ))
     try:
-        record = await measure(root, text, s1, walk, indexes)
+        record = await measure(root, text, s1, walk, indexes, budget(initial))
     finally:
         if close := getattr(s1, "aclose", None):
             await close()
     shown, first = hits(record.pop("parts"), spec["ranges"])
     return dict(
         task=task,
-        method="walk" if walk else "scout",
+        method="walk" if walk else "initial" if initial else "scout",
         **record,
         shown=shown,
         first=first,
@@ -92,7 +103,10 @@ async def run(args):
             continue
         root = (args.sources / (task if "base" in spec else spec["repository"] + "_repo")).resolve()
         text = prompt(task, spec, args.split)
-        print(json.dumps(await locate(task, spec, root, text, args.walk, indexes)), flush=True)
+        print(
+            json.dumps(await locate(task, spec, root, text, args.walk, indexes, initial=args.default_budget)),
+            flush=True,
+        )
         if "base" in spec:
             indexes.clear()
 
@@ -102,7 +116,7 @@ if __name__ == "__main__":
     parser.add_argument("panel", choices=["plain", "verified"])
     parser.add_argument("sources", type=Path)
     parser.add_argument("--split", type=Path)
-    parser.add_argument(
-        "--walk", action="store_true", help="Run the standalone tree walk, which can incur many requests"
-    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--default-budget", action="store_true", help="Use the installed revision’s initial scout budget")
+    mode.add_argument("--walk", action="store_true", help="Run the standalone tree walk, which can incur many requests")
     asyncio.run(run(parser.parse_args()))

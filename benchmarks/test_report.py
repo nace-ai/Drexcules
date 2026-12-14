@@ -460,11 +460,17 @@ class TestLocations(unittest.TestCase):
         from source_report import Location, design, summarize, validate
 
         rows = [
-            Location(task, method, build, 1, 0, 0.95 if method == "scout" else None, 1, 0, 2, 0, 3, 1, 1, 12, 2000, 0)
+            Location(task, method, build, 1, 0, 0.95 if method != "walk" else None, 1, 0, 2, 0, 3, 1, 1, 12, 2000, 0)
             for task, method, build in design()
         ]
-        self.assertEqual(len(rows), 280)
-        self.assertIn("32/32", "\n".join(summarize(rows)))
+        self.assertEqual(len(rows), 496)
+        self.assertEqual(sum(r.method == "initial" for r in rows), 144)
+        self.assertEqual(sum(r.method == "walk" for r in rows), 64)
+        self.assertEqual({r.build for r in rows if r.method == "initial"}, {"baseline", "revised"})
+        text = "\n".join(summarize(rows))
+        self.assertIn("32/32", text)
+        self.assertIn("Initial (3,000)", text)
+        self.assertIn("Scout (6,000)", text)
         for cases in [
             rows[1:],
             [*rows, rows[0]],
