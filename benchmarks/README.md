@@ -278,28 +278,22 @@ rates described [above](#measurement).
 
 ## Recompute
 
-The measurement reports run offline with Python 3.12 or later. The replay tests also import Callosum. Run the following from a development checkout with `uv sync --locked`.
+Check all generated tables and the individual request counts from a checkout with Python 3.12 or later.
+The [audit](audit.py) reads only the bundled data and needs no credentials or model calls.
 
 ```sh
-uv run --frozen python -m unittest discover -s benchmarks
-python benchmarks/time_search.py
-python benchmarks/report.py --check
-python benchmarks/terminal.py --check
-python benchmarks/readme.py --check
-python benchmarks/verified.py --check
-python benchmarks/accounting.py --check
-python benchmarks/experiments.py --check
-python benchmarks/context_report.py --check
-python benchmarks/source_report.py --check
-python benchmarks/pilots.py --check
-python benchmarks/synchronized.py --check
-python benchmarks/constraints.py --check
-python benchmarks/citations.py --check
+python benchmarks/audit.py
 ```
+
+The audit stops at the first discrepancy. Use `python benchmarks/audit.py --write` to regenerate
+the reports and the marked tables in the top-level README. To check one report, run its script
+directly with `--check`, for example `python benchmarks/accounting.py --check`. For the test suite,
+including the replay tests that import Callosum, run `uv sync --locked` and then
+`uv run --frozen python -m unittest discover -s benchmarks`.
 
 The reader checks the graded task × model × repetition × agent keys from the plan and its cutoff list.
 It rejects extra, duplicate or missing attempts. The matched reports restrict the ledger to tasks completed
-by all four configurations. Run the report commands without `--check` to regenerate the tables.
+by all four configurations.
 
 [Reproduce the workloads](reproduce.md) describes the 77 public local cases, required external data,
 pinned benchmark revisions, grader limitations and the 25 private questions.
