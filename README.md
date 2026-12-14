@@ -30,7 +30,8 @@ callosum --demo
 ```
 
 If your shell cannot find `callosum`, run `uv tool update-shell` and open a new terminal. From the
-checkout you can also run `uv run --no-dev callosum --demo --verbose` to print every decision.
+checkout you can also run `uv run --no-dev callosum --demo --verbose` to print every decision
+or [inspect the JSON trace](docs/guide.md#read-a-trace) to see how batching affects the request count.
 
 ### Connect the models
 

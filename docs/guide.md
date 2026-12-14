@@ -78,6 +78,28 @@ callosum -p "Run the tests." --say "6:How is it going?"
 - A nonzero exit can mean a configuration failure, interrupted work, a model error or a limit. A normal exit does not certify correctness. Inspect the result, changes and checks.
 - `callosum --demo --json` produces an example event stream without credentials. It uses real file operations and tests with scripted model replies.
 
+### Read a trace
+
+With `jq` installed, try this offline example to see the controller’s actions and model usage.
+
+```bash
+callosum --demo --json | jq -cr '
+  if .type == "decision" then .action
+  elif .type == "finished" then
+    .this_request | {s1_questions, s1_requests, s2_calls, model_requests}
+  else empty end'
+```
+
+The demo prints `check`, `edit`, `check` and `done`. Its scripted System 1 batches 13 questions into
+four requests. System 2 gets one call for the edit. These counters illustrate the protocol. No API
+requests leave your machine during the demo.
+
+In a live run, `look.shown` lists the excerpts selected for the task. Pair `tool_start` and `tool_done`
+by `id` to check what actually ran. Each `finished` event includes cumulative session usage and a
+`this_request` breakdown for the work just completed. Summing cumulative totals double counts earlier
+work. Check `cost_incomplete` before relying on `cost_usd`. Traces can contain prompts, file contents
+and command output. Review them before sharing.
+
 ### Resume a session
 
 ```bash

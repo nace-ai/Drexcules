@@ -206,6 +206,10 @@ def test_demo_is_an_offline_isolated_real_repair(invoke, tmp_path, monkeypatch):
     assert events[0]["type"] == "demo" and events[0]["text"] == demo.TITLE
     assert events[-1]["type"] == "finished" and not events[-1]["stopped"]
     assert events[-1]["s2_calls"] == 1 and events[-1]["s1_failed"] == 0
+    assert [e["action"] for e in events if e["type"] == "decision"] == ["check", "edit", "check", "done"]
+    counters = {"s1_questions": 13, "s1_requests": 4, "s2_calls": 1, "model_requests": 5}
+    for key, value in counters.items():
+        assert events[-1]["this_request"][key] == events[-1][key] == value
     starts = [e for e in events if e["type"] == "tool_start"]
     assert [e.get("owner") or e["name"] for e in starts] == ["check", "edit", "check"]
     assert starts[0]["summary"] == starts[-1]["summary"] == "python3 -m unittest -q"
