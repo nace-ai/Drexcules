@@ -24,6 +24,7 @@ import time
 from pathlib import Path
 
 from PIL import Image
+
 from callosum.cli import parser
 from callosum.tui.app import CallosumApp
 from callosum.tui.prompt import Prompt
@@ -50,7 +51,7 @@ def fmt(cents):
     """350 -> '$3.50'."""
     return f"${cents // 100}.{cents % 100:02d}"
 ''',
-    "test_money.py": '''import time
+    "test_money.py": """import time
 
 from money import fmt, parse
 
@@ -78,7 +79,7 @@ def test_fmt_negative():
 def test_round_trip_ledger():
     time.sleep(9)  # stands in for a slow suite: a year of ledger entries
     assert all(parse(fmt(c)) == c for c in range(0, 5000, 7))
-''',
+""",
 }
 ASK = "the tests are failing, find out why and fix it"
 HOW = "how is it going?"
@@ -195,8 +196,12 @@ async def main() -> None:
         work.mkdir()
         for name, text in FILES.items():
             (work / name).write_text(text)
-        for command in (["init", "-q"], ["add", "-A"], ["-c", "user.name=demo", "-c", "user.email=d@e", "commit", "-qm", "money"]):
-            subprocess.run(["git", "-C", str(work), *command], check=True)
+        for command in (
+            ["init", "-q"],
+            ["add", "-A"],
+            ["-c", "user.name=demo", "-c", "user.email=d@e", "commit", "-qm", "money"],
+        ):
+            await asyncio.to_thread(subprocess.run, ["git", "-C", str(work), *command], check=True)
         os.environ["CALLOSUM_HOME"] = str(root / "home")  # the session's journal stays out of the user's
         frames = await session(args.model, work)
         if kept:

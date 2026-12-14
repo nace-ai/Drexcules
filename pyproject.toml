@@ -35,6 +35,11 @@ dependencies = [
     "tree-sitter-typescript>=0.23",
 ]
 
+[project.urls]
+Repository = "https://github.com/nace-ai/callosum"
+Documentation = "https://github.com/nace-ai/callosum#readme"
+Issues = "https://github.com/nace-ai/callosum/issues"
+
 [project.optional-dependencies]
 # Folders of documents and data: PDFs, Word, workbooks, CSV and Parquet (see src/callosum/workspace/).
 # PyMuPDF is AGPL-3.0: installing this extra brings that licence's terms with it.
@@ -60,6 +65,16 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/callosum"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src/callosum",
+    "/tests",
+    "/pyproject.toml",
+    "/uv.lock",
+    "/README.md",
+    "/LICENSE",
+]
 
 [dependency-groups]
 dev = [
