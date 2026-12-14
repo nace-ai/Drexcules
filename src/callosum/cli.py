@@ -476,7 +476,12 @@ def run(args: argparse.Namespace, picks: dict) -> bool | None:
             if not args.demo:
                 args.headless = with_piped(args.headless)
             sys.exit(asyncio.run(headless(args, picked)))
-        runtime = build(args, None, picked[0] if picked else None)
+        try:
+            runtime = build(args, None, picked[0] if picked else None)
+        except ConfigError as exc:
+            from callosum.doctor import startup_help
+
+            raise ConfigError(startup_help(exc, args.cwd, args.system1, args.model)) from None
         if picked:
             runtime.resume(picked[1], picked[0])
     except KeyboardInterrupt:

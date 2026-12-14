@@ -688,6 +688,7 @@ async def test_live_demo_shows_the_change_and_both_check_outcomes(tmp_path: Path
             assert "Checks after the last change" in receipt.render().plain
             overview = app.query_one(Overview).render().plain
             assert "Ask System 2" in overview and "1 edit" in overview
+            assert "Generation requests" in overview
             assert "100%" not in overview  # scripted moves are not confidence estimates
 
 

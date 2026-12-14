@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import textwrap
 from pathlib import Path
 
 from callosum import __version__
@@ -79,6 +80,31 @@ def inspect(cwd: Path, system1: str | None, model: str | None, web_search: bool,
     }
 
 
+def _detail(label: str, text: str) -> str:
+    """Wrap long setup hints without breaking URLs or variable names."""
+    return textwrap.fill(
+        text.replace("API Keys", "API\u00a0Keys"),
+        width=max(40, shutil.get_terminal_size().columns),
+        initial_indent=label,
+        subsequent_indent=" " * len(label),
+        break_long_words=False,
+        break_on_hyphens=False,
+    ).replace("API\u00a0Keys", "API Keys")
+
+
+def startup_help(error: ConfigError, cwd: Path, system1: str | None, model: str | None) -> str:
+    """Show both model requirements on a failed interactive launch. Never initiate a session."""
+    checks = inspect(cwd, system1, model, web_search=False)["checks"]
+    issues = [c for c in checks if c["name"] in ("System 1", "System 2") and c["state"] == "error"]
+    if not any(str(error) in issue["detail"] for issue in issues):
+        return str(error)
+    lines = ["Connect the models to start a live session.", ""]
+    lines.extend(_detail(f"  {issue['name']}   ", issue["detail"]) for issue in issues)
+    lines.extend(_detail("  ", c["detail"]) for c in checks if c["name"] == "Other keys")
+    lines.extend(["", "Try callosum --demo for an offline repair without credentials."])
+    return "\n".join(lines)
+
+
 def report(
     cwd: Path, system1: str | None, model: str | None, web_search: bool, *, as_json: bool, walk: bool = False
 ) -> int:
@@ -89,7 +115,9 @@ def report(
         print(f"Callosum {__version__}  ·  Offline setup check\n")
         for item in result["checks"]:
             mark = {"ok": "✓", "info": "·", "error": "!"}[item["state"]]
-            print(f"  {mark}  {item['name']:<12} {item['detail']}")
+            prefix = f"  {mark}  {item['name']:<12} "
+            # Preserve spaces in the project path so it can be copied literally.
+            print(prefix + item["detail"] if item["name"] == "Project" else _detail(prefix, item["detail"]))
         print(
             "\nConfiguration looks ready."
             if result["ok"]

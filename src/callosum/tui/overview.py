@@ -235,5 +235,5 @@ class Overview(Static):
         if self.generations and len(lines) + 3 < height:
             words = {"run": "command", "last": "review", "speak": "update", "ask": "question", "done": "summary"}
             labels = [count(n, words.get(k, k)) for k, n in self.generations.items()]
-            lines.extend([Content(""), label("Generated this turn"), Content.styled(" · ".join(labels), S2)])
+            lines.extend([Content(""), label("Generation requests this turn"), Content.styled(" · ".join(labels), S2)])
         return Content("\n").join(line.truncate(width, ellipsis=True) for line in lines)

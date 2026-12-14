@@ -132,6 +132,34 @@ def test_bad_options_fail_before_startup(invoke, argv):
     assert "DREX_API_KEY" not in err and "Traceback" not in err
 
 
+def test_first_launch_shows_both_requirements_and_an_offline_start(invoke, monkeypatch, tmp_path):
+    import socket
+
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a: pytest.fail("offline setup must not connect"))
+    monkeypatch.setenv("OPENAI_API_KEY", "do-not-echo-this-key")
+    code, out, err = invoke()
+    assert code == 2 and not out
+    assert "DREX_API_KEY" in err and "ANTHROPIC_API_KEY" in err
+    assert "https://console.nace.ai/dashboard" in err
+    assert "--demo" in err and "--doctor" in err
+    assert "openai" in err.lower() and "do-not-echo-this-key" not in err
+    assert not list(tmp_path.iterdir())
+
+
+def test_narrow_setup_preserves_links_and_variable_names(invoke, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "62")
+    status, out, _ = invoke("--doctor", "--cwd", os.sep)
+    assert status == 1
+    assert "https://console.nace.ai/dashboard" in out and "$ANTHROPIC_API_KEY" in out
+    assert max(len(s) for s in out.splitlines() if s.startswith("  ")) <= 62
+
+
+def test_first_launch_respects_selected_local_generator(invoke):
+    code, out, err = invoke("-m", "ollama/local-model")
+    assert code == 2 and not out
+    assert "DREX_API_KEY" in err and "ANTHROPIC_API_KEY" not in err
+
+
 def test_missing_live_key_points_to_setup(invoke):
     status, _, err = invoke("-p", "hello")
     assert status == 2
