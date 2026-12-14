@@ -2,7 +2,7 @@
 
     task text ─terms─▶ ripgrep (one pass for all terms) ─▶ files ranked by the terms' weight and rarity
       ─▶ the best files cut into definitions ─▶ chunks ranked twice, by the terms and by BM25 over every word of the
-      task, the two ranks fused ─▶ System 1 judges the top chunks, 8 a state, every state at once
+      task, the two ranks fused ─▶ System 1 judges the top chunks, 12 a state, every state at once
       ─▶ the best chunks, as `read` would show them, go into System 2's first message
 
 No index and no new dependency: ripgrep (or git grep, one per term) finds the files in a fraction of a second, `ast` cuts them
@@ -89,9 +89,7 @@ ENGLISH = set(
 )
 MAX_TERMS = 24
 MAX_FILES = 24
-# What System 1 judges: 24 parts in two states of twelve, each by its first 30 lines. On 40 SWE-bench Verified tasks
-# (dev/scout_bench) a gold hunk is among the parts shown for 75%, against 78% with 48 parts of 60 lines, for 8.8k
-# System 1 input tokens against 24.5k.
+# Two simultaneous batches of twelve. The short preview is only for ranking.
 JUDGED = 24
 # BM25's rank counts half the keywords' in the fusion. The right part among the first 24, for a question in plain
 # words: 58% with the keywords alone, 69% with BM25 at this weight or at 1. For a SWE-bench issue: 75% alone, 75% at
@@ -100,18 +98,14 @@ JUDGED = 24
 BM25_WEIGHT = 0.5
 RRF = 60
 PER_STATE = 12
-CARD_LINES = 30
-CARD_CHARS = 1200
+CARD_CHARS = 360
 CHUNK_LINES = 120  # a longer definition is cut into windows of this many lines
 BUDGET_CHARS = 7_000  # the code that goes to System 2
 MIN_P = 0.5  # of parts System 1 gives less, System 2 gets the place only
 MAX_SHOWN = 8
 TASK_CHARS = 2500
 
-QUESTION = (
-    "Is the code or text shown as [{id}] where this task's subject lives (where it is defined, stated or done) or "
-    "where the change the task needs would be made, rather than code or text that merely uses, mentions or tests it?"
-)
+QUESTION = "Does [{id}] define, implement or state the task's subject, or need changing for it? No for a mere use, mention or test."
 
 
 @dataclass
@@ -479,9 +473,59 @@ def _widened(root: Path, chunks: list[Chunk], pad: int) -> list[Chunk]:
     return sorted(out, key=lambda c: -c.score)
 
 
-def _card(c: Chunk) -> str:
-    lines = c.text[:CARD_CHARS].splitlines()[:CARD_LINES]
-    return f"{c.path} lines {c.start}-{c.end} ({c.name[:240]}):\n" + "\n".join(lines)[:CARD_CHARS]
+def preview(text: str, ts: list[Term]) -> str:
+    """Show the signature plus matching lines and their neighbors, in source order.
+
+    Strip indentation only in this decision card. The shared evidence uses the original chunk.
+    """
+    lines = [s.strip() for s in text.splitlines()]
+    short = "\n".join(filter(None, lines))
+    if len(short) <= CARD_CHARS:
+        return short
+    ranked = sorted(
+        (
+            (sum(t.weight * (2 if t.word else 1) for t in ts if t.found_in(line)), i)
+            for i, line in enumerate(lines)
+            if line
+        ),
+        key=lambda pair: -pair[0],
+    )
+    chosen: dict[int, str] = {}
+    left = CARD_CHARS
+
+    def take(i: int) -> None:
+        nonlocal left
+        if i in chosen or not 0 <= i < len(lines) or not lines[i]:
+            return
+        line = lines[i]
+        if len(line) > 180:
+            pos = next(((line.lower() if t.plain else line).index(t.text) for t in ts if t.found_in(line)), 0)
+            start = max(0, min(pos - 50, len(line) - 180))
+            line = ("…" if start else "") + line[start : start + 180]
+        if len(line) + 1 <= left:
+            chosen[i] = line
+            left -= len(line) + 1
+
+    take(0)
+    take(1)
+    for score, i in ranked:
+        if score:
+            take(i)
+    for _, i in ranked:
+        for j in (i - 1, i, i + 1):
+            take(j)
+    out = []
+    last = -1
+    for i, line in sorted(chosen.items()):
+        if i > last + 1:
+            out.append("…")
+        out.append(line)
+        last = i
+    return "\n".join(out)[:CARD_CHARS]
+
+
+def _card(c: Chunk, ts: list[Term]) -> str:
+    return f"{c.path} lines {c.start}-{c.end} ({c.name[:240]}):\n{preview(c.text, ts)}"
 
 
 async def _shortlist(
@@ -604,7 +648,7 @@ async def scout(
         head = task if len(task) <= TASK_CHARS else task[: TASK_CHARS * 3 // 4] + "\n[...]\n" + task[-TASK_CHARS // 4 :]
 
         async def judge(batch: list[tuple[int, Chunk]]) -> None:
-            cards = "\n\n".join(f"[{i}] {_card(c)}" for i, c in batch)
+            cards = "\n\n".join(f"[{i}] {_card(c, ts)}" for i, c in batch)
             questions: dict[str, Question] = {
                 str(i): NoulQuestion(instructions=question.format(id=i)) for i, _ in batch
             }

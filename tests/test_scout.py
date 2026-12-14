@@ -139,3 +139,23 @@ async def test_a_part_reaches_system1_by_the_words_in_its_names(tmp_path):
     found = await asyncio.wait_for(scout(tmp_path, "`ToolCall` is built twice.", None), 10)
     assert [c.name for c in found.pool] == ["def build", "def parse_tool_call"]  # keywords first, then BM25's; no more
     assert found.chunks[0].name == "def build"  # with System 1 away, the fused order stands
+
+
+def test_ranking_uses_a_short_preview_with_matches_beyond_the_first_lines():
+    from callosum.abilities.look.scout import CARD_CHARS, Term, preview
+
+    terms = [Term("reserve_credit", 2, True)]
+    text = "def charge():\n" + "    calculate_fee()\n" * 90 + "    reserve_credit(cents)"
+    card = preview(text, terms)
+    assert len(card) <= CARD_CHARS and "def charge()" in card
+    assert "reserve_credit(cents)" in card and "…" in card
+    assert "reserve_credit" in preview("h" * 8000 + "reserve_credit" + "z" * 8000, terms)
+
+
+async def test_compact_ranking_preserves_source_for_the_generation(tmp_path):
+    from callosum.abilities.look.scout import scout
+
+    code = "def adjust_total():\n" + "    calculate_fee()\n" * 80 + "    return reserve_credit(cents)"
+    (tmp_path / "sales.py").write_text(code)
+    result = await scout(tmp_path, "fix `reserve_credit` in sales.py", None)
+    assert result.chunks[0].text == code
