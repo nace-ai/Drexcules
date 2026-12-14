@@ -73,7 +73,16 @@ class Look(Ability):
         s = self.settings
         try:
             return await asyncio.wait_for(
-                scout.scout(root, text, self.s1, s.scout_budget, s.scout_min_p, s.scout_full, s.scout_pad),
+                scout.scout(
+                    root,
+                    text,
+                    self.s1,
+                    s.scout_budget,
+                    s.scout_min_p,
+                    s.scout_full,
+                    s.scout_pad,
+                    allowance=self.rt.search.allowance,
+                ),
                 s.scout_timeout_s,
             )
         except Exception as e:  # the scout only saves time: without it, System 2 asks for what it needs

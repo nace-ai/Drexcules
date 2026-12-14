@@ -128,7 +128,7 @@ COMMANDS = {
 }
 # System 1's capabilities (/s1_caps): setting name and description, each independently on or off.
 S1_CAPS = {
-    "code search": ("walk", "walks the project as a tree where its keyword search is not sure (60-280 asks a walk)"),
+    "tree walk": ("walk", "extends bounded code search with a full index and up to hundreds of extra decisions"),
     "web search": ("web_search", "searches the public web with Tavily; needs TAVILY_API_KEY; one search per request"),
 }
 EMPTY_2 = "System 2’s instructions, generated text and tool calls appear here."
@@ -1377,6 +1377,8 @@ class CallosumApp(App):
         words = arg.lower().split()
         to = words.pop() if words and words[-1] in ("on", "off") else None
         name = " ".join(words)
+        if name == "code search":  # original command name
+            name = "tree walk"
         if name not in S1_CAPS:
             self.notice(f"No capability called {name!r}: /s1_caps lists them.", AMBER)
             return

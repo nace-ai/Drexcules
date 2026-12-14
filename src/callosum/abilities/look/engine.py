@@ -200,6 +200,7 @@ class Looked:
 
     note_budget: int = BUDGET
     document: bool = False
+    method: str = "keywords"
 
     def fit(self, budget: int, seen: Seen | None = None) -> None:
         """Apply a single code budget across all queries. Never mark an omitted line as read."""
@@ -668,7 +669,7 @@ async def _one(root: Path, line: str, s1: System1 | None, budget: int, out: Look
         found = await scout(
             Path(where) if where else root,
             " ".join(words) if where else line,
-            s1,
+            s1 if find is None else None,  # No second round of decisions on timeout or unavailable scope.
             budget,
             None,
             question=ASKED,

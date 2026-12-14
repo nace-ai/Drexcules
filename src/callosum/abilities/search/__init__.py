@@ -1,45 +1,12 @@
-"""Code search: the project as a tree System 1 walks.
+"""System 1 owns project search, including follow-up requests for evidence.
 
-A request in the user's own words often shares no word with the code ("where do we decide a command is stuck"). Grep
-and BM25 (`abilities/look/scout.py`) find what holds the request's words and nothing else, so System 2 started such
-a request with no code, or the wrong code, in view. Here System 1 walks the project instead, as intern's
-`decision_code` does. `locate/` is that engine, copied (see `locate/__init__.py`): the walk is the same.
-
-    index   every file as a card and chunks, in a tree: folders first, then groups of files that import each other
-            (`locate/index.py`, `tree.py`). Kept in `.callosum_code/index.json`. Built on its own, in a thread, when a
-            session opens in a git work tree, elsewhere at the first search; refreshed after a step that may have
-            changed files. It never calls a model.
-    walk    best-first down the tree, System 1 judging one card a state: folders and groups, files, the parts of
-            the kept files, the text of the best parts, then the top files side by side (`locate/search.py`),
-            steered also to where the question's words are (`locate/lexical.py`). About a hundred asks.
-
-Two things start a walk:
-
-- System 1's move `search` (`decisions.MOVES`), when the code a request concerns has not been shown: for a request
-  about code, its first move. The question is the request. It runs as a call of System 1's own, like its check: stoppable, in no thread of System 2's. Once a
-  request; after it System 2 says what else it needs to see.
-- a line of System 2's `look` that is words, not a path or a name (`look/engine.py`). The question is the line,
-  and a folder or file it names is the scope.
-
-The whole tree is walked once a request. After that a look in words that names no folder or file gets the keyword
-search and can be narrowed by name, literal or path. A look scoped to a folder or file walks that.
-
-What a walk finds reaches System 2 as code, not as pointers, since it has no read of its own: the places in rank
-order, as far as the look budget goes, and the rest named so that `look path:a-b` opens them (`opened`). System 1's
-own search goes in as a note with the next cue, and into System 1's timeline; System 2's is its `look` call's result.
-
-Where a walk runs is intern's (`Store.place`). A working directory in a git work tree is indexed whole, only the files
-git sees. One that is not walked whole (a home folder, a folder of repositories, of documents, or one past MAX_FILES)
-is searched a scope at a time: the scope in the git work tree that holds it, else on its own, from that tree's own
-index, built at its first search; an index already built between the scope and that root is used. Intern's agent
-gives the scope; here System 2 gives it in a look, and for System 1's own search it is found by rule (`aim`).
-
-The walk replaced the search by the request's words as the way code is found (18 Nov 2026): no keyword search reads
-the project before System 1's first move any more. That search (`abilities/look/scout.py`) is the first tier of
-System 1's own search (`_near`): a walk costs 60 to 150 asks whatever the question, and where System 1 is sure of a
-part the request's words found, that part is shown and no walk runs. It is also what runs where no walk can: a
-folder of documents, a working directory not walked whole when the request names nothing in it, a walk System 1
-did not answer in time, or code search turned off. A walk that cannot run is never an error of the session.
+The default path ranks bounded local candidates and shares the chosen code with both
+systems. Plain-language location questions can go straight from outlines to a symbol.
+Searches share a per-request decision allowance. Exact reads and lexical ranking always
+remain available. --walk opts into the costlier indexed tree search for weak matches.
+Each tree is then walked whole at most once per request. A scoped question can still
+search a narrower subtree. Files are opened from disk and checked against the thread
+before the next generation.
 """
 
 from __future__ import annotations
@@ -54,6 +21,7 @@ from typing import TYPE_CHECKING
 from callosum import names, prompts
 from callosum.abilities import Ability
 from callosum.abilities.look import engine
+from callosum.abilities.look.outline import Allowance
 from callosum.abilities.look.scout import scout
 from callosum.abilities.search.client import DecisionClient
 from callosum.abilities.search.locate.index import DOCUMENT_SUFFIXES, TooManyFiles, default_processors, sample
@@ -187,10 +155,12 @@ class Search(Ability):
         # SWE-bench with DeepSeek (2 Dec 2026), System 2's looks walking the whole project again were 30% of what
         # walks cost, 57 walks in 52 runs.
         self.wide: set[tuple[Path, str | None]] = set()
+        self.allowance = Allowance()
 
     def new_request(self) -> None:
         self.searched = False
         self.wide.clear()
+        self.allowance = Allowance()
 
     # ------------------------------------------------------------------ the index
     async def open(self) -> None:
@@ -369,6 +339,8 @@ class Search(Ability):
                 {
                     **event,
                     "tier": "keywords",
+                    "method": out.method,
+                    "batches_left": self.allowance.remaining,
                     "sure": sure,
                     "seconds": round(out.seconds, 2),
                     "asks": out.judged,
@@ -419,34 +391,39 @@ class Search(Ability):
     async def _near(
         self, root: Path, scope: str | None, question: str, budget: int, asked: bool = False
     ) -> tuple[engine.Looked | None, bool]:
-        """The cheap search: the question's words by keywords and BM25 (`look/scout.py`), System 1 judging the 24
-        best parts in two asks, about a second. What it found, and whether System 1 is sure of its best part
-        (`settings.search_sure`). None where it could not run (System 1 down or slow; the first tier turned off).
-
-        For a look of System 2's (`asked`) the best part is the best one the thread does not show yet: an agent
-        that asks again in words has read what the words find. With walks on, a scope that is one file is the
-        walk's, which reads the file's parts; without, the file's name is one of the words searched for."""
+        """Compare just the scoped candidates. For a follow-up, judge certainty by fresh evidence."""
         where = root / scope if scope else root
+        within = None
         if not where.is_dir():
             if self.settings.walk:
                 return None, False
-            where, scope = root, None
+            within, where, scope = scope, root, None
         if self.settings.search_sure > 1:
             return None, False
         ask = {"question": engine.ASKED, "lead": "The agent asks to see"} if asked else {}
         try:
             found = await asyncio.wait_for(
-                scout(where, question, self.s1, budget, **ask), self.settings.scout_timeout_s
+                scout(
+                    where,
+                    question,
+                    self.s1,
+                    budget,
+                    allowance=self.allowance,
+                    within=within,
+                    use_outlines=not self.settings.walk,
+                    **ask,
+                ),
+                self.settings.scout_timeout_s,
             )
         except Exception:  # System 1 down or slow: the caller has its own way out
             return None, False
-        if found.s1_failed:
+        if found.s1_failed and self.settings.walk:
             return None, False
         prefix = self.prefix(root) + (f"{scope}/" if scope else "")
         best = found.chunks
         if asked:
             best = [c for c in best if not self.rt.look.seen.covers(prefix + c.path, c.start, c.end)]
-        out = engine.Looked()
+        out = engine.Looked(method=found.method, s1_failed=found.s1_failed)
         out.parts = [engine.Part(prefix + c.path, c.start, c.end, c.name, c.text, c.p) for c in found.chunks]
         out.also = [f"{prefix}{c.path}:{c.start}-{c.end} {c.name}" for c in found.also]
         return out, bool(best) and best[0].score >= self.settings.search_sure
@@ -473,7 +450,7 @@ class Search(Ability):
         found = await self.find(question, near=True)
         if found is None:
             # the walk did not finish: what the request names and its words find, as a look by keywords would
-            found = await engine.look(self.cwd, question, self.s1, seen, self.settings.look_budget)
+            found = await engine.look(self.cwd, question, None, seen, self.settings.look_budget)
         else:
             found.parts = [p for p in found.parts if not seen.covers(p.path, p.start, p.end)]
             found.fit(self.settings.look_budget, seen)

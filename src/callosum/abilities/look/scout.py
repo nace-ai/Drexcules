@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from callosum.abilities.look import outline
 from callosum.environment import process_env
 from callosum.secret_files import secret
 from callosum.system1.client import System1
@@ -144,6 +145,7 @@ class Scouted:
     chunks: list[Chunk] = field(default_factory=list)  # shown to System 2, best first
     also: list[Chunk] = field(default_factory=list)  # judged likely, not shown
     full: int = 0  # how many of the chunks are shown in full; the rest by place only (0: all in full)
+    method: str = "keywords"
     judged: int = 0
     files: int = 0
     terms: list[str] = field(default_factory=list)
@@ -482,23 +484,10 @@ def _card(c: Chunk) -> str:
     return f"{c.path} lines {c.start}-{c.end} ({c.name[:240]}):\n" + "\n".join(lines)[:CARD_CHARS]
 
 
-async def scout(
-    root: Path,
-    task: str,
-    s1: System1 | None,
-    budget_chars: int = BUDGET_CHARS,
-    min_p: float | None = MIN_P,
-    full: int = 0,
-    pad: int = 0,
-    question: str = QUESTION,  # what System 1 is asked of each part, and what the text it judges them against is
-    lead: str = "Task",
-) -> Scouted:
-    started = time.monotonic()
-    result = Scouted()
-    ts = terms(task, root)
-    result.terms = [t.text for t in ts]
-    if not ts:
-        return result
+async def _shortlist(
+    root: Path, ts: list[Term]
+) -> tuple[dict[str, float], dict[str, float], dict[str, float], list[str]]:
+    """Rank by the rarity of the task's terms and named paths."""
     git = (root / ".git").exists() or bool((await _run("git", "rev-parse", "--git-dir", cwd=root)).strip())
     listed = (await _run("git", "ls-files", cwd=root)).splitlines() if git else []
     words, literal, plain = await asyncio.gather(
@@ -526,13 +515,62 @@ async def scout(
     for path in list(files):
         files[path] *= _kind(path)
     best = [p for p in sorted(files, key=lambda p: (-files[p], p)) if files[p] > 0 and not secret(p)][:MAX_FILES]
+    return files, weights, named, best
+
+
+def _allowed(root: Path, within: str) -> bool:
+    try:
+        full = (root / within).resolve()
+        return not secret(within) and not secret(str(full)) and full.is_relative_to(root.resolve())
+    except (RuntimeError, OSError, ValueError):
+        return False
+
+
+async def scout(
+    root: Path,
+    task: str,
+    s1: System1 | None,
+    budget_chars: int = BUDGET_CHARS,
+    min_p: float | None = MIN_P,
+    full: int = 0,
+    pad: int = 0,
+    question: str = QUESTION,  # what System 1 is asked of each part, and what the text it judges them against is
+    lead: str = "Task",
+    *,
+    allowance: outline.Allowance | None = None,
+    within: str | None = None,
+    use_outlines: bool = True,
+) -> Scouted:
+    started = time.monotonic()
+    result = Scouted()
+    ts = terms(task, root)
+    result.terms = [t.text for t in ts]
+    if not ts and not within:
+        return result
+    if allowance is None:
+        allowance = outline.Allowance()
+    if within:
+        if not _allowed(root, within):
+            return result
+        files, weights, named, best = {within: 1.0}, {t.text: t.weight for t in ts}, {within: 1.0}, [within]
+    else:
+        files, weights, named, best = await _shortlist(root, ts)
+        if use_outlines and not best and outline.LOCATE.search(task):
+            # No shared vocabulary. A bounded sample can still answer in small projects.
+            from itertools import islice
+
+            from callosum.workspace.index import walk
+
+            sample = [path for path, _ in islice(walk(root), 256) if Path(path).suffix in CODE]
+            best = sorted(sample, key=lambda p: (-_kind(p), p))[:MAX_FILES]
+            files = dict.fromkeys(best, 1.0)
     result.ranked_files = best
     result.files = len(best)
     pool: list[Chunk] = []
     for path in best:
         try:
             file = root / path
-            if file.is_symlink() or not file.is_file() or file.stat().st_size > 2_000_000:
+            if file.is_symlink() or not _allowed(root, path) or not file.is_file() or file.stat().st_size > 2_000_000:
                 continue
             text = file.read_text(errors="replace")
         except OSError:
@@ -542,6 +580,7 @@ async def scout(
         for c in chunks_of(path, text):
             c.lexical = _lexical(c, weights, ts) * (1 + 0.1 * math.log1p(files[path])) + named.get(path, 0.0)
             pool.append(c)
+    source = pool.copy()
     pool.sort(key=lambda c: -c.lexical)
     # Two rankings of the parts, fused by rank (reciprocal rank fusion): the keywords' (which part defines or names a
     # term the request spells out) and BM25's over every word of the request, so a part can be found by the words
@@ -553,13 +592,15 @@ async def scout(
             fused[i] += BM25_WEIGHT / (RRF + rank)
     pool = [pool[i] for i in sorted(range(len(pool)), key=lambda i: -fused[i]) if fused[i] > 0]
     judged = pool[:JUDGED]
-    result.pool = judged
-    result.judged = len(judged)
-    if not judged:
-        return result
-
-    if s1 is not None:
-        s1_started = time.monotonic()
+    s1_started = time.monotonic()
+    locate = use_outlines and len(task) <= 480 and outline.LOCATE.search(task)
+    if locate and s1 is not None:
+        direct = await outline.select(task, source, s1, allowance, [])
+        if direct and direct[0].score >= 0.4 and len(direct[0].text) + 80 <= budget_chars:
+            result.method = "symbols"
+            judged = direct
+            min_p = 0.12
+    if result.method == "keywords" and s1 is not None and judged and allowance.take(math.ceil(len(judged) / PER_STATE)):
         head = task if len(task) <= TASK_CHARS else task[: TASK_CHARS * 3 // 4] + "\n[...]\n" + task[-TASK_CHARS // 4 :]
 
         async def judge(batch: list[tuple[int, Chunk]]) -> None:
@@ -575,11 +616,20 @@ async def scout(
 
         numbered = list(enumerate(judged))
         await asyncio.gather(*(judge(numbered[i : i + PER_STATE]) for i in range(0, len(numbered), PER_STATE)))
-        result.s1_seconds = time.monotonic() - s1_started
         result.s1_failed = all(c.p is None for c in judged)
-    if result.s1_failed or s1 is None:
+        if use_outlines and not locate and not result.s1_failed and max(c.score for c in judged) < 0.9:
+            more = await outline.select(task, source, s1, allowance, judged)
+            if more:
+                result.method = "keywords+symbols"
+                judged += more
+    if not judged:
+        return result
+    if all(c.p is None for c in judged):
         for rank, c in enumerate(judged):
             c.p = 0.5 * (1 - rank / len(judged))  # a stand-in from the fused order, shown as such
+    result.pool = judged
+    result.judged = len(judged)
+    result.s1_seconds = time.monotonic() - s1_started
     ranked = sorted(judged, key=lambda c: (-c.score, -c.lexical))
     best_p = ranked[0].score
     used = 0

@@ -126,12 +126,11 @@ async def test_threshold_takes_a_share_or_a_percentage_and_nothing_out_of_range(
 
 
 async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_path: Path):
-    """Code search, the walk of the project's tree, is a capability, on until switched off: `/s1_caps` alone lists
-    the capabilities, each with whether it is on, and Enter on one switches it."""
+    """The optional full tree walk is independent of the default bounded code search."""
     app = app_on(tmp_path, lambda m, c: say("ok"))
     runtime = app.rt
     async with app.run_test(size=(180, 50)) as pilot:
-        assert runtime.settings.walk is True
+        assert runtime.settings.walk is False
 
         async def switched() -> str:
             app.command("/s1_caps", "")
@@ -143,8 +142,10 @@ async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_
             await pilot.pause(0.1)
             return shown
 
-        assert "code search  on" in await switched() and runtime.settings.walk is False
-        assert "code search  off" in await switched() and runtime.settings.walk is True
+        assert "tree walk  off" in await switched() and runtime.settings.walk is True
+        assert "tree walk  on" in await switched() and runtime.settings.walk is False
+        app.command("/s1_caps", "tree walk on")
+        assert runtime.settings.walk is True
         app.command("/s1_caps", "code search off")
         assert runtime.settings.walk is False
         app.command("/s1_caps", "code search")  # no on or off: flipped
@@ -160,7 +161,7 @@ async def test_web_capability_switches_independently_and_explains_a_missing_key(
     app = app_on(tmp_path, lambda m, c: say("ok"))
     async with app.run_test(size=(180, 50)) as pilot:
         app.command("/s1_caps", "web search off")
-        assert not app.rt.settings.web_search and app.rt.settings.walk
+        assert not app.rt.settings.web_search and not app.rt.settings.walk
         app.command("/s1_caps", "web search on")
         assert app.rt.settings.web_search and not app.rt.web.available
         await pilot.pause(0.1)
@@ -374,7 +375,7 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
             "effort": None,
             "system1": None,
             "threshold": 0.5,
-            "walk": True,
+            "walk": False,
             "web_search": True,
             "theme": "callosum-dark",
         }

@@ -38,16 +38,10 @@ class Settings:
     # Code search (abilities/search): one of System 1's moves, and what a `look` in words runs. Off: `search` is no
     # move, and code is found by the request's words before System 1's first move, as before 18 Nov 2026.
     search: bool = True
-    # The walk of the project's tree (intern's decision_code) is a capability, on unless switched off (`--no-walk`,
-    # or `/s1_caps` in the terminal UI; off by default from 18 to 21 Nov 2026, for the cost below). On, it is the search's second tier: it runs where System 1 is not sure of what
-    # the keyword search found, and its index is built (`.callosum_code/`). Off, direct lookups remain available.
-    # Historical results: (SWE-bench Verified against pi, 18 Nov 2026, build 2bfc114, walks on: a walk of Django or
-    # sympy was 150-280 asks, $0.015 and 20-60 s, as much as pi's whole run on the task. Runs with a walk cost 108%
-    # (Sonnet 5.5) and 119% (DeepSeek V4.1 Flash) more than pi's; runs without one 16% and 45% less. On small
-    # projects a walk is 60 asks, $0.003 and 6 s, and it found the right definition for 32 of 32 questions in
-    # plain words where the keyword search found 25.)
+    # Search stays with System 1. A full indexed walk is opt-in because one uncertain query can
+    # otherwise cost hundreds of decisions in a large repository.
     web_search: bool = True  # available only with TAVILY_API_KEY; never saved with credentials
-    walk: bool = True
+    walk: bool = False
     # System 1's own search runs once its probability reaches this, though another step of the work be likelier: a
     # search costs seconds, a System 2 round that starts without the code costs the round. (Eleven first moves with
     # only the folder shown, 18 Nov 2026: search stood at 0.84-1.0 for a request about code that named no file, and
