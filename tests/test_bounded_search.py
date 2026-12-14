@@ -256,3 +256,36 @@ def test_symbol_choices_include_calls_but_ignore_comments_and_strings():
         "2": "def preview_discount",
     }
     assert criteria(file, [])["0"] == "def apply_discount"
+
+
+def test_related_verifies_each_seen_file_once_per_candidate_batch(tmp_path, monkeypatch):
+    from callosum.abilities.look.engine import Seen
+    from callosum.abilities.look.matches import Matches
+    from callosum.abilities.related import candidates
+
+    found = Matches()
+    seen = Seen(tmp_path)
+    source = "amount = rate(subtotal)\n" * 100
+    for path in ("invoice.py", "ledger.py"):
+        (tmp_path / path).write_text(source)
+        seen.add(path, 1, 100)
+        for n in range(1, 101):
+            found.record("rate", path, n)
+            found.record("subtotal", path, n)
+    seen.add("other.py", 1, 2)
+    reads = []
+    stamp = seen._stamp
+
+    def count(path):
+        reads.append(path)
+        return stamp(path)
+
+    monkeypatch.setattr(seen, "_stamp", count)
+    assert not candidates(tmp_path, found, seen, set(), {})
+    assert sorted(reads) == ["invoice.py", "ledger.py"]
+    reads.clear()
+    (tmp_path / "invoice.py").write_text(source.replace("amount", "charge"))
+    cards = candidates(tmp_path, found, seen, set(), {})
+    assert sorted(reads) == ["invoice.py", "ledger.py"]
+    assert cards and all(c.part.path == "invoice.py" and "charge" in c.part.text for c in cards)
+    assert "invoice.py" not in seen.spans

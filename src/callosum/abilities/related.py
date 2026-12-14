@@ -133,11 +133,14 @@ def candidates(
     root: Path, found: matches.Matches, seen: engine.Seen, direct: set[str], imports: dict[str, set[str]]
 ) -> list[Candidate]:
     """Rank definitions, nearby tests and call sites. Send short previews, never an entire result set."""
+    # Thousands of identifiers may point to one file. Recheck live coverage in open() after the decision.
+    code_paths = {path for files in found.hits.values() for path in files if Path(path).suffix in scout.CODE}
+    seen = seen.snapshot(code_paths)
     by_file: dict[str, list[tuple[int, str]]] = {}
     rare = {name: 1 / sum(map(len, files.values())) for name, files in found.hits.items() if files}
     for name, files in found.hits.items():
         for path, numbers in files.items():
-            if Path(path).suffix in scout.CODE:
+            if path in code_paths:
                 for n in numbers:
                     if not seen.covers(path, n, n):
                         by_file.setdefault(path, []).append((n, name))

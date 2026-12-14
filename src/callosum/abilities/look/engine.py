@@ -19,7 +19,7 @@ import keyword
 import os
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field, replace
 from itertools import islice
 from pathlib import Path
@@ -178,11 +178,25 @@ class Seen:
         self.spans[path] = merged
         self.stamps[path] = stamp
 
-    def covers(self, path: str, start: int, end: int, share: float = 0.7) -> bool:
-        if path not in self.spans or end < start:
+    def _current(self, path: str) -> bool:
+        if path not in self.spans:
             return False
-        if path in self.stamps and self._stamp(path) != self.stamps[path]:
+        stamp = self.stamps.get(path)
+        if stamp is not None and self._stamp(path) != stamp:
             self.forget(path)
+            return False
+        return True
+
+    def snapshot(self, paths: Iterable[str]) -> Seen:
+        """Validate coverage once per file for one synchronous ranking pass. Copy no source text."""
+        view = Seen()
+        for path in set(paths):
+            if self._current(path):
+                view.spans[path] = self.spans.get(path, []).copy()
+        return view
+
+    def covers(self, path: str, start: int, end: int, share: float = 0.7) -> bool:
+        if end < start or not self._current(path):
             return False
         shown = sum(max(0, min(e, end) - max(s, start) + 1) for s, e in self.spans.get(path, []))
         return shown >= share * (end - start + 1)
