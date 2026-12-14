@@ -31,7 +31,6 @@ MAX_CARDS = 6
 MAX_ROUNDS = 3
 MAX_FILES = 24
 MAX_SNIPPET = 2400
-MAX_HELPER = 1200
 TEST = re.compile(r"(^|/)(?:tests?/|test_|__tests__/)|[._](?:spec|tests?)\.")
 CONSTANT = re.compile(r"\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b")
 QUESTION = (
@@ -51,7 +50,7 @@ class Candidate:
         return f"[{i}] {self.reason} · {self.part.card(lines=8, chars=340)}"
 
 
-def symbols(parts: list[engine.Part], local: set[tuple[str, str]]) -> list[str]:
+def symbols(parts: list[engine.Part]) -> list[str]:
     """Follow names the opened code uses. Prefer concrete calls and properties over general mentions."""
     names: list[str] = []
     for part in parts:
@@ -72,13 +71,8 @@ def symbols(parts: list[engine.Part], local: set[tuple[str, str]]) -> list[str]:
             if isinstance(node, ast.Call):
                 if isinstance(node.func, ast.Attribute):
                     names.append(node.func.attr)
-                    obj = node.func.value
-                    parent, _, _ = part.name.rpartition(".")
-                    if parent.startswith("def ") and isinstance(obj, ast.Name) and obj.id in {"self", "cls"}:
-                        local.add((part.path, f"{parent}.{node.func.attr}"))
                 elif isinstance(node.func, ast.Name):
                     names.append(node.func.id)
-                    local.add((part.path, f"def {node.func.id}"))
             elif isinstance(node, ast.Attribute) and ("_" in node.attr or node.attr[:1].isupper()):
                 attrs.append(node.attr)
             elif isinstance(node, ast.Name) and CONSTANT.fullmatch(node.id):
@@ -221,8 +215,6 @@ class Related(Ability):
         self.new_request()
 
     def new_request(self) -> None:
-        self.included_helper = False
-        self.local: set[tuple[str, str]] = set()
         self.code_shown = False
         self.rounds = 0
         self.searched: set[str] = set()
@@ -272,10 +264,9 @@ class Related(Ability):
             self.first = False
             direct = request_names(self.rt.request, self.cwd)
         imports = await asyncio.to_thread(imported_calls, self.cwd, self.pending) if self.pending else {}
-        self.local.clear()
         names = [
             n
-            for n in dict.fromkeys([*direct, *self.patch_names, *imports, *symbols(self.pending, self.local)])
+            for n in dict.fromkeys([*direct, *self.patch_names, *imports, *symbols(self.pending)])
             if n not in self.searched
         ][:MAX_NAMES]
         self.pending = []
@@ -342,22 +333,6 @@ class Related(Ability):
             if isinstance(p, float) and p >= cutoff:
                 candidate.part.p = p
                 chosen.append(candidate.part)
-        # A location question can refer to the helper, the caller or both.
-        # Include one short definition already in the candidate set. No new
-        # search, decision or generation. A name match cannot prove dispatch.
-        if not chosen and decision.action == "answer" and self.locating() and not self.included_helper:
-            for item in items:
-                part = item.part
-                if (
-                    (part.path, part.name) in self.local
-                    and len(part.text) <= min(MAX_HELPER, self.settings.look_budget)
-                    and not TEST.search(part.path)
-                    and not self.rt.look.seen.covers(part.path, part.start, part.end)
-                ):
-                    chosen.append(part)
-                    self.included_helper = True
-                    self.emit(Decision("helper", "short definition matching a call", "open").event())
-                    break
         out = engine.Looked(judged=len(items))
         left = self.settings.look_budget
         for part in sorted(chosen, key=lambda item: -(item.p or 0)):
