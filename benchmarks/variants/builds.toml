@@ -191,3 +191,9 @@ sha256 = "20f10cf806ac1f6e675c68d1fdb3fd7bc8768b4430053f6381730e03ca065ccc"
 [repro]
 revision = "6ad2dd73cef26b579a6e54262cd80b1536c0a964"
 sha256 = "a1ad394c5f624248933ebb003ce3f4fe9fc6d084ae9dbf42dfbfaec29be3de8c"
+
+[checkonce]
+revision = "6ad2dd73cef26b579a6e54262cd80b1536c0a964"
+take = "b8a70d54e1c285172de8e344530120118234dbbf"
+files = ["src/callosum/abilities/check.py"]
+sha256 = "a5ec53a0a6c735469938a5dbb39c1dfce93d7340f0305014d190007047f604f8"

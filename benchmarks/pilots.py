@@ -13,6 +13,7 @@ PILOTS = tomllib.loads((HERE / "pilots.toml").read_text(encoding="utf-8"))
 
 NOTES = {
     "outline": "Eight location prompts where an initial search gave a second file a probability of at least 0.65. The paired variant compares symbols in both files within one decision request. These prompts include rewordings of the same question.",
+    "once": "These three prompts include both a Python example and a traceback. Two of the issues also appear in the previous comparison. The third build requests a single focused verification command. All three variants use the same budget.",
     "repro": "A first work cue draws attention to an explicit request to rerun a Python example. On three of these five issues the candidate previously ran successful test commands without any other successful shell command in at least one attempt. Two controls already had separate commands. One of the three issues motivated the change.",
     "checkout": "Four of the first seven completed issues on the uncertain-search panel had DeepSeek attempts to fetch a remote resource. The sandbox denied network access. One line in the system prompt asks the generator to solve from the working copy without seeking an upstream fix.",
     "links": "The previous two-file experiment mixed up two functions that both process output. This rerun compares the original one-file approach to the two-file variant with actual Python call names included. The same eight prompts informed its design.",

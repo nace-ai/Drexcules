@@ -216,3 +216,10 @@ arms = ["usual", "repro"]
 models = ["sonnet"]
 repetitions = 2
 tasks = ["matplotlib__matplotlib-25287", "pytest-dev__pytest-5262", "scikit-learn__scikit-learn-14087", "sphinx-doc__sphinx-9591", "sympy__sympy-22714"]
+
+[once]
+title = "A focused command for the requested example"
+arms = ["usual", "repro", "checkonce"]
+models = ["sonnet"]
+repetitions = 2
+tasks = ["matplotlib__matplotlib-24149", "scikit-learn__scikit-learn-14087", "sympy__sympy-22714"]
