@@ -377,8 +377,19 @@ class AgentMessage(Vertical):
     def __init__(self, kind: str, text: str = "", at: float | None = None) -> None:
         super().__init__(classes="agent")
         self.kind, self.body, self.at, self.dirty = kind, text, at, False
+        self.folded = False
 
     def compose(self) -> ComposeResult:
+        yield Static(self.heading(), classes="head")
+        yield Markdown(self.body or "…")
+
+    def heading(self) -> Content:
+        if self.has_class("-earlier"):
+            return Content.assemble(
+                ("▸ " if self.folded else "▾ ", S2),
+                ("Earlier answer", S_S2),
+                ("  ·  " + self.body.strip().split("\n", 1)[0].lstrip("# ")[:150], MUTED),
+            )
         label = KIND_LABEL.get(self.kind, self.kind)
         if self.kind == "error":
             parts: list[Part] = [("✗ ", RED), ("error", f"bold {RED}")]
@@ -388,8 +399,35 @@ class AgentMessage(Vertical):
             parts = [("◇ ", S2), ("System 2", S_S2), (f" · {label}", MUTED)]
         if self.at is not None:
             parts.append((f"  {clock(self.at)}", MUTED))
-        yield Static(Content.assemble(*parts), classes="head")
-        yield Markdown(self.body or "…")
+        return Content.assemble(*parts)
+
+    def fold(self) -> None:
+        """Keep a long draft available after a newer answer arrives, including during journal replay."""
+        if len(self.body) >= 360 or self.body.count("\n") >= 5:
+            self.can_focus = True
+            self.add_class("-earlier")
+            self.toggle_fold()
+
+    def on_click(self, event: events.Click) -> None:
+        if event.widget is self.query_one(".head"):
+            self.toggle_fold()
+        if self.has_focus:  # A mouse selection in an expanded answer shouldn't take over typing.
+            self.app.query_one("#prompt", Prompt).focus()
+
+    def toggle_fold(self) -> None:
+        if self.has_class("-earlier"):
+            self.folded = not self.folded
+            self.set_class(self.folded, "-folded")
+            if self.is_mounted:
+                self.query_one(".head", Static).update(self.heading())
+
+    def on_key(self, event: events.Key) -> None:
+        if self.has_focus and event.key in ("enter", "space", "escape"):
+            event.stop()
+            if event.key == "escape":
+                self.app.query_one("#prompt", Prompt).focus()
+            else:
+                self.toggle_fold()
 
     def add(self, text: str) -> None:
         self.body += text
@@ -898,6 +936,7 @@ class CallosumApp(App):
         self.left: list[str] = []  # what still ran in the background when the app closed, and closing stopped
         self.steps: dict[str, StepView] = {}
         self.messages: dict[str, AgentMessage] = {}
+        self.draft: AgentMessage | None = None
         self.tools: dict[str, ToolView] = {}
         self.operations: dict[str, Operation] = {}
         self.edits: list[dict] = []
@@ -1144,6 +1183,7 @@ class CallosumApp(App):
                 await feed.mount(empty(placeholder))
         self.steps.clear()
         self.messages.clear()
+        self.draft = None
         self.tools.clear()
         self.operations.clear()
         self.edits.clear()
@@ -1633,6 +1673,8 @@ class CallosumApp(App):
     def runtime_event(self, e: dict) -> None:
         t = e["type"]
         self.query_one(Overview).add(e)
+        if t in ("user", "finished", "error"):
+            self.draft = None
         if t in ("look", "scout", "doc_scout") and e.get("shown"):
             if self.reading is None:
                 self.mount_in("#conversation", Reading())
@@ -1708,9 +1750,18 @@ class CallosumApp(App):
                 self.mount_in("#conversation", ReceiptView(e["text"]))
             elif e.get("status"):  # System 1 told you where the work stands: no System 2 stream either
                 self.mount_in("#conversation", AgentMessage("status", e["text"], e.get("t")))
-            elif e["kind"] in (*WORK_KINDS, "error"):  # a work step that only wrote: its answer to you
-                kind = "error" if e["kind"] == "error" else "answer"
-                self.mount_in("#conversation", AgentMessage(kind, e["text"], e.get("t")))
+            elif e["kind"] == "error":
+                self.draft = None
+                self.mount_in("#conversation", AgentMessage("error", e["text"], e.get("t")))
+            elif e["kind"] in (*WORK_KINDS, "done"):
+                # The summary streams separately. A terse sign-off shouldn't hide a substantive answer.
+                if self.draft is not None and len(e["text"].strip()) >= 80:
+                    self.draft.fold()
+                if e["kind"] in WORK_KINDS:
+                    self.draft = AgentMessage("answer", e["text"], e.get("t"))
+                    self.mount_in("#conversation", self.draft)
+                else:
+                    self.draft = None
         elif t == "tool_start":
             if e["name"] in {"bash", "edit", "write", "py"}:
                 self.operations[e["id"]] = operation = Operation(e)

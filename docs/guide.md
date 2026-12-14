@@ -40,6 +40,7 @@ If you enable the optional tree walk, open **Decisions** to see the ranked files
 | Insert a newline | Shift+Enter or Ctrl+J |
 | Complete a slash command | Type `/`, select with ↑ or ↓ and press Tab |
 | See the loop, individual decisions and generated output | F2 cycles views. Ctrl+B shows or hides the trace. `/trace s1` opens Decisions directly. |
+| Reopen a long draft after a newer answer | Click **Earlier answer**, or focus it and press Enter or Space. Esc returns to the prompt. The full text stays in the session. |
 | Review direct edits | F3 or `/edits` opens the most recent edit. ← and → move between edits. ↑, ↓ and PageUp or PageDown scroll. Esc closes the preview. |
 | Scroll | Alt+↑ or Alt+↓ in the conversation. Ctrl+PageUp or Ctrl+PageDown in Decisions or Generation. |
 | Stop work or close the active panel | Esc |

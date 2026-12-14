@@ -208,7 +208,8 @@ class Prompt(TextArea):
         if event.key == "enter" or event.key in NEWLINE_KEYS:
             event.stop()
             event.prevent_default()
-            if event.key != "enter" or shift_held():
+            # A headless pilot sends synthetic keys. Never mix in keyboard state from another app.
+            if event.key != "enter" or (not self.app.is_headless and shift_held()):
                 self.replace("\n", *self.selection)
             elif self.completing and self.text.casefold() not in self.commands:
                 self.take_match()  # `/th` is no command yet: Enter completes it, and the next one sends it

@@ -362,6 +362,19 @@ them. */
     height: 1;
 }
 
+.agent.-earlier .head {
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+.agent.-earlier .head:hover, .agent.-earlier:focus .head {
+    background: $wash;
+}
+
+.agent.-folded Markdown {
+    display: none;
+}
+
 .agent Markdown {
     margin: 0 0 0 2;
     padding: 0;

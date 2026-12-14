@@ -8,12 +8,22 @@ from pathlib import Path
 
 import pytest
 from textual import events
-from textual.widgets import OptionList
+from textual.widgets import Markdown, OptionList
 
 from callosum.runtime import Runtime, Settings
 from callosum.system1.client import System1
 from callosum.system2 import System2
-from callosum.tui.app import CallosumApp, CueView, DecisionView, EntryView, ToolView, UserMessage, readout, spark
+from callosum.tui.app import (
+    AgentMessage,
+    CallosumApp,
+    CueView,
+    DecisionView,
+    EntryView,
+    ToolView,
+    UserMessage,
+    readout,
+    spark,
+)
 from callosum.tui.masthead import (
     GLINT_STEPS,
     LAPS,
@@ -876,3 +886,63 @@ def test_wrapped_patch_lines_keep_wide_text_and_line_numbers():
     assert "…" not in joined
     assert "│" in joined
     assert all(row.cell_length <= 19 for row in rows)
+
+
+@pytest.mark.parametrize("mounted", [True, False])
+async def test_a_later_answer_folds_only_long_drafts_even_in_replay(tmp_path: Path, mounted: bool):
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(106, 45)) as pilot:
+        draft = "# First pass\n\n" + "a tentative finding\n" * 6
+        app.runtime_event({"type": "user", "text": "What changed?"})
+        app.runtime_event({"type": "agent", "kind": "edit", "text": draft})
+        if mounted:
+            await pilot.pause()
+            assert app.query_one(AgentMessage).query_one(Markdown).display
+        app.runtime_event({"type": "agent", "kind": "status", "status": True, "text": "Checking"})
+        app.runtime_event({"type": "agent", "kind": "answer", "text": "The findings after verification. " * 4})
+        await pilot.pause()
+        first, status, latest = app.query(AgentMessage)
+        assert first.body == draft and not first.query_one(Markdown).display
+        assert "Earlier answer" in first.query_one(".head").render().plain
+        assert "First pass" in first.query_one(".head").render().plain
+        assert status.query_one(Markdown).display and latest.query_one(Markdown).display
+        assert app.query_one(Prompt).has_focus
+        await pilot.click(first.query_one(".head"))
+        assert first.query_one(Markdown).display
+        assert app.query_one(Prompt).has_focus
+        first.focus()
+        await pilot.press("space")
+        assert not first.query_one(Markdown).display
+        await pilot.press("enter")
+        assert first.query_one(Markdown).display
+        await pilot.press("escape")
+        assert app.query_one(Prompt).has_focus
+
+
+async def test_only_a_substantive_generated_summary_can_fold_an_answer_in_its_own_turn(tmp_path: Path):
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(120, 44)) as pilot:
+        text = "A longer explanation " * 18
+        answer = {"type": "agent", "kind": "answer", "text": text}
+        app.runtime_event(answer)
+        app.runtime_event({"type": "user", "text": "Another question"})
+        app.runtime_event(answer)
+        app.runtime_event({"type": "agent", "kind": "done", "text": "Done."})
+        app.runtime_event(answer)
+        app.runtime_event({"type": "agent", "kind": "done", "receipt": True, "text": text})
+        await pilot.pause()
+        assert all(m.query_one(Markdown).display for m in app.query(AgentMessage))
+        app.runtime_event({"type": "s2_start", "kind": "done", "id": "last"})
+        app.runtime_event({"type": "s2_done", "text": text, "id": "last", "error": None})
+        app.runtime_event({"type": "agent", "kind": "done", "text": text})
+        await pilot.pause()
+        assert [m.query_one(Markdown).display for m in app.query(AgentMessage)] == [True, True, False, True]
+
+
+async def test_a_headless_pilot_ignores_the_physical_keyboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("callosum.tui.prompt.shift_held", lambda: True)
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test() as pilot:
+        await pilot.press("a", "shift+enter", "b", "enter")
+        await run(app, pilot)
+        assert app.query_one(UserMessage).render().plain == "a\nb"
