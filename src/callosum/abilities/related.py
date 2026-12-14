@@ -136,7 +136,7 @@ class Related(Ability):
         self.first = True
 
     def read(self, parts: list[engine.Part]) -> None:
-        if self.rounds < MAX_ROUNDS and not self.rt.wrote:
+        if self.rounds < MAX_ROUNDS:
             self.pending.extend(parts[:MAX_CARDS])
             self.pending = self.pending[-MAX_CARDS:]
 
@@ -147,7 +147,6 @@ class Related(Ability):
             or self.settings.scout_budget <= 0
             or self.rt.search.why
             or self.rt.search.target
-            or self.rt.wrote
         ):
             return []
         direct = []

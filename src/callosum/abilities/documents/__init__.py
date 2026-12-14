@@ -60,6 +60,8 @@ class Documents(Ability):
 
     async def aim(self, folder: Path | None) -> None:
         """A new request: the folder it is about is where the move searches, if it holds documents."""
+        if folder is not None:
+            self.held.pop(folder, None)  # a later request can introduce new tables
         self.folder = folder if await self.holds(folder) else None
 
     @property

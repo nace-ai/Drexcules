@@ -132,15 +132,15 @@ async def test_stop_never_releases_a_queued_write(make_runtime, tmp_path):
 
     batch = AssistantMessage(
         tool_calls=[
-            bash("sleep 10").tool_calls[0],
+            bash("echo started; sleep 10").tool_calls[0],
             call("write", path="late.txt", content="too late").tool_calls[0],
         ]
     )
     rt, _, _, events = make_runtime(rule, lambda *_: batch)
+    started = asyncio.Event()
+    rt.toolbox.on_output = lambda *_: started.set()
     rt.say("Start the batch.")
-    async with asyncio.timeout(2):
-        while not rt.batch or not rt.batch[0].proc:
-            await asyncio.sleep(0.01)
+    await asyncio.wait_for(started.wait(), 2)
     rt.interrupt()
     await asyncio.wait_for(rt.wait_idle(), 4)
     assert events[-1]["stopped"] and not (tmp_path / "late.txt").exists()

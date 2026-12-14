@@ -38,6 +38,13 @@ class Check(Ability):
         self.tests.clear()
         self.initial.clear()
 
+    def refocus(self, *, steer: bool) -> None:
+        if steer:
+            self.tests.clear()
+            self.failed = False
+        if SKIP.search(self.rt.request):
+            self.unchecked = False
+
     def observed(self, path: str) -> None:
         if PYTEST_FILE.fullmatch(Path(path).name):
             self.tests.add(path)

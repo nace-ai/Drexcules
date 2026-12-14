@@ -90,7 +90,7 @@ def test_a_label_between_file_reads_does_not_make_it_a_check():
     assert only_looks('cat a.py; echo "tests"; grep -n charge tests')
     assert only_looks('rg "charge" . ; echo "exit: $?"')
     assert not only_looks('python -m pytest -q; echo "exit: $?"')
-    assert not only_looks('echo ok | tail -1')
+    assert not only_looks("echo ok | tail -1")
 
 
 async def test_system1_follows_a_chain_without_a_generated_look(make_runtime, tmp_path):

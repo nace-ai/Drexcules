@@ -133,8 +133,7 @@ class Runtime:
                 checks=self.settings.checks,
             )
         ]
-        # The tools, fixed for the session at its first request (a stable list keeps the prompt cache): `sql` and
-        # `read` (documents by page and tab) only where there are documents or tables.
+        # Start with code tools. Expand once if the session grows to include documents or tables.
         self.specs: list | None = None
         self.inbox: list[str] = []  # what System 2 reads with its next request: the user's words, notes
         self.unseen = 0  # messages the user wrote mid-work that are in the inbox, not yet sent to System 2
@@ -154,7 +153,10 @@ class Runtime:
         self.steps = 0
         self.wrote = False  # this request has run something that may have changed files
         self.trigger: str | None = None  # the latest step of the work System 2 was asked for (edit, run, answer)
-        self.request = ""  # the user's words that began the request in progress
+        self.request = ""  # active task with clarifications, used by local code and document searches
+        self.latest_input = ""  # only this user message may become a web query
+        self._pending_focus: list[str] = []
+        self._steered = False
         self.text_only: str | None = None  # the kind of the latest work step when it wrote text only, nothing since
         self.text_only_streak = 0
         self.bare = False  # System 2's latest step was only the word done: nothing left to do, no answer written
@@ -472,26 +474,55 @@ class Runtime:
         return False
 
     # ------------------------------------------------------------------ the user
+    def refocus(self, text: str, *, steer: bool = False) -> None:
+        """Revisit the evidence after the current batch has settled, never halfway through a change."""
+        if steer:
+            self._pending_focus.clear()
+            self._steered = True
+        self._pending_focus.append(text)
+        self.unseen += 1
+
+    async def aim(self, text: str, *, new: bool = False, steer: bool = False) -> None:
+        """Share the user's correction with mechanical tools as well as the two conversation histories."""
+        if self._opening is not None:
+            await asyncio.shield(self._opening)
+        folder = await asyncio.to_thread(folder_for, text, self.cwd)
+        self.latest_input = text
+        if new or steer:
+            self.request = text
+        else:
+            self.request = f"{self.request}\n{text}".strip()
+            if folder in (None, self.cwd.resolve()) and self.documents.folder is not None:
+                folder = self.documents.folder
+        if not new:
+            self.search.new_request()
+            self.related.new_request()
+            self.documents.new_request()
+            self.look.in_a_row = 0
+            self.check.refocus(steer=steer)
+        if steer:
+            self.trigger, self.text_only, self.text_only_streak = None, None, 0
+        await self.search.aim(text)
+        if folder is not None and self.settings.workspace:
+            await self.documents.aim(folder)
+        documents = self.documents.folder is not None
+        if self.specs is None or (documents and not any(s.name == "sql" for s in self.specs)):
+            self.specs = self._tools(documents)
+        self.toolbox.folder = self.documents.folder or self.cwd
+        if self.settings.scout:
+            elsewhere = folder is not None and folder != self.cwd.resolve()
+            await self.look.first(text, folder if elsewhere else None)
+
     async def _on_user(self, text: str) -> None:
         self.emit({"type": "user", "text": text})
         self.guard.user_wrote()
         if self.phase in ("idle", "asking"):
             new = self.phase == "idle"  # a new request, not the answer to the agent's question
             before = self.spawn(asyncio.to_thread(self.finish.found)) if new else None
-            folder = folder_for(text, self.cwd) if new or self.specs is None else None
-            documents = await self.documents.holds(folder) > 0  # what the folder holds, not what the request asks
-            if self.specs is None:
-                self.specs = self._tools(documents)
-            if self._opening is not None:
-                await asyncio.shield(
-                    self._opening
-                )  # whether the code can be searched here: milliseconds, known before the first move
-            await self.search.aim(text)  # a repository the request names is where its walks run
             if new:
                 for ability in self.abilities:
                     ability.new_request()
-                await self.documents.aim(folder)  # where System 1's `documents` move searches, if it chooses it
-                self.wrote, self.trigger, self.request = False, None, text
+                self.wrote, self.trigger = False, None
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
                 self.spent_at = self.stats()
                 self.reopened, self.short, self.pushed = False, 0, False
@@ -501,10 +532,7 @@ class Runtime:
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
             self.idle.clear()
-            if new and self.settings.scout:
-                # a folder named outside the working directory, or inside one too broad to read whole (a home folder)
-                elsewhere = folder is not None and folder != self.cwd.resolve()
-                await self.look.first(text, folder if elsewhere else None)
+            await self.aim(text, new=new)
             if before is not None:  # read alongside the scout; System 2 has changed nothing yet
                 self.finish.before = await before  # what System 1's receipt will not count as this request's
             await self.step("the user has just written")
@@ -512,7 +540,7 @@ class Runtime:
         if not self.busy:  # between steps, waiting on background jobs
             self.timeline.add("user", text, "while the agent waited")
             self.inbox.append(prompts.FOLD_NOTE.format(text=text))
-            self.unseen += 1
+            self.refocus(text)
             self.phase = "working"
             await self.step("the user has just written")
             return
@@ -526,6 +554,11 @@ class Runtime:
         if self.busy or self.phase not in ("working", "waiting"):
             return
         self.phase = "working"
+        if self._pending_focus:
+            await self.aim("\n".join(self._pending_focus), steer=self._steered)
+            self.latest_input = self._pending_focus[-1]
+            self._pending_focus.clear()
+            self._steered = False
         if self.steps >= self.settings.max_steps:
             if self.text_only and not self.bare and not self.unseen:
                 self.finish_work()
@@ -923,7 +956,7 @@ class Runtime:
                 self.generation_failed("no usable reply within the retry or step limit")
                 return
             self.inbox.append(reason)
-            if kind in ("speak", "ask", "done") and self.steps < self.settings.max_steps:
+            if not self.unseen and kind in ("speak", "ask", "done") and self.steps < self.settings.max_steps:
                 self.launch("answer")
             else:
                 await self.step("the step returned no usable answer or calls", without=("done", "ask", "speak"))
@@ -1021,9 +1054,7 @@ class Runtime:
 
     # ------------------------------------------------------------------ a step's calls
     def _tools(self, documents: bool) -> list:
-        """The session's tools: the lean list for work on code, the full one where the first request is about the
-        folder's documents or tables. shortcut: a later request about documents gets no `sql` in this session (bash
-        still reads them); decide per request if that turns out to matter."""
+        """Keep the smaller tool set until the session needs tables or document pages."""
         specs = SPECS if documents else CODE_SPECS
         return [*specs, PY] if self.settings.py else specs
 
@@ -1202,6 +1233,8 @@ class Runtime:
             break
 
     def finish_work(self, stopped: bool = False) -> None:
+        self._pending_focus.clear()
+        self._steered = False
         if stopped and self.inbox:
             # Record the stop in the ended turn, not as a live instruction in the next request's cue.
             self.thread.append(UserMessage(content="\n\n".join(self.inbox)))

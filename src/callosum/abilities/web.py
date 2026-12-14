@@ -33,7 +33,7 @@ class Web(Ability):
         return self.available and not self.searched
 
     async def run(self) -> None:
-        call = ToolCall(id=new_id(), name="web_search", arguments={"question": self.rt.request})
+        call = ToolCall(id=new_id(), name="web_search", arguments={"question": self.rt.latest_input})
         self.searched = True
         self.counts["web"] = self.counts.get("web", 0) + 1
         await self.rt.start_batch(AssistantMessage(tool_calls=[call]), owner="web")

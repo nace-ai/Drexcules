@@ -48,7 +48,7 @@ class Floor(Ability):
         match decision.action:
             case "fold":
                 self.inbox.append(prompts.FOLD_NOTE.format(text=text))
-                rt.unseen += 1
+                rt.refocus(text)
             case "reply":
                 enough = decision.extra.get("status")
                 if isinstance(enough, float) and enough >= self.settings.threshold:
@@ -60,6 +60,7 @@ class Floor(Ability):
             case "steer":
                 self.inbox.append(prompts.STEER_NOTE.format(text=text))
                 await rt.halt("the user changed course")
+                rt.refocus(text, steer=True)
                 rt.phase = "working"
                 await rt.step("the user interrupted the work with a new message")
             case "stop":
