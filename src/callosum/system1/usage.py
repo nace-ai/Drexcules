@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import math
-import os
 from dataclasses import dataclass
 
-# The console reports tokens and no price. A reported charge takes priority.
-PRICE_PER_M_INPUT = float(os.environ.get("CALLOSUM_S1_PRICE") or 0.06)
+# https://console.nace.ai/docs/drex/reference/pricing, checked 14 Dec 2026.
+# The console bills input only. Never apply this estimate to other providers.
+DREX_USD_PER_MILLION = 0.04
 
 
 @dataclass
@@ -27,10 +27,15 @@ class System1Usage:
         self.requests += 1
         self.questions += questions
 
-    def add(self, tokens_in: int, tokens_out: int, cost: float) -> None:
+    def add(self, tokens_in: int, tokens_out: int, cost: float, *, rate: float | None = None) -> None:
         if tokens_in < 0 or tokens_out < 0 or not math.isfinite(cost) or cost < 0:
             self.unreported += 1
             return
         self.input_tokens += tokens_in
         self.output_tokens += tokens_out
-        self.cost_usd += cost or tokens_in * PRICE_PER_M_INPUT / 1e6
+        if not cost and tokens_in:
+            if rate is None:
+                self.unreported += 1
+                return
+            cost = tokens_in / 1e6 * rate
+        self.cost_usd += cost

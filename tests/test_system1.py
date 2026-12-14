@@ -297,3 +297,37 @@ async def test_server_backoff_applies_to_other_batches_using_the_same_endpoint()
     assert all(result.answers["ok"].noul == 0.77 for result in results)
     assert len(sent) == 3 and sent[1] - sent[0] >= 0.09
     assert client.usage.requests == 3 and client.usage.asks == 2
+
+
+@pytest.mark.parametrize(
+    ("model", "price", "charge", "partial"),
+    [
+        ("drex-latest", "", 0.04, 0),
+        ("drex-latest", "0.065", 0.065, 0),
+        ("drex-latest", "0", 0, 0),
+        ("decisions:other", "", 0, 1),
+        ("decisions:other", "0.22", 0.22, 0),
+    ],
+)
+async def test_uses_endpoint_rate_only_when_usage_has_no_charge(model, price, charge, partial):
+    from callosum.system1.client import from_env
+
+    env = {"DREX_API_KEY": "test", "OPENROUTER_API_KEY": "test", "CALLOSUM_S1_PRICE": price}
+    client = from_env(model, env)
+
+    def reply(request):
+        return httpx.Response(
+            200,
+            json={
+                "answers": {"q": {"type": "noul", "noul": 0.6}},
+                "usage": {"input_tokens": 1_000_000, "output_tokens": 500_000},
+            },
+        )
+
+    client.backend._transport = httpx.MockTransport(reply)
+    await client.ask("sample", {"q": NoulQuestion(instructions="Done?")})
+    await client.aclose()
+    assert client.usage.input_tokens == 1_000_000
+    assert client.usage.output_tokens == 500_000
+    assert client.usage.cost_usd == pytest.approx(charge)
+    assert client.usage.unreported == partial

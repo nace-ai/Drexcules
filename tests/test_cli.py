@@ -220,3 +220,12 @@ def test_prices_mark_unknown_or_incomplete_bills():
     assert price_label(0, 1) == "cost unavailable"
     assert price_label(0.062, 2) == "~$0.0620 (partial)"
     assert price_label(0.062, 0) == "~$0.0620"
+
+
+@pytest.mark.parametrize("value", ["bad-price", "nan", "-0.1", "inf"])
+def test_doctor_diagnoses_invalid_price_offline(invoke, monkeypatch, value):
+    monkeypatch.setenv("CALLOSUM_S1_PRICE", value)
+    monkeypatch.setenv("DREX_API_KEY", "test")
+    status, out, err = invoke("--doctor", "-m", "ollama/local-model")
+    assert status == 1
+    assert "CALLOSUM_S1_PRICE" in out and "Traceback" not in err

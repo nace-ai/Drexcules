@@ -4,6 +4,7 @@ decision falls back to what a plain agent loop would do; Callosum degrades, it d
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import time
 from collections.abc import Mapping
@@ -13,6 +14,7 @@ from pydantic import SecretStr, TypeAdapter
 
 from callosum.llm.registry import ConfigError, checked_url
 from callosum.system1.protocol import (
+    CONSOLE_URL,
     Answer,
     Answers,
     ChoiceAnswer,
@@ -22,9 +24,8 @@ from callosum.system1.protocol import (
     DecisionsApiBackend,
     Question,
 )
-from callosum.system1.usage import System1Usage
+from callosum.system1.usage import DREX_USD_PER_MILLION, System1Usage
 
-CONSOLE_URL = "https://console.nace.ai/v1"
 DEFAULT_MODEL = "drex-latest"
 _answer = TypeAdapter(Answer)
 
@@ -140,20 +141,33 @@ def from_env(model: str | None = None, env: dict[str, str] | None = None) -> Sys
     is written `decisions:<model>` (`$OPENROUTER_API_KEY`)."""
     env = dict(os.environ if env is None else env)
     model = model or env.get("CALLOSUM_SYSTEM1") or DEFAULT_MODEL
-    if model.startswith("decisions:"):
+    router = model.startswith("decisions:")
+    price = None if router else DREX_USD_PER_MILLION
+    if custom := env.get("CALLOSUM_S1_PRICE", "").strip():
+        try:
+            price = float(custom)
+            if not math.isfinite(price) or price < 0:
+                raise ValueError
+        except ValueError:
+            raise ConfigError("Set CALLOSUM_S1_PRICE to a nonnegative USD rate per million input tokens.") from None
+    if router:
         key = env.get("OPENROUTER_API_KEY")
         if not model.removeprefix("decisions:").strip():
             raise ConfigError("Use decisions:MODEL for the OpenRouter Decisions API.")
         if not (key or "").strip():
             raise ConfigError("Set OPENROUTER_API_KEY for the OpenRouter Decisions API.")
-        return System1(DecisionsApiBackend("https://openrouter.ai/api/v1", SecretStr(key), [model.split(":", 1)[1]]))
+        return System1(
+            DecisionsApiBackend(
+                "https://openrouter.ai/api/v1", SecretStr(key), [model.split(":", 1)[1]], price_per_million=price
+            )
+        )
     key = (env.get("DREX_API_KEY") or "").strip() or (env.get("NACE_API_KEY") or "").strip()
     if not key:
         raise ConfigError(
             "Set DREX_API_KEY (or NACE_API_KEY). Sign in at https://console.nace.ai/dashboard "
             "and create a key under API Keys."
         )
-    return System1(DecisionsApiBackend(console_url(env), SecretStr(key), [model]))
+    return System1(DecisionsApiBackend(console_url(env), SecretStr(key), [model], price_per_million=price))
 
 
 def console_url(env: Mapping[str, str]) -> str:

@@ -13,7 +13,9 @@ import httpx
 from pydantic import BaseModel, Field, SecretStr
 
 from callosum.names import USER_AGENT
-from callosum.system1.usage import System1Usage
+from callosum.system1.usage import DREX_USD_PER_MILLION, System1Usage
+
+CONSOLE_URL = "https://console.nace.ai/v1"
 
 
 class ChoiceQuestion(BaseModel):
@@ -128,6 +130,7 @@ class DecisionsApiBackend:
         models: list[str],
         *,
         timeout_s: float = 10.0,
+        price_per_million: float | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.name = f"decisions-api:{models[0]}"
@@ -135,6 +138,9 @@ class DecisionsApiBackend:
         self._key = api_key
         self._models = models
         self._timeout_s = timeout_s
+        if price_per_million is None and base_url.rstrip("/") == CONSOLE_URL:
+            price_per_million = DREX_USD_PER_MILLION
+        self._price_per_million = price_per_million
         self._transport = transport
         self._http: httpx.AsyncClient | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -257,7 +263,7 @@ class DecisionsApiBackend:
                     if not tokens_in and not cost:
                         meter.unreported += 1
                     else:
-                        meter.add(tokens_in, tokens_out, cost)
+                        meter.add(tokens_in, tokens_out, cost, rate=self._price_per_million)
                 raw = body["answers"]
                 if not isinstance(raw, dict):
                     raise ValueError("malformed decision response")
