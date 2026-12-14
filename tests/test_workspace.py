@@ -404,11 +404,37 @@ def test_search_and_sql_do_not_use_stale_or_redirected_content(tmp_path):
     assert not index.search(["wrench"]) and not index.tables() and not index.entry(source.name)
 
 
-def test_half_created_index_returns_no_progress(tmp_path):
+@pytest.mark.parametrize("initial", [b"", b"incomplete index"])
+def test_unavailable_index_is_a_cache_miss_for_all_readers(tmp_path, initial):
     folder = tmp_path / HOME
     folder.mkdir()
-    (folder / "index.sqlite").touch()
-    assert Index(tmp_path).progress() == (0, 0, False)
+    (folder / "index.sqlite").write_bytes(initial)
+    index = Index(tmp_path)
+    assert index.progress() == (0, 0, False)
+    assert not index.entry("terms.pdf") and not index.tables() and not index.search(["terms"])
+    # Opening a document before startup has finished falls back to its original contents.
+    pdf(tmp_path / "terms.pdf", ["Lookup while the index starts"])
+    from callosum.workspace.tools import read_document
+
+    ok, body = read_document(tmp_path / "terms.pdf", tmp_path)
+    assert ok and "Lookup while the index starts" in body
+
+
+def test_partial_pages_or_invalid_titles_force_reextraction(tmp_path):
+    import contextlib
+
+    pdf(tmp_path / "terms.pdf", ["page one", "page two"])
+    build(tmp_path, out=io.StringIO())
+    index = Index(tmp_path)
+    assert len(index.entry("terms.pdf")["pages"]) == 2
+    with contextlib.closing(sqlite3.connect(index.path)) as con:
+        con.execute("UPDATE files SET titles='['")
+        con.commit()
+        assert index.entry("terms.pdf") is None
+        con.execute("UPDATE files SET titles=?", ('["a","b"]',))
+        con.execute("DELETE FROM passages WHERE page=2")
+        con.commit()
+    assert index.entry("terms.pdf") is None
 
 
 def test_parallel_pdf_reads_match_serial_and_keep_priority_and_tables(tmp_path, monkeypatch):

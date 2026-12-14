@@ -383,15 +383,18 @@ class Index:
         except OSError:
             return False
 
-    def _con(self) -> sqlite3.Connection:
+    @contextlib.contextmanager
+    def _snapshot(self) -> Iterator[sqlite3.Connection]:
+        """Read metadata and content from the same generation of the background index."""
         path = database(self.path.parent)
-        con = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=5)
-        con.execute("PRAGMA trusted_schema=OFF")
-        return con
+        with contextlib.closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=1)) as con:
+            con.execute("PRAGMA trusted_schema=OFF")
+            con.execute("BEGIN")
+            yield con
 
     def coverage(self) -> Coverage:
         if self.exists():
-            with contextlib.suppress(sqlite3.OperationalError), contextlib.closing(self._con()) as con:
+            with contextlib.suppress(sqlite3.Error, OSError, ValueError, TypeError), self._snapshot() as con:
                 return _coverage(con)
         return Coverage()  # the background writer may not have created the tables yet
 
@@ -420,28 +423,31 @@ class Index:
         """The file's entry when it is read and unchanged since."""
         if not self.exists():
             return None
-        with contextlib.closing(self._con()) as con:
-            row = con.execute(
-                "SELECT size, mtime_ns, state, pages, note, tables, titles FROM files WHERE path=?", (rel,)
-            ).fetchone()
-            if row is None or row[2] != "indexed" or not self._current(rel, row[0], row[1]):
-                return None
-            pages = [
-                b for (b,) in con.execute("SELECT body FROM passages WHERE path=? AND page>0 ORDER BY page", (rel,))
-            ]
-        return {
-            "pages": pages,
-            "titles": json.loads(row[6]),
-            "note": row[4],
-            "tables": _tables(row[5]),
-        }
+        try:
+            with self._snapshot() as con:
+                row = con.execute(
+                    "SELECT size, mtime_ns, state, pages, note, tables, titles FROM files WHERE path=?", (rel,)
+                ).fetchone()
+                if row is None or row[2] != "indexed" or not self._current(rel, row[0], row[1]):
+                    return None
+                titles = json.loads(row[6])
+                if not isinstance(titles, list) or len(titles) != row[3] or not all(isinstance(t, str) for t in titles):
+                    return None
+                pages = [
+                    b for (b,) in con.execute("SELECT body FROM passages WHERE path=? AND page>0 ORDER BY page", (rel,))
+                ]
+        except (sqlite3.Error, OSError, ValueError, TypeError, RecursionError):
+            return None
+        if len(pages) != len(titles) or not all(isinstance(b, str) for b in pages):
+            return None
+        return {"pages": pages, "titles": titles, "note": row[4], "tables": _tables(row[5])}
 
     def table_files(self) -> dict[str, list[Table]]:
         """One metadata query for all sheets, without reading their text pages."""
         if not self.exists():
             return {}
         try:
-            with contextlib.closing(self._con()) as con:
+            with self._snapshot() as con:
                 rows = con.execute(
                     "SELECT path,size,mtime_ns,tables FROM files WHERE state='indexed' AND tables != '[]'"
                 ).fetchall()
@@ -464,8 +470,8 @@ class Index:
         if not terms or not self.exists():
             return []
         query = " OR ".join(dict.fromkeys(terms))
-        with contextlib.closing(self._con()) as con:
-            try:
+        try:
+            with self._snapshot() as con:
                 rows = con.execute(
                     "SELECT passages.path, page, title, body, bm25(passages, 0, 0, 2.0, 1.0) AS r, size, mtime_ns "
                     ", snippet(passages, 3, '', '', ' … ', 48) "
@@ -473,8 +479,8 @@ class Index:
                     "WHERE passages MATCH ? AND files.state!='failed' ORDER BY r LIMIT ?",
                     (query, limit),
                 ).fetchall()
-            except sqlite3.OperationalError:
-                return []
+        except (sqlite3.Error, OSError):
+            return []
         return [
             Hit(p, int(n), t, b, r, snippet)
             for p, n, t, b, r, size, mtime, snippet in rows
