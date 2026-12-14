@@ -299,3 +299,11 @@ tasks = [
     "pydata__xarray-4695",
     "pytest-dev__pytest-8399",
 ]
+
+# Separate time-of-day sensitivity test. One new matched launch per task and generator,
+# if the main queues leave enough model budget. Never pool these with primary attempts.
+[synchronized]
+panels = ["code", "locr", "loc2", "doc", "doc2", "edits", "reword"]
+arms = ["current", "baseline", "pi"]
+repetitions = 1
+revision = "164df74c2575a6bc135d6b17f5c49f0bf986b7ef"
