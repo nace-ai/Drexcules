@@ -269,7 +269,7 @@ class TestPilots(unittest.TestCase):
         from pilots import BUILDS, PILOTS, render, validate
 
         rows = self.records()
-        self.assertEqual(len(rows), 806)
+        self.assertEqual(len(rows), 834)
         self.assertEqual({a for p in PILOTS.values() for a in p["arms"]}, BUILDS.keys())
         self.assertEqual(BUILDS["v3"], BUILDS["spelling"])
         self.assertNotEqual(BUILDS["v3"]["sha256"], BUILDS["exactcase"]["sha256"])

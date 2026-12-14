@@ -17,6 +17,8 @@ NOTES = {
     "case": "An overlay did not apply. Both labels have the same source digest and flags. This is a repeatability check. The next experiment applies and verifies the change.",
     "exact": "Six issue texts contain unquoted words that match a different filename on a case-insensitive filesystem.",
     "runner": "These were the first four cases in the uncertain search panel. The extra reminder applies when a custom test runner is named in the request.",
+    "held": "These four issues had at least five held lookups with Sonnet in earlier logs. A held lookup is a proposed search that the controller handles internally. The second build can resolve more literal alternatives and local subdirectories.",
+    "heldds": "These three issues had at least two held lookups with DeepSeek in earlier logs. This targeted experiment overrepresents cases where more search evidence might help.",
     "view": "Both builds ran on the same 26 code questions. Only `inspect` disables writing files and running commands.",
     "short": "Both use `--inspect`. The second build asks for a concise answer and a specific description of any evidence still needed.",
 }

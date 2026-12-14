@@ -118,3 +118,17 @@ arms = ["inspect", "succinct"]
 models = ["ds", "sonnet"]
 repetitions = 1
 tasks = ["loc2_q01", "loc2_q02", "loc2_q03", "loc2_q04", "loc2_q05", "loc2_q06", "loc2_q07", "loc2_q08", "locr_q01", "locr_q02", "locr_q03", "locr_q04", "locr_q05", "locr_q06", "locr_q07", "locr_q08", "locr_q09", "locr_q10", "locr_q11", "locr_q12", "locr_q13", "locr_q14", "locr_q15", "qa_csrf", "qa_router", "qa_watch"]
+
+[held]
+title = "Returning evidence for held lookups on coding issues"
+arms = ["whole", "held"]
+models = ["sonnet"]
+repetitions = 2
+tasks = ["django__django-13925", "sphinx-doc__sphinx-7462", "sphinx-doc__sphinx-8265", "sphinx-doc__sphinx-9591"]
+
+[heldds]
+title = "Returning evidence for held lookups on uncertain searches"
+arms = ["whole", "held"]
+models = ["ds"]
+repetitions = 2
+tasks = ["matplotlib__matplotlib-24149", "scikit-learn__scikit-learn-14629", "sympy__sympy-13551"]
