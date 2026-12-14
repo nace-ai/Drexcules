@@ -156,6 +156,19 @@ class TestSupplement(unittest.TestCase):
         rows = [trial(rep=1, seconds=8), trial(rep=2, seconds=12), trial(task="steer", seconds=5)]
         self.assertEqual(per_pass(rows, "test"), ["test", "3/3", "0.6000", "0.0000", "15.0", "0.0", "2.0"])
 
+    def test_pi_background_requests_count_inside_http_attempts(self):
+        from signals import control
+
+        event = {"type": "entry_appended", "entry": {"type": "usage", "kind": "cache_warm"}}
+        log = [event, {"type": "message_start"}, event, {"type": "entry_appended", "entry": {}}]
+        fields = control(log, pi=True)
+        self.assertEqual(fields["pi_cache_warm"], 2)
+        trial("pi", **fields, s2_requests=3).validate()
+        with self.assertRaisesRegex(ValueError, "cache warm"):
+            trial("pi", **fields).validate()
+        with self.assertRaisesRegex(ValueError, "cache warm"):
+            trial("baseline", **fields, s2_requests=3).validate()
+
     def test_reject_unattributed_batches_and_pi_controller(self):
         with self.assertRaisesRegex(ValueError, "batch"):
             trial(s1_requests=1, s1_questions=0).validate()

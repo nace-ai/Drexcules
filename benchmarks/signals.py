@@ -15,6 +15,7 @@ def control(events: Iterable[dict], pi: bool) -> dict:
         off_cue=0,
         off_edit=0,
         pi_package=0,
+        pi_cache_warm=0,
         compactions=0,
         removed_chars=0,
         removed_steps=0,
@@ -27,6 +28,8 @@ def control(events: Iterable[dict], pi: bool) -> dict:
     for event in events:
         kind = event.get("type")
         if pi:
+            if kind == "entry_appended" and event.get("entry", {}).get("kind") == "cache_warm":
+                totals["pi_cache_warm"] += 1
             if kind in ("tool_start", "tool_execution_start"):
                 arguments = event.get("args") or {}
                 text = event.get("summary") or arguments.get("command") or arguments.get("path")

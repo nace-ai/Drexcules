@@ -67,12 +67,12 @@ in the plan. Supplementary attempts never enter the main comparisons.
   5.5 (`claude-sonnet-5-5`, medium) uses Messages. Both go through OpenRouter. These routes differ from
   some earlier runs, so comparisons use the freshly measured controls. System 1 uses `drex-latest` on the
   Nace console. Model aliases and backend routing can change.
-* A local proxy tags each trial, counts physical POSTs including retries, and records usage independently
+* A local proxy tags each trial, counts physical POSTs including retries and cache warming, and records usage independently
   of whether the agent finishes. One Drex request can carry several typed questions. The report gives
   both counts. A response without usage after cancellation is reconciled against the generation receipt
   when available. Error responses without usage contribute a request and zero observed tokens.
 * Costs are USD for model inference. We apply the [Drex console rate](https://console.nace.ai/docs/drex/reference/pricing)
-  of $0.04 per million input tokens to **both** versions. Output tokens are recorded separately. For
+  of $0.04 per million input tokens to every Callosum version. Output tokens are recorded separately. For
   DeepSeek we use reported request charges. For Sonnet, where the stream can report zero cost, we use
   $2 per million fresh input tokens, $0.10 per million cache reads, $2.50 per million cache writes and
   $10 per million output tokens. We checked those rates against sampled upstream generation receipts.

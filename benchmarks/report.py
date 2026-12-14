@@ -235,6 +235,10 @@ def report(data: list[Trial]) -> Iterable[str]:
             for k, r in cells(data)
         ),
     )
+    warm = [t for t in data if t.pi_cache_warm]
+    if warm:
+        yield f"pi explicitly logged {int(total(warm, 'pi_cache_warm'))} cache warming requests across {len(warm)} attempts. Their usage and cost are included in the generator totals. The local fixture runner does not record these annotations."
+        yield ""
     yield "## Cost sensitivity"
     yield ""
     yield "USD per attempt. The last two columns hold generator prices fixed or restore the historical Drex input rate. Both alternatives retain actual token volumes."

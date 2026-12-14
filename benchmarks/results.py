@@ -58,6 +58,7 @@ class Trial:
     off_cue: int
     off_edit: int
     pi_package: int
+    pi_cache_warm: int
     compactions: int
     removed_chars: int
     removed_steps: int
@@ -116,6 +117,8 @@ class Trial:
             raise ValueError(f"Inconsistent search route for {self.key}")
         if self.pi_package not in (0, 1) or (self.arm != "pi" and self.pi_package):
             raise ValueError(f"Unexpected package path for {self.key}")
+        if self.pi_cache_warm > self.s2_requests or (self.arm != "pi" and self.pi_cache_warm):
+            raise ValueError(f"Invalid pi cache warm count for {self.key}")
         if self.off_edit > min(self.off_cue, self.edit_cues):
             raise ValueError(f"Inconsistent edit cues for {self.key}")
         if (
