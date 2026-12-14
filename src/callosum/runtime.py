@@ -955,6 +955,8 @@ class Runtime:
             self.trigger = kind
         self.look.in_a_row, self.check.failed = 0, False
         cue = prompts.UNCHECKED if kind == "run" and self.check.unchecked else prompts.CUES[kind]
+        if kind == "answer" and self.related.locating():
+            cue = prompts.LOCATED
         choice = prompts.TOOL_CHOICE[kind]
         content = "\n\n".join([*self.inbox, cue])
         # A cue for a step of the work rides in the latest tool result, with the notes: the thread then grows as a
