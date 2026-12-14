@@ -64,7 +64,10 @@ class Followup(unittest.TestCase):
         self.assertIn("Verified, original 36 | Sonnet | Callosum | 0/96", body)
         self.assertIn("96/96 → 0/96", body)
         self.assertIn("Terminal-Bench 4.1, partial | Sonnet | Callosum | 5/5", body)
-        headline = "\n".join(render(comparable(latest(rows))))
+        headline = "\n".join(render(rows))
         self.assertIn("24 issues × 2 | **0/48**", headline)
         self.assertIn("12 issues × 4 | **0/48**", headline)
-        self.assertIn("partial (`e5003e8`) | **5/5**", headline)
+        self.assertIn("| Workload | Callosum | pi |", headline)
+        self.assertIn("Verified, additional 24 | **0/24**", headline)
+        for old in ("Terminal-Bench", "e5003e8", "Candidate", "Previous", "Frozen", "Revised"):
+            self.assertNotIn(old, headline)

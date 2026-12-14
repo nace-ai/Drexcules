@@ -1,19 +1,19 @@
-"""Render the release comparisons in the project README from the full matched trial data."""
+"""Compare the latest Callosum defaults and pi in the project README."""
 
 import argparse
 
-from report import LABEL, SUITES, avg, interactions, score, table
-from results import HERE, comparable, group, latest, measured
+from report import LABEL, LEDGER_LABEL, SUITES, avg, interactions, score, table
+from results import FOLLOWUP, HERE, group, measured
 
 START = "<!-- scores:start -->"
 END = "<!-- scores:end -->"
-COMPARATORS = ("current", "baseline", "pi")
+COMPARATORS = (FOLLOWUP["arm"], "pi")
 MODELS = (("sonnet", "Claude Sonnet 5.5 · medium"), ("ds", "DeepSeek V4.1 Flash · high"))
 
 
 def outcome(rows):
     passed, efficiency, cost, seconds, _ = score(rows)
-    return f"**{passed}** · {efficiency}/USD<br>{cost} USD · {seconds} s"
+    return f"**{passed}** · {efficiency} passes/USD<br>{cost} USD · {seconds} s"
 
 
 def response_times(data):
@@ -37,16 +37,20 @@ def response_times(data):
 
 def workloads():
     for name, panels in SUITES.items():
-        if panels[0] == "tb-fast":
-            yield "Terminal-Bench 4.1, partial (`e5003e8`)", panels
-        else:
-            yield name, panels
+        if any(panel in FOLLOWUP["exclude"] for panel in panels):
+            continue
+        yield name, panels
         if panels == ("swe-24", "swe-12"):
             yield "↳ 24 issues × 2", ("swe-24",)
             yield "↳ 12 issues × 4", ("swe-12",)
 
 
 def render(data):
+    # Select directly from the two ledgers. Never substitute an earlier build.
+    data = [t for t in data if t.arm in COMPARATORS and t.panel not in FOLLOWUP["exclude"]]
+    for key, pair in group(data, "panel", "task", "model", "rep").items():
+        if len(pair) != 2 or {t.arm for t in pair} != set(COMPARATORS) or any(t.missing for t in pair):
+            raise ValueError(f"Missing, unpriced or duplicate comparison for {key}")
     yield "Each cell shows **passes/attempts** and passes per dollar, then mean model cost and wall time per attempt. Failures and timeouts count. Repetitions of an issue share the same tests. Compare agents within a row."
     yield ""
     for model, title in MODELS:
@@ -59,20 +63,21 @@ def render(data):
                 continue
             agents = group(subset, "arm")
             summary.append([name, *(outcome(agents[arm,]) for arm in COMPARATORS)])
-        yield from table(["Workload", *(LABEL[a] for a in COMPARATORS)], summary)
-    yield "### While the agent is working"
+        yield from table(["Workload", *(LEDGER_LABEL[a] for a in COMPARATORS)], summary)
+    yield "<details>"
+    yield "<summary>How quickly did the agent respond during a task?</summary>"
     yield ""
     yield "These four everyday coding tasks include follow-up messages or a stuck process. Each cell gives median seconds among successful attempts with a timing, then the pass count."
     yield ""
     yield "Progress measures time from the message to the next reply. Changing tasks measures time from the correction until the agent stops the command or starts its next generation. The last two scenarios measure the full task."
     yield ""
-    yield from table(["Scenario", "Generator", *(LABEL[a] for a in COMPARATORS)], response_times(data))
-    yield "### Requests and tokens"
-    yield ""
-    yield "The [full comparison](benchmarks/measurements.md) includes total spend, tokens, cache usage, requests to each model, paired intervals and response times for mid-task messages. The [version comparison](benchmarks/measurements.md#what-changed-since-the-frozen-run) keeps every attempt before and after iteration. The [request audit](benchmarks/routing.md) checks those counts against individual API calls. The [ablations](benchmarks/ablations.md) isolate search, stopping and context settings. The [Verified diagnostics](benchmarks/verified.md) separate failures by test outcome and file coverage."
+    yield from table(["Scenario", "Generator", *(LEDGER_LABEL[a] for a in COMPARATORS)], response_times(data))
+    yield "</details>"
     yield ""
     yield "<details>"
-    yield "<summary>Mean requests and tokens per attempt, including failures</summary>"
+    yield "<summary>Model requests and tokens per attempt</summary>"
+    yield ""
+    yield "Means include failed attempts and retries. S1 counts decision model requests and S2 counts generator requests. pi uses the generator alone. Input includes cache reads and writes."
     yield ""
     lines = []
     for name, panels in workloads():
@@ -87,7 +92,7 @@ def render(data):
                     [
                         name,
                         LABEL[model],
-                        LABEL[arm],
+                        LEDGER_LABEL[arm],
                         avg(trials, "s1_requests", 1),
                         avg(trials, "s2_requests", 1),
                         *(avg(trials, col, 0) for col in ("s1_input", "s1_output", "s2_input", "s2_output")),
@@ -97,6 +102,8 @@ def render(data):
         ["Workload", "Generator", "Agent", "S1 calls", "S2 calls", "S1 in", "S1 out", "S2 in", "S2 out"], lines
     )
     yield "</details>"
+    yield ""
+    yield "[Explore individual tasks](benchmarks/README.md#explore-individual-tasks) · [Paired intervals and totals](benchmarks/measurements.md) · [Request accounting](benchmarks/routing.md) · [Verified diagnostics](benchmarks/verified.md)"
 
 
 def update(doc, rows):
@@ -113,7 +120,7 @@ def main():
     args = p.parse_args()
     path = HERE.parent / "README.md"
     doc = path.read_text(encoding="utf8")
-    rendered = update(doc, comparable(latest(measured())))
+    rendered = update(doc, measured())
     if args.check:
         if doc != rendered:
             raise SystemExit("Stale README. Run python benchmarks/readme.py")

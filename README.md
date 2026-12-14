@@ -100,28 +100,22 @@ requests. It is off by default. [Follow a repair through the code](docs/design.m
 
 ## Results
 
-We optimize **successful tasks per dollar**, check absolute successes and track wall time. A cheap
-early exit that leaves the task unfinished is a failure. Cost includes both systems and every attempt.
+We compare **Callosum and pi 1.5.2** on [everyday coding and documents](benchmarks/cases.toml)
+and SWE-bench Verified. Both use the same generator, reasoning effort and OpenRouter API route
+within each row. Callosum uses its [default workflow](benchmarks/plan.toml) with Drex as System 1.
+Each attempt starts with a fresh session and workspace.
 
-The comparison covers [everyday coding and documents](benchmarks/cases.toml), SWE-bench Verified and
-Terminal-Bench 4.1. We compare the [release defaults](https://github.com/nace-ai/callosum/commit/e5003e8046d675852b2da47dc0667c630a5a41b1)
-with the [previous defaults](https://github.com/nace-ai/callosum/commit/e1661695a1680e5b9a90b16fa206a7f8029837a9)
-and pi 1.5.2. We also retain the [earlier candidate](https://github.com/nace-ai/callosum/commit/4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b)
-used during optimization. “Defaults” refers to the agent’s workflow. We set the generator, initial
-effort and API route explicitly for each comparison. Sonnet and DeepSeek ran through OpenRouter.
-The release generally ran later. Cache hits, upstream providers and machine load vary.
+**Passes per dollar** divides successes by the model cost of all attempts, including failures.
+Callosum’s cost includes both systems. Wall time includes startup, tools and retries. Setup and grading
+are excluded. Provider routing, cache hits and machine load can differ between runs.
 
-**Terminal-Bench stopped early.** The four-way rows cover [three of 16 tasks](benchmarks/terminal.md)
-with five attempts per generator per agent. This small, nonrandom subset cannot establish performance
-on Terminal-Bench as a whole. The ledger keeps all 92 graded attempts, including 52 outside the comparison.
-
-[Explore individual tasks offline](benchmarks/README.md#explore-individual-tasks) · [Measurement plan](benchmarks/README.md) · [Development experiments](benchmarks/development.md) · [Reproduction guide](benchmarks/reproduce.md)
+The 24 additional Verified issues were selected before running them, separately from the 36 original
+issues and 13 harder searches used during development. The code location tasks and two reworded
+questions use a private codebase. Scripts, fixture builders and model settings are in the
+[reproduction guide](benchmarks/reproduce.md).
 
 <!-- scores:start -->
 <!-- scores:end -->
-
-The [previous README](https://github.com/nace-ai/callosum/blob/5fefebc3aeb315b6800604be0665ffcc1368dfbb/README.md)
-reports different builds, model routes and prices. Its numbers describe those historical runs.
 
 ## Development
 
