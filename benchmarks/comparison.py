@@ -4,7 +4,7 @@ import argparse
 from collections import Counter
 from dataclasses import dataclass
 
-from report import SUITES, avg, by_model, paired, table, total
+from report import SUITES, avg, by_model, paired, ratio, table, total
 from results import COMPARATORS, HERE, Trial, group, headline, measured
 
 
@@ -43,6 +43,22 @@ def contributions(rows):
         sum(diff * n for diff, n in counts.items() if diff > 0),
         sum(-diff * n for diff, n in counts.items() if diff < 0),
     ]
+
+
+def traffic(callosum, pi):
+    """Count the physical requests needed for each workload, including retries."""
+
+    def both(*fields):
+        return " / ".join(f"{sum(getattr(t, col) for t in trials for col in fields):,}" for trials in [callosum, pi])
+
+    requests = sum(r.s1_requests for r in callosum)
+    yield f"{requests:,}"
+    yield ratio(total(callosum, "s1_questions"), requests, 2)
+    yield ratio(100 * total(callosum, "s1_usd"), total(callosum, "usd"))
+    yield both("s2_requests")
+    yield both("s1_requests", "s2_requests")
+    yield both("s1_input", "s2_input")
+    yield both("s1_output", "s2_output")
 
 
 def render(data):
@@ -87,10 +103,13 @@ def render(data):
     yield "The elapsed time of the whole evaluation varies with concurrency."
     yield ""
 
-    def totals():
+    def by_agent():
         for title, model, part in groups:
             arms = group(part, "arm")
-            a, b = arms[callosum,], arms[pi,]
+            yield title, model, arms[callosum,], arms[pi,]
+
+    def totals():
+        for title, model, a, b in by_agent():
             yield [
                 title,
                 model,
@@ -105,6 +124,28 @@ def render(data):
         ["Workload", "Model", "S1 USD", "S2 USD", "Callosum USD", "pi USD", "Seconds (Callosum / pi)"],
         totals(),
     )
+    yield "## How much work went through each model?"
+    yield ""
+    yield "System 1 can send multiple questions in one call. Questions per call and share of total cost"
+    yield "are calculated over the full Callosum workload. Paired totals give **Callosum / pi**."
+    yield "All calls and token totals include both systems, failed attempts and retries. Input includes"
+    yield "cache reads and writes. Tokenizers and prices differ, so a token count alone cannot predict cost."
+    yield ""
+    yield from table(
+        [
+            "Workload",
+            "Model",
+            "S1 calls",
+            "Questions per S1 call",
+            "S1 cost (%)",
+            "Generator calls",
+            "All calls",
+            "Input tokens",
+            "Output tokens",
+        ],
+        ([title, model, *traffic(a, b)] for title, model, a, b in by_agent()),
+    )
+
     yield "## Individual tasks"
     yield ""
     yield "Within a table, tasks with fewer Callosum passes appear first. The last two columns give"

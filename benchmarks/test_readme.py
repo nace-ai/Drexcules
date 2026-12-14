@@ -55,6 +55,18 @@ class TestReadme(unittest.TestCase):
 
 
 class TaskComparison(unittest.TestCase):
+    def test_traffic_totals_include_retry_batches_and_failed_attempts(self):
+        from comparison import traffic
+
+        first = trial("revised", s1_requests=2, s1_questions=15, s1_input=1000000, s2_output=21, s2_usd=0.36)
+        failed = trial("revised", rep=2, passed=0, s1_requests=1, s1_questions=3, s1_output=23, s2_requests=3)
+        pi = [trial("pi", s2_output=1), trial("pi", rep=2, s2_requests=2)]
+        self.assertEqual(
+            list(traffic([first, failed], pi)),
+            ["3", "6.00", "5.7", "4 / 3", "7 / 3", "3,000,000 / 2,000,000", "44 / 1"],
+        )
+        self.assertEqual(list(traffic([trial("revised")], pi[:1]))[1], "—")
+
     def test_count_differences_by_task_and_include_tied_failures(self):
         from comparison import contributions, render
 
