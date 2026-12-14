@@ -29,7 +29,9 @@ def price_label(total: float, incomplete: int) -> str:
     """Never let a missing price or discarded stream read as a fully priced run."""
     if not total:
         return "cost unavailable" if incomplete else ""
-    return f"~${total:.4f}" + (" (partial)" if incomplete else "")
+    # Small decision batches can cost less than the display precision.
+    amount = "<$0.0001" if total < 0.0001 else f"~${total:.4f}"
+    return amount + (" (partial)" if incomplete else "")
 
 
 def count(number: int, unit: str) -> str:

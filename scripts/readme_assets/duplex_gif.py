@@ -148,6 +148,13 @@ async def session(model: str, work: Path) -> list[tuple[str, float]]:
                 await pilot.pause(2.4)
             await pilot.press("escape")
             await pilot.pause(0.7)
+        calls = rt.stats()["model_requests"]
+        await write(app, pilot, "/usage")
+        await pilot.pause(3.2)
+        if not app.screen.query("#usage-data") or rt.stats()["model_requests"] != calls:
+            raise RuntimeError("Expected a local view of the completed session.")
+        await pilot.press("escape")
+        await pilot.pause(0.7)
         stop.set()
         await recorder
     frames[-1] = (frames[-1][0], HOLD_S)

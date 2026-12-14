@@ -1041,3 +1041,103 @@ async def test_a_headless_pilot_ignores_the_physical_keyboard(tmp_path: Path, mo
         await pilot.press("a", "shift+enter", "b", "enter")
         await run(app, pilot)
         assert app.query_one(UserMessage).render().plain == "a\nb"
+
+
+def test_session_usage_counts_cached_input_once_and_marks_partial_prices(tmp_path):
+    from callosum.tui.usage import dollars, usage_view
+
+    rt = app_on(tmp_path, lambda *_: say("Unexpected")).rt
+    s1, s2 = rt.s1.usage, rt.s2.usage
+    s1.requests, s1.questions, s1.rate_limited = 7, 31, 2
+    s1.input_tokens, s1.output_tokens, s1.cost_usd = 3400, 122, 0.000136
+    rt.s2.calls = 3
+    s2.input_tokens, s2.output_tokens, s2.cost_usd = 19271, 1308, 0.0233
+    s2.cache_read_tokens, s2.cache_write_tokens = 13100, 2000
+    rt.settings.max_requests, rt.settings.budget_usd = 22, 0.1
+    wide = " ".join(usage_view(rt, 52, False).plain.split())
+    assert "10 / 22" in wide and "$0.023436 / $0.10" in wide
+    assert "31 decision questions" in wide and "2 rate limits" in wide
+    assert "13,100 read" in wide and "2,000 written" in wide
+    assert "3,400 19,271" in wide and "122 1,308" in wide
+    assert "$0.000136 $0.023300" in wide
+    assert "Partial" not in wide and "Scripted" not in wide
+    rt.s2.incomplete = 1
+    for width in (25, 37, 52):
+        text = usage_view(rt, width, False).plain
+        assert "System 1" in text and "System 2" in text
+        assert "$0.023436*" in text and "$0.023300*" in text and "Partial cost" in text
+    assert dollars(0, 1) == "—" and dollars(0.0000004) == "<$0.000001"
+    assert "No API charges" in usage_view(rt, 52, True).plain
+
+
+async def test_usage_is_local_refreshes_and_keeps_an_unsubmitted_draft(tmp_path):
+    from textual.widgets import Static
+
+    from callosum.tui.usage import SessionUsage
+
+    app = app_on(tmp_path, lambda *_: pytest.fail("opening usage must never start work"))
+    async with app.run_test(size=(80, 24)) as pilot:
+        prompt = app.query_one(Prompt)
+        prompt.text = "/usage"
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, SessionUsage)
+        assert app.rt.s2.calls == app.rt.s1.usage.requests == 0
+        panel = app.screen.query_one("#usage-data", Static)
+        assert "System 2" in panel.content.plain
+        app.rt.s1.usage.questions = 41
+        app.rt.s1.usage.unreported = 1
+        await pilot.pause(0.65)
+        assert "41 decision questions" in panel.content.plain
+        assert "Partial cost" in panel.content.plain
+        await pilot.resize_terminal(36, 14)
+        await pilot.pause()
+        close = app.screen.query_one("#usage-close")
+        assert close.region in app.screen.region
+        await pilot.press("pagedown", "escape")
+        assert app.focused is prompt and app.landing
+        prompt.text = "Track this change"
+        await pilot.click("#top")
+        await pilot.pause()
+        assert isinstance(app.screen, SessionUsage)
+        await pilot.click("#usage-close")
+        await pilot.pause()
+        assert app.focused is prompt and prompt.text == "Track this change"
+        assert app.rt.s2.calls == app.rt.s1.usage.requests == 0
+
+
+async def test_usage_can_stay_open_and_escape_does_not_interrupt_work(tmp_path, monkeypatch):
+    from textual.widgets import Static
+
+    app = app_on(tmp_path, lambda *_: say("This directory is empty."))
+    app.rt.s1.backend.rule = lambda name, state: (
+        {"answer": 1.0} if name == "move" and "has just written to the user" not in state else rule(name, state)
+    )
+    provider = app.rt.s2.provider
+    stream = provider.stream
+    started, proceed = asyncio.Event(), asyncio.Event()
+
+    async def pause(request):
+        started.set()
+        await proceed.wait()
+        async for event in stream(request):
+            yield event
+
+    monkeypatch.setattr(provider, "stream", pause)
+    async with app.run_test(size=(100, 32)) as pilot:
+        app.rt.say("Explain the directory")
+        await asyncio.wait_for(started.wait(), 3)
+        app.action_usage()
+        await pilot.pause()
+        assert "In-flight" in app.screen.query_one("#usage-data", Static).content.plain
+        await pilot.press("escape")
+        assert app.rt.phase == "working"
+        app.action_usage()
+        await pilot.pause()
+        await pilot.resize_terminal(60, 18)
+        proceed.set()
+        await run(app, pilot)
+        assert app.rt.phase == "idle" and len(provider.requests) == 1
+        await pilot.press("escape")
+        assert app.focused is app.query_one(Prompt)
+        assert app.query(AgentMessage)

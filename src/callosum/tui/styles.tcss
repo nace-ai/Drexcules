@@ -540,3 +540,49 @@ EditReview {
 #review-controls Static:enabled:hover {
     text-style: bold underline;
 }
+
+SessionUsage {
+    align: center middle;
+    background: $background 70%;
+}
+
+#usage {
+    height: auto;
+    width: 58;
+    max-width: 96%;
+    max-height: 94%;
+    padding: 0 1;
+    border: round $s1;
+    background: $surface;
+}
+
+#usage-header {
+    height: 1;
+    margin-bottom: 1;
+}
+
+#usage-title {
+    width: 1fr;
+    color: $foreground;
+    text-style: bold;
+}
+
+#usage-scroll {
+    height: auto;
+    max-height: 68vh;
+    scrollbar-size-vertical: 1;
+    scrollbar-gutter: stable;
+}
+
+#usage-data {
+    height: auto;
+}
+
+#usage-close {
+    width: auto;
+    color: $brand;
+}
+
+#usage-close:hover {
+    text-style: bold underline;
+}

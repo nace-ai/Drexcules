@@ -45,6 +45,7 @@ If you enable the optional tree walk, open **Decisions** to see the ranked files
 | Complete a slash command | Type `/`, select with ↑ or ↓ and press Tab |
 | See the loop, individual decisions and generated output | F2 cycles views. Ctrl+B shows or hides the trace. `/trace s1` opens Decisions directly. |
 | Reopen a long draft after a newer answer | Click **Earlier answer**, or focus it and press Enter or Space. Esc returns to the prompt. The full text stays in the session. |
+| Check session cost, limits, requests and tokens | `/usage` or click the top bar. Esc closes the panel and leaves running work alone. |
 | Review direct edits | F3 or `/edits` opens the most recent edit. ← and → move between edits. ↑, ↓ and PageUp or PageDown scroll. Esc closes the preview. |
 | Scroll | Alt+↑ or Alt+↓ in the conversation. Ctrl+PageUp or Ctrl+PageDown in Decisions or Generation. |
 | Stop work or close the active panel | Esc |
@@ -106,7 +107,7 @@ callosum --max-requests 40 --budget-usd 0.25 -p "Fix the failing tests."
 
 Dollar and request limits are optional and apply to the entire session. Saved sessions retain each limit unless you specify a replacement. For example, `callosum -c --max-requests 60` adds room for 20 more requests to a session that has used 40. The existing dollar limit still applies. `/clear` starts a new session and resets usage.
 
-The UI marks partial pricing. Use provider billing records for the final bill. Set `CALLOSUM_S1_PRICE` to override the System 1 estimate in USD per million input tokens. Model totals exclude third-party tools, compute and storage.
+Use `/usage` to see both systems side by side, including batched decision questions and generator cache reads and writes. Cache tokens are already included in input. This view reads session counters locally. An asterisk marks an incomplete cost and a dash means pricing is unavailable. Charges can arrive after a call finishes. Use provider billing records for the final bill. Set `CALLOSUM_S1_PRICE` to override the System 1 estimate in USD per million input tokens. Model totals exclude third-party tools, compute and storage.
 
 ## Optional search
 

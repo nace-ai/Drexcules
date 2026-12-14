@@ -62,7 +62,8 @@ and press **Enter** to send it.
 </picture>
 
 Press **F2** to see the loop, individual decisions and generated output. Press **F3** to review edits.
-You can type while it works. **Esc** closes a preview or stops work, `/help` lists controls and
+Click the top bar or type `/usage` to check costs, requests and tokens for both systems. You can
+type while it works. **Esc** closes a preview or stops work, `/help` lists controls and
 **Ctrl+Q** quits.
 
 ```bash

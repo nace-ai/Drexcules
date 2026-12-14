@@ -72,6 +72,7 @@ from callosum.tui.theme import (
     S_S2,
     tab_style,
 )
+from callosum.tui.usage import SessionUsage
 
 KIND_LABEL = {
     "status": "Progress",
@@ -120,6 +121,7 @@ COMMANDS = {
     "/s1_caps": "Toggle project and web search",
     "/trace": "Inspect the loop, decisions or generation (F2)",
     "/edits": "Review recorded edits (F3)",
+    "/usage": "Show session spend, model requests and tokens",
     "/dark": "Use dark colours",
     "/light": "Use light colours",
     "/clear": "Start a fresh session with the same settings",
@@ -935,7 +937,9 @@ class CallosumApp(App):
         self.theme = DARK_THEME.name
 
     def compose(self) -> ComposeResult:
-        yield Static(id="top")
+        header = Static(id="top")
+        header.tooltip = "Session usage · /usage"
+        yield header
         with Horizontal(id="body"):
             with Vertical(id="left"):
                 with Vertical(id="landing"):
@@ -1086,7 +1090,7 @@ class CallosumApp(App):
                 self.replay_demo = True
                 self.exit()
             return
-        if self.demo and name not in {"/help", "/quit", "/light", "/dark", "/trace", "/edits"}:
+        if self.demo and name not in {"/help", "/quit", "/light", "/dark", "/trace", "/edits", "/usage"}:
             self.notice("The offline demo has fixed models and a temporary session.", MUTED)
             return
         match name:
@@ -1109,6 +1113,8 @@ class CallosumApp(App):
                     self.set_threshold(sure_at(arg))
                 except (ValueError, argparse.ArgumentTypeError):
                     self.notice("usage: /threshold 0.7 (or 70%), from 0 to 1", AMBER)
+            case "/usage":
+                self.action_usage()
             case "/edits":
                 self.action_edits()
             case "/trace":
@@ -1366,6 +1372,11 @@ class CallosumApp(App):
             feed.scroll_end(animate=False)
         else:
             feed.scroll_page_down(animate=False)
+
+    @on(events.Click, "#top")
+    def action_usage(self) -> None:
+        if not isinstance(self.screen, ModalScreen):
+            self.push_screen(SessionUsage(self.rt, self.demo))
 
     def action_edits(self) -> None:
         if isinstance(self.screen, ModalScreen):
