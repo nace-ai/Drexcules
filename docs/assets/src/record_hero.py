@@ -25,12 +25,14 @@ FPS = 10
 
 
 def record(page: Page, theme: str, directory: Path) -> None:
-    page.goto(f"{(HERE / 'hero.html').as_uri()}?theme={theme}&t=0")
+    page.goto(f"{(HERE / 'hero.html').as_uri()}?theme={theme}&t=0", wait_until="networkidle")
     page.evaluate("document.fonts.ready")
     end, poster = page.evaluate("[window.END, window.POSTER]")
     page.evaluate("render(window.END)")
     if page.evaluate("Array.from(document.querySelectorAll('.patch div')).some(e => e.scrollWidth > e.clientWidth)"):
         raise ValueError("The patch overflows on this machine. Check the monospace font.")
+    if page.locator("h1").evaluate("e => e.getBoundingClientRect().right > 545"):
+        raise ValueError("The wordmark overlaps the example. Check the serif font.")
     frames: list[tuple[Path, int]] = []
     previous = None
     for frame in range(round(FPS * end)):

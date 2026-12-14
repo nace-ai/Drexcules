@@ -9,11 +9,13 @@
     --bg: #10141b; --fg: #f4f4ed; --muted: #b3becc; --edge: #344353;
     --s1: #67e2c5; --s2: #bea9ff; --edit: #1f1e32; --remove: #ff9ba9; --add: #90e7ad;
     --logo: url(../nace-logo-white.svg);
+    --mark: url(../owl-dark.svg);
   }
   .light {
     --bg: #fafaf6; --fg: #151d2b; --muted: #495a67; --edge: #becacc;
     --s1: #007460; --s2: #6744bd; --edit: #f0edf9; --remove: #b72947; --add: #117744;
     --logo: url(../nace-logo-black.svg);
+    --mark: url(../owl-light.svg);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 1200px; height: 520px; overflow: hidden; }
@@ -26,8 +28,10 @@
   .brand { position: absolute; top: 52px; left: 58px; display: flex; align-items: center; gap: 14px;
     font-size: 17px; font-weight: 600; letter-spacing: .15em; }
   .cube { width: 32px; height: 34px; background: var(--logo) center / contain no-repeat; }
-  h1 { position: absolute; top: 110px; left: 49px; font: 104px/1 ui-serif, "New York", Georgia, serif;
+  h1 { position: absolute; top: 120px; left: 164px; font: 87px/1 ui-serif, "New York", Georgia, serif;
     letter-spacing: -.05em; font-weight: 400; }
+  h1::before { content: ""; width: 94px; height: 74px; position: absolute;
+    top: 6px; left: -109px; background: var(--mark) center / contain no-repeat; }
   .copy { position: absolute; top: 251px; left: 57px; font-size: 27px; line-height: 1.55; letter-spacing: -.02em; }
   .one { color: var(--s1); }
   .two { color: var(--s2); }
