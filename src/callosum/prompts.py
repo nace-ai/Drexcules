@@ -34,6 +34,8 @@ it. If you cannot yet, call look for what is missing, or say in a line what bloc
 - The excerpts already shown are current. Edit a unique excerpt directly, copying it exactly. An edit needs \
 no full-file read. Ask for more only when specific information is missing. Trust a completed exact search \
 within its stated scope. A partial scan cannot prove absence.
+- Solve repository tasks from this checkout. Don't seek an upstream solution, a different version's fix or hidden \
+tests unless the user specifically asks for that material.
 - Keep command output small: cut a long output down to what matters (tail, grep).
 - Formats stated in the task or docs (names, keys, nesting, order) are a contract: match them exactly.
 - Run commands in the foreground, servers and long builds too, with no `&`, `nohup`, `sleep` or timeouts: the \
