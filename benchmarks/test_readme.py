@@ -3,7 +3,7 @@
 import unittest
 from dataclasses import replace
 
-from readme import END, START, update
+from readme import END, START, response_times, update
 from results import ARMS
 from test_report import trial
 
@@ -22,6 +22,15 @@ class TestReadme(unittest.TestCase):
         self.assertNotIn("old data", new)
         self.assertEqual(new.count("**1/2** · 2.08/USD<br>0.24000 USD · 51.0 s"), 3)
         self.assertEqual(update(new, data), new)
+
+    def test_missed_status_stays_in_denominator_and_out_of_median(self):
+        rows = [
+            trial(arm, rep=rep, answer_s=duration, passed=int(rep == 1 and arm != "pi"))
+            for arm in ARMS
+            for rep, duration in [(1, 0.4), (2, 42)]
+        ]
+        [summary] = response_times(rows)
+        self.assertEqual(summary[1:], ["DeepSeek", "0.40 s (1/2)", "0.40 s (1/2)", "— (0/2)"])
 
     def test_malformed_markers_do_not_replace_unrelated_sections(self):
         for doc in ["", START, END, START + START + END, END + START]:

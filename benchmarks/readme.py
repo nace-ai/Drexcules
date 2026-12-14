@@ -2,7 +2,7 @@
 
 import argparse
 
-from report import LABEL, SUITES, avg, score, table
+from report import LABEL, SUITES, avg, interactions, score, table
 from results import HERE, group, read
 
 START = "<!-- scores:start -->"
@@ -14,6 +14,25 @@ MODELS = (("sonnet", "Claude Sonnet 5.5 · medium"), ("ds", "DeepSeek V4.1 Flash
 def outcome(rows):
     passed, efficiency, cost, seconds, _ = score(rows)
     return f"**{passed}** · {efficiency}/USD<br>{cost} USD · {seconds} s"
+
+
+def response_times(data):
+    scenarios = {
+        "status": "Ask for progress during a test",
+        "steer": "Stop a job and change tasks",
+        "hang": "Fix a hanging test",
+        "add_info": "Finish with an added requirement",
+    }
+    cells = {}
+    for task, model, name, passed, timed, duration in interactions(data):
+        if name not in {LABEL[a] for a in COMPARATORS}:
+            continue
+        time = f"{duration} s" if timed else "—"
+        cells.setdefault((task, model), {})[name] = f"{time} ({passed})"
+    for task, scenario in scenarios.items():
+        for model in ("ds", "sonnet"):
+            if entries := cells.get((task, LABEL[model])):
+                yield [scenario, LABEL[model], *(entries[LABEL[a]] for a in COMPARATORS)]
 
 
 def render(data):
@@ -30,6 +49,13 @@ def render(data):
             agents = group(subset, "arm")
             summary.append([name, *(outcome(agents[arm,]) for arm in COMPARATORS)])
         yield from table(["Workload", *(LABEL[a] for a in COMPARATORS)], summary)
+    yield "### While the agent is working"
+    yield ""
+    yield "These four everyday coding tasks include follow-up messages or a stuck process. Each cell gives median seconds among successful attempts with a timing, then the pass count."
+    yield ""
+    yield "Progress measures time from the message to the next reply. Changing tasks measures time from the correction until the agent stops the command or starts its next generation. The last two scenarios measure the full task."
+    yield ""
+    yield from table(["Scenario", "Generator", *(LABEL[a] for a in COMPARATORS)], response_times(data))
     yield "### Requests and tokens"
     yield ""
     yield "The [full comparison](benchmarks/measurements.md) includes total spend, tokens, cache usage, requests to each model, paired intervals and response times for mid-task messages. The [request audit](benchmarks/routing.md) checks those counts against individual API calls. The [ablations](benchmarks/ablations.md) isolate search, stopping and context settings. The [Verified diagnostics](benchmarks/verified.md) separate failures by test outcome and file coverage."
