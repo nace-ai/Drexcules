@@ -130,7 +130,17 @@ def render(data: list[Trial], relay_counts=None) -> Iterable[str]:
                 yield "These six extra cases use simple [answer fragments](experiments.toml) and can accept a wrong explanation. They test specifically for loss of evidence from notes."
         if panel.startswith("before"):
             yield ""
-            if panel == "before":
+            if panel == "before_edges":
+                base, changed = (PLAN["edge_builds"][arm] for arm in spec["arms"])
+                yield (
+                    f"Compared with [the control](https://github.com/nace-ai/callosum/commit/{base}), "
+                    f"[the new cue](https://github.com/nace-ai/callosum/commit/{changed}) asks the generator "
+                    "to find where the first incorrect value appears and include one nearby input in a "
+                    "requested reproduction. These are all eight of the 13 additional issues with explicit "
+                    "instructions for a before and after check and edge cases but no qualifying Python example. "
+                    "Earlier failures informed this change. The two builds share the same test protections."
+                )
+            elif panel == "before":
                 base, changed = (PLAN["comparison"][arm] for arm in spec["arms"])
                 yield (
                     f"We compared [the control](https://github.com/nace-ai/callosum/commit/{base}) and "
@@ -205,8 +215,9 @@ def render(data: list[Trial], relay_counts=None) -> Iterable[str]:
             yield "Each column counts [attempts](relay.csv). Cue means the extra instruction appeared in"
             yield "a generation. Edit requires a successful direct edit or write to a submitted non-test file."
             yield "Relay counts completed bash calls mentioning `swe-exec`, including failed checks."
-            yield "Before requires a call to finish before the first edit starts. After requires a new"
-            yield "call to start after the last edit ends. Shell edits and unobserved calls can escape"
+            yield "Before requires a result before the first edit is scheduled. After requires a new"
+            yield "call scheduled after the last edit ends. Calls in the same batch are scheduled together"
+            yield "even if execution is serialized. Shell edits and unobserved calls can escape"
             yield "this [audit](relay.py). Both establishes ordering only. The two commands can test"
             yield "different things and neither need reproduce the bug."
             yield ""

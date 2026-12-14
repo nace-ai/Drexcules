@@ -131,3 +131,26 @@ note_hiring = ["How many job offers were out and for which team, according to th
 note_it = ["What hardware was IT planning to refresh for which team, and in what month? Use the meeting notes.", "laptop", "sales", "nov"]
 note_pipeline = ["From the October 16 meeting notes, how many pipeline incidents did Brightline have that month?", "one|1"]
 note_msa = ["Which two options did the last October ops meeting consider for the Brightline pipeline?", "renew|extend", "in-house|in house|internal|insourc"]
+
+# All 8 of the original 13 light cases that ask for an edge-case comparison
+# and have no eligible Python example. Selected after reviewing earlier outcomes.
+[edge_builds]
+control = "761ab2310fe0bae36c034b5188d919adf78fced7"
+compare = "8faae60e77b8ab82cf7fb219f59cf4098b173d6e"
+
+[experiments.before_edges]
+title = "Check an adjacent case in the same reproduction"
+reference = "compare"
+tasks = [
+    "sympy__sympy-13798",
+    "django__django-11477",
+    "sympy__sympy-13551",
+    "django__django-11211",
+    "sympy__sympy-20428",
+    "django__django-14771",
+    "django__django-15973",
+    "django__django-11815",
+]
+models = ["ds", "sonnet"]
+repetitions = 2
+arms = ["control", "compare"]

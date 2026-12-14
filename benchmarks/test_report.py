@@ -256,7 +256,9 @@ class TestExperiments(unittest.TestCase):
 
         extras = self.records()
         plan = list(design())
-        self.assertEqual(len(plan), 862)
+        self.assertEqual(len(plan), 926)
+        self.assertEqual(sum(key[0] == "before_edges" for key in plan), 64)
+        self.assertIn(("before_edges", "sympy__sympy-13798", "ds", "compare", 2), plan)
         self.assertEqual(sum(key[0] == "notes" for key in plan), 184)
         self.assertEqual(sum(key[0] == "note_queries" for key in plan), 24)
         self.assertIn(("before", "matplotlib__matplotlib-24177", "sonnet", "compare", 2), plan)
@@ -304,8 +306,9 @@ class TestExperiments(unittest.TestCase):
 
         with patch("experiments.paired", side_effect=lambda r, a, **kw: paired(r, a, draws=50, **kw)):
             text = "\n".join(render(assemble(self.records())))
-        self.assertEqual(text.count("## "), 13)
-        self.assertEqual(text.count("Passes/$ Δ"), 12)
+        self.assertEqual(text.count("## "), 15)
+        self.assertEqual(text.count("Check an adjacent case"), 2)
+        self.assertEqual(text.count("Passes/$ Δ"), 14)
         self.assertIn("Two more attempts on the Matplotlib regression", text)
         self.assertIn("With walk", text)
         self.assertIn("`--done-sure 1.01`", text)

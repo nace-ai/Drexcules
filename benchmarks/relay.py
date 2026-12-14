@@ -1,4 +1,4 @@
-"""Did a test command actually finish before a direct edit and start again afterwards?"""
+"""Did the controller see a test command finish before dispatching an edit and schedule another afterwards?"""
 
 import csv
 import re
@@ -20,7 +20,7 @@ class Sequence(NamedTuple):
 
 
 def sequence(events, submitted):
-    """Use start AND end events. Two parallel tools in one step can finish out of order."""
+    """Measure separate dispatches. A start event logs scheduling, possibly before a dependency completes."""
     starts = {}
     edits = []
     calls = []
