@@ -202,3 +202,10 @@ arms = ["solo", "linked"]
 models = ["ds", "sonnet"]
 repetitions = 3
 tasks = ["loc2_q05", "loc_q09", "loc_q14", "loc_q15", "locr_q14", "qa_watch", "reword_q01", "reword_q03"]
+
+[checkout]
+title = "Solving repository tasks from the local checkout"
+arms = ["linked", "checkout"]
+models = ["ds"]
+repetitions = 2
+tasks = ["scikit-learn__scikit-learn-14629", "sympy__sympy-13551", "sympy__sympy-13798", "sympy__sympy-21379"]
