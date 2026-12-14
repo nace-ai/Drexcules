@@ -88,6 +88,23 @@ in the plan. Supplementary attempts never enter the main comparisons.
   The report also separates those panels. The intervals describe variability across these tasks and
   can collapse at perfect accuracy. They cannot establish equivalence or predict a new workload.
 
+## Standalone indexing
+
+We built a fresh index of the paper folder [six times](index.csv), one run at a time while other
+benchmarks ran on the same machine. The table gives medians over three builds per version. The first
+timer covers the first page of every readable PDF. The full timer includes that step and process startup.
+
+| Agent | First pages | Full index | PDFs indexed | Passages |
+|---|---:|---:|---:|---:|
+| Callosum | 3.7 s | 117.4 s | 866/867 | 17,646 |
+| Previous | 8.6 s | 228.8 s | 866/867 | 17,646 |
+
+The full indexes matched by SHA-256 on every run. The same zero-byte file (`2601.18832v2.pdf`)
+failed each time. We used an Apple M4 Pro with 48 GiB RAM, macOS 26.5.1, Python 3.12.12 and PyMuPDF
+2.2. The operating system had cached files. [Reproduce the timing](reproduce.md) with the paper manifest
+and the same extractor. Indexing alone makes zero model calls. The paper question results include
+agent startup and waiting for the evidence it used.
+
 ## Run integrity
 
 Two problems in development runs changed the protocol before the primary comparison.

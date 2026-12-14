@@ -1,6 +1,7 @@
 """Offline checks for the public fixture kit, including pi's mid-run event protocol."""
 
 import asyncio
+import csv
 import io
 import json
 import os
@@ -38,6 +39,23 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(len({line.split()[1] for line in lines}), 867)
         for line in lines:
             self.assertRegex(line, r"^[0-9a-f]{64}  \d{4}\.\d{5}v\d+\.pdf$")
+
+    def test_index_timings(self):
+        from statistics import median
+
+        with (HERE / "index.csv").open() as source:
+            runs = list(csv.DictReader(source))
+        a, b = "current", "baseline"
+        self.assertEqual([r["arm"] for r in runs], [a, b, b, a, a, b])
+        self.assertEqual([int(r["order"]) for r in runs], list(range(1, 7)))
+        self.assertEqual(len({r["sha256"] for r in runs}), 1)
+        for r in runs:
+            self.assertRegex(r["sha256"], r"^[a-f0-9]{64}$")
+            self.assertEqual([int(r[k]) for k in ("first", "indexed", "failed", "passages")], [866, 866, 1, 17646])
+            self.assertTrue(0 < float(r["first_s"]) < float(r["full_s"]))
+        for arm, first, full in ((a, 3.7, 117.445), (b, 8.6, 228.830)):
+            for key, expected in (("first_s", first), ("full_s", full)):
+                self.assertEqual(median(float(r[key]) for r in runs if r["arm"] == arm), expected)
 
     def test_index_hash_preserves_page_boundaries_and_ignores_previews(self):
         import sqlite3
