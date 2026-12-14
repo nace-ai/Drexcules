@@ -1241,7 +1241,7 @@ class Runtime:
                 )
             self.thread.append(ToolResultMessage(result=result))
         if not all(j.owner in ("search", "web") for j in self.batch):
-            self.check.settled(self.batch)
+            await self.check.settled(self.batch)
             self.guard.settled(self.batch)
             self.search.settled(self.batch)
         completed, self.batch = self.batch, []

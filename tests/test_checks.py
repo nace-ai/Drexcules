@@ -674,3 +674,42 @@ async def test_check_interactions_once_after_a_smoke_run(make_runtime, command, 
         assert "boundary case" in cue(provider.requests[-1][0])
     assert any(e.get("receipt") for e in events)
     check_thread(rt.thread)
+
+
+@pytest.mark.parametrize("prefix", ["", "cd . && ", "cd .; "])
+async def test_a_calculation_before_the_first_edit_needs_no_verification(make_runtime, prefix):
+    cmd = prefix + "python3 - <<'PY'\nprint(6 * 7)\nPY"
+    replies = iter([bash(cmd), say("The result is 42.")])
+
+    def rule(name, state):
+        if name == "move":
+            if "The result is 42." in state:
+                return {"done": 1}
+            return {"answer": 1} if "left the project unchanged" in state else {"run": 1}
+        return decide(name, state)
+
+    rt, provider, s1, _ = make_runtime(rule, lambda *_: next(replies), user_present=False)
+    rt.say("Calculate six times seven.")
+    await asyncio.wait_for(rt.wait_idle(), 10)
+    assert not rt.check.unchecked and not rt.wrote
+    assert "· answer" in cue(provider.requests[1][0])
+    assert any(name == "guard" for name, _ in s1.asked)
+    check_thread(provider.requests[1][0])
+
+
+async def test_an_actual_heredoc_change_still_needs_checking(make_runtime):
+    change = "cd . && python3 - <<'PY'\nfrom pathlib import Path\nPath('n.py').write_text('n = 7')\nPY"
+    verify = "cd . && python3 - <<'PY'\nfrom n import n\nassert n == 7\nPY"
+    replies = iter([bash(change), bash(verify)])
+
+    def rule(name, state):
+        if name == "move":
+            return {"done": 1} if "assert n == 7" in state else {"run": 1}
+        return decide(name, state)
+
+    rt, provider, _, events = make_runtime(rule, lambda *_: next(replies), user_present=False)
+    rt.say("Make a module with the value seven.")
+    await asyncio.wait_for(rt.wait_idle(), 10)
+    assert rt.wrote and not rt.check.unchecked
+    assert "not been checked yet" in cue(provider.requests[1][0])
+    assert any(e.get("receipt") and "inline assertions" in e["text"] for e in events)

@@ -35,6 +35,7 @@ from callosum.ids import new_id
 from callosum.llm.messages import AssistantMessage, ToolCall
 from callosum.state import ago
 from callosum.tools import Job, command_of, writes
+from callosum.verification import python_input
 
 if TYPE_CHECKING:
     from callosum.runtime import Runtime
@@ -46,6 +47,7 @@ class Check(Ability):
         self.last_ok = False  # the latest batch's calls all succeeded
         self.unchecked = False  # the latest change has had no command run after it
         self.flagged = self.probed = False
+        self.changed = self.observation = False
         self.initial: set[str] = set()  # a project check, as distinct from a repeat
         self.tests: set[str] = set()
         self.since = 0.0
@@ -56,6 +58,7 @@ class Check(Ability):
     def new_request(self) -> None:
         self.last_ok = self.unchecked = self.rechecked = self.failed = False
         self.flagged = self.probed = False
+        self.changed = self.observation = False
         self.tests.clear()
         self.initial.clear()
         self.nearby = self.verified = ""
@@ -179,6 +182,8 @@ class Check(Ability):
 
     def says(self, plan: Plan | None) -> str:
         """Show System 1 exactly which command the check move would run."""
+        if self.observation:
+            return "\nThe Python command left the project unchanged. Use its result to make the requested change or answer."
         if plan is not None and plan.before_edit:
             return (
                 f"\nCheck requested by the user: `{plan.process.describe()}`. Choose check to run it now and see the results "
@@ -226,12 +231,33 @@ class Check(Ability):
             prompts.CHECKED_NOTE.format(command=command, how=how, elapsed=ago(job.elapsed), content=r.content) + label
         )
 
-    def settled(self, batch: list[Job]) -> None:
+    async def observed_only(self, batch: list[Job]) -> bool:
+        """A heredoc can be an experiment. Before the first change, verify the worktree.
+
+        This comparison happens after the guarded command has completed. Never
+        use it for permission, replay or to waive a previous edit's check.
+        """
+        if self.changed or self.settings.checks != "s1" or len(batch) != 1:
+            return False
+        job = batch[0]
+        if not job.attached or job.status != "done" or job.call.name != "bash":
+            return False
+        if self.rt.finish.before[0] == "none" or not python_input(command_of(job)):
+            return False
+        return await asyncio.to_thread(self.rt.finish.changes) == self.rt.finish.before
+
+    async def settled(self, batch: list[Job]) -> None:
         """A step's calls have ended: did they all pass, did a check of System 1's own fail, is the change checked."""
         self.last_ok = all(j.result is not None and j.result.status == "ok" for j in batch if j.attached)
         self.failed = any(j.owner == "check" and j.attached and not self.last_ok for j in batch)
+        self.observation = False
         if any(j.changed for j in batch):
             self.verified = ""
+            if await self.observed_only(batch):
+                self.observation = True
+                self.rt.wrote = False
+                return
+            self.changed = True
         self.note_unchecked()
 
     def note_unchecked(self) -> None:

@@ -72,7 +72,7 @@ def outcome(output: str) -> tuple[bool, str]:
 
 # Only for reporting what ran. A script is still subject to the guard, and is
 # never added to the set of commands the controller can repeat on its own.
-PYTHON_INPUT = re.compile(r"""(python(?:3(?:\.\d+)?)?)\s+-\s*<<\s*(['"])(\w+)\2""")
+PYTHON_INPUT = re.compile(r"""(?:cd\s+[\w./-]+\s*(?:&&|;)\s*)?(python(?:3(?:\.\d+)?)?)\s+-\s*<<\s*(['"])(\w+)\2""")
 FILE_EFFECTS = frozenset(
     {
         "write",
@@ -101,20 +101,28 @@ FILE_EFFECTS = frozenset(
 )
 
 
+def python_input(command: str) -> tuple[str, str] | None:
+    """Return the interpreter and source of a single quoted Python heredoc."""
+    if len(command) > 32_000:
+        return None
+    head, sep, body = command.strip().partition("\n")
+    if not sep or not (match := PYTHON_INPUT.fullmatch(head.strip())):
+        return None
+    source, _, end = body.rpartition("\n")
+    if end != match[3] or end in source.splitlines():
+        return None
+    return match[1], source
+
+
 def inline_check(command: str) -> str:
     """Recognize one quoted Python heredoc that exercises code via top-level assertions.
 
     A declaration, assertion inside an uncalled test, or literal in an edit script
     is insufficient. This describes evidence in a completed command, not its safety.
     """
-    if len(command) > 32_000:
+    if not (script := python_input(command)):
         return ""
-    head, sep, body = command.strip().partition("\n")
-    if not sep or not (match := PYTHON_INPUT.fullmatch(head.strip())):
-        return ""
-    source, _, end = body.rpartition("\n")
-    if end != match[3] or end in source.splitlines():
-        return ""
+    interpreter, source = script
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError, RecursionError):
@@ -127,4 +135,4 @@ def inline_check(command: str) -> str:
             name = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else ""
             if name in FILE_EFFECTS:
                 return ""
-    return f"{match[1]} - (inline assertions)"
+    return f"{interpreter} - (inline assertions)"
