@@ -30,7 +30,6 @@ class Check(Ability):
         self.unchecked = False  # the latest change has had no command run after it
         self.initial: set[str] = set()  # a project check, as distinct from a repeat
         self.tests: set[str] = set()
-        self.own: set[str] = set()  # the calls System 1 made itself: their results reach System 2 as notes
         self.rechecked = False  # System 1 has run a check of its own since System 2's latest change
         self.failed = False  # System 1's latest check of its own failed, and System 2 has not been asked since
 
@@ -96,10 +95,9 @@ class Check(Ability):
         call = ToolCall(id=new_id(), name="bash", arguments={"command": plan.command})
         if plan.previous is None:
             self.initial.add(call.id)
-        self.own.add(call.id)
         self.rechecked = True
         self.counts["check"] = self.counts.get("check", 0) + 1
-        await self.rt.start_batch(AssistantMessage(tool_calls=[call]))
+        await self.rt.start_batch(AssistantMessage(tool_calls=[call]), owner="check")
 
     def note(self, job: Job) -> str:
         """What System 2 is told of a check System 1 ran itself."""
@@ -116,7 +114,7 @@ class Check(Ability):
     def settled(self, batch: list[Job]) -> None:
         """A step's calls have ended: did they all pass, did a check of System 1's own fail, is the change checked."""
         self.last_ok = all(j.result is not None and j.result.status == "ok" for j in batch if j.attached)
-        self.failed = any(j.call.id in self.own and j.attached and not self.last_ok for j in batch)
+        self.failed = any(j.owner == "check" and j.attached and not self.last_ok for j in batch)
         self.note_unchecked()
 
     def note_unchecked(self) -> None:
@@ -126,7 +124,7 @@ class Check(Ability):
         and the answer was written for nothing.)"""
         if self.settings.checks == "off" or SKIP.search(self.rt.request):
             return
-        changes = [i for i, j in enumerate(self.rt.batch) if writes(j.call)]
+        changes = [i for i, j in enumerate(self.rt.batch) if writes(j.call) and j.status != "refused"]
         ran = [
             i
             for i, j in enumerate(self.rt.batch)

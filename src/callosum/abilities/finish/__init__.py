@@ -168,7 +168,11 @@ class Finish(Ability):
         if kind == "files" and before_kind == "files":
             return moved(before, now)
         mine = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and j.result is not None]
-        return {str(j.call.arguments.get("path")): "edited" for j in mine if j.call.name in ("edit", "write")}
+        return {
+            str(j.call.arguments["path"]): "edited"
+            for j in mine
+            if j.call.name in ("edit", "write") and j.result.status == "ok"
+        }
 
     def marks(self, changed: dict[str, str]) -> dict[str, str]:
         """The changed files with their size and mtime: a file changed again still reads "M" (or "A") off git."""

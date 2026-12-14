@@ -75,7 +75,7 @@ from callosum.state import BRIEF, Entry, Timeline, ago
 from callosum.system1.client import System1, System1Usage
 from callosum.system1.protocol import ChoiceAnswer, NoulAnswer, NoulQuestion, Question
 from callosum.system2 import System2
-from callosum.tools import CODE_SPECS, PY, READ_ONLY, SPECS, Job, Toolbox, summary, writes
+from callosum.tools import CODE_SPECS, PY, READ_ONLY, SPECS, Job, Owner, Toolbox, summary, validate_call, writes
 from callosum.workspace.job import folder_for
 
 SHORT_ANSWERS = 2  # answers a request may have sent back for lacking what it asks for; the next one stands
@@ -171,6 +171,7 @@ class Runtime:
         self.s1_errors: set[str] = set()  # why it did not, each said to the user once
         self.counts: dict[str, int] = {}
         self._reported: set[str] = set()
+        self._call_ids: set[str] = set()
         self._task: asyncio.Task | None = None
         self._opening: asyncio.Task | None = None
         # What System 1 took over from the classic loop, one object each (callosum/abilities/): each keeps its own
@@ -225,6 +226,7 @@ class Runtime:
             self.drop()
             self.journal_path, self.journal = journal, journal.open("a")
         self.thread = list(state.thread)
+        self._call_ids = {c.id for m in self.thread if isinstance(m, AssistantMessage) for c in m.tool_calls}
         now = time.monotonic()
         self.timeline.start = now - state.elapsed
         self.timeline.entries = [
@@ -804,7 +806,7 @@ class Runtime:
             return  # a generation stopped by a steer or a stop
         kind = self.gen[1]  # what System 2 was asked for
         self.gen = None
-        msg = event.message
+        msg = self.unique_calls(event.message)
         self.emit(
             {
                 "type": "s2_done",
@@ -953,18 +955,32 @@ class Runtime:
         specs = SPECS if documents else CODE_SPECS
         return [*specs, PY] if self.settings.py else specs
 
-    async def start_batch(self, msg: AssistantMessage) -> None:
-        """Run a step's calls: System 2's, or one System 1 makes itself (`self.check.own`), which runs the same way."""
-        if any(writes(c) for c in msg.tool_calls):
-            self.wrote = True
-            self.check.rechecked = False  # a new change: the check that ran before it may run again
-        held: dict[str, str] = {}  # call id -> the result it gets instead of running
-        self.look.screen(msg, held)
+    def unique_calls(self, msg: AssistantMessage) -> AssistantMessage:
+        """Keep the provider's IDs unless absent or reused. Every call needs exactly one matching result."""
+        if not msg.tool_calls:
+            return msg
+        calls = []
+        for call in msg.tool_calls:
+            if not call.id or call.id in self._call_ids or call.id in self.jobs:
+                call = call.model_copy(update={"id": f"call_{new_id()}"})
+            self._call_ids.add(call.id)
+            calls.append(call)
+        return msg.model_copy(update={"tool_calls": calls})
+
+    async def start_batch(self, msg: AssistantMessage, *, owner: Owner | None = None) -> None:
+        """Run tools in order. Consecutive readers may run together between two changes."""
+        held: dict[str, str] = {}
+        if owner is None:
+            for call in msg.tool_calls:
+                if why := validate_call(call, self.specs or []):
+                    held[call.id] = why
+            self.look.screen(msg, held)
         await self.guard.screen(msg, held)
-        previous: Job | None = None
+        previous: tuple[Job, ...] = ()
+        readers: list[Job] = []
         for call in msg.tool_calls:
             if call.id in held:
-                job = Job(call=call, number=0)
+                job = Job(call=call, number=0, owner=owner)
                 job.finish(
                     "refused",
                     ToolResult(
@@ -975,15 +991,22 @@ class Runtime:
                     ),
                 )
             else:
-                job = self.toolbox.start(call, None if call.name in READ_ONLY else previous, self._job_done)
-                if call.name not in READ_ONLY:
-                    previous = job
+                read = call.name in READ_ONLY
+                dependencies = previous if read or not readers else tuple(readers)
+                job = self.toolbox.start(call, dependencies, self._job_done, owner=owner)
+                if read:
+                    readers.append(job)
+                else:
+                    readers.clear()
+                    previous = (job,)
+                if writes(call):
+                    self.wrote = True
+                    self.check.rechecked = False
                 if call.name == "bash":
                     self.watch.after(job, self.settings.first_watch_s)
             self.jobs[call.id] = job
             self.batch.append(job)
-            who = " (System 1's own check)" if call.id in self.check.own else ""
-            who = " (System 1's own search)" if call.id in self.search.own | self.web.own else who
+            who = " (System 1's own check)" if owner == "check" else " (System 1's own search)" if owner else ""
             self.timeline.add(
                 "call", summary(call), f"#{job.number} {call.name}{who}" if job.number else f"held {call.name}"
             )
@@ -995,7 +1018,7 @@ class Runtime:
                     "name": call.name,
                     "summary": summary(call),
                     "held": call.id in held,
-                    **({"own": True} if call.id in self.check.own | self.search.own | self.web.own else {}),
+                    **({"own": True, "owner": owner} if owner else {}),
                 }
             )
             if call.id in held:
@@ -1051,17 +1074,8 @@ class Runtime:
         for job in self.batch:
             if job.attached:
                 self.tool_done_event(job)  # its own event may still be queued; System 1 must see the result now
-            if (
-                job.call.id in self.check.own
-            ):  # System 1's own call is not in System 2's thread: a note, when it is asked
-                self.inbox.append(self.check.note(job))
-                continue
-            if job.call.id in self.web.own:
-                if note := self.web.note(job):
-                    self.inbox.append(note)
-                continue
-            if job.call.id in self.search.own:
-                if note := self.search.note(job):
+            if job.owner:  # Controller jobs have no corresponding call in the provider thread.
+                if note := getattr(self, job.owner).note(job):
                     self.inbox.append(note)
                 continue
             if job.attached and job.result is not None:
@@ -1074,9 +1088,7 @@ class Runtime:
                     content=prompts.DETACHED_RESULT.format(number=job.number),
                 )
             self.thread.append(ToolResultMessage(result=result))
-        if not all(
-            j.call.id in self.search.own | self.web.own for j in self.batch
-        ):  # a search of System 1's own checks nothing
+        if not all(j.owner in ("search", "web") for j in self.batch):
             self.check.settled(self.batch)
             self.guard.settled(self.batch)
             self.search.settled(self.batch)

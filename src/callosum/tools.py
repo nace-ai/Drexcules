@@ -1,4 +1,4 @@
-"""System 2's tools, run as jobs: every call starts at once, streams its output, and can be killed or detached
+"""Tools run in order, with concurrent reads between changes. A job streams output and can be killed or detached
 (left running in the background) by System 1 while it runs. No call has a fixed timeout: System 1 watches it.
 
 System 2 has no tool that searches or reads the project's files: it says what it needs to see (`look`) and System 1
@@ -136,7 +136,28 @@ PY = ToolSpec(
 )
 READ_ONLY = frozenset({"read", "sql", "look", "search", "web_search"})
 
+Owner = Literal["search", "check", "web"]  # controller calls, absent from System 2's thread
 JobStatus = Literal["running", "done", "killed", "refused"]
+
+
+def validate_call(call: ToolCall, specs: list[ToolSpec]) -> str | None:
+    """Enforce the advertised tool set and its flat argument schema before any effect."""
+    spec = next((tool for tool in specs if tool.name == call.name), None)
+    if not spec:
+        return f"[callosum] {call.name!r} is unavailable. Available tools: {', '.join(t.name for t in specs)}."
+    for name in spec.parameters["required"]:
+        if name not in call.arguments:
+            return f"[callosum] {call.name} needs {name!r}. No action taken."
+    for name, schema in spec.parameters["properties"].items():
+        if name not in call.arguments:
+            continue
+        kind = schema["type"]
+        value = call.arguments[name]
+        if type(value) is not {"string": str, "integer": int, "boolean": bool}[kind]:
+            return f"[callosum] {call.name} needs {name!r} to be a {kind}. No action taken."
+        if name in {"path", "command", "code", "query", "what"} and (not value.strip() or "\0" in value):
+            return f"[callosum] Invalid or empty {name!r} in {call.name}. No action taken."
+    return None
 
 
 def bounded(text: str) -> str:
@@ -245,6 +266,7 @@ def command_of(job: Job) -> str:
 class Job:
     call: ToolCall
     number: int
+    owner: Owner | None = None
     started: float = field(default_factory=time.monotonic)
     status: JobStatus = "running"
     attached: bool = True
@@ -313,13 +335,16 @@ class Toolbox:
         self.web_search: Callable[[str], Awaitable[str]] | None = None
         self._sql: dict[Path, SqlSession] = {}
 
-    def start(self, call: ToolCall, after: Job | None, done: Callable[[Job], None]) -> Job:
+    def start(
+        self, call: ToolCall, after: tuple[Job, ...] | None, done: Callable[[Job], None], *, owner: Owner | None = None
+    ) -> Job:
         self._count += 1
-        job = Job(call=call, number=self._count)
+        job = Job(call=call, number=self._count, owner=owner)
 
         async def run() -> None:
-            if after is not None:
-                await after.settled.wait()
+            if after:
+                for dependency in after:
+                    await dependency.settled.wait()
                 job.started = time.monotonic()
             try:
                 result = await self._run(job)

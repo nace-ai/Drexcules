@@ -101,7 +101,7 @@ class Floor(Ability):
     def fork(self) -> list[Message]:
         messages = list(self.rt.thread)
         for job in self.rt.batch:
-            if job.call.id in self.rt.check.own:
+            if job.owner:
                 continue  # not a call of System 2's: no result of it belongs in its thread
             if job.result and job.attached:
                 content = job.result.content

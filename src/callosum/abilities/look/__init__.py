@@ -53,12 +53,11 @@ class Look(Ability):
 
     def screen(self, msg: AssistantMessage, held: dict[str, str]) -> None:
         """Lookups stay with System 1 even when an earlier search was inconclusive."""
-        own = self.rt.check.own | self.rt.search.own
         for c in msg.tool_calls:
+            if c.id in held:
+                continue
             if c.name in ("edit", "write") and (path := engine.resolve(self.cwd, str(c.arguments.get("path", "")))):
                 self.seen.forget(path)
-            if c.id in own:
-                continue
             if c.name == "bash" and only_looks(str(c.arguments.get("command", ""))):
                 held[c.id] = prompts.LOOK_HELD
                 self.held.add(c.id)

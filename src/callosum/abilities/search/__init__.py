@@ -183,7 +183,7 @@ class Search(Ability):
         self.building: asyncio.Task | None = None  # the index's first build, in a git work tree
         self.git = False  # the working directory is in a git work tree: what a walk indexes whole
         self.searched = False  # System 1 has searched for the request in progress
-        self.own: set[str] = set()  # the ids of System 1's own search calls
+
         self.shown = False  # its latest one found code the thread did not show
         self.unsure = False  # and System 1 was not sure of it, or it found none
         self.resting = 0.0  # until when no walk is tried, after one System 1 did not answer
@@ -461,10 +461,9 @@ class Search(Ability):
         user can stop, shown as it runs), but it is not in System 2's thread: what it finds reaches System 2 as a
         note with the next cue."""
         call = ToolCall(id=new_id(), name="search", arguments={"question": self.rt.request})
-        self.own.add(call.id)
         self.searched = True
         self.counts["search"] = self.counts.get("search", 0) + 1
-        await self.rt.start_batch(AssistantMessage(tool_calls=[call]))
+        await self.rt.start_batch(AssistantMessage(tool_calls=[call]), owner="search")
 
     def traced(self, trace: SearchTrace) -> None:
         """The walk as it goes, for the terminal UI's System 1 panel (`tui/search_view.py`)."""
