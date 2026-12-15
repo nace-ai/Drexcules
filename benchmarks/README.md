@@ -64,6 +64,29 @@ relative to pi and took 64.9 seconds per attempt versus 172.9, but passed 19/26 
 With Sonnet it passed 21/26 versus 20/26, at nearly the same passes per dollar.
 The different directions and small samples limit what we can infer about other projects.
 
+### Where the original 36 issues differed
+
+Across 96 Sonnet attempts, Drexon passed 78 and pi passed 75. The first 24 issues
+accounted for four more passes for Drexon. On the 12 issues with four attempts apiece,
+pi led by one. Drexon recorded 30.01 passes per dollar versus 26.95 for pi. The
+[paired interval](comparison.md#paired-differences) for the pass rate difference spans
+−3.1 to +8.3 percentage points. We used these issues during development.
+
+Drexon made 343 generator requests versus 489 for pi, plus 811 Drex requests covering
+4,660 decision questions. Drex cost $0.0853 of $2.5990. Even adding up both systems’
+[gateway times](measurements.md#runtime-and-reliability) gives less active time per
+attempt than pi (3.63 s + 7.86 s versus 12.61 s). Yet Drexon took 23.2 seconds per
+attempt and pi took 19.5. Drexon used the [test environment](verified.md#time-spent-in-test-environments)
+on 96 attempts versus 53. Commands and requests can overlap, and a test can run longer
+than the generation it follows. Gateway times alone cannot explain wall time.
+
+The previous harness passed 81 attempts. Two of those passes changed recognized test
+paths despite the request. It issued 3,799 Drex requests and received 181 rate limits
+across both systems. Drexon received none. The [two issues with fewer passes](review.md)
+accounted for four matched losses, and Drexon gained one pass elsewhere. None of the
+four earlier wins used a tree walk. The new workflow reduced cost and time relative to
+that harness but did not preserve its absolute pass count on this panel.
+
 ### What changed after the first run
 
 The revised build [recognizes failed checks behind shell wrappers](constraints.md) and respects
