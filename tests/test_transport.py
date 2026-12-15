@@ -69,6 +69,40 @@ def success(ref, text="ready"):
     )
 
 
+@pytest.mark.parametrize(
+    "byok, gateway, upstream, total, incomplete",
+    [
+        (True, 0, 0.004, 0.004, 0),
+        (True, 0.0002, 0.004, 0.0042, 0),
+        (False, 0.004, 0.003, 0.004, 0),
+        (False, 0, None, 0, 0),
+        (True, 0.0002, None, 0.0002, 1),
+        (True, None, "0.004", 0.004, 1),
+        (True, 0, "NaN", 0, 1),
+        (False, None, None, 0, 1),
+    ],
+)
+async def test_openrouter_counts_each_bill_once(byok, gateway, upstream, total, incomplete):
+    usage = {
+        "prompt_tokens": 120,
+        "completion_tokens": 20,
+        "cost": gateway,
+        "is_byok": byok,
+        "cost_details": {"upstream_inference_cost": upstream},
+    }
+    s2 = adapter(
+        CHAT,
+        lambda _: stream(
+            {"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]},
+            {"choices": [], "usage": usage},
+            "[DONE]",
+        ),
+    )
+    reply = await s2.generate(QUESTION, [], "auto")
+    assert reply.usage.cost_usd == s2.usage.cost_usd == pytest.approx(total)
+    assert (s2.calls, s2.incomplete, s2.usage.input_tokens) == (1, incomplete, 120)
+
+
 @pytest.mark.parametrize("ref", REFS)
 async def test_one_retry_budget_tracks_every_request_on_persistent_overload(monkeypatch, ref):
     wait = AsyncMock()

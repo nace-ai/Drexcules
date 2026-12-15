@@ -25,6 +25,9 @@ class Usage(BaseModel):
     cache_write_tokens: int = 0
     reasoning_tokens: int = 0
     cost_usd: float = 0.0
+    # Per-reply override for providers that distinguish zero cost from a missing or
+    # partial price. Session aggregates keep their own count of incomplete calls.
+    cost_complete: bool | None = Field(default=None, exclude=True)
 
     def __add__(self, other: Usage) -> Usage:
         return Usage(
