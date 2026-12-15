@@ -12,6 +12,35 @@ from results import HERE, PANELS
 
 
 class Measurements(unittest.TestCase):
+    def test_timeout_client_checks_match_the_original_grades_and_attempts(self):
+        fields = ("arm", "model", "rep")
+
+        def key(ledger, row):
+            return (ledger, *(row[f] for f in fields))
+
+        scored = {}
+        for ledger in ("trials", "followup", "synchronized"):
+            with (HERE / f"{ledger}.csv").open() as source:
+                for row in csv.DictReader(source):
+                    if row["panel"] == "code" and row["task"] == "add_flag":
+                        scored[key(ledger, row)] = row["passed"]
+        self.assertEqual(len(scored), 36)
+        failures = {
+            ("trials", "current", "ds", "3"): ("TypeError",) * 3,
+            ("synchronized", "current", "ds", "1"): ("6.0",) * 3,
+        }
+        with (HERE / "timeout-check.csv").open() as source:
+            for row in csv.DictReader(source):
+                attempt = key(row["ledger"], row)
+                self.assertEqual(row["passed"], scored.pop(attempt))
+                self.assertEqual(
+                    (row["default"], row["integer"], row["fractional"]),
+                    failures.get(attempt, ("6.0", "3.0", "2.5")),
+                )
+                for field in ("cli_sha256", "client_sha256"):
+                    self.assertRegex(row[field], r"^[a-f0-9]{64}$")
+        self.assertFalse(scored)
+
     def test_guard_probes(self):
         from guard_probe import report
 

@@ -109,6 +109,9 @@ requests. It is off by default. [Follow a repair through the code](docs/design.m
 Drexon made 75 generator requests versus pi’s 168. It also made 244 Drex requests.
 Total model cost was 32.7% lower with Drexon. When asked for progress during a running
 test, Drexon replied in a median 0.50 seconds versus 26.67 seconds for pi over three runs.
+In a [separate repeat](benchmarks/README.md#starting-agents-together), both passed 14/14 with
+Sonnet. With DeepSeek, Drexon passed 13/14 and pi passed 14/14. Drexon added a timeout flag
+but left the client using its default.
 
 **SWE-bench Verified.** On 24 new issues reserved for evaluation, Drexon passed 20 and pi passed
 21 with Sonnet. Drexon cost less and took longer. The [paired interval](benchmarks/comparison.md#paired-differences)

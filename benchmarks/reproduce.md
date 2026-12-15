@@ -335,6 +335,25 @@ Exit zero passes. Record the check even after an agent timeout. Some checks are 
 narrow. A location question matches alternatives in the final answer. The server check looks
 for a successful HTTP fetch in the transcript and does not prove the server stayed up indefinitely.
 
+### Checking the timeout option
+
+For an additional check on `add_flag`, stay in the isolated grading environment with no network or
+credentials. Use the task’s Python environment in its work directory. The [probe](checks/check_timeout.py)
+constructs the runtime but never starts the loop.
+
+```sh
+uv run --offline --quiet python "$CHECKS/check_timeout.py"
+```
+
+Expect `[6.0, 3.0, 2.5]` for the default and two explicit values. Keep this separate from the
+predefined grade. For the [replay](timeout-check.csv) we started from the task snapshot and reapplied
+edits to `src/callosum/cli.py` and `src/callosum/system1/client.py` from the recorded tool arguments.
+This included five reviewed Python snippets that wrote those files. We excluded unrelated edits, tests
+and shell commands. The last two columns hash the reconstructed files in that order. We discarded the
+original worktrees. Use `ledger`, `arm`, `model` and `rep` to find
+the corresponding `add_flag` attempt. The `current` arm is Frozen in `trials` and Drexon in `synchronized`.
+Private tool transcripts are excluded.
+
 ### Starting three agents together
 
 For the [timing control](synchronized.md), use the 86 prompts in the order of

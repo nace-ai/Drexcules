@@ -209,6 +209,28 @@ synchronized launch, first to include retry and file tracking fixes, then to use
 as the full rerun. We kept the same tasks and scoring rules. This [control](synchronized.md)
 has its own ledger and does not enter the primary results.
 
+The median gap between the first and last launch was 35 ms. Four of the 172 groups took over a second
+to start. With those four removed, the direction of the mean time difference on coding tasks held
+for both generators. Drexon cost less on average than pi in all ten local comparisons. Some paired
+intervals include zero. On everyday coding with Sonnet, both passed 14/14 and Drexon spent 34.2%
+less. With DeepSeek, Drexon passed 13/14 against pi’s 14/14. The median run took 8.6 seconds with
+Drexon and 7.4 with pi. This check covers neither the paper corpus nor SWE-bench.
+
+### Did the timeout flag work?
+
+In the missed DeepSeek attempt, Drexon added the CLI flag and updated a helper. It never passed the
+value from one to the other. The existing tests passed and System 1 chose to finish. The task checker
+caught the missing connection. That checker only requires a parsed option, the text `timeout_s` in
+the CLI module and a green test suite. A different broken implementation could pass.
+
+We [reconstructed the edits](reproduce.md#checking-the-timeout-option) for all 36 attempts on this
+task and [checked the client](timeout-check.csv) with no flag, `3` and `2.5`. All 12 Drexon and pi
+attempts in the main comparison produced 6, 3 and 2.5 seconds. The failed repeat returned 6 for all
+three. One earlier Frozen attempt passed the original grader but raised `TypeError` on all three
+because the helper did not accept the new argument. The other 22 passed both checks. These
+observations preserve all original grades and illustrate why passing a narrow test can overstate
+task success.
+
 ## Single-setting comparisons
 
 The [supplementary plan](experiments.toml) isolates the following decisions.
@@ -326,6 +348,12 @@ the agent and the target source ranges. It covers 32 questions and 40 Verified i
 the 3,000-character orientation budget with the 6,000-character search budget.
 A full tree walk runs separately on the 32 questions. The walk is optional. A matching range can
 still lead to a wrong edit. Conversely, an agent can recover from a miss on a later step.
+
+On the 32 questions, Drexon’s search reached a target in 31 cases using 64 requests. A full walk found all
+32 in 2,266 requests including 397 rate limits. Search cost $0.00324 and the walk cost $0.06182
+across the 32 questions. On the 40 Verified issues, increasing the amount of source shown from 3,000
+to 6,000 characters raised hits from 27 to 31 without increasing the request count of 71. Those excerpts
+would use more of the downstream generator’s context. No generator ran in this measurement.
 
 ## Local code search
 
