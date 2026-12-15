@@ -18,7 +18,9 @@ class TestSynchronized(unittest.TestCase):
         self.trials = [
             trial(arm, panel=panel, task=task, rep=rep, model=model) for panel, task, model, arm, rep in sync.design()
         ]
-        self.starts = [[*r.key[:3], 1500, 2000, 0] for r in self.trials if r.arm == "current"]
+        self.starts = []
+        for key, order in sync.launch_order():
+            self.starts.append([*key, *(order.index(arm) * 1000 for arm in sync.ARMS)])
 
     def load(self):
         with self.path.open("w", newline="") as out:
@@ -27,9 +29,31 @@ class TestSynchronized(unittest.TestCase):
             writer.writerows(self.starts)
         return sync.load(self.trials, self.path)
 
-    def test_spread_in_milliseconds(self):
+    def test_launch_plan_and_recorded_order(self):
         self.assertEqual(len(self.trials), 516)
-        self.assertEqual(self.load(), [2.0] * 172)
+        self.assertEqual([max(v.values()) for v in self.load().values()], [2000] * 172)
+        self.assertEqual(
+            self.starts[:3],
+            [
+                ["code", "add_info", "ds", 0, 1000, 2000],
+                ["code", "add_info", "sonnet", 2000, 0, 1000],
+                ["code", "calc_bug", "sonnet", 2000, 0, 1000],
+            ],
+        )
+        self.starts[0][-2:] = [2000, 1000]
+        with self.assertRaisesRegex(ValueError, "launch order"):
+            self.load()
+
+    def test_exclude_only_whole_groups_strictly_over_one_second(self):
+        self.assertEqual(list(sync.timing(self.trials, self.load())), [])
+        self.starts[0][-1] = 1_000_000
+        self.assertEqual(list(sync.timing(self.trials, self.load())), [])
+        self.starts[0][-1] += 1
+        lines = list(sync.timing(self.trials, self.load()))
+        self.assertIn("| add_info | DeepSeek | 0.0 | 1.0 | 1000.0 |", lines)
+        self.assertIn("| Everyday coding | DeepSeek | All | 14 | 2.00 | 2.00 | 2.00 |", lines)
+        self.assertIn("| Everyday coding | DeepSeek | Within 1 s | 13 | 2.00 | 2.00 | 2.00 |", lines)
+        self.assertNotIn("Sonnet", " ".join(lines))
 
     def test_cannot_compare_launches_across_different_workflows(self):
         from unittest.mock import patch
@@ -52,6 +76,6 @@ class TestSynchronized(unittest.TestCase):
 
     def test_negative_or_missing_zero(self):
         for value in (-5, 50):
-            self.starts[0][-1] = value
+            self.starts[0][-3] = value
             with self.assertRaisesRegex(ValueError, "Invalid launch"):
                 self.load()

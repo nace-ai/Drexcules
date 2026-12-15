@@ -335,6 +335,24 @@ Exit zero passes. Record the check even after an agent timeout. Some checks are 
 narrow. A location question matches alternatives in the final answer. The server check looks
 for a successful HTTP fetch in the transcript and does not prove the server stayed up indefinitely.
 
+### Starting three agents together
+
+For the [timing control](synchronized.md), use the 86 prompts in the order of
+`synchronized.panels` and each panel’s task list in [the plan](plan.toml). Start with
+DeepSeek then Sonnet. Reverse generator order on every other prompt. For each generator
+launch Drexon, Previous and pi in a separate workspace and home per agent, with a fresh
+gateway and unique server port if needed. Use the same worker flags, timeouts, follow-up
+schedule and checks as for the main study. Wait for all three to finish before starting
+the next group. Prompt variants and private questions keep their place in the order.
+
+[The launch order](synchronized.py) rotates the three agents left by `(i + j) % 3` where
+`i` indexes the prompt and `j` is the generator’s position within it, both starting at
+zero. Record a monotonic timestamp after setting up each workspace, just before dispatching
+the worker process. Subtract the first timestamp in each group and truncate the offsets to
+microseconds for [starts.csv](starts.csv). The column `current_us` refers to the final
+Drexon build in this control. Offsets measure dispatch time. The time each model receives
+its first request will also depend on initialization and local search.
+
 ## Timing local code search
 
 Use a full Drexon clone with the `b5aaed9` package installed, the pinned Verified Parquet file,
