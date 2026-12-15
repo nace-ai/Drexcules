@@ -78,6 +78,86 @@ async def test_the_conversation_is_left_and_the_two_systems_right(tmp_path: Path
         assert not decisions.query(".empty") and not work.query(".empty")
 
 
+async def test_recent_turns_navigate_without_disturbing_draft_or_clock(tmp_path: Path):
+    app = app_on(tmp_path, lambda *_: say("All set."))
+    async with app.run_test(size=(155, 46)) as pilot:
+        app.rt.timeline.start -= 180
+        for i in range(9):
+            app.runtime_event({"type": "user", "text": f"Request {i}", "t": i * 12})
+            app.runtime_event({"type": "agent", "kind": "answer", "text": "A long answer. " * 52})
+            app.runtime_event({"type": "finished", "elapsed": 2, "steps": 1, "stopped": False, "s2_cost_usd": 0})
+        await pilot.pause(0.3)
+        await pilot.press(*"still typing")
+        feed, loop = app.query_one("#conversation"), app.query_one(Overview)
+        assert "03:" in app.query_one("#top").render().plain
+        assert 1 < len(loop.targets) <= 6 and feed.scroll_y > 0
+        y, index = next(iter(loop.targets.items()))
+        await pilot.click(Overview, offset=(3, y))
+        await pilot.pause()
+        prompt = app.query_one(Prompt)
+        assert prompt.text == "still typing" and prompt.has_focus
+        assert list(app.query(UserMessage))[index].region.y in range(feed.region.y, feed.region.y + 3)
+        assert app.rt.s2.calls == 0
+        await pilot.press("enter")
+        await run(app, pilot)
+        assert feed.scroll_y == feed.max_scroll_y and app.rt.s2.calls == 1
+        await pilot.resize_terminal(54, 17)
+        await pilot.pause()
+        assert app.query_one("#top").region.height == 1
+        assert "S1" in app.query_one("#top").render().plain and "S2" in app.query_one("#top").render().plain
+
+
+@pytest.mark.parametrize("end", ["accepted", "tool", "cancelled"])
+async def test_visible_answer_stream_is_provisional_until_the_controller_accepts_it(tmp_path: Path, end: str):
+    app = app_on(tmp_path, lambda *_: say("ok"))
+    async with app.run_test(size=(112, 34)) as pilot:
+        app.runtime_event({"type": "user", "text": "How does the plugin work?"})
+        app.runtime_event({"type": "s2_start", "id": "a", "kind": "answer"})
+        app.runtime_event({"type": "s2_reasoning", "id": "a", "text": "trace only"})
+        await pilot.pause(0.2)
+        assert not app.query(AgentMessage)
+        partial = "The plugin reads "
+        app.runtime_event({"type": "s2_text", "id": "a", "text": partial})
+        await pilot.pause(0.2)
+        preview = app.query_one(AgentMessage)
+        assert preview.body == partial
+        final = partial + "the selected folder."
+        if end == "cancelled":
+            app.runtime_event({"type": "s2_cancelled", "id": "a"})
+        else:
+            app.runtime_event({"type": "s2_done", "kind": "answer", "id": "a", "text": final, "error": None})
+            if end == "accepted":
+                app.runtime_event({"type": "agent", "kind": "answer", "id": "a", "text": final, "t": 7})
+        await pilot.pause(0.2)
+        assert [m.body for m in app.query(AgentMessage)] == ([final] if end == "accepted" else [])
+        if end == "accepted":
+            assert app.query_one(AgentMessage) is preview and preview.at == 7
+        assert not app.messages
+
+
+async def test_long_commands_expand_and_tool_only_actions_leave_no_empty_answer(tmp_path: Path):
+    from drexon.tui.progress import Operation
+
+    app = app_on(tmp_path, lambda *_: say("ok"))
+    async with app.run_test(size=(125, 38)) as pilot:
+        app.runtime_event({"type": "user", "text": "Run the checks"})
+        app.runtime_event({"type": "s2_start", "id": "a", "kind": "answer"})
+        app.runtime_event({"type": "s2_done", "id": "a", "text": "", "error": None})
+        app.runtime_event({"type": "agent", "kind": "answer", "text": "  "})
+        command = "python -m unittest " + "test_one " * 30 + "test_last"
+        app.runtime_event({"type": "tool_start", "number": 1, "name": "bash", "id": "b", "summary": command})
+        app.runtime_event(
+            {"type": "tool_done", "id": "b", "ok": True, "status": "done", "content": "all passed", "elapsed": 2.7}
+        )
+        await pilot.pause()
+        row = app.query_one(Operation)
+        assert not app.query(AgentMessage) and "test_last" not in row.render().plain
+        assert "2.7s" in row.render().plain
+        await pilot.click(Operation)
+        assert "test_last" in row.render().plain and "all passed" in row.render().plain
+        assert app.query_one(Prompt).has_focus
+
+
 async def test_a_message_that_starts_with_a_path_is_sent_and_a_mistyped_command_is_not(tmp_path: Path):
     """`/tmp is nearly full, what could I delete?` was taken for a command: "No command /tmp"."""
     app = app_on(tmp_path, lambda m, c: say("Some."))
@@ -291,6 +371,9 @@ async def test_resume_alone_lists_the_sessions_and_goes_on_with_the_one_picked(t
         assert work.query(CueView) and work.query(".finished")  # System 2's thread as it was
         assert app.rt.s1.usage.asks == earlier.s1.usage.asks and app.rt.s2.calls == earlier.s2.calls
         await pilot.click("#prompt")
+        await pilot.press("up")
+        assert app.query_one(Prompt).text == "what is the answer?"
+        await pilot.press("down")
         await pilot.press(*"sure?", "enter")
         await run(app, pilot)
         asked = [m.content for m in later.requests[0][0] if isinstance(m, Said)]
@@ -375,6 +458,8 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
         assert app.rt is not old and app.rt.s2 is old.s2 and app.rt.s2.calls == 0 and not app.rt.s1.usage.asks
         assert not app.query_one("#conversation").query(UserMessage)
         assert app.query_one("#work").query(".empty") and app.query_one("#decisions").query(".empty")
+        await pilot.press("up")
+        assert not app.query_one(Prompt).text and not app.query_one(Overview).history
         await pilot.press(*"again", "enter")
         await run(app, pilot)
         assert app.rt.s2.calls == 1
@@ -538,7 +623,7 @@ async def test_the_masthead_draws_only_what_changed(tmp_path: Path, monkeypatch)
     monkeypatch.delenv("NO_COLOR", raising=False)
     app.animation_level = "full"
     async with app.run_test(size=(180, 50)) as pilot:
-        app.started -= 10
+        app.rt.timeline.start -= 10
         await pilot.pause(0.3)
         drawn: list[str] = []
         for part in ("mast-mark", "mast-banner", "choose-1", "choose-2"):
@@ -758,7 +843,7 @@ async def test_the_welcome_fits_after_resizing_and_opening_a_menu(tmp_path: Path
             await pilot.pause(0.2)
             banner = app.query_one("#mast-banner")
             assert banner.region.y > app.query_one("#landing").region.y
-            assert ("D E C I S I O N" in str(banner.render())) == (height >= 26)
+            assert ("FULL-DUPLEX DECISION-NATIVE" in str(banner.render())) == (height >= 26)
         await pilot.press("slash")
         await pilot.pause(0.2)
         assert not app.query_one("#starters").display

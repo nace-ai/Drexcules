@@ -6,9 +6,53 @@ import json
 import httpx
 import pytest
 
-from conftest import cue, say
+from conftest import bash, cue, say
 from drexon import sessions
 from drexon.decisions import move_questions
+from drexon.llm.messages import ToolResult
+
+
+@pytest.mark.parametrize("held", [False, True])
+async def test_topic_switch_can_attempt_a_public_lookup_through_the_guard(make_runtime, monkeypatch, held):
+    """A previous project question and disabled Tavily do not restrict a normal answer to local files."""
+    ran = []
+
+    async def lookup(job, command):
+        ran.append(command)
+        return ToolResult(call_id=job.call.id, tool_name="bash", status="ok", content="16 C at 10:00 UTC")
+
+    def respond(messages, choice):
+        if "newest observation" in cue(messages):
+            return bash("curl -fsS https://example.org/observations")
+        return say("Finished.")
+
+    rt, provider, s1, events = make_runtime(
+        lambda name, _: {"risky" if held else "routine": 1} if name == "guard" else {"answer": 1},
+        respond,
+    )
+    monkeypatch.setattr(rt.toolbox, "_bash", lookup)
+    rt.say("Explain the local plugin.")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    rt.say("What is the newest observation from the public weather station?")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    messages, choice = provider.requests[1]
+    assert "only when relevant" in messages[0].content and "offline" in messages[0].content
+    assert "read-only lookup with bash" in cue(messages) and choice == "auto"
+    assert any(name == "guard" for name, _ in s1.asked)
+    assert ran == ([] if held else ["curl -fsS https://example.org/observations"])
+    assert not any(e["type"] == "web_search" for e in events)
+    assert ("16 C at 10:00 UTC" in cue(provider.requests[2][0])) is not held
+
+
+async def test_inspection_never_suggests_an_external_command(make_runtime):
+    rt, provider, _, _ = make_runtime(
+        lambda *_: {"answer": 1}, lambda *_: say("No live observation is available."), inspect=True
+    )
+    rt.say("What is the current temperature in Toronto?")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    messages, _ = provider.requests[0]
+    assert "bash" not in cue(messages) and "local evidence" in cue(messages)
+    assert not rt.web.available and [tool.name for tool in rt.specs] == ["look"]
 
 
 @pytest.fixture

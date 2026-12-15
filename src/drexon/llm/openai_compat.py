@@ -7,6 +7,7 @@ and MLX servers. Differences between them are `Compat` flags on the model profil
 from __future__ import annotations
 
 import json
+import math
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -61,6 +62,17 @@ _STOP_KINDS: dict[str, StopKind] = {
 }
 
 
+def _charge(value: Any) -> float | None:
+    """A reported zero is useful. A missing or invalid charge isn't."""
+    if isinstance(value, bool):
+        return None
+    try:
+        amount = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return amount if math.isfinite(amount) and amount >= 0 else None
+
+
 def reply_usage(raw: dict[str, Any] | None, ref: str) -> Usage:
     if not raw:
         return Usage()
@@ -69,16 +81,29 @@ def reply_usage(raw: dict[str, Any] | None, ref: str) -> Usage:
     prompt, completion = raw.get("prompt_tokens") or 0, raw.get("completion_tokens") or 0
     # Google leaves the thinking out of completion_tokens but not out of total_tokens, and bills it as output.
     hidden = max((raw.get("total_tokens") or 0) - prompt - completion, 0)
+    cost = _charge(raw.get("cost"))
+    complete = None
+    if ref.startswith("openrouter/"):
+        # With a customer's own key the gateway and provider bill separately.
+        # Without BYOK, adding the upstream breakdown would charge twice.
+        # https://openrouter.ai/docs/cookbook/administration/usage-accounting
+        complete = cost is not None
+        if raw.get("is_byok") is True:
+            details = raw.get("cost_details")
+            upstream = _charge(details.get("upstream_inference_cost")) if isinstance(details, dict) else None
+            complete = complete and upstream is not None
+            cost = (cost or 0.0) + (upstream or 0.0)
     usage = Usage(
         input_tokens=prompt,
         output_tokens=completion + hidden,
         cache_read_tokens=prompt_details.get("cached_tokens") or 0,
         cache_write_tokens=prompt_details.get("cache_write_tokens") or 0,
         reasoning_tokens=completion_details.get("reasoning_tokens") or hidden,
-        cost_usd=float(raw.get("cost") or 0.0),
+        cost_usd=cost or 0.0,
+        cost_complete=complete,
     )
     # OpenRouter reports each call's cost; Fireworks and the rest report tokens only.
-    return usage if usage.cost_usd else priced(usage, ref)
+    return usage if complete is not None or usage.cost_usd else priced(usage, ref)
 
 
 def _wire_call(call: ToolCall, own: bool) -> dict[str, Any]:

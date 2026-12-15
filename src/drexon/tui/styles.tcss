@@ -15,6 +15,10 @@ Screen {
     background: $surface;
 }
 
+#top.-portrait {
+    height: 3;
+}
+
 #hints {
     color: $muted;
     margin-bottom: 1;
@@ -110,6 +114,12 @@ Screen {
     height: 1fr;
     padding: 0 2;
     scrollbar-size-vertical: 1;
+    align-horizontal: center;
+}
+
+#conversation > * {
+    width: 100%;
+    max-width: 116;
 }
 
 #side {
@@ -121,9 +131,9 @@ Screen {
 }
 
 #side.-overview {
-    width: 36%;
-    min-width: 38;
-    max-width: 54;
+    width: 34%;
+    min-width: 40;
+    max-width: 52;
 }
 
 #side.-solo {
@@ -148,7 +158,7 @@ Screen {
 
 .trace-tab.-selected {
     text-style: bold;
-    color: $foreground;
+    color: $s1;
 }
 
 .trace-tab:hover {
@@ -215,24 +225,29 @@ them. */
     height: auto;
     padding: 0 1;
     background: $surface;
-    border: round $faint;
+    border: solid $surface;
+    border-top: solid $surface;
+    border-bottom: solid $surface;
     border-subtitle-align: right;
 }
 
 #prompt-box:focus-within {
-    border: round $s1-dim;
+    border-left: wide $brand;
 }
 
 #prompt-box.-s1, #prompt-box.-you {
-    border: round $brand;
+    border-top: solid $s1-dim;
+    border-left: wide $brand;
 }
 
 #prompt-box.-s2 {
-    border: round $s2;
+    border-top: solid $s2-dim;
+    border-left: wide $s2;
 }
 
 #prompt-box.-tool, #prompt-box.-job {
-    border: round $warning;
+    border-top: solid $warning;
+    border-left: wide $warning;
 }
 
 #prompt-mark {
@@ -257,6 +272,10 @@ them. */
     padding: 0;
     border: none;
     background: transparent;
+}
+
+#prompt .text-area--placeholder {
+    color: $muted;
 }
 
 #prompt:focus {
@@ -301,17 +320,52 @@ them. */
 }
 
 /* The conversation. */
-.user {
+.request {
     height: auto;
-    margin: 1 0 1 0;
-    padding: 0 1;
+    margin: 1 0;
+    padding: 1 2 1 1;
     background: $wash;
     border-left: wide $brand;
+}
+
+.speaker, .time {
+    width: auto;
+    height: 1;
+}
+
+.speaker {
+    margin-right: 2;
+}
+
+.time {
+    margin-left: 2;
+}
+
+.user {
+    width: 1fr;
+    height: auto;
+}
+
+.-short .request, .-medium .request {
+    padding: 0 1;
+}
+
+.-tiny .time {
+    display: none;
 }
 
 .reading, .operation, .receipt {
     height: auto;
     margin: 1 0;
+}
+
+.operation, .reading {
+    margin: 0 0 0 2;
+    padding-right: 2;
+}
+
+.operation:hover, .reading:hover {
+    background: $surface;
 }
 
 .-medium .reading, .-medium .operation, .-short .reading, .-short .operation {
@@ -345,14 +399,15 @@ them. */
 }
 
 .agent Markdown {
-    margin: 0 0 0 2;
+    margin: 0 0 0 3;
     padding: 0;
     background: transparent;
+    color: $primary;
 }
 
 .agent MarkdownBlock > .code_inline {
     background: $wash !important;
-    color: $foreground !important;
+    color: $brand !important;
     text-style: none !important;
 }
 
@@ -365,6 +420,7 @@ them. */
 .notice {
     height: auto;
     color: $muted;
+    padding: 0 0 0 2;
     margin: 1 0;
 }
 

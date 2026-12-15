@@ -121,14 +121,21 @@ class Look(Ability):
         """
         self.emit({"type": "scout_start"})
         s = self.settings
+        if s.scout_budget <= 0:
+            return
         where = named or self.cwd
-        if named is None and s.scout_budget > 0 and not too_broad(self.cwd) and (scope := worktree.request(text)):
+        if too_broad(where):
+            # A general question from ~ must not send its listing or the contents
+            # of a small home directory through the fallback orientation below.
+            await self._named(text)
+            return
+        if named is None and (scope := worktree.request(text)):
             await self.local_changes(scope, text)
             return
         found = None
         # Where a walk can run, finding the code is System 1's move. A home folder is never read whole: ripgrep took
         # minutes there, and was left running after the scout's time ran out (18 Nov 2026).
-        if s.scout_budget > 0 and not self.rt.search.walks(where) and not too_broad(where):
+        if not self.rt.search.walks(where):
             asked = text
             for form in (f"{named}/", str(named), f"{named}/".lstrip("/"), str(named).lstrip("/")) if named else ():
                 asked = asked.replace(form, " ")  # the folder's own name is no word to search it for
@@ -136,8 +143,6 @@ class Look(Ability):
             if found is not None and named is not None:
                 for c in [*found.chunks, *found.also]:
                     c.path = f"{named}/{c.path}"
-        if s.scout_budget <= 0:
-            return
         if found is None:
             await self._named(text)
         digest = found.digest() if found is not None else ""

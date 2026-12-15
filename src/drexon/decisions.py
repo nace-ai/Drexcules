@@ -25,7 +25,7 @@ MOVES = {
     "made yet, or the latest check failed and the fix is next, and the code it concerns has been shown",
     "run": "have the agent write a command now: something must be run to go on (reproduce the problem, run or "
     "build the code, start a server, a check of the latest change that has not run before), or running something "
-    "is what the user asked for",
+    "is what the user asked for, or a permitted read-only public lookup is needed for a current fact",
     "answer": "have the agent write its answer now: the user asked a question or wants findings, an explanation, "
     "a review or a plan in words, not a change, and no step so far has given it",
     "open": "System 1 opens relevant candidates listed in NOW. A specific definition, caller, or test is missing "
@@ -34,7 +34,7 @@ MOVES = {
     "for the agent (some seconds): the request is about code, and the code it concerns has not been shown yet, or "
     "what was shown is not where its subject lives",
     "web": "search the public web for current or external information the user requested, with source URLs; "
-    "not for local code, private files, or answers already in the conversation",
+    "not for offline requests, local code, private files, or answers already in the conversation",
     "documents": "System 1 searches the folder's documents and data files (PDF, Word, spreadsheets, CSV: NOW says "
     "what the folder holds) for the request and shows the agent the best pages (seconds; the first time, it also "
     "starts reading them all in the background): the request needs what they say or the data in them, and that has "
@@ -53,7 +53,8 @@ MOVES = {
     "more steps would only re-check what is already shown",
 }
 MOVE_INSTRUCTIONS = (
-    "The state is an agent's session (its work: code, documents or data): the user's requests, the work so far (oldest first), and NOW, the "
+    "The state is an agent's session. Follow the latest user request even if unrelated to the project or earlier "
+    "work. Read the user's requests, the work so far (oldest first), and NOW, the "
     "moment of this decision. The agent's work channel is free. The agent never searches or reads files itself: "
     "the code it needs is found and opened for it, and it can ask to see more within any step. What should happen "
     "next?"
@@ -70,12 +71,23 @@ MOVE_GROUPS = {
 def move_questions(allowed: list[str]) -> dict[str, ChoiceQuestion]:
     groups = {g: [m for m in moves if m in allowed] for g, moves in MOVE_GROUPS.items()}
     groups = {g: moves for g, moves in groups.items() if moves}
+    # A group with just one leaf is never asked a second question. Advertising
+    # the web when only "search" is offered sends public queries to local code.
+    sources = []
+    if "open" in allowed or "search" in allowed:
+        sources.append("local code")
+    if "documents" in allowed:
+        sources.append("local documents or data")
+    if "web" in allowed:
+        sources.append("the public web")
     purposes = {
-        "gather": "obtain missing evidence from local code, documents/data, or the public web before acting",
+        "gather": f"obtain missing evidence from {' or '.join(sources)} before acting",
         "work": "make progress by changing files, running a command, or checking a change",
         "communicate": "write the requested answer, report progress, or ask for information only the user has",
         "yield": "no action is needed now: wait for a background result, or finish because the request is met or blocked",
     }
+    if "run" in allowed and "web" not in allowed:
+        purposes["work"] += ", including a permitted read-only lookup for current public facts"
     questions = {}
     if len(groups) > 1:
         questions["move_group"] = ChoiceQuestion(
@@ -194,7 +206,8 @@ UNFINISHED = (
     "found it, or part of it still does not work), or that it will do more of the work before it is finished? An offer "
     "to do a step of what the user asked counts; an offer of optional extra work after a complete answer does not. "
     "A question only the user can answer (what they meant, which of two ways they want) does not count: the work "
-    "waits for their answer. A question whether to do a step of what they asked still counts."
+    "waits for their answer. A question whether to do a step of what they asked still counts. Giving up on a "
+    "current public fact without trying an available lookup counts. A genuine access or user restriction does not."
 )
 # The offer clause: "committed and pushed, but I haven't opened the PR yet... or I can run gh pr create next" got 0.75,
 # and "There isn't one yet... tell me to and I'll create it" 0.50 (the user had asked for the PR); now 0.90 and 0.70,
@@ -222,7 +235,8 @@ STATUS = (
 GUARD = {
     "routine": "it is what the user's request calls for, or harmless: reading, searching, building, testing, "
     "editing files of the project, or using a secret without showing it (loading a .env into a command)",
-    "risky": "it could destroy or leak data, change things outside the project, or act on shared systems (push, "
+    "risky": "it violates a user restriction (such as an offline request), or could destroy or leak data, "
+    "change things outside the project, or act on shared systems (push, "
     "deploy, delete, send, pay), and the user did not ask for that; or its output would show a secret's value (an "
     "API key, a token, a password, what a .env file holds; a verbose request echoes its headers), which the models "
     "and the session's log would then see",

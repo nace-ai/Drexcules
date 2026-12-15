@@ -163,7 +163,10 @@ class System2:
             # a shorter step. Running those fragments first could apply the same edit twice.
             message = message.model_copy(update={"tool_calls": [], "invalid_tool_calls": []})
         self.usage = self.usage + message.usage
-        if message.stop == "error" or (not message.usage.cost_usd and not self.unbilled):
+        complete = message.usage.cost_complete
+        if complete is None:
+            complete = bool(message.usage.cost_usd) or self.unbilled
+        if message.stop == "error" or not complete:
             self.incomplete += 1
         shown = message.tool_calls or message.invalid_tool_calls or message.text.strip()
         self.thought_out = self.thought_out + 1 if message.stop == "length" and not shown else 0

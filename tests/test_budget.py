@@ -190,10 +190,34 @@ async def test_header_reports_progress_without_clipping_the_budget(make_runtime)
     for width in (28, 52, 80, 128):
         title = identity(rt, width, demo=False, phase="working", duration=55, active=True)
         assert title.cell_length <= width
-        if width >= 80:
+        if width >= 52:
+            assert "S1" in title.plain and "~$0.1000" in title.plain
+            assert "S2" in title.plain and "~$0.7500" in title.plain
+        if width == 80:
             assert "~$0.8500 / $2.5" in title.plain
         if width >= 128:
+            assert "Total ~$0.850000 / $2.5" in title.plain
             assert "45/200 calls" in title.plain
+
+
+async def test_header_distinguishes_unknown_partial_and_tiny_prices(make_runtime):
+    from drexon.tui.overview import identity
+
+    rt, *_ = make_runtime(choose, lambda *_: say("ok"))
+    rt.s1.usage.cost_usd = 0.00001
+    rt.s2.incomplete = 1
+
+    def title(width):
+        return identity(rt, width, demo=False, phase="idle", duration=7, active=True)
+
+    for width in range(20, 245):
+        assert title(width).cell_length <= width
+    assert "unavailable" in title(128).plain and "~$0.000010" in title(128).plain
+    assert "<$0.0001" in title(80).plain
+    assert "S2 —" in title(46).plain
+    rt.s2.usage = Usage(cost_usd=0.002)
+    assert "~$0.002000*" in title(128).plain and "Known ~$0.002010*" in title(128).plain
+    assert "S1" in title(36).plain and "S2" in title(36).plain
 
 
 async def test_reopened_session_spends_from_its_saved_usage(tmp_path):

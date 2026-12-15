@@ -265,7 +265,15 @@ class Runtime:
         if journal is not None and journal != self.journal_path:
             self.drop()
             self.journal_path, self.journal = journal, sessions.open_journal(journal)
+        rules = self.thread[0]
         self.thread = list(state.thread)
+        # A saved coding-only instruction would keep steering unrelated questions back to the project.
+        if (
+            self.thread
+            and isinstance(self.thread[0], SystemMessage)
+            and self.thread[0].content.startswith("You are an agent running inside Callosum, an agent harness.")
+        ):
+            self.thread[0] = rules
         # Continue against the full session spend. Explicit per-limit overrides take precedence.
         if self.settings.max_requests is None:
             self.settings.max_requests = state.max_requests
@@ -626,6 +634,9 @@ class Runtime:
             new = self.phase == "idle"  # a new request, not the answer to the agent's question
             before = self.spawn(asyncio.to_thread(self.finish.found)) if new and not self.settings.inspect else None
             if new:
+                if len(self.thread) > 1 and isinstance(facts := self.thread[1], SystemMessage):
+                    # "Today" can change while the session is open or saved.
+                    self.thread[1] = SystemMessage(content=prompts.update_date(facts.content))
                 for ability in self.abilities:
                     ability.new_request()
                 self.wrote, self.trigger = False, None
@@ -969,6 +980,8 @@ class Runtime:
             self.trigger = kind
         self.look.in_a_row, self.check.failed = 0, False
         cue = prompts.UNCHECKED if kind == "run" and self.check.unchecked else prompts.CUES[kind]
+        if kind == "answer" and self.settings.inspect:
+            cue = prompts.INSPECT_ANSWER
         choice = prompts.TOOL_CHOICE[kind]
         content = "\n\n".join([*self.inbox, cue])
         # A cue for a step of the work rides in the latest tool result, with the notes: the thread then grows as a
@@ -1143,7 +1156,7 @@ class Runtime:
             return
         self.bare = False
         self.timeline.add("say", msg.text or "(nothing)", kind)
-        self.emit({"type": "agent", "kind": kind, "text": msg.text})
+        self.emit({"type": "agent", "id": event.id, "kind": kind, "text": msg.text})
         self.status.last_said, self.nothing_new = time.monotonic(), True
         if self.limit_reached:
             self.finish_work(stopped=True)

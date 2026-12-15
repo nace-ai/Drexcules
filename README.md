@@ -3,7 +3,7 @@
     <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/drexon-dark.png">
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/drexon-light.png">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/drexon-dark.gif">
-    <img src="docs/assets/drexon-light.gif" alt="Drexon, the full-duplex decision-native agent harness. System 1 finds a failing test. System 2 patches the code. System 1 reruns the tests and all three pass." width="100%">
+    <img src="docs/assets/drexon-light.gif" alt="Drexon, the full-duplex decision-native agent harness. Drex owns the loop. Your LLM writes on demand." width="100%">
   </picture>
 </a>
 
@@ -11,14 +11,14 @@
 
 **Drex owns the loop. Your LLM writes on demand.**
 
-Drexon is a **full-duplex coding harness**. Ask for an update or change the task while a
-command is running. Drexon can answer you and keep working.
+Drexon is a **full-duplex agent harness** for coding and everyday tasks. Ask for an update or
+change the task while a command is running. Drexon can answer you and keep working.
 
 **System 1**, a decision model, finds and opens files, chooses checks, monitors commands and
 decides when to stop. It calls **System 2**, your LLM, for an edit, a custom command or an answer.
 Both work from the same session.
 
-[Quick start](#quick-start) · [Watch the demo](#full-duplex-in-action) · [Usage](docs/guide.md) · [How it works](docs/design.md) · [Results](#results) · [Reproduce](docs/guide.md#auditing-the-results)
+[Quick start](#quick-start) · [How it works](#how-the-loop-works) · [Usage](docs/guide.md) · [Watch the demo](#full-duplex-in-action) · [Results](#results) · [Reproduce](docs/guide.md#auditing-the-results)
 
 ## Quick start
 
@@ -54,44 +54,18 @@ drexon --inspect -p "Where does Drexon decide whether to run a check? Cite the f
 and run code with your permissions. Use an isolated environment for unfamiliar projects.
 [Review what leaves your machine](docs/guide.md#what-can-leave-your-machine).
 
-## Full duplex in action
-
-While the tests run, the user asks for progress and adds a requirement. System 1 reports
-what’s running. System 2 updates the parser and its test in one generation. All seven tests pass.
-
-[![Drexon answers a progress question during a test run and handles a new requirement for negative prices.](assets/duplex.gif)](assets/duplex.gif)
-
-[Open the recording](assets/duplex.gif) · [How we recorded it with live models](docs/guide.md#in-the-terminal)
-
-## Work with the agent
-
-Run `drexon` in a project. On the [welcome screen](docs/guide.md#in-the-terminal), click a model to change it. With an empty prompt,
-**F4** drafts a project tour, **F5** a review of your changes and **F6** a test repair. Edit the draft
-and press **Enter** to send it.
-
-Press **F2** to see the loop, individual decisions and generated output. Press **F3** to review edits.
-Click the top bar or type `/usage` to check costs, requests and tokens for both systems. You can
-type while it works. **Esc** closes a preview or stops work, `/help` lists controls and
-**Ctrl+Q** quits.
-
-```bash
-drexon "Run the tests and fix the first failure."
-drexon -c
-git diff | drexon --inspect -p "Review this patch for regressions."
-drexon --max-requests 40 --budget-usd 0.25 -p "Fix the failing tests." --json
-```
-
-`-c` continues the latest session in the current directory. `-p` runs without the terminal UI.
-The request limit counts both systems, including retries. The dollar limit uses reported usage.
-Missing prices and calls already in flight can cause overspend. See [limits and cost](docs/guide.md#limits-and-cost).
-
-Drexon can also search PDFs, read spreadsheets, run SQL on tables and edit workbooks.
-Install the [document and OCR extras](docs/guide.md#documents-and-data) for that workflow.
-
 ## How the loop works
 
-Each event gives the controller a chance to act. A test failure, a new message and a completed edit
-can all change what happens next.
+In `drexon --demo`, System 1 opens the code, runs the tests and follows the traceback to the
+failing assertion. It calls System 2 once to write a patch. System 1 applies the patch, runs
+the tests again and reports the result.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/loop-dark.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/loop-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/loop-dark.gif">
+  <img src="docs/assets/loop-light.gif" alt="System 1 chooses each step. When a test fails, it asks System 2 for an edit. The proposal returns to System 1 for verification. The shared session grows from the request and files to the failure, patch and passing tests." width="100%">
+</picture>
 
 | Situation | What System 1 does |
 |---|---|
@@ -105,6 +79,45 @@ Drex answers typed questions about available actions. Local rules can eliminate 
 System 2 may request more evidence or suggest tools. The controller decides what to execute and owns
 the next step. The optional `--walk` search can explore an entire source index and make many more
 requests. It is off by default. [Follow a repair through the code](docs/design.md#follow-one-repair).
+
+## Work with the agent
+
+Run `drexon` in a project. On the [welcome screen](docs/guide.md#in-the-terminal), click a model to change it. With an empty prompt,
+**F4** drafts a project tour, **F5** a review of your changes and **F6** a test repair. Edit the draft
+and press **Enter** to send it.
+
+Press **F2** to see the loop, individual decisions and generated output. Press **F3** to review edits.
+The [session header](docs/guide.md#during-a-session) shows separate **S1** and **S2** costs.
+Click it or type `/usage` for the breakdown. On larger screens, click a recent turn in **Loop**
+to jump back without losing your draft. **Esc** closes a preview or stops work, `/help` lists
+controls and **Ctrl+Q** quits.
+
+```bash
+drexon "Run the tests and fix the first failure."
+drexon -c
+drexon -p "When did the latest stable version of uv ship on PyPI? Cite the source."
+git diff | drexon --inspect -p "Review this patch for regressions."
+drexon --max-requests 40 --budget-usd 0.25 -p "Fix the failing tests." --json
+```
+
+`-c` continues the latest session in the current directory. `-p` runs without the terminal UI.
+The request limit counts both systems, including retries. The dollar limit uses reported usage.
+Missing prices and calls already in flight can cause overspend. See [limits and cost](docs/guide.md#limits-and-cost).
+
+In a regular session, Drexon can look up current public facts through a shell command.
+[Optional web search](docs/guide.md#optional-search) adds a separate search provider.
+
+Drexon can also search PDFs, read spreadsheets, run SQL on tables and edit workbooks.
+Install the [document and OCR extras](docs/guide.md#documents-and-data) for that workflow.
+
+## Full duplex in action
+
+While the tests run, the user asks for progress and adds a requirement. System 1 reports
+what’s running. System 2 updates the parser and its test in one generation. All seven tests pass.
+
+[![Drexon answers a progress question during a test run and handles a new requirement for negative prices.](assets/duplex.gif)](assets/duplex.gif)
+
+[Open the recording](assets/duplex.gif) · [How we recorded it with live models](docs/guide.md#in-the-terminal)
 
 ## Results
 
@@ -127,7 +140,8 @@ effort and OpenRouter route within each comparison. Drexon generally ran later t
 The [measured defaults](https://github.com/nace-ai/Drexon/commit/97559787bce8dd7f9219a82ede2d73442a3b6901)
 predate the package rename. The [release check](https://github.com/nace-ai/Drexon/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/reproduce.md#checking-the-rename)
 compares the decision policy, prompts, settings and model inputs during an offline repair.
-The runs also predate a change that skips relative PATH entries when locating Git.
+The runs predate changes to public lookup instructions, project context, OpenRouter cost
+accounting and how Drexon locates Git. The results below describe the measured revision.
 
 Drexon’s cost includes both systems. Wall time includes startup, tools and retries, excluding
 setup and grading. Other requests shared the Drex account during testing. Provider routing,
