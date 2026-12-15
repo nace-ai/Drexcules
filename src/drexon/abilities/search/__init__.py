@@ -208,10 +208,10 @@ class Search(Ability):
     async def aim(self, text: str) -> None:
         """Before a request, or the user's answer to a question, where the working directory cannot be walked whole:
         what System 1's own search walks. As intern's agent would give `decision_code` its scope, but by rule: a folder
-        the request names (`nace/intern/`, `~/notes`, an absolute path), else a repository right here it names by
-        name ("in intern"), else the only one here; each searched in its own git work tree, or on its own outside git
+        the request names (`work/shop/`, `~/notes`, an absolute path), else a repository right here it names by
+        name ("in shop"), else the only one here; each searched in its own git work tree, or on its own outside git
         (`Store.place`). Its index is built now, in the background. Naming none, the last one stays: a follow-up seldom
-        names it again. (18 Nov 2026: asked from the home folder how code in nace/intern/ works, System 1 had no
+        names it again. (18 Nov 2026: asked from the home folder how code in a subfolder works, System 1 had no
         search to choose, and the keyword search read the whole home folder.)"""
         if not self.settings.search or not self.home:
             return

@@ -6,7 +6,9 @@ This is intern's `locate` package, the engine of its `decision_code` tool, copie
 that the search is the same one: the tree, the cards, the questions' order, the budgets and the survivor rule are
 untouched. What differs from intern's files, so a later copy can be checked against this list:
 
-    cards, grouping, lexical, processors, tree    identical, but for the package's name in imports
+    cards, lexical, processors    identical, but for the package's name in imports
+    grouping, tree    the same, and their comments (as index's and search's) name no internal repository or
+                prototype: a copy made later brings those names back unless intern's files drop them too
     symbols     exposes the parser to the fast keyword search and direct lookups
     index       the project folder is `.drexon_code` (`drexon.names`), and SKIP_DIRS is defined here
     search      System 1's question and answer types come from `drexon.system1.protocol`, its client from

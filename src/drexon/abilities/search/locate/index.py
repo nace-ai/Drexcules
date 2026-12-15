@@ -495,7 +495,7 @@ def _pool(
 def _write(path: Path, index: Index) -> None:
     """Replace ``path`` whole, so a reader never sees half an index."""
     tmp = path.with_suffix(".tmp")
-    # Bytes straight from the serializer: model_dump_json's str and its encoding were 1.2 GB more at audit-app's size.
+    # Bytes straight from the serializer: model_dump_json's str and its encoding were 1.2 GB more at 16k files.
     tmp.write_bytes(index.__pydantic_serializer__.to_json(index))
     tmp.replace(path)
 

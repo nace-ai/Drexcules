@@ -6,7 +6,7 @@ with more than FAN_MAX children gets intermediate groups by agglomerating the mo
 ties two files: for Python, a direct import either way and the files that share its rarer import targets; for every
 file, the nearest neighbours of its TF-IDF vector. No embeddings, no model.
 
-Ported from the NDI locate prototype, with the import affinity made one source among two so the
+Ported from an earlier Nace prototype, with the import affinity made one source among two so the
 same tree serves a repository and an office workspace.
 """
 
@@ -42,7 +42,7 @@ NEIGHBOURS = 8
 IMPORT_NEIGHBOURS = 8
 #: Similarities in memory at once while finding the neighbours (blocks of files against all, one block a thread):
 #: 128 MB of floats. The blocks run on up to SIMILARITY_THREADS threads (scipy's product releases the GIL): 16k
-#: files of audit-app in 0.7 s instead of 4.8 s.
+#: files in 0.7 s instead of 4.8 s.
 SIMILARITY_CELLS = 1 << 24
 SIMILARITY_THREADS = 8
 #: A module imported by more than this share of files ties nothing (too common to mean affinity).
