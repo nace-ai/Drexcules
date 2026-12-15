@@ -279,6 +279,29 @@ def test_module_command_uses_the_installed_cli(tmp_path):
     assert not result.stderr
 
 
+@pytest.mark.parametrize("option", ["--help", "--version"])
+def test_information_needs_only_the_standard_library(option, tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    import drexon
+
+    # A fresh interpreter without site packages catches eager client, UI or runtime imports.
+    source = Path(drexon.__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, "-S", "-m", "drexon", option],
+        cwd=tmp_path,
+        env={"PYTHONPATH": str(source), "PYTHONUTF8": "1"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    expected = f"drexon {drexon.__version__}" if option == "--version" else "drexon --demo"
+    assert expected in result.stdout
+    assert not result.stderr
+
+
 def test_prices_mark_unknown_or_incomplete_bills():
     from drexon.terminal import price_label
 

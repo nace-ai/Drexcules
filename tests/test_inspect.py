@@ -8,8 +8,9 @@ import pytest
 
 from conftest import FakeProvider, FakeS1, check_thread, cue, say
 from drexon import prompts, sessions
-from drexon.cli import ConfigError, parser, validate
+from drexon.cli import parser, validate
 from drexon.llm.messages import AssistantMessage, ToolCall
+from drexon.llm.registry import ConfigError
 from drexon.runtime import Runtime, Settings
 from drexon.system1.client import System1
 from drexon.system2 import System2

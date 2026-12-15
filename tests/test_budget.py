@@ -168,9 +168,10 @@ async def test_scheduled_steering_does_not_keep_exhausted_process_alive(monkeypa
 
     args = cli.parser().parse_args(["--max-requests", "1", "--json", "-p", "Q", "--say", "120:Later"])
     args.cwd = tmp_path
-    monkeypatch.setattr(cli, "system1_from_env", lambda *_: System1(FakeS1(choose)))
+    monkeypatch.setattr("drexon.system1.client.from_env", lambda *_: System1(FakeS1(choose)))
     monkeypatch.setattr(
-        cli, "system2_from_ref", lambda *a, **k: System2(FakeProvider(lambda *_: say("not sent")), "fake/test", "test")
+        "drexon.system2.from_ref",
+        lambda *a, **k: System2(FakeProvider(lambda *_: say("not sent")), "fake/test", "test"),
     )
     assert await asyncio.wait_for(cli.headless(args), 2) == 1
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]

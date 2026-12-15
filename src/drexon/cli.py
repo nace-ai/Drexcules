@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import codecs
 import datetime
 import json
@@ -13,15 +12,15 @@ import select
 import sys
 import time
 from pathlib import Path
-from typing import TextIO
+from typing import TYPE_CHECKING, TextIO
 
-from drexon import __version__, sessions
+from drexon import __version__
 from drexon.ids import new_id
-from drexon.llm.registry import ConfigError
-from drexon.runtime import Runtime, Settings
-from drexon.system1.client import from_env as system1_from_env
-from drexon.system2 import from_ref as system2_from_ref
-from drexon.terminal import AnswerOnly, Printer
+
+# Keep parsing and informational commands independent of model clients and the session runtime.
+if TYPE_CHECKING:
+    from drexon import sessions
+    from drexon.runtime import Runtime
 
 
 def sure_at(text: str) -> float:
@@ -189,17 +188,22 @@ def parser() -> argparse.ArgumentParser:
 
 
 def journal_path() -> Path:
+    from drexon import sessions
+
     folder = sessions.folder()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     return folder / f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{new_id()[:6]}.jsonl"
 
 
-Resumed = tuple[Path, sessions.State]
+type Resumed = tuple[Path, sessions.State]
 
 
 def resumed(args: argparse.Namespace) -> Resumed | None:
     """The session `--session` or `--continue` names, loaded; `args` take its folder, and its models where none is
     given. None for a new session, or for `--resume`, whose list the terminal UI shows."""
+    from drexon import sessions
+    from drexon.llm.registry import ConfigError
+
     chosen = [
         flag
         for flag, on in (("--continue", args.continue_), ("--resume", args.resume), ("--session", args.session))
@@ -225,6 +229,9 @@ def resumed(args: argparse.Namespace) -> Resumed | None:
 
 
 def take(args: argparse.Namespace, journal: Path) -> sessions.State:
+    from drexon import sessions
+    from drexon.llm.registry import ConfigError
+
     try:
         state = sessions.load(journal)
     except ValueError as e:
@@ -236,6 +243,10 @@ def take(args: argparse.Namespace, journal: Path) -> sessions.State:
 
 
 def build(args: argparse.Namespace, emit, journal: Path | None = None) -> Runtime:
+    from drexon.runtime import Runtime, Settings
+    from drexon.system1.client import from_env as system1_from_env
+    from drexon.system2 import from_ref as system2_from_ref
+
     if getattr(args, "demo", False):
         from drexon.demo import build as build_demo
 
@@ -319,6 +330,10 @@ def with_piped(task: str, stdin: TextIO | None = None, wait_s: float = 3.0) -> s
 
 
 async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> int:
+    import asyncio
+
+    from drexon.terminal import AnswerOnly, Printer
+
     if args.json:
 
         def show(event: dict) -> None:
@@ -393,6 +408,8 @@ RELOAD_ENV = "DREXON_TUI_RELOAD"
 
 
 def validate(args: argparse.Namespace) -> None:
+    from drexon.llm.registry import ConfigError
+
     if args.inspect and (args.demo or args.walk or args.py):
         raise ConfigError("--inspect cannot be combined with --demo, --walk or --py.")
     if args.walk and not args.doctor:
@@ -434,6 +451,7 @@ def main() -> None:
     args = parser().parse_args()
     if args.demo:
         from drexon.demo import TASK, project
+        from drexon.llm.registry import ConfigError
 
         try:
             validate(args)
@@ -471,6 +489,8 @@ def main() -> None:
 
 
 def run(args: argparse.Namespace, picks: dict) -> bool | None:
+    from drexon.llm.registry import ConfigError
+
     try:
         if not args.demo:
             validate(args)
@@ -491,6 +511,8 @@ def run(args: argparse.Namespace, picks: dict) -> bool | None:
         if not args.cwd.is_dir() or not os.access(args.cwd, os.R_OK | os.X_OK):
             raise ConfigError(f"Cannot open {args.cwd}. Use --cwd with an existing directory.")
         if args.headless:
+            import asyncio
+
             if args.resume:
                 raise ConfigError(
                     "-p takes --session PATH|ID or --continue; --resume lists sessions in the terminal UI"
@@ -518,6 +540,7 @@ def run(args: argparse.Namespace, picks: dict) -> bool | None:
     except ConfigError as e:
         print(f"drexon: {e}\nRun drexon --doctor to check your setup.", file=sys.stderr)
         sys.exit(2)
+    from drexon import sessions
     from drexon.tui.app import DrexonApp
 
     app = DrexonApp(args, runtime, resumed=picked[1] if picked else None)
