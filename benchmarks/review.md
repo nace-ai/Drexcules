@@ -47,3 +47,45 @@ It is a development diagnostic on selected issues. It uses none of the 24 reserv
    passes per dollar, costs, requests, tokens and times including failures. No alternate
    setting replaces a primary score. Separate trials can diverge before a review.
    A pass after a low score alone cannot establish that the review fixed the patch.
+
+## What changed with review
+
+On the two regression issues, the default passed 3/8 and review passed 5/8. Both
+settings passed 8/8 on the two comparison issues. All 16 review attempts produced
+a score. Four scores fell below 0.85. They led to 15 more generation starts and three
+successful direct edits, all three in one attempt.
+
+The two extra passes came from `django__django-15916`. All four default attempts
+and both review passes began with the same recorded edit to `django/forms/models.py`.
+It changed what the factory passed into the form class. Each default attempt stopped
+with just that edit and failed. In both review passes the score was 0.822. System 2
+ran another example and changed how the class obtains the callback. In the first pass
+a shell script wrote the file. In the second pass the agent used direct edits. An edit
+counter alone would miss the first correction.
+
+The other two low scores led to failures, one on each regression issue. One more
+Django patch scored 0.908 but failed. This selected sample tells us little about
+calibration. In particular, a high score cannot stand in for a test.
+
+Including the comparison issues, review cost $0.6552 versus $0.4237 and took
+32.3 versus 22.0 seconds per attempt. It raised the generator request count from
+66 to 93 and the Drex request count from 132 to 190. Most of the $0.2315 in extra
+cost went to the generator. Passes per dollar fell from 25.96 to 19.84. We kept
+review optional. A broader study would need new tasks.
+
+### Checking the two extra passes
+
+After grading, we inspected [the traces](review.csv) for changes before and after
+the first score. This was a follow-up to the planned counts. The `single_edit_sha256`
+column covers attempts with just one recorded change before review, or over the
+whole attempt for the default. The six matching previews start with `43d9ebf9`.
+The field is empty for missing previews or other change counts. See the
+[extraction code](patch_review.py) for the exact rule.
+
+For each eligible preview we hashed the UTF-8 file path, a zero byte and the
+UTF-8 preview. The hash only compares recorded previews, which can be shortened.
+The `shells_after_low` column counts shell calls started after a low score, excluding
+held calls. These counts include checks. A shell can edit files without leaving a
+direct edit preview. We checked the commands separately for the two passes. We did
+not independently grade the intermediate state. All official scores refer to final
+submissions.

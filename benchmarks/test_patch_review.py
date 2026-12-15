@@ -40,7 +40,22 @@ class PatchReview(unittest.TestCase):
             {**done, "id": 6, "change": None},
             call,
         ]
-        self.assertEqual(summarize(events), Trace((0.84,), 2, 2))
+        self.assertEqual(summarize(events), Trace((0.84,), 2, 2, 1))
+
+    def test_match_one_early_direct_edit_only(self):
+        import hashlib
+
+        edit = {"type": "tool_done", "ok": True, "id": "x", "change": {"path": "p.py", "preview": "Δ"}}
+        later = {"type": "tool_start", "name": "bash", "id": "z"}
+        digest = hashlib.sha256(("p.py" + chr(0) + "Δ").encode()).hexdigest()
+        self.assertEqual(summarize([edit]).single_edit, digest)
+        self.assertFalse(summarize([edit, edit]).single_edit)
+        self.assertFalse(summarize([{**edit, "ok": False}]).single_edit)
+        self.assertFalse(summarize([{**edit, "change": {"path": "p.py"}}]).single_edit)
+        self.assertEqual(
+            summarize([edit, review(0.2), later, {**later, "held": True}, edit]), Trace((0.2,), 0, 0, 1, digest)
+        )
+        self.assertEqual(summarize([edit, review(0.9), later]).shells, 0)
 
     def test_rows_match_the_condition_and_trial(self):
         trials = [
@@ -55,8 +70,8 @@ class PatchReview(unittest.TestCase):
             for arm in ("revised", "review")
         ]
         a, b = trials
-        default = [*a.key, "", 0, 0]
-        reviewed = [*b.key, "0.8", 2, 1]
+        default = [*a.key, "", 0, 0, 0, ""]
+        reviewed = [*b.key, "0.8", 2, 1, 3, "a" * 64]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "review.csv"
 
@@ -66,14 +81,17 @@ class PatchReview(unittest.TestCase):
                 return load(trials, path)
 
             data = read(default, reviewed)
-            self.assertEqual(data, {a.key: Trace((), 0, 0), b.key: Trace((0.8,), 2, 1)})
+            self.assertEqual(data, {a.key: Trace((), 0, 0), b.key: Trace((0.8,), 2, 1, 3, "a" * 64)})
             self.assertIn("| `issue` | 1/1 | 1/1 | 1 | 1 | 2 | 1 |", list(describe(trials, data)))
             for rows in [
                 [default],
                 [default, reviewed, reviewed],
-                [[*a.key, "0.9", 0, 0], reviewed],
+                [[*a.key, "0.9", 0, 0, 0, ""], reviewed],
+                [[*a.key, "", 0, 0, 1, ""], reviewed],
+                [default, [*b.key, "0.6", 0, 0, 0, "bad"]],
+                [default, [*b.key, "0.6", 0, 0, -1, ""]],
                 *[
-                    [default, [*b.key, *values]]
+                    [default, [*b.key, *values, 0, ""]]
                     for values in [
                         ("nan", 0, 0),
                         ("-0.1", 0, 0),
