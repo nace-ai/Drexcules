@@ -3,7 +3,7 @@
      Timing is illustrative. Set ?theme=light or ?t=4.2 for a still. -->
 <html lang="en">
 <meta charset="utf-8">
-<title>Drexon · The decision-native agent harness</title>
+<title>Drexon · The full-duplex decision-native agent harness</title>
 <style>
   :root {
     --paper: #0d1117; --ink: #f8faff; --accent: #a5b4fc; --soft: #b3bfd2; --rule: #303946;
@@ -25,22 +25,20 @@
   h1 { margin-top: 30px; line-height: 0; }
   .word { width: 636px; fill: var(--ink); fill-rule: evenodd; }
   .on { fill: var(--accent); }
-  .tag { margin: 30px 0 0; font-size: 22px; letter-spacing: .205em; font-weight: 500; color: var(--accent); }
-  footer { position: absolute; bottom: 0; width: 100%; height: 197px; border-top: 1px solid var(--rule); }
-  .claim { margin-top: 24px; font-size: 30px; font-weight: 500; letter-spacing: -.02em; }
+  .tag { margin-top: 28px; font-size: 21px; letter-spacing: .145em; font-weight: 500; color: var(--accent); }
+  footer { position: absolute; bottom: 0; width: 100%; height: 202px; border-top: 1px solid var(--rule); }
+  .claim { margin-top: 25px; font-size: 30px; font-weight: 500; letter-spacing: -.02em; }
   .claim span { color: var(--soft); }
-  .loop { display: grid; grid-template-columns: repeat(5,1fr); position: absolute;
-    width: 1060px; left: 70px; top: 93px; }
-  .rail { position: absolute; left: 10%; width: 80%; height: 2px; top: 7px; background: var(--rule); }
-  #line { height: 100%; background: var(--accent); transform-origin: left; }
-  .step { display: flex; flex-direction: column; align-items: center; color: var(--accent); }
-  .step.writer { color: var(--ink); }
-  .step b { font-size: 21px; font-weight: 600; }
-  .step i { width: 16px; height: 16px; transform: rotate(45deg); background: currentColor;
-    outline: 6px solid var(--paper); margin-bottom: 12px; }
-  .step code { color: var(--soft); font: 18px/1.3 Menlo, monospace; margin-top: 4px; }
-  .step.pending { color: var(--rule); }
-  .step.pending b, .step.pending code { visibility: hidden; }
+  .loop { display: flex; align-items: center; justify-content: space-between; margin: 35px 76px 0; }
+  .step { display: flex; align-items: center; text-align: left; gap: 18px; color: var(--accent); }
+  .writer { color: var(--ink); }
+  .step svg { width: 48px; height: 48px; stroke-width: 1.65; }
+  .step b { display: block; font-size: 16px; letter-spacing: .15em; margin-bottom: 6px; }
+  .step span { color: var(--ink); font-size: 23px; font-weight: 500; letter-spacing: -.015em; }
+  .pending { color: var(--soft); opacity: .63; }
+  svg:not(.word) { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+  .link { color: var(--rule); width: 110px; stroke-width: 2; }
+  .link path + path { color: var(--accent); }
 </style>
 <div class="nace"><i></i>NACE</div>
 <main>
@@ -57,36 +55,54 @@
       </g>
     </svg>
   </h1>
-  <p class="tag">THE DECISION-NATIVE AGENT HARNESS</p>
+  <p class="tag">THE FULL-DUPLEX DECISION-NATIVE AGENT HARNESS</p>
 </main>
 <footer>
   <div class="claim">Drex owns the loop. <span>Your LLM writes on demand.</span></div>
   <div class="loop">
-    <div class="rail"><div id="line"></div></div>
-    <div class="step"><i></i><b>S1 &nbsp; Open</b><code>checkout.py</code></div>
-    <div class="step"><i></i><b>S1 &nbsp; Test</b><code>55 != 50</code></div>
-    <div class="step"><i></i><b>S1 &nbsp; Read</b><code>test_checkout.py</code></div>
-    <div class="step writer"><i></i><b>S2 &nbsp; Edit</b><code>&gt; &nbsp;→&nbsp; &gt;=</code></div>
-    <div class="step"><i></i><b>S1 &nbsp; Verify</b><code>3 tests passed</code></div>
+    <div class="step">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="13.5" cy="13.5" r="10.25"/>
+        <path d="M21 21L29 29M13.5 8.5v6.2M13.5 18.5v.2"/>
+      </svg>
+      <div><b>SYSTEM 1</b><span>Finds a failing test</span></div>
+    </div>
+    <svg class="link" viewBox="0 0 110 24" aria-hidden="true">
+      <path d="M2 12H107M98 3L107 12L98 21"/>
+      <path d="M2 12H107M98 3L107 12L98 21"/>
+    </svg>
+    <div class="step writer">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M9 9L2 16L9 23M23 9L30 16L23 23M19 5L13 27"/>
+      </svg>
+      <div><b>SYSTEM 2</b><span>Patches the code</span></div>
+    </div>
+    <svg class="link" viewBox="0 0 110 24" aria-hidden="true">
+      <path d="M2 12H107M98 3L107 12L98 21"/>
+      <path d="M2 12H107M98 3L107 12L98 21"/>
+    </svg>
+    <div class="step">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="16" cy="16" r="13"/>
+        <path d="M9.5 16L14 20.5L23 11"/>
+      </svg>
+      <div><b>SYSTEM 1</b><span>All 3 tests pass</span></div>
+    </div>
   </div>
 </footer>
 <script>
   const params = new URLSearchParams(location.search)
   document.documentElement.classList.toggle("light", params.get("theme") === "light")
   const steps = [...document.querySelectorAll(".step")]
-  const line = document.querySelector("#line")
-  const clamp = n => Math.max(0, Math.min(n, 1))
-  window.END = 9
-  window.POSTER = 2
+  const links = [...document.querySelectorAll(".link path + path")]
+  window.END = 7
+  window.POSTER = 1.5
   window.render = t => {
-    let progress = 0
-    for (const [i, step] of steps.entries()) {
-      const arrival = 0.4 + i * 1.25
-      if (i) progress += clamp((t - arrival + .6) / .6)
-      step.classList.toggle("pending", t < arrival)
-      step.querySelector("i").style.transform = 'rotate(45deg) scale(' + (1 + .28 * clamp(1 - Math.abs(t - arrival - .2) / .3)) + ')'
-    }
-    line.style.transform = 'scaleX(' + progress / (steps.length - 1) + ')'
+    steps.forEach((step, i) => step.classList.toggle("pending", t < i * 1.8))
+    links.forEach((link, i) => {
+      const remaining = ((i + 1) * 1.8 - t) / .8
+      link.style.clipPath = `inset(0 ${Math.min(1, Math.max(0, remaining)) * 100}% 0 0)`
+    })
   }
   if (params.has("t")) render(Number(params.get("t")))
   else if (matchMedia("(prefers-reduced-motion: reduce)").matches) render(window.END)

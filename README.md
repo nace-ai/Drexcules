@@ -3,7 +3,7 @@
     <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/drexon-dark.png">
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/drexon-light.png">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/drexon-dark.gif">
-    <img src="docs/assets/drexon-light.gif" alt="Drexon. System 1 finds a shipping rule, runs a failing test and reads the assertion. System 2 edits the rule. System 1 runs the tests again." width="100%">
+    <img src="docs/assets/drexon-light.gif" alt="Drexon, the full-duplex decision-native agent harness. System 1 finds a failing test. System 2 patches the code. System 1 reruns the tests and all three pass." width="100%">
   </picture>
 </a>
 
@@ -11,8 +11,8 @@
 
 **Drex owns the loop. Your LLM writes on demand.**
 
-Drexon (pronounced “Drex on”) is a **full-duplex coding harness**. Ask for an update or change
-the task while a command is running. Drexon can answer you and keep working.
+Drexon is a **full-duplex coding harness**. Ask for an update or change the task while a
+command is running. Drexon can answer you and keep working.
 
 **System 1**, a decision model, finds and opens files, chooses checks, monitors commands and
 decides when to stop. It calls **System 2**, your LLM, for an edit, a custom command or an answer.
