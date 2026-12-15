@@ -7,12 +7,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from rich.cells import cell_len
+from textual import events
 from textual.content import Content
+from textual.message import Message
 from textual.widgets import Static
 
 from drexon import __version__
 from drexon.state import clock
-from drexon.terminal import count, price_label
+from drexon.terminal import count, plain, price_label
 from drexon.tui.theme import AMBER, FAINT, GREEN, INK, INK_SOFT, MUTED, S1, S2, S_HEAD, S_KEY, S_S1, S_S2
 
 if TYPE_CHECKING:
@@ -35,45 +37,85 @@ def aligned(left: Content, right: Content, width: int) -> Content:
     return Content("").join([shown, Content(" " * (width - shown.cell_length - right.cell_length)), right])
 
 
+def dollars(value: float, partial: int = 0) -> str:
+    if partial and not value:
+        return "—"
+    amount = "<$0.000001" if 0 < value < 0.000001 else f"${value:,.6f}"
+    return amount + ("*" if partial else "")
+
+
 def identity(rt: Runtime, width: int, *, demo: bool, phase: str, duration: int, active: bool) -> Content:
-    """A project identifier, session state and cost. Never put a full journal path in the title."""
-    folder = str(rt.cwd)
-    home = str(Path.home())
-    if folder.startswith(home + "/") or folder == home:
-        folder = "~" + folder[len(home) :]
-    if cell_len(folder) > width // 3:
-        folder = rt.cwd.name or folder
-    brand = Content.assemble(("◢", S1), ("◤ ", S2), ("DREX", S_HEAD), ("ON", S_S1))
-    if rt.settings.inspect:
-        brand += Content.styled("  Inspect", S_S1)
-    elif width >= 75 and not demo:
-        brand += Content.styled(f" {__version__}", MUTED)
-    if demo:
-        brand += Content.assemble(("  /  ", FAINT), ("Offline demo", S_S1))
-    elif width > 40:
-        brand += Content.assemble(("  /  ", FAINT), (folder, INK_SOFT))
+    """One line. Preserve both prices and status before spending space on the project path."""
     label, colour = {
         "idle": ("Ready", GREEN),
         "working": ("Working", S1),
         "waiting": ("Waiting", AMBER),
         "asking": ("Your turn", AMBER),
     }.get(phase, (phase.capitalize(), INK_SOFT))
-    right = Content.assemble(("● ", colour), (label, INK_SOFT))
-    if active and width >= 53:
-        right += Content.styled(f"   {clock(duration)}", INK_SOFT)
-    cost = rt.s1.usage.cost_usd + rt.s2.usage.cost_usd
-    price = price_label(cost, rt.s1.usage.unreported + rt.s2.incomplete)
-    if not demo:
-        if (cap := rt.settings.budget_usd) is not None:
-            price = f"{price or '$0'} / ${cap:g}"
-        if price and width >= 72:
-            right += Content.styled(f"   {price}", AMBER if cap is not None and cost >= cap else MUTED)
-        if (limit := rt.settings.max_requests) and width >= 72 and width - right.cell_length >= 42:
-            used = rt.s1.usage.requests + rt.s2.calls
-            right += Content.styled(f"   {used}/{limit} calls", AMBER if used >= limit else MUTED)
-    if demo and width >= 72:
-        right = Content.styled("Scripted models   ", MUTED) + right
-    return aligned(brand, right, width)
+    status = Content.assemble(("● ", colour), (label, INK_SOFT))
+    if active and width >= 58:
+        status += Content.styled(f" {clock(duration)}", MUTED)
+    brand = Content.assemble(("DREX", S_HEAD), ("ON", S_S1))
+    if demo:
+        right = Content.styled("Scripted models   ", MUTED) + status if width >= 62 else status
+        return aligned(brand + Content.styled("   Offline demo", S1), right, width)
+
+    u1, u2 = rt.s1.usage, rt.s2.usage
+    spent, cap = u1.cost_usd + u2.cost_usd, rt.settings.budget_usd
+    partial = u1.unreported + rt.s2.incomplete
+    gap = Content("   " if width >= 94 else "  " if width >= 55 else " ")
+
+    def amount(cost: float, missing: int) -> str:
+        if not cost:
+            return ("unavailable" if width >= 102 else "—") if missing else "$0"
+        if width >= 112:
+            return ("~" if cost >= 0.000001 else "") + dollars(cost, missing)
+        return price_label(cost, 0) + ("*" if missing else "")
+
+    def meter(name: str, cost: float, missing: int, colour: str) -> Content:
+        tag = (f" {name} ", f"bold $background on {colour}") if width >= 94 else (name, f"bold {colour}")
+        return Content.assemble(tag, (" " + amount(cost, missing), AMBER if missing else INK_SOFT))
+
+    meters = meter("S1", u1.cost_usd, u1.unreported, S1) + gap + meter("S2", u2.cost_usd, rt.s2.incomplete, S2)
+    if (width >= 78 and (spent or not partial)) or cap is not None:
+        total = amount(spent, partial) + (f" / ${cap:g}" if cap is not None else "")
+        warn = partial or (cap is not None and spent >= cap)
+        block = Content.assemble(("Known " if partial else "Total ", MUTED), (total, AMBER if warn else S_HEAD))
+        if meters.cell_length + block.cell_length + gap.cell_length + 14 <= width:
+            meters += gap + block
+    if limit := rt.settings.max_requests:
+        used = u1.requests + rt.s2.calls
+        calls = Content.styled(f"{used}/{limit} calls", AMBER if used >= limit else MUTED)
+        if meters.cell_length + calls.cell_length + 38 <= width:
+            meters = calls + gap + meters
+    room = width - meters.cell_length - gap.cell_length
+    if rt.settings.inspect:
+        mode = Content.styled("Inspect", S_S1)
+        brand = brand + Content("  ") + mode if room >= 17 + status.cell_length else mode
+    elif width >= 112:
+        brand += Content.styled(f" {__version__}", MUTED)
+    if room < brand.cell_length + status.cell_length + 2:
+        status = Content.assemble(("● ", colour), (label, INK_SOFT))
+    if room < brand.cell_length + status.cell_length + 2:
+        # On small screens keep the state dot even if its label no longer fits.
+        if room < 2:
+            return meters.truncate(width, ellipsis=True)
+        state = brand if rt.settings.inspect and room >= brand.cell_length else status
+        if room < state.cell_length:
+            state = Content.styled("●", colour)
+        return aligned(state, meters, width) if room >= 5 else state + meters.pad_left(1)
+
+    folder = str(rt.cwd)
+    home = str(Path.home())
+    if folder.startswith(home + "/") or folder == home:
+        folder = "~" + folder[len(home) :]
+    separator = "  /  " if width >= 94 else " / "
+    free = room - brand.cell_length - status.cell_length - 2 - len(separator)
+    if free >= 4:
+        if cell_len(folder) > free:
+            folder = rt.cwd.name or folder
+        brand += Content.styled(separator, FAINT) + Content.styled(folder, INK_SOFT).truncate(free, ellipsis=True)
+    return aligned(brand + Content("  ") + status, meters, width)
 
 
 def hints(width: int, *, running: bool, view: str, demo: bool, landing: bool, edits: bool = False) -> Content:
@@ -132,6 +174,11 @@ class Move(NamedTuple):
 class Overview(Static):
     """Recent moves in chronological order. Raw probabilities and context live in the trace tabs."""
 
+    class Jump(Message):
+        def __init__(self, index: int) -> None:
+            super().__init__()
+            self.index = index
+
     def __init__(self, *, demo: bool = False) -> None:
         super().__init__(id="overview")
         self.demo = demo
@@ -139,8 +186,15 @@ class Overview(Static):
         self.generations: Counter[str] = Counter()
         self.rt: Runtime | None = None
         self.shown: tuple = ()
+        self.history: deque[tuple[int, str, float | None]] = deque(maxlen=6)
+        self.targets: dict[int, int] = {}
+        self.users = 0
+        self.hovered: int | None = None
 
     def reset(self) -> None:
+        self.history.clear()
+        self.targets.clear()
+        self.users = 0
         self.moves.clear()
         self.generations.clear()
         self.shown = ()
@@ -149,7 +203,16 @@ class Overview(Static):
     def add(self, event: dict) -> None:
         kind = event["type"]
         if kind == "user":
-            self.reset()
+            # A redirect or progress question during a turn belongs to the ongoing work.
+            if not self.history or self.history[-1][2] is not None:
+                self.moves.clear()
+                self.generations.clear()
+                title = " ".join(plain(event["text"][:180]).split())
+                self.history.append((self.users, title, None))
+            self.users += 1
+        elif kind == "finished" and self.history:
+            index, title, _ = self.history[-1]
+            self.history[-1] = (index, title, event.get("elapsed", 0.0))
         elif kind == "decision" and event["name"] == "move":
             move = event["action"]
             probability = (event.get("probabilities") or {}).get(move)
@@ -166,6 +229,22 @@ class Overview(Static):
             self.generations[event["kind"]] += 1
         else:
             return
+        self.refresh()
+
+    def on_click(self, event: events.Click) -> None:
+        point = event.get_content_offset(self)
+        if point is not None and point.y in self.targets:
+            self.post_message(self.Jump(self.targets[point.y]))
+
+    def on_mouse_move(self, event: events.MouseMove) -> None:
+        point = event.get_content_offset(self)
+        hover = self.targets.get(point.y) if point is not None else None
+        if hover != self.hovered:
+            self.hovered = hover
+            self.refresh()
+
+    def on_leave(self) -> None:
+        self.hovered = None
         self.refresh()
 
     def synchronize(self, rt: Runtime) -> None:
@@ -189,76 +268,53 @@ class Overview(Static):
             rt.s1.usage.failed,
             rt.s1.usage.total_ms,
             rt.s1.usage.input_tokens,
+            rt.s1.usage.output_tokens,
+            rt.s1.usage.questions,
             rt.s2.usage.input_tokens,
             rt.s2.usage.output_tokens,
+            rt.s2.usage.cache_read_tokens,
         )
         if self.shown != current:
             self.shown = current
             self.refresh()
 
     def render(self) -> Content:
+        self.targets.clear()
         if self.rt is None:
             return Content("")
-        rt, width, height = self.rt, max(1, self.content_size.width), self.content_size.height
-        lines: list[Content] = []
-        rule = Content.styled("─" * width, FAINT)
-
-        def section(title: str, style: str, metric: str) -> None:
-            lines.append(aligned(Content.styled(title, style), Content.styled(metric, INK_SOFT), width))
-
-        def model(name: str, setting: str) -> None:
-            lines.append(aligned(Content.styled(name, INK_SOFT), Content.styled(setting, MUTED), width))
-
-        def label(t: str) -> Content:
-            return Content.styled(t, f"bold {MUTED}")
-
-        spacious = height >= 20
-        separator = [Content(""), rule, Content("")] if spacious else [rule]
+        rt = self.rt
+        width, height = max(1, self.content_size.width), self.content_size.height
         u1, u2 = rt.s1.usage, rt.s2.usage
-        if rt.settings.max_requests:
-            model("Model requests", f"{u1.requests + rt.s2.calls} / {rt.settings.max_requests}")
-        if rt.settings.budget_usd is not None:
-            spent = u1.cost_usd + u2.cost_usd
-            label_usd = price_label(spent, u1.unreported + rt.s2.incomplete)
-            model("Budget", f"{label_usd or '$0'} / ${rt.settings.budget_usd:g}")
-        if rt.settings.max_requests or rt.settings.budget_usd is not None:
-            lines.append(rule)
-        section("◆ System 1", S_S1, count(u1.requests, "request"))
-        if self.demo:
-            lines.append(Content.styled("Chooses the next action", MUTED))
-        else:
-            model(rt.s1.name, f"threshold {rt.settings.threshold:.0%}")
-            if spacious and u1.asks:
-                latency = f"{u1.total_ms / u1.asks:.0f} ms avg"
-                metric = count(u1.failed, "failure") if u1.failed else f"{u1.input_tokens:,} tokens in"
-                model(metric, latency)
-            if height >= 24 and u1.requests:
-                model(
-                    f"{u1.asks} answered",
-                    price_label(u1.cost_usd, u1.unreported),
-                )
-        lines.extend(separator)
-        section("◇ System 2", S_S2, count(rt.s2.calls, "generation"))
-        if self.demo:
-            lines.append(Content.styled("Writes the requested edit", MUTED))
-        else:
-            effort = rt.s2.effort or ("default" if rt.s2.thinking else "off")
-            model(rt.s2.ref.split("/")[-1], f"effort {effort}")
-            if spacious and (u2.input_tokens or u2.output_tokens):
-                model(f"{u2.input_tokens:,} tokens in", f"{u2.output_tokens:,} out")
-            if height >= 24 and rt.s2.calls:
-                model(f"{u2.cache_read_tokens:,} cached", price_label(u2.cost_usd, rt.s2.incomplete))
-        lines.extend(separator)
-        lines.append(label("Latest moves"))
-        if spacious:
+        lines: list[Content] = []
+        spacious, tall = height >= 20, height >= 30
+        rule = Content.styled("─" * width, "$rule")
+
+        def row(left: str, right: str = "", style: str = INK_SOFT, value: str = MUTED) -> None:
+            lines.append(aligned(Content.styled(left, style), Content.styled(right, value), width))
+
+        def divider() -> None:
+            if tall:
+                lines.extend((Content(""), rule, Content("")))
+            else:
+                lines.append(rule)
+
+        # Put the latest decision where it stays visible even in a short terminal.
+        took = self.history[-1][2] if self.history else None
+        caption = "Last turn" if took is not None else "This turn"
+        elapsed = f"{took:.1f}s" if took is not None else ""
+        row(caption, elapsed, S_HEAD, INK_SOFT)
+        if tall:
             lines.append(Content(""))
-        available = max(1, height - len(lines))
         if not self.moves:
-            lines.append(Content.styled("Waiting for a request", MUTED))
-        for item in list(self.moves)[-available:]:
-            move, probability = item.action, item.probability
+            row("Choosing the next step…" if rt.phase == "working" else "Waiting for a request", style=MUTED)
+        capacity = min(9, height // 4) if spacious else max(1, height - 8)
+        shown = list(self.moves)[-capacity:]
+        for i, item in enumerate(shown):
+            move = item.action
             name = {"run": "Command", "ask": "Clarify", "done": "Finish"}.get(move, move.capitalize())
-            text = Content.assemble((clock(item.when) + "  ", MUTED), (name, INK))
+            tip = "╰" if i == len(shown) - 1 else "├"
+            colour = GREEN if move == "done" else S1
+            text = Content.assemble((clock(item.when) + "  ", MUTED), (tip + "─ ", FAINT), ("◆ ", colour), (name, INK))
             if self.demo:
                 detail = {"open": "Read tests", "edit": "Ask System 2", "check": "Run tests", "done": "Report result"}
                 score = Content.styled(detail.get(move, ""), S2 if move == "edit" else S1)
@@ -266,17 +322,72 @@ class Overview(Static):
                 score = Content.styled(item.reason, INK_SOFT)
             elif item.fallback:
                 score = Content.styled("fallback", AMBER)
-            elif probability is None:
+            elif item.probability is None:
                 score = Content.styled("rule", MUTED)
             else:
-                length = min(10, max(0, width - 23))
-                size = round(probability * length)
-                score = Content.assemble(
-                    ("━" * size, S1), ("─" * (length - size), FAINT), (f" {probability:>4.0%}", INK_SOFT)
-                )
+                score = Content.styled(f"{item.probability:.0%}", INK_SOFT)
+            if text.cell_length + score.cell_length >= width:
+                text = Content.assemble(("◆ ", colour), (name, INK))
             lines.append(aligned(text, score, width))
-        if self.generations and len(lines) + 3 < height:
+        # The demo has no token or latency rows, so its breakdown fits earlier.
+        if self.generations and spacious and (self.demo or height >= 24):
             words = {"run": "command", "last": "review", "speak": "update", "ask": "question", "done": "summary"}
-            labels = [count(n, words.get(k, k)) for k, n in self.generations.items()]
-            lines.extend([Content(""), label("Generation requests this turn"), Content.styled(" · ".join(labels), S2)])
+            summary = " · ".join(count(n, words.get(k, k)) for k, n in self.generations.items())
+            lines.append(Content(""))
+            if width >= len(summary) + 22:
+                row("Generation requests", summary, MUTED, INK_SOFT)
+            else:
+                row("Generation requests", style=MUTED)
+                row(summary)
+
+        divider()
+        if spacious:
+            total = u1.requests + rt.s2.calls
+            cap = rt.settings.max_requests
+            row("Session", f"{total} / {cap} calls" if cap else count(total, "call"), S_HEAD, INK_SOFT)
+            if total:
+                # One cell per share of model requests, not per decision question or token.
+                split = round(width * u1.requests / total)
+                lines.append(Content.assemble(("━" * split, S1), ("━" * (width - split), S2)))
+            if rt.settings.budget_usd is not None:
+                spent = dollars(u1.cost_usd + u2.cost_usd, u1.unreported + rt.s2.incomplete)
+                row("Budget", f"{spent} / ${rt.settings.budget_usd:g}")
+            if tall:
+                lines.append(Content(""))
+
+        row("◆ System 1", count(u1.requests, "request"), S_S1, INK_SOFT)
+        if self.demo:
+            row("Chooses the next action", style=MUTED)
+        else:
+            row(rt.s1.name, f"threshold {rt.settings.threshold:.0%}")
+            if spacious:
+                row(f"{u1.input_tokens:,} tokens in", f"{u1.output_tokens:,} out", MUTED)
+                detail = count(u1.failed, "failure") if u1.failed else count(u1.questions, "decision question")
+                latency = f"{u1.total_ms / u1.asks:,.0f} ms avg" if u1.asks else ""
+                row(detail, latency, AMBER if u1.failed else MUTED)
+        if spacious:
+            lines.append(Content(""))
+        row("◇ System 2", count(rt.s2.calls, "generation"), S_S2, INK_SOFT)
+        if self.demo:
+            row("Writes the requested edit", style=MUTED)
+        else:
+            effort = rt.s2.effort or ("default" if rt.s2.thinking else "off")
+            row(rt.s2.ref.split("/")[-1], f"effort {effort}")
+            if spacious:
+                row(f"{u2.input_tokens:,} tokens in", f"{u2.output_tokens:,} out", MUTED)
+                if u2.cache_read_tokens:
+                    row(f"{u2.cache_read_tokens:,} cached", style=MUTED)
+            if rt.s2.incomplete or u1.unreported:
+                row("* Partial cost   — Unavailable", style=AMBER)
+
+        available = height - len(lines) - (4 if tall else 2)
+        if len(self.history) > 1 and available >= 2:
+            divider()
+            row("Recent turns", "Click to jump", S_HEAD)
+            for index, title, duration in list(self.history)[-available:]:
+                self.targets[len(lines)] = index
+                active = self.hovered == index
+                prefix = "› " if active else "  "
+                when = f"{duration:.1f}s" if duration is not None else "…"
+                row(prefix + title, when, S_S1 if active else INK_SOFT)
         return Content("\n").join(line.truncate(width, ellipsis=True) for line in lines)

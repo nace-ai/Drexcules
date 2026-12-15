@@ -51,6 +51,7 @@ from drexon.tui.masthead import Masthead
 from drexon.tui.overview import STARTERS, TABS, Overview, hints, identity, redirect_reason
 from drexon.tui.progress import EditReview, Operation, Reading, ReceiptView, action, search_line
 from drexon.tui.prompt import Prompt
+from drexon.tui.rex import STEPS, mark
 from drexon.tui.search_view import SearchPanel, SearchState
 from drexon.tui.theme import (
     AMBER,
@@ -153,7 +154,7 @@ KEYS = {
     "Ctrl+T": "Cycle System 1 confidence threshold",
 }
 WIDE = 105
-ASK = "Ask about the code or describe a change…"
+ASK = "Ask a question or give Drexon a task…"
 
 
 Part = tuple[str, str]
@@ -351,7 +352,17 @@ class TraceFeed(Following):
 
 class UserMessage(Static):
     def __init__(self, text: str) -> None:
-        super().__init__(Content(text), classes="user")
+        super().__init__(Content(plain(text)), classes="user")
+
+
+def user_turn(text: str, at: float | None) -> Horizontal:
+    """Keep the role and time outside the user's selectable, multi-line message."""
+    return Horizontal(
+        Static(Content.styled("You", S_S1), classes="speaker"),
+        UserMessage(text),
+        Static(Content.styled(clock(at) if at is not None else "", MUTED), classes="time"),
+        classes="request",
+    )
 
 
 class AgentMessage(Vertical):
@@ -366,6 +377,18 @@ class AgentMessage(Vertical):
         yield Static(self.heading(), classes="head")
         yield Markdown(self.body or "…")
 
+    def on_mount(self) -> None:
+        if self.folded:  # Replay may fold a draft between composition and mounting.
+            self.query_one(".head", Static).update(self.heading())
+
+    def accept(self, text: str, at: float | None) -> None:
+        """Settle the streamed reply in place, preserving selection and scroll position."""
+        self.at = at
+        self.query_one(".head", Static).update(self.heading())
+        if self.body != text:
+            self.set(text)
+        self.flush()
+
     def heading(self) -> Content:
         if self.has_class("-earlier"):
             return Content.assemble(
@@ -377,9 +400,11 @@ class AgentMessage(Vertical):
         if self.kind == "error":
             parts: list[Part] = [("✗ ", RED), ("error", f"bold {RED}")]
         elif self.kind in BY_SYSTEM1:
-            parts = [("◆ ", S1), ("System 1", S_S1), (f" · {label}", MUTED)]
+            parts = [("◆ ", S1), ("System 1", S_S1), (f"  {label}", MUTED)]
         else:
-            parts = [("◇ ", S2), ("System 2", S_S2), (f" · {label}", MUTED)]
+            parts = [("◢", S1), ("◤ ", S2), ("Drexon", S_HEAD), ("  S2", MUTED)]
+            if self.kind != "answer":
+                parts.append((f"  {label}", INK_SOFT))
         if self.at is not None:
             parts.append((f"  {clock(self.at)}", MUTED))
         return Content.assemble(*parts)
@@ -935,14 +960,13 @@ class DrexonApp(App):
         self.writing: dict[str, tuple[str, float]] = {}  # System 2's generations under way: their kind, their start
         self.decided_at = 0.0  # when System 1 last decided: its frame stays lit a moment
         self.framed: dict[str, object] = {}  # what the frames last said, so a tick draws only what changed
-        self.started = time.monotonic()
         self.register_theme(LIGHT_THEME)
         self.register_theme(DARK_THEME)
         self.theme = DARK_THEME.name
 
     def compose(self) -> ComposeResult:
         header = Static(id="top")
-        header.tooltip = "Session usage · /usage"
+        header.tooltip = "Session usage · /usage   * Partial cost   — Unavailable"
         yield header
         with Horizontal(id="body"):
             with Vertical(id="left"):
@@ -1042,7 +1066,10 @@ class DrexonApp(App):
             since = asked[-REPLAYED]
             events = [e for e in events if e.get("t", 0.0) >= since]
             self.notice(f"{len(asked) - REPLAYED} earlier requests are in the session's journal, not shown.", MUTED)
+        prompt = self.query_one(Prompt)
         for e in events:
+            if e["type"] == "user":
+                prompt.remember(e["text"])
             if e["type"] not in UNREPLAYED:
                 self.runtime_event(e)
         for step in self.steps.values():
@@ -1058,11 +1085,9 @@ class DrexonApp(App):
         self.operations.clear()
         self.writing.clear()
         self.decided_at = 0.0
-        waits = " The agent's question waits for your answer." if self.rt.phase == "asking" else ""
-        name = self.rt.journal_path.stem if self.rt.journal_path else "the session"
-        self.notice(
-            f"Resumed {name} in {self.rt.cwd}: System 2's thread and System 1's view as they were.{waits}", GREEN
-        )
+        waits = "  ·  Waiting for your reply" if self.rt.phase == "asking" else ""
+        name = self.rt.journal_path.stem if self.rt.journal_path else "session"
+        self.notice(f"↳ Resumed {name}{waits}", MUTED)
 
     @property
     def rt(self) -> Runtime:
@@ -1086,6 +1111,7 @@ class DrexonApp(App):
         elif self.demo:
             self.notice("This example is scripted. Quit with Ctrl+Q, then run drexon --doctor to get started.", MUTED)
         else:
+            self.query_one("#conversation", Following).anchor()
             self.rt.say(text)
 
     def command(self, name: str, arg: str) -> None:
@@ -1182,7 +1208,6 @@ class DrexonApp(App):
         self.decided.clear()
         self.latencies.clear()
         self.writing.clear()
-        self.started = time.monotonic()
         journal = journal_path() if journaled else None
         self.runtime = Runtime(s1, s2, old.cwd, old.settings, emit=self.runtime_event, journal=journal)
         self.runtime.start()
@@ -1382,6 +1407,19 @@ class DrexonApp(App):
         if not isinstance(self.screen, ModalScreen):
             self.push_screen(SessionUsage(self.rt, self.demo))
 
+    @on(Overview.Jump)
+    def jump_to_turn(self, event: Overview.Jump) -> None:
+        """Reveal a past request without replacing the draft or resuming a different session."""
+        feed = self.query_one("#conversation", Following)
+        requests = list(feed.query(".request"))
+        if event.index >= len(requests):
+            return
+        if not self.query_one("#left").display:
+            self.select_trace("")
+        feed.release_anchor()
+        self.call_after_refresh(feed.scroll_to_widget, requests[event.index], top=True, animate=False)
+        self.query_one(Prompt).focus()
+
     def action_edits(self) -> None:
         if isinstance(self.screen, ModalScreen):
             return
@@ -1574,10 +1612,12 @@ class DrexonApp(App):
             self.query_one(f"#{tab}").display = view == tab
             self.query_one(f"#tab-{tab}").set_class(view == tab, "-selected")
 
-    def draw_chrome(self, seconds: float) -> None:
+    def draw_chrome(self, seconds: float, working: str) -> None:
         width = max(1, self.size.width - 4)
         rt = self.rt
         running = rt.phase in ("working", "waiting")
+        portrait = not self.landing and self.size.height >= 32 and width >= 100
+        sweep = int(seconds / TICK_S) % STEPS if portrait and working else 0
         placeholder = (
             "Type /clear to replay or /help for commands"
             if self.demo
@@ -1594,6 +1634,10 @@ class DrexonApp(App):
             self.query_one("#prompt", Prompt).placeholder = placeholder
         header = (
             width,
+            portrait,
+            sweep,
+            working,
+            self.theme,
             rt.phase,
             int(seconds) if not self.landing else 0,
             self.landing,
@@ -1608,9 +1652,20 @@ class DrexonApp(App):
         )
         if self.framed.get("top") != header:
             self.framed["top"] = header
-            self.query_one("#top", Static).update(
-                identity(rt, width, demo=self.demo, phase=rt.phase, duration=int(seconds), active=not self.landing)
+            bar = self.query_one("#top", Static)
+            bar.set_class(portrait, "-portrait")
+            line = identity(
+                rt,
+                width - (11 if portrait else 0),
+                demo=self.demo,
+                phase=rt.phase,
+                duration=int(seconds),
+                active=not self.landing,
             )
+            if portrait:
+                top, middle, bottom = mark(9, 3, self.current_theme.dark, sweep, working)
+                line = Content("\n").join([top, middle + Content("  ") + line, bottom])
+            bar.update(line)
         footer = (width, self.trace_view, running, self.landing, bool(self.edits))
         if self.framed.get("hints") != footer:
             self.framed["hints"] = footer
@@ -1630,13 +1685,14 @@ class DrexonApp(App):
         if self.runtime is None or masthead is None:
             return
         rt = self.runtime
-        seconds = time.monotonic() - self.started
+        seconds = time.monotonic() - rt.timeline.start
         now = self.activity()
         self.arrange_panels()
         if self.landing:
             working = ("1" if rt.phase == "working" else "") + ("2" if self.writing else "")
             masthead.show(rt, int(seconds / TICK_S), working)
-        self.draw_chrome(seconds)
+        active = now.who[-1] if now and now.who in ("s1", "s2") else ""
+        self.draw_chrome(seconds, active if not masthead.monochrome and self.animation_level == "full" else "")
         self.query_one(Overview).synchronize(rt)
         stats = rt.stats()
         self.draw_frames(now)
@@ -1653,11 +1709,27 @@ class DrexonApp(App):
             if view.status == "running" and self.trace_view == ("system1" if view.own else "system2"):
                 view.redraw()
         for ident, step in list(self.steps.items()):
+            # Answer steps may also request tools. Preview only their visible text
+            # while streaming, never an empty heading, reasoning or a bare "done".
+            if (
+                ident not in self.messages
+                and ident in self.writing
+                and self.writing[ident][0] == "answer"
+                and len(step.body.strip()) > 8
+            ):
+                self.messages[ident] = preview = AgentMessage("answer", step.body)
+                self.mount_in("#conversation", preview)
             if step.dirty or not (step.done or step.cancelled or step.body or step.reasoning):
                 step.redraw()
             if step.done or step.cancelled:
                 del self.steps[ident]
         for ident, message in list(self.messages.items()):
+            if message.kind == "answer" and ident not in self.writing:
+                # An accepted answer has already left this map in the agent event.
+                # Discard previews of tool calls, interrupted or rejected replies.
+                message.remove()
+                del self.messages[ident]
+                continue
             message.flush()
             if ident not in self.writing and not message.dirty:
                 del self.messages[ident]
@@ -1690,7 +1762,7 @@ class DrexonApp(App):
             assert self.reading is not None
             self.reading.add([item["path"] for item in e["shown"]])
         if t == "user":
-            self.mount_in("#conversation", UserMessage(e["text"]))
+            self.mount_in("#conversation", user_turn(e["text"], e.get("t")))
         elif t == "s1_entry":
             self.mount_in("#decisions", EntryView(e))
         elif t == "decision":
@@ -1746,15 +1818,17 @@ class DrexonApp(App):
             self.writing.pop(e["id"], None)
             if (step := self.steps.get(e["id"])) is not None:
                 step.body, step.done, step.error, step.dirty = e["text"], True, e["error"], True
-            if (message := self.messages.get(e["id"])) is not None:
+            if (message := self.messages.get(e["id"])) is not None and message.kind != "answer":
                 message.set(e["text"] or ("(no answer)" if not e["error"] else f"error: {e['error']}"))
         elif t == "s2_cancelled":
             self.writing.pop(e["id"], None)
             if (step := self.steps.get(e["id"])) is not None:
                 step.cancelled = step.dirty = True
-            if (message := self.messages.get(e["id"])) is not None:
+            if (message := self.messages.get(e["id"])) is not None and message.kind != "answer":
                 message.add(" *(cancelled)*")
         elif t == "agent":
+            if not e.get("text", "").strip():
+                return
             if e.get("receipt"):  # System 1 ended the work itself: no System 2 stream carried it
                 self.mount_in("#conversation", ReceiptView(e["text"]))
             elif e.get("status"):  # System 1 told you where the work stands: no System 2 stream either
@@ -1766,13 +1840,16 @@ class DrexonApp(App):
                 # The summary streams separately. A terse sign-off shouldn't hide a substantive answer.
                 if self.draft is not None and len(e["text"].strip()) >= 80:
                     self.draft.fold()
-                if e["kind"] in WORK_KINDS:
+                if e["kind"] == "answer" and (preview := self.messages.pop(e.get("id"), None)) is not None:
+                    self.draft = preview
+                    preview.call_after_refresh(preview.accept, e["text"], e.get("t"))
+                elif e["kind"] in WORK_KINDS:
                     self.draft = AgentMessage("answer", e["text"], e.get("t"))
                     self.mount_in("#conversation", self.draft)
                 else:
                     self.draft = None
         elif t == "tool_start":
-            if e["name"] in {"bash", "edit", "write", "py"}:
+            if e["name"] in {"bash", "edit", "write", "py", "web_search"}:
                 self.operations[e["id"]] = operation = Operation(e)
                 self.mount_in("#conversation", operation)
             self.tools[e["id"]] = view = ToolView(e)
@@ -1803,7 +1880,7 @@ class DrexonApp(App):
             if self.demo:
                 self.notice("To connect your own models, run drexon --doctor.", MUTED)
             if e["stopped"] and self.stopping:  # only System 2's panel said so, and the conversation just went quiet
-                self.notice("Stopped. Write to go on, or what to do instead.", MUTED)
+                self.notice("Stopped. Send a message to continue.", MUTED)
             self.stopping = False
         elif t == "limit":
             self.notice(e["text"], AMBER)

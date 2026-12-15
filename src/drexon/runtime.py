@@ -1156,7 +1156,7 @@ class Runtime:
             return
         self.bare = False
         self.timeline.add("say", msg.text or "(nothing)", kind)
-        self.emit({"type": "agent", "kind": kind, "text": msg.text})
+        self.emit({"type": "agent", "id": event.id, "kind": kind, "text": msg.text})
         self.status.last_said, self.nothing_new = time.monotonic(), True
         if self.limit_reached:
             self.finish_work(stopped=True)

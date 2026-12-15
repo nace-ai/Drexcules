@@ -133,9 +133,10 @@ class Operation(Static):
         super().__init__(classes="operation")
         self.system1 = bool(event.get("own"))
         self.kind = event.get("owner") or ("run" if event["name"] == "bash" else event["name"])
-        self.subject = " ".join(plain(event["summary"]).split())[:200]
+        self.subject = plain(event["summary"]).strip()
         self.result: dict | None = None
         self.detached = self.expanded = False
+        self.tooltip = "Click to expand or collapse"
         self.redraw()
 
     def on_resize(self) -> None:
@@ -155,7 +156,12 @@ class Operation(Static):
         change = result.get("change") if result else None
         name = "Create" if change and change.get("created") else self.kind.capitalize()
         head = action(name, system1=self.system1)
-        head += Content.styled(plain(change["path"]) if change else self.subject, INK_SOFT)
+        if change:
+            head += Content.styled(plain(change["path"]), INK_SOFT)
+        else:
+            head += Content.styled("▾ " if self.expanded else "▸ ", MUTED)
+            subject = self.subject if self.expanded else " ".join(self.subject.split())
+            head += Content.styled(subject, INK_SOFT)
         tail: list[Content] = []
         if not result:
             status = Content.styled("↷ Background" if self.detached else "… Running", AMBER)
@@ -176,7 +182,15 @@ class Operation(Static):
                 ("✓ Passed" if self.kind == "check" else "✓ Done", GREEN) if result["ok"] else ("✗ Failed", RED),
             )
             status = Content.styled(mark, style)
-            if detail := tool_detail(result, check=self.kind == "check"):
+            if width >= 62 and (elapsed := result.get("elapsed", 0)) >= 0.1:
+                status = Content.styled(f"{elapsed:.1f}s  ", MUTED) + status
+            if self.expanded and (output := plain(result.get("content", "")).strip()):
+                # Keep the transcript bounded. The detailed trace holds the rest.
+                lines = output[:1500].splitlines()
+                tail.extend(Content.styled("      │ " + line, MUTED) for line in lines[:8])
+                if len(lines) > 8 or len(output) > 1500:
+                    tail.append(Content.styled("      └ … More in the trace", MUTED))
+            elif detail := tool_detail(result, check=self.kind == "check"):
                 line = Content.styled("      " + detail, RED if not result["ok"] else MUTED)
                 tail.append(line if self.expanded else line.truncate(width, ellipsis=True))
         top = head + Content("  ") + status if self.expanded else aligned(head, status, width)

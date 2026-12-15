@@ -13,18 +13,11 @@ from textual.screen import ModalScreen
 from textual.widgets import Static
 
 from drexon.terminal import count
-from drexon.tui.overview import aligned
+from drexon.tui.overview import aligned, dollars
 from drexon.tui.theme import AMBER, FAINT, INK_SOFT, MUTED, S_HEAD, S_S1, S_S2
 
 if TYPE_CHECKING:
     from drexon.runtime import Runtime
-
-
-def dollars(value: float, partial: int = 0) -> str:
-    if partial and not value:
-        return "—"
-    amount = "<$0.000001" if 0 < value < 0.000001 else f"${value:,.6f}"
-    return amount + ("*" if partial else "")
 
 
 def usage_view(rt: Runtime, width: int, demo: bool) -> Content:
