@@ -150,8 +150,8 @@ _STOP = frozenset(
 def tfidf(texts: Mapping[str, str]) -> tuple[list[str], csr_matrix, list[str]]:
     """Unit TF-IDF rows for ``texts``: (paths, sparse matrix, vocabulary). Terms are lowercase words of three or more
     characters that are not stop words and appear in at least two texts (a word one file has links it to nothing).
-    Sparse, as a file has a few hundred of the vocabulary's tens of thousands of terms: dense, 16k files of
-    audit-app took 12 GB."""
+    Sparse, as a file has a few hundred of the vocabulary's tens of thousands of terms: dense, a repository of
+    16k files took 12 GB."""
     import numpy as np
     from scipy.sparse import csr_matrix, diags
 

@@ -259,7 +259,7 @@ def build(args: argparse.Namespace, emit, journal: Path | None = None) -> Runtim
         rt = build_demo(args.cwd, emit, interactive=not args.headless)
         rt.settings.max_requests, rt.settings.budget_usd = args.max_requests, args.budget_usd
         return rt
-    if getattr(args, "scout_lean", False):  # experiment: half the scout's System 1 tokens (dev/scout_bench: 68% vs 75%)
+    if getattr(args, "scout_lean", False):  # experiment: half the scout's System 1 tokens (measured: 68% vs 75%)
         from drexon.abilities.look import scout
 
         scout.JUDGED, scout.PER_STATE, scout.CARD_LINES, scout.CARD_CHARS = 16, 16, 20, 800

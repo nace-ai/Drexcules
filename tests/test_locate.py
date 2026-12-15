@@ -572,7 +572,7 @@ def test_inner_nodes_get_cards_naming_their_subgroups_and_central_files(tmp_path
 
 
 def test_the_root_card_says_what_the_folders_under_it_are_for(tmp_path: Path):
-    # audit-app: the map pinned for the agent listed `str, async, worker` and NDI tests; nothing said audit.
+    # Seen live: the map pinned for the agent listed `str, async, worker` and NDI tests; nothing said audit.
     for name in ("audit", "billing", "web"):
         (tmp_path / "services" / name).mkdir(parents=True)
     for i in range(12):
@@ -793,7 +793,7 @@ class Folders(Gold):
 
 
 async def test_a_scope_starts_the_walk_at_its_folder_whatever_the_folders_above_it_score(tmp_path: Path):
-    # audit-app: `. · [services, shared]` scored 0.03 for a revenue question scoped to services/main_service, and
+    # Seen live: `. · [services, shared]` scored 0.03 for a revenue question scoped to services/main_service, and
     # the search ended after that one ask, never judging anything in scope.
     index = three_tops(tmp_path)
     scope = {f for f in index.files if f.startswith("b/")}
@@ -864,7 +864,7 @@ async def test_a_file_that_is_not_among_its_group_s_most_central_is_still_found_
 
 
 async def test_the_question_s_words_steer_the_walk_to_a_file_no_card_on_the_way_points_to(tmp_path: Path):
-    # audit-app: the revenue templates hold the question's words, but every card above them scored under the others.
+    # Seen live: the revenue templates hold the question's words, but every card above them scored under the others.
     index = three_tops(tmp_path)
     above = {n.key for n in index.nodes.values() if "b/part7/m2.py" in n.files}
     judge = Folders(index, lambda node, gold: 0.01 if node.key in above else 0.03)  # the cards lead away from b

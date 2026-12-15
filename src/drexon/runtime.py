@@ -749,7 +749,7 @@ class Runtime:
             # Before System 2's first step nothing has been looked at, so a question is premature: with its tools on
             # System 2 looks first, and a real ambiguity left after that still reaches the user in its answer. Right
             # after System 2 has written to the user, its words are in front of them: a second message to ask only
-            # repeats them. (18 Nov 2026, from the home folder: "which folder do you mean?" for nace/intern/, which
+            # repeats them. (18 Nov 2026, from the home folder: "which folder do you mean?" for a subfolder, which
             # exists, and "Which of these do you want?" right after an answer that had offered the same.)
             allowed.remove("ask")
         fallback = "done" if self.text_only else self._default(check)

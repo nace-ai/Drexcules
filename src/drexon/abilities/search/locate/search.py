@@ -17,7 +17,7 @@ below grep on every real-size tree). The state is the question and one card, nev
 run's context. Given a trace sink,
 the cascade reports every node it judges as it goes (`trace.py`), for a view to draw; the scores are the same.
 
-The shape follows the NDI locate prototype; the questions do not: they ask what the agent's
+The shape follows an earlier Nace prototype; the questions do not: they ask what the agent's
 question asks for, not for "implementation code that must change", and nothing here ranks tests last.
 """
 
