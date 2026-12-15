@@ -677,7 +677,7 @@ def _says(summary: str) -> bool:
 
 
 def _under(folder: str, label: str) -> str:
-    """A node's label as seen from ``folder``: `services/main_service` from `services` is `main_service`, and a group
+    """A node's label as seen from ``folder``: `services/shop` from `services` is `shop`, and a group
     cut from ``folder`` itself (`ega · [a, b]` from `ega`) is `[a, b]`."""
     if folder == ".":
         return label

@@ -148,8 +148,11 @@ setup and grading. Other requests shared the Drex account during testing. Provid
 cache hits, account load and machine load can all affect these times.
 
 The [reproduction guide](https://github.com/nace-ai/Drexon/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/reproduce.md) covers all 73 Verified issues and 77 of the
-102 [local cases](https://github.com/nace-ai/Drexon/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/cases.toml). The other 25 use a private codebase. They include all
-23 code location questions and two of the three prompt variants.
+102 [local cases](https://github.com/nace-ai/Drexon/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/cases.toml). You can [rebuild every table offline](docs/guide.md#auditing-the-results)
+from the recorded attempts.
+
+**Private inputs.** All 23 code location questions and two of the three prompt variants
+require a private codebase to rerun. The archive includes their scores and costs.
 
 <!-- scores:start -->
 
@@ -281,9 +284,21 @@ contains the graders, measurements and scripts used to produce the tables.
 environments. [SuperQode](https://docs.superqode.dev/harnesses/systemone-jev/) uses a decision provider
 alongside a coding agent. [Jev-Interaction](https://github.com/native-bond-lab/Jev-Interaction) influenced
 the decision framing and confidence policy. [AsyncLM](https://arxiv.org/abs/2412.07017) explores overlapping
-generation and tool execution. The provider layer and System 1 protocol models are adapted from
-Nace’s `nace-harness` (Apache-2.0).
+generation and tool execution.
 
-[Apache-2.0 license](LICENSE)
+## License
+
+Drexon is licensed under the [Apache License 2.0](LICENSE). You can use, modify and distribute
+Drexon, including commercially, subject to the license terms.
+
+Drexon adapts code from two Apache-2.0 sources. The provider layer, System 1 protocol
+and document tools draw on Nace’s `nace-harness`. The [code search engine](src/drexon/abilities/search/locate/__init__.py)
+draws on Intern as it stood at revision `e6fce53`.
+
+The optional [`workspace` extra](docs/guide.md#documents-and-data) installs PyMuPDF.
+Its [licensing options](https://pymupdf.readthedocs.io/en/latest/about.html#license-and-copyright)
+include the AGPL and a commercial license.
+
+## Support
 
 For questions or support, reach out in the Nace Discord: https://discord.com/invite/nace-ai
