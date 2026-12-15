@@ -270,14 +270,15 @@ python3 ../drexon-eval/benchmarks/audit.py
 ```
 
 The audit rebuilds 13 reports, including the tables in the archived README.
-To compare the published rows with that copy, run the following in Bash or Zsh.
-An empty diff means every row matches.
+The archive also shows passes per dollar. The command below omits that extra figure and
+matches the current layout before comparing all table rows. Run it in Bash or Zsh.
+An empty diff means the published figures match.
 
 ```bash
 results() {
   sed -n '/<!-- scores:start -->/,/<!-- scores:end -->/p' "$1" | grep '^|'
 }
-diff -u <(results ../drexon-eval/README.md) <(results README.md)
+diff -u <(results ../drexon-eval/README.md | sed -E 's|&ensp;[0-9.,]+/&#36;<br>| passed<br>|g; s|¢&ensp;|¢ · |g') <(results README.md)
 ```
 
 When finished, run `git worktree remove ../drexon-eval`. To repeat the live experiments,

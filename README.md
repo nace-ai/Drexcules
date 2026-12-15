@@ -117,9 +117,9 @@ Sonnet. With DeepSeek, Drexon passed 13/14 and pi passed 14/14. Drexon added a t
 but left the client using its default.
 
 **SWE-bench Verified.** On 24 new issues reserved for evaluation, Drexon passed 20 and pi passed
-21 with Sonnet. Drexon cost less and took longer. The [paired interval](https://github.com/nace-ai/Drexon/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/comparison.md#paired-differences)
-for the difference in passes per dollar includes zero. We used the original 36 issues and 13
-harder searches during development. These small samples give mixed results across generators.
+21 with Sonnet. Drexon cost less on average (3.017¢ vs 3.414¢) and took longer (30.6 s vs 16.8 s).
+We used the original 36 issues and 13 harder searches during development. These small samples
+give [mixed results](https://github.com/nace-ai/Drexon/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/comparison.md#paired-differences) across generators.
 
 We ran 752 attempts per agent on 14–15 December 2026 (UTC). Each started with a fresh
 session and workspace. Drexon and pi 1.5.2 used the same generator, initial reasoning
@@ -129,7 +129,6 @@ predate the package rename. The [release check](https://github.com/nace-ai/Drexo
 compares the decision policy, prompts, settings and model inputs during an offline repair.
 The runs also predate a change that skips relative PATH entries when locating Git.
 
-**Passes per dollar** divides successes by the model cost of all attempts, including failures.
 Drexon’s cost includes both systems. Wall time includes startup, tools and retries, excluding
 setup and grading. Other requests shared the Drex account during testing. Provider routing,
 cache hits, account load and machine load can all affect these times.
@@ -140,37 +139,38 @@ The [reproduction guide](https://github.com/nace-ai/Drexon/blob/6529a4971dec9a0a
 
 <!-- scores:start -->
 
-Each cell shows **passes/attempts** and passes per dollar, then mean cost in US cents and wall time per attempt. Failures and timeouts count. “Warm” starts with the paper index already built. Compare agents within a row.
+Each cell shows **passes / attempts**, then average **cost** in US cents (¢) and **time** in seconds (s).
+Both averages include failures and timeouts. “Warm” starts with the paper index already built.
 
 ### Claude Sonnet 5.5 · medium
 
 | Task set | Drexon | pi |
 | --- | --- | --- |
-| Everyday coding | **42/42**&ensp;104/&#36;<br>0.964¢&ensp;12.9s | **42/42**&ensp;69.86/&#36;<br>1.432¢&ensp;24.9s |
-| Code location | **69/69**&ensp;72.29/&#36;<br>1.383¢&ensp;6.2s | **61/69**&ensp;50.14/&#36;<br>1.763¢&ensp;8.1s |
-| Prompt variants | **9/9**&ensp;67.50/&#36;<br>1.481¢&ensp;6.5s | **9/9**&ensp;63.69/&#36;<br>1.57¢&ensp;7.1s |
-| Company drive | **81/81**&ensp;92.14/&#36;<br>1.085¢&ensp;7.9s | **78/81**&ensp;31.86/&#36;<br>3.023¢&ensp;11.8s |
-| Doc edits | **57/57**&ensp;117/&#36;<br>0.856¢&ensp;6.8s | **56/57**&ensp;53.22/&#36;<br>1.846¢&ensp;9.4s |
-| Papers, cold | **16/16**&ensp;54.27/&#36;<br>1.843¢&ensp;7.3s | **16/16**&ensp;32.47/&#36;<br>3.079¢&ensp;33.9s |
-| Papers, warm | **16/16**&ensp;65.19/&#36;<br>1.534¢&ensp;4.8s | **16/16**&ensp;28.68/&#36;<br>3.487¢&ensp;33.3s |
-| Verified, original 36 | **78/96**&ensp;30.01/&#36;<br>2.707¢&ensp;23.2s | **75/96**&ensp;26.95/&#36;<br>2.899¢&ensp;19.5s |
-| ↳ 24 issues × 2 | **43/48**&ensp;38.91/&#36;<br>2.302¢&ensp;18.2s | **39/48**&ensp;31.73/&#36;<br>2.561¢&ensp;14.3s |
-| ↳ 12 issues × 4 | **35/48**&ensp;23.43/&#36;<br>3.112¢&ensp;28.3s | **36/48**&ensp;23.17/&#36;<br>3.237¢&ensp;24.7s |
-| Verified, 13 harder searches | **21/26**&ensp;24.46/&#36;<br>3.301¢&ensp;23.0s | **20/26**&ensp;24.37/&#36;<br>3.156¢&ensp;22.5s |
-| Verified, 24 new | **20/24**&ensp;27.62/&#36;<br>3.017¢&ensp;30.6s | **21/24**&ensp;25.63/&#36;<br>3.414¢&ensp;16.8s |
+| Everyday coding | **42/42** passed<br>0.964¢ · 12.9s | **42/42** passed<br>1.432¢ · 24.9s |
+| Code location | **69/69** passed<br>1.383¢ · 6.2s | **61/69** passed<br>1.763¢ · 8.1s |
+| Prompt variants | **9/9** passed<br>1.481¢ · 6.5s | **9/9** passed<br>1.57¢ · 7.1s |
+| Company drive | **81/81** passed<br>1.085¢ · 7.9s | **78/81** passed<br>3.023¢ · 11.8s |
+| Doc edits | **57/57** passed<br>0.856¢ · 6.8s | **56/57** passed<br>1.846¢ · 9.4s |
+| Papers, cold | **16/16** passed<br>1.843¢ · 7.3s | **16/16** passed<br>3.079¢ · 33.9s |
+| Papers, warm | **16/16** passed<br>1.534¢ · 4.8s | **16/16** passed<br>3.487¢ · 33.3s |
+| Verified, original 36 | **78/96** passed<br>2.707¢ · 23.2s | **75/96** passed<br>2.899¢ · 19.5s |
+| ↳ 24 issues × 2 | **43/48** passed<br>2.302¢ · 18.2s | **39/48** passed<br>2.561¢ · 14.3s |
+| ↳ 12 issues × 4 | **35/48** passed<br>3.112¢ · 28.3s | **36/48** passed<br>3.237¢ · 24.7s |
+| Verified, 13 harder searches | **21/26** passed<br>3.301¢ · 23.0s | **20/26** passed<br>3.156¢ · 22.5s |
+| Verified, 24 new | **20/24** passed<br>3.017¢ · 30.6s | **21/24** passed<br>3.414¢ · 16.8s |
 
 ### DeepSeek V4.1 Flash · high
 
 | Task set | Drexon | pi |
 | --- | --- | --- |
-| Everyday coding | **42/42**&ensp;1,172/&#36;<br>0.085¢&ensp;12.7s | **41/42**&ensp;818/&#36;<br>0.119¢&ensp;33.2s |
-| Code location | **68/69**&ensp;970/&#36;<br>0.102¢&ensp;5.9s | **69/69**&ensp;445/&#36;<br>0.225¢&ensp;8.2s |
-| Prompt variants | **9/9**&ensp;823/&#36;<br>0.121¢&ensp;7.6s | **9/9**&ensp;556/&#36;<br>0.18¢&ensp;7.9s |
-| Company drive | **80/81**&ensp;1,095/&#36;<br>0.09¢&ensp;8.4s | **81/81**&ensp;545/&#36;<br>0.184¢&ensp;11.9s |
-| Doc edits | **57/57**&ensp;1,467/&#36;<br>0.068¢&ensp;6.9s | **57/57**&ensp;651/&#36;<br>0.154¢&ensp;9.4s |
-| Papers, cold | **16/16**&ensp;1,047/&#36;<br>0.095¢&ensp;6.6s | **16/16**&ensp;238/&#36;<br>0.42¢&ensp;92.3s |
-| Papers, warm | **16/16**&ensp;1,203/&#36;<br>0.083¢&ensp;3.7s | **16/16**&ensp;273/&#36;<br>0.366¢&ensp;71.0s |
-| Verified, 13 harder searches | **19/26**&ensp;69.99/&#36;<br>1.044¢&ensp;64.9s | **20/26**&ensp;45.34/&#36;<br>1.697¢&ensp;172.9s |
+| Everyday coding | **42/42** passed<br>0.085¢ · 12.7s | **41/42** passed<br>0.119¢ · 33.2s |
+| Code location | **68/69** passed<br>0.102¢ · 5.9s | **69/69** passed<br>0.225¢ · 8.2s |
+| Prompt variants | **9/9** passed<br>0.121¢ · 7.6s | **9/9** passed<br>0.18¢ · 7.9s |
+| Company drive | **80/81** passed<br>0.09¢ · 8.4s | **81/81** passed<br>0.184¢ · 11.9s |
+| Doc edits | **57/57** passed<br>0.068¢ · 6.9s | **57/57** passed<br>0.154¢ · 9.4s |
+| Papers, cold | **16/16** passed<br>0.095¢ · 6.6s | **16/16** passed<br>0.42¢ · 92.3s |
+| Papers, warm | **16/16** passed<br>0.083¢ · 3.7s | **16/16** passed<br>0.366¢ · 71.0s |
+| Verified, 13 harder searches | **19/26** passed<br>1.044¢ · 64.9s | **20/26** passed<br>1.697¢ · 172.9s |
 
 <details>
 <summary>How quickly did the agent respond during a task?</summary>
