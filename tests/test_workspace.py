@@ -16,14 +16,14 @@ import openpyxl
 import pymupdf
 import pytest
 
-from callosum.llm.messages import ToolCall, UserMessage
-from callosum.tools import Toolbox
-from callosum.workspace import index as indexing
-from callosum.workspace import job as jobs
-from callosum.workspace.extract import extract, ocr_available
-from callosum.workspace.index import HOME, Index, build, needs_index, sample
-from callosum.workspace.job import folder_for
 from conftest import bash, say
+from drexon.llm.messages import ToolCall, UserMessage
+from drexon.tools import Toolbox
+from drexon.workspace import index as indexing
+from drexon.workspace import job as jobs
+from drexon.workspace.extract import extract, ocr_available
+from drexon.workspace.index import HOME, Index, build, needs_index, sample
+from drexon.workspace.job import folder_for
 
 # System 1 searches the documents first (the move is offered once a request), then, the move gone, the likeliest
 # step left: before System 2's first step "done" is not offered either, and the first option stands.
@@ -153,7 +153,7 @@ async def test_sql_queries_spreadsheet_tabs_and_csv_files_and_writes_nothing(tmp
     assert write.status == "error" and not (tmp_path / "out.csv").exists()
 
 
-@pytest.mark.skipif(not ocr_available(), reason="needs callosum[ocr]")
+@pytest.mark.skipif(not ocr_available(), reason="needs drexon[ocr]")
 def test_a_scanned_page_is_read_through_ocr(tmp_path):
     pdf(tmp_path / "typed.pdf", ["The stipend is 85 dollars a month from April 1."])
     pix = pymupdf.open(tmp_path / "typed.pdf")[0].get_pixmap(dpi=150)
@@ -230,7 +230,7 @@ async def test_system1_waits_for_a_big_folders_first_pages_and_shows_system2_wha
     pdf(tmp_path / "2601.00001v1.pdf", ["Liquid networks refine battery capacity fade.", "Experiments."])
     pdf(tmp_path / "2601.00002v1.pdf", ["Transformers learn graph traversal.", "Proofs."])
     slow_read = (  # the first pages a second in (after System 2's first answer), then a whole-document read that hangs
-        "import sys, time; from pathlib import Path; import callosum.workspace.index as ix; ix.GLIMPSE_OVER = 1; "
+        "import sys, time; from pathlib import Path; import drexon.workspace.index as ix; ix.GLIMPSE_OVER = 1; "
         "ix.extract = lambda *a: time.sleep(60); time.sleep(1); ix.build(Path(sys.argv[1]))"
     )
     monkeypatch.setattr(jobs.IndexJob, "argv", lambda self: [sys.executable, "-c", slow_read, str(self.root)])
@@ -369,7 +369,7 @@ def test_git_ignored_and_noindex_folders_are_not_the_folders_documents(tmp_path)
 
 
 async def test_partial_folder_coverage_does_not_claim_unread_documents(tmp_path, monkeypatch):
-    from callosum.abilities.documents.scout import scout_documents as scout
+    from drexon.abilities.documents.scout import scout_documents as scout
 
     (tmp_path / "empty.pdf").touch()
     (tmp_path / "working.csv").write_text("item,count\nspanner,2\n")
@@ -415,7 +415,7 @@ def test_unavailable_index_is_a_cache_miss_for_all_readers(tmp_path, initial):
     assert not index.entry("terms.pdf") and not index.tables() and not index.search(["terms"])
     # Opening a document before startup has finished falls back to its original contents.
     pdf(tmp_path / "terms.pdf", ["Lookup while the index starts"])
-    from callosum.workspace.tools import read_document
+    from drexon.workspace.tools import read_document
 
     ok, body = read_document(tmp_path / "terms.pdf", tmp_path)
     assert ok and "Lookup while the index starts" in body
@@ -439,7 +439,7 @@ def test_partial_pages_or_invalid_titles_force_reextraction(tmp_path):
 
 
 def test_parallel_pdf_reads_match_serial_and_keep_priority_and_tables(tmp_path, monkeypatch):
-    from callosum.workspace import readers
+    from drexon.workspace import readers
 
     office(tmp_path)
     pdf(tmp_path / "later.pdf", ["Another lease expires at the end of September."])
@@ -470,7 +470,7 @@ def test_parallel_pdf_reads_match_serial_and_keep_priority_and_tables(tmp_path, 
 
 
 def test_reader_unavailable_falls_back_once_in_order(tmp_path, monkeypatch):
-    from callosum.workspace import readers
+    from drexon.workspace import readers
 
     attempts = []
 
@@ -504,10 +504,10 @@ def test_resume_reuses_the_preview_row_without_duplicate_matches(tmp_path):
 
 
 async def test_document_ranking_keeps_record_numbers_and_matches_deep_inside_long_pages(tmp_path, monkeypatch):
-    from callosum.abilities.documents import scout
-    from callosum.system1.client import System1
-    from callosum.system1.protocol import Answers, NoulAnswer
-    from callosum.workspace.extract import Doc
+    from drexon.abilities.documents import scout
+    from drexon.system1.client import System1
+    from drexon.system1.protocol import Answers, NoulAnswer
+    from drexon.workspace.extract import Doc
 
     for n in range(25):
         (tmp_path / f"invoice_2024_{n:03}.pdf").touch()
@@ -539,7 +539,7 @@ async def test_document_ranking_keeps_record_numbers_and_matches_deep_inside_lon
 
 
 def test_document_terms_keep_quarters_and_find_related_word_forms(tmp_path):
-    from callosum.abilities.documents.scout import query_terms
+    from drexon.abilities.documents.scout import query_terms
 
     terms = query_terms("Show quarterly expenses for Q4 and the policy for working remotely", tmp_path)
     assert "Q4" in terms and "remote*" in terms
@@ -595,7 +595,7 @@ def test_index_rejects_redirected_cache_files(tmp_path, redirect):
 
 
 def test_cache_never_publishes_a_partial_file_or_follows_redirects(tmp_path):
-    from callosum.workspace import cache
+    from drexon.workspace import cache
 
     home = tmp_path / HOME
     cache.publish(home, "ocr/page.json", "complete")
@@ -637,7 +637,7 @@ def test_stale_record_cannot_remove_a_file_outside_the_cache(tmp_path):
 
 
 def test_sql_refreshes_visible_sources_and_isolates_scratch_tables(tmp_path):
-    from callosum.workspace.tools import SqlSession
+    from drexon.workspace.tools import SqlSession
 
     project = tmp_path / "project"
     project.mkdir()
@@ -659,7 +659,7 @@ def test_sql_refreshes_visible_sources_and_isolates_scratch_tables(tmp_path):
 
 
 def test_sql_uses_the_named_folder_and_disambiguates_normalized_names(tmp_path, monkeypatch):
-    from callosum.workspace.tools import SqlSession
+    from drexon.workspace.tools import SqlSession
 
     folder = tmp_path / "data"
     folder.mkdir()
@@ -674,7 +674,7 @@ def test_sql_uses_the_named_folder_and_disambiguates_normalized_names(tmp_path, 
 def test_workbook_queries_reconstruct_views_and_ignore_cached_sql(tmp_path):
     import json
 
-    from callosum.workspace.tools import SqlSession
+    from drexon.workspace.tools import SqlSession
 
     office(tmp_path)
     build(tmp_path, out=io.StringIO())
@@ -702,7 +702,63 @@ async def test_parallel_sql_calls_never_consume_another_result(tmp_path):
 
 
 def test_document_page_ranges_are_bounded_by_the_file_length():
-    from callosum.workspace.tools import _pages
+    from drexon.workspace.tools import _pages
 
     assert _pages("1-999999999999", 2) == [1, 2]
     assert _pages("9" * 5000, 1) == []
+
+
+def mixed_pdf(path):
+    with pymupdf.open() as doc:
+        doc.new_page().insert_text((40, 40), "Short title")
+        doc.new_page()
+        page = doc.new_page()
+        page.insert_text((40, 40), "Annex")
+        page.draw_rect(pymupdf.Rect(40, 60, 100, 100), fill=(1, 0, 0))
+        doc.new_page().insert_text((40, 40), "The handbook says to use the west gate.")
+        doc.save(path)
+
+
+def test_ocr_failure_keeps_text_on_every_page(tmp_path, monkeypatch):
+    from drexon.workspace import extract as reader
+
+    path = tmp_path / "guide.pdf"
+    mixed_pdf(path)
+    attempted = []
+
+    def broken(self, page):
+        attempted.append(page.number)
+        raise ImportError("unavailable native library in a private path")
+
+    monkeypatch.setattr(reader, "ocr_available", lambda: True)
+    monkeypatch.setattr(reader.PageOcr, "_recognize", broken)
+    result = reader.extract(path, tmp_path, tmp_path / HOME)
+    assert attempted == [2]
+    assert result.pages == ["Short title", "", "Annex", "The handbook says to use the west gate."]
+    assert "OCR failed with ImportError" in result.note and "private path" not in result.note
+    assert not list((tmp_path / HOME).rglob("*.json"))
+
+
+def test_index_rechecks_only_skipped_scans_when_ocr_installed(tmp_path, monkeypatch):
+    from drexon.workspace import extract as reader
+
+    mixed_pdf(tmp_path / "guide.pdf")
+    pdf(tmp_path / "title.pdf", ["Summary"])
+    monkeypatch.setattr(reader, "ocr_available", lambda: False)
+    build(tmp_path, out=io.StringIO())
+    assert "OCR unavailable" in Index(tmp_path).entry("guide.pdf")["note"]
+    monkeypatch.setattr(reader, "ocr_available", lambda: True)
+    assert Index(tmp_path).entry("guide.pdf") is None
+    assert reader.retry_ocr("1 scanned: 1 have no text (install drexon[ocr])")
+    monkeypatch.setattr(reader.PageOcr, "_recognize", lambda self, page: [(0, 0, 40, 20, "Depot")])
+    out = io.StringIO()
+    build(tmp_path, out=out)
+    assert "listed 2 documents, 1 to read" in out.getvalue()
+    assert Index(tmp_path).search(["Depot"])[0].page == 3
+    assert Index(tmp_path).entry("guide.pdf")["pages"][2] == "Depot"
+    # A damaged cache record cannot block reading the rest of this file.
+    cache = next((tmp_path / HOME / "ocr").rglob("3.json"))
+    cache.write_text('[["incomplete"]]')
+    assert extract(tmp_path / "guide.pdf", tmp_path, tmp_path / HOME).pages[2] == "Depot"
+    monkeypatch.setattr(reader.PageOcr, "_recognize", lambda *_: pytest.fail("no need to re-read a cached page"))
+    assert extract(tmp_path / "guide.pdf", tmp_path, tmp_path / HOME).pages[2] == "Depot"

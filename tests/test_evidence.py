@@ -7,10 +7,10 @@ import subprocess
 
 import pytest
 
-from callosum.abilities.guard.shell import only_looks
-from callosum.abilities.look import engine, matches, scout
-from callosum.abilities.search.locate.index import walk
 from conftest import check_thread, cue, say
+from drexon.abilities.guard.shell import only_looks
+from drexon.abilities.look import engine, matches, scout
+from drexon.abilities.search.locate.index import walk
 
 
 @pytest.mark.parametrize("fallback", [False, True])
@@ -280,7 +280,7 @@ async def test_one_unresolvable_name_does_not_lose_the_rest_of_a_lookup(tmp_path
 
 
 async def test_held_reads_yield_only_the_requested_local_source(tmp_path):
-    from callosum.abilities.look.recover import evidence
+    from drexon.abilities.look.recover import evidence
 
     (tmp_path / "one").mkdir()
     (tmp_path / "one/a.py").write_text("from requests import api\na = 2\nb = 3")
@@ -298,7 +298,7 @@ async def test_held_reads_yield_only_the_requested_local_source(tmp_path):
 
 
 async def test_no_recovery_from_outside_credentials_or_shell_expressions(tmp_path):
-    from callosum.abilities.look.recover import evidence
+    from drexon.abilities.look.recover import evidence
 
     root = tmp_path / "project"
     root.mkdir()
@@ -323,22 +323,27 @@ async def test_no_recovery_from_outside_credentials_or_shell_expressions(tmp_pat
         assert await evidence(root, cmd, 3000) is None
 
 
-async def test_auxiliary_read_goes_straight_into_an_answer(make_runtime, tmp_path):
+@pytest.mark.parametrize("action", ["answer", "run", "edit"])
+async def test_auxiliary_read_immediately_supports_answers_and_informs_the_next_work_decision(
+    make_runtime, tmp_path, action
+):
     (tmp_path / "entry.py").write_text("from pricing import price_for\n\ndef quote(): return price_for()\n")
     (tmp_path / "pricing.py").write_text("def price_for(): return 17\n")
 
     def rule(key, state):
         if key == "move":
-            return {"done": 1} if "has just written to the user" in state else {"answer": 1}
+            return {"done": 1} if "has just written to the user" in state else {action: 1}
         return {"yes": 0.95 if key.startswith("open_") else 0}
 
     rt, provider, s1, events = make_runtime(rule, lambda *_: say("17"), user_present=False, scout_budget=3000)
     rt.say("What does quote in entry.py return?")
     await asyncio.wait_for(rt.wait_idle(), 5)
     assert "return 17" in cue(provider.requests[0][0])
-    assert len(provider.requests) == 1 and rt.s1.usage.asks == 2
+    revisit = action != "answer"
+    assert len(provider.requests) == 1 and rt.s1.usage.asks == 2 + revisit
     assert any(key.startswith("open_") for key, _ in s1.asked)
-    assert [e["action"] for e in events if e.get("name") == "move"] == ["answer", "done"]
+    assert [e["action"] for e in events if e.get("name") == "move"] == [action] * (1 + revisit) + ["done"]
+    assert next(e["kind"] for e in events if e["type"] == "s2_start") == action
 
 
 async def test_imported_helpers_outrank_same_name_decoys_without_extra_requests(make_runtime, tmp_path):
@@ -359,7 +364,136 @@ async def test_imported_helpers_outrank_same_name_decoys_without_extra_requests(
     await asyncio.wait_for(rt.wait_idle(), 5)
     prompt = cue(provider.requests[0][0])
     assert "duration in src/billing/policy.py:1" in prompt
+    assert "name the file and symbol" in prompt
     assert "return 365" not in prompt and "return 35" not in prompt
     assert "src/billing/policy.py" not in rt.look.seen.spans
     assert any("imported definition" in state for key, state in s1.asked if key == "move")
     assert len(provider.requests) == 1
+
+
+def test_bare_words_must_match_the_on_disk_spelling_even_on_insensitive_volumes(tmp_path, monkeypatch):
+    for name in ("INSTALL", "CHANGES", "README", "Makefile", "run", "README.md"):
+        (tmp_path / name).write_text("source")
+    # Reproduce a case-insensitive filesystem in a Linux test too.
+    resolve = engine.resolve
+    exact = {p.name.lower(): p.name for p in tmp_path.iterdir()}
+
+    def insensitive(root, token, folder=False):
+        return resolve(root, exact.get(token.lower(), token), folder)
+
+    monkeypatch.setattr(engine, "resolve", insensitive)
+    assert engine.named(tmp_path, "Please install the changes.") == []
+    assert engine.named(tmp_path, "Compare INSTALL and CHANGES with README.") == ["INSTALL", "CHANGES", "README"]
+    assert engine.named(tmp_path, "Read Makefile and run then update README.md") == ["Makefile", "run", "README.md"]
+    assert engine.named(tmp_path, "What does `install` do?") == ["INSTALL"]
+
+
+def test_normal_prose_costs_one_directory_scan_and_no_per_word_stat(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    scan = Mock(wraps=engine._plain_names)
+    monkeypatch.setattr(engine, "_plain_names", scan)
+    monkeypatch.setattr(engine, "_is_file", lambda *a: pytest.fail("stat for a word"))
+    monkeypatch.setattr(engine, "resolve", lambda *a: pytest.fail("lookup for a word"))
+    assert not engine.named(tmp_path, " ".join(f"example{i}" for i in range(10000)))
+    scan.assert_called_once_with(tmp_path)
+
+
+async def test_held_grep_recovers_a_single_bounded_scan_with_literal_alternatives(tmp_path, monkeypatch):
+    from drexon.abilities.look import engine, recover
+
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "logic.py").write_text("import one\nimport two\n" + "# local\n" * 7 + "def f():\n    return 1\n")
+    (source / "other.py").write_text("import three\n")
+    (tmp_path / "logic.py").write_text("import outside\n")
+    original = engine.exact_matches
+    scans = []
+
+    async def scan(root, terms, *, word, scope):
+        scans.append((terms, word, scope))
+        return await original(root, terms, word=word, scope=scope)
+
+    monkeypatch.setattr(engine, "exact_matches", scan)
+    for cmd in (
+        r'cd src && grep -n "^import\|def f" -B3 -A 6 logic.py other.py | head -40',
+        r"cd src && rg -n -C6 '^import|def f' logic.py other.py | sed -n 1,100p",
+        r"cd src && grep -nE '^import|def f' logic.py other.py -A6",
+    ):
+        scans.clear()
+        view = await recover.evidence(tmp_path, cmd, 3000)
+        assert scans == [(["import", "def f"], False, ("src/logic.py", "src/other.py"))]
+        assert [p.path for p in view.parts] == ["src/logic.py", "src/other.py"]
+        assert "import outside" not in view.text() and "return 1" in view.text()
+        view.fit(30)
+        assert sum(len(p.text) for p in view.parts) <= 30
+
+
+async def test_local_no_match_is_scoped_and_a_partial_scan_cannot_rule_something_out(tmp_path, monkeypatch):
+    from drexon.abilities.look import engine, recover
+    from drexon.abilities.look.matches import Matches
+
+    (tmp_path / "a.py").write_text("x = 2\n")
+    (tmp_path / "b.py").write_text("x = 3\n")
+    cmd = 'grep -nF "x = 3" a.py'
+    view = await recover.evidence(tmp_path, cmd, 3000)
+    assert "no lines found in files scanned under a.py" in view.text()
+
+    async def partial(*args, **kwargs):
+        return Matches(partial=True)
+
+    monkeypatch.setattr(engine, "exact_matches", partial)
+    assert await recover.evidence(tmp_path, cmd, 3000) is None
+
+
+async def test_held_lookup_scope_never_crosses_a_link_or_a_shell_boundary(tmp_path):
+    from drexon.abilities.look.recover import evidence
+
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "one.py").write_text("import json")
+    (tmp_path / "bad.py").write_text("import secret")
+    (root / "elsewhere").symlink_to(tmp_path, target_is_directory=True)
+    (root / ".env").write_text("KEY=import")
+    for cmd in (
+        "cd elsewhere && grep -n import bad.py",
+        "cd .. && grep -n import bad.py",
+        "cd . && grep import one.py ../bad.py",
+        "cd . && grep import one.py .env",
+        "cd . && grep import one.py && echo finished",
+        "grep import -A1 one.py | sh",
+        "grep import -A1 one.py | sed -n 1,4p | sh",
+        "rg -n 'import|a|b|c|d' one.py",
+        "rg -n 'import||upload' one.py",
+        "rg -n import -C abc one.py",
+        "grep import -A",
+        "grep --file=one.py",
+        "grep '*.py' .",
+        "grep x < one.py",
+    ):
+        assert await evidence(root, cmd, 3000) is None, cmd
+
+
+@pytest.mark.parametrize("selected", [True, False])
+async def test_related_omits_stale_locations_and_content_while_deciding(make_runtime, tmp_path, selected):
+    """A build can rewrite a module while System 1 is considering its preview."""
+    (tmp_path / "entry.py").write_text("from pricing import price_for\n\ndef quote(): return price_for()\n")
+    helper = tmp_path / "pricing.py"
+    helper.write_text("def price_for(): return 17\n")
+
+    def rule(key, state):
+        if key == "move":
+            return {"done": 1} if "has just written to the user" in state else {"answer": 1}
+        if key.startswith("open_"):
+            helper.write_text("def old_price(): return 19\n")
+            return {"yes": float(selected)}
+        return {"yes": 0}
+
+    rt, provider, s1, _ = make_runtime(rule, lambda *_: say("No current definition."), scout_budget=3000)
+    rt.say("What does quote in entry.py return?")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    assert any(key.startswith("open_") for key, _ in s1.asked)
+    prompt = cue(provider.requests[0][0])
+    assert "return 17" not in prompt
+    assert "price_for in pricing.py:1" not in prompt
+    assert "pricing.py" not in rt.look.seen.spans

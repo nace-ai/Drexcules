@@ -8,6 +8,9 @@ dev/
 .env
 .env.*
 !.env.example
+.drexon/
+.drexon_code/
+.drexon_workspace/
 .callosum/
 .callosum_code/
 .callosum_workspace/

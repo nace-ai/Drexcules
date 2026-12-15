@@ -6,8 +6,8 @@ import asyncio
 
 import pytest
 
-from callosum.abilities.look import engine
 from conftest import cue, say
+from drexon.abilities.look import engine
 
 
 @pytest.mark.parametrize("where", ["bundle.js", "bundle.js:1", "bundle.js:1-1"])
@@ -86,7 +86,7 @@ async def test_pages_keep_their_own_read_allowance_and_still_have_a_limit(tmp_pa
 
 
 async def test_a_line_with_many_matches_is_bounded_and_flagged_when_capped(tmp_path, monkeypatch):
-    from callosum.abilities.look import matches, scout
+    from drexon.abilities.look import matches, scout
 
     (tmp_path / "minified.txt").write_text("q " * 800_000)
     monkeypatch.setattr(matches, "MAX_HITS", 10)

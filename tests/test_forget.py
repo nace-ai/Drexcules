@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import asyncio
 
-from callosum.abilities import forget
-from callosum.ids import new_id
-from callosum.llm.messages import AssistantMessage, ToolCall, ToolResult, ToolResultMessage, Usage, UserMessage
 from conftest import check_thread
+from drexon.abilities import forget
+from drexon.ids import new_id
+from drexon.llm.messages import AssistantMessage, ToolCall, ToolResult, ToolResultMessage, Usage, UserMessage
 
 LONG = "\n".join(f"line {i} of a long output" for i in range(200))  # ~5,000 characters
 
@@ -115,3 +115,83 @@ async def test_a_long_run_forgets_between_steps(make_runtime):
     steps = [m for m in final if isinstance(m, AssistantMessage) and m.tool_calls]
     assert steps[0].reasoning is None and steps[-1].reasoning  # old reasoning gone, the latest kept
     assert [m.text for m in steps] == [f"step {i}" for i in range(20)]  # its words: all there
+
+
+def test_identical_repeats_keep_the_latest_copy_and_all_instructions():
+    note = "\n\n[callosum] The user added a request to preserve the original data."
+    thread = step("bash", "check", LONG + note)
+    thread += step("bash", "check", LONG)
+    thread += step("bash", "check", LONG)
+    for i in range(forget.KEEP_STEPS):
+        thread += step("bash", f"unrelated {i}", "ok")
+    cards = forget.candidates(thread)
+    assert len(cards) == 3 and not forget.selection(cards)
+    after, saved = forget.put_away(thread, cards)
+    assert saved > len(LONG)
+    assert after[1].result.content.endswith(note)
+    assert after[3].result.content.startswith(forget.MARK)
+    assert after[5].result.content == LONG
+    check_thread([*after, UserMessage(content="next")])
+
+
+def test_only_matching_call_arguments_status_and_complete_text_can_replace_an_output():
+    thread = step("bash", "check", LONG)
+    thread += step("bash", "different", LONG)
+    thread += step("bash", "check", LONG + "new")
+    thread += step("bash", "check", LONG)
+    thread[-1].result.status = "error"
+    for _ in range(forget.KEEP_STEPS):
+        thread += step("bash", "newer", "ok")
+    cards = forget.candidates(thread)
+    assert len(forget.selection(cards)) == 4
+    assert forget.put_away(thread, cards) == (thread, 0)
+
+
+def test_recent_copy_replaces_a_long_output_without_mixing_reused_call_ids():
+    thread = step("read", "one.py", LONG) + step("read", "two.py", LONG)
+    for _ in range(forget.KEEP_STEPS):
+        thread += step("bash", "other", "ok")
+    thread += step("read", "one.py", LONG)
+    thread[-2].tool_calls[0].id = thread[2].tool_calls[0].id
+    thread[-1].result.call_id = thread[2].tool_calls[0].id
+    cards = forget.candidates(thread)
+    assert [c.call.arguments["path"] for c in cards] == ["one.py", "two.py"]
+    assert [c.step for c in forget.selection(cards)] == [2]
+    out, _ = forget.put_away(thread, cards)
+    assert out[1].result.content.startswith(forget.MARK)
+    assert out[3].result.content == out[-1].result.content == LONG
+
+
+async def test_many_large_distinct_outputs_get_a_bounded_decision_budget(make_runtime):
+    rt, _, _, _ = make_runtime(lambda *_: {"yes": 1}, lambda *_: AssistantMessage(text="done"))
+    n = forget.MAX_BATCHES * forget.PER_STATE
+    thread = []
+    for i in range(n * 3 + forget.KEEP_STEPS):
+        thread += step("bash", f"test {i}", LONG + "!" * i)
+    cards = forget.candidates(thread)
+    chosen = forget.selection(cards)
+    assert len(chosen) == n and chosen == cards[-n:]
+    await forget.judge(rt.s1, "fix the test", thread, chosen)
+    assert rt.s1.usage.asks == forget.MAX_BATCHES
+    assert forget.put_away(thread, cards) == (thread, 0)
+
+
+async def test_compaction_bounds_wide_tool_batches_and_keeps_the_latest_user_correction():
+    from drexon.system1.client import Asked
+
+    thread = step("read", "initial", LONG)
+    for _ in range(forget.KEEP_STEPS):
+        calls = [ToolCall(id=new_id(), name="look", arguments={"what": str(n) + "x" * 1000}) for n in range(200)]
+        thread.append(AssistantMessage(tool_calls=calls))
+
+    class Missing:
+        async def ask(self, state, questions):
+            assert "first request" in state and "important update" in state
+            assert "200 calls in all" in state and "199xxx" in state
+            assert len(state) < 15000
+            return Asked({}, 0)
+
+    cards = forget.candidates(thread)
+    assert len(cards) == 1
+    await forget.judge(Missing(), "first request" + "x" * 50000 + "important update", thread, cards)
+    assert forget.put_away(thread, cards) == (thread, 0)

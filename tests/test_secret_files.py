@@ -1,6 +1,6 @@
 """What holds secrets by convention, and what of it may be shown."""
 
-from callosum.secret_files import names_only, secret, touched
+from drexon.secret_files import names_only, secret, touched
 
 
 def test_secret_files_by_name():
@@ -43,7 +43,7 @@ def test_credential_conventions_are_case_insensitive_and_cover_cli_configs():
 
 
 async def test_a_key_without_spaces_must_not_be_rendered_as_an_assignment(tmp_path):
-    from callosum.abilities.look import engine
+    from drexon.abilities.look import engine
 
     # A conventional private key's last base64 line can look exactly like 'NAME='.
     (tmp_path / "CLIENT.PEM").write_text("-----BEGIN PRIVATE KEY-----\nHiddenTestSentinel==\n")
@@ -55,9 +55,9 @@ async def test_a_key_without_spaces_must_not_be_rendered_as_an_assignment(tmp_pa
 
 
 async def test_private_filenames_filter_indexes_searches_and_lookups(tmp_path):
-    from callosum.abilities.look import engine, matches
-    from callosum.abilities.search.locate.index import walk
-    from callosum.workspace.index import walk as workspace_walk
+    from drexon.abilities.look import engine, matches
+    from drexon.abilities.search.locate.index import walk
+    from drexon.workspace.index import walk as workspace_walk
 
     private = [".env", ".ENV.PRODUCTION", ".npmrc", "CREDENTIALS.json", "account.p8", "Store.KDBX"]
     for name in private:
