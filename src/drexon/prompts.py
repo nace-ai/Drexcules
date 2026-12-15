@@ -79,8 +79,9 @@ def update_date(facts: str) -> str:
 CUES = {
     "edit": "[callosum · edit] Make the change now.",
     "run": "[callosum · run] Run the command the work needs next.",
-    "answer": "[callosum · answer] Answer the latest request directly. Use look only for relevant local evidence. "
-    "For missing current public facts, try a permitted read-only lookup with bash before claiming no access.",
+    "answer": "[callosum · answer] Answer the latest request directly. Respect length and format. "
+    "Check figures before stating them. Use look only for local evidence. For missing current public facts, "
+    "try a permitted read-only lookup with bash before claiming no access.",
     "last": "[callosum · last] The work looks done. If something the request needs is still not done or not checked "
     "(a case it names, a step the user asked for, the whole test suite, the program run end to end), do it now. If "
     "nothing is left, write only the word done.",
@@ -91,7 +92,7 @@ CUES = {
     "done": "[callosum · done] Give your final answer, with no tool calls: what you did or found, how you checked it, "
     "anything left open. Brief.",
 }
-INSPECT_ANSWER = "[callosum · answer] Answer the latest request. Use look only for missing local evidence."
+INSPECT_ANSWER = "[callosum · answer] Follow the requested format. Use look only for missing local evidence."
 TOOL_CHOICE = {
     "edit": "auto",
     "run": "auto",
