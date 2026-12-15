@@ -153,7 +153,13 @@ def parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--scout-full", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--scout-pad", type=int, default=0, help=argparse.SUPPRESS)
-    p.add_argument("--review", choices=["off", "back", "sure", "gate"], default="off", help=argparse.SUPPRESS)
+    tools.add_argument(
+        "--review",
+        choices=["off", "back", "sure", "gate"],
+        metavar="MODE",
+        default="off",
+        help="experimental diff review (default off). Use back to let System 1 request another edit before finishing. Can increase cost",
+    )
     tools.add_argument(
         "--checks",
         choices=["s2", "s1", "off"],

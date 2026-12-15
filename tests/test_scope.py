@@ -242,3 +242,45 @@ async def test_no_receipt_choice_when_a_command_made_no_change(make_runtime):
     await asyncio.wait_for(rt.wait_idle(), 5)
     assert not any(name == "finish" for name, _ in s1.asked)
     assert any(e.get("type") == "agent" and e.get("text") == "ready" for e in events)
+
+
+@pytest.mark.parametrize("mode,score,follow_up", [("off", 0.1, False), ("back", 0.85, False), ("back", 0.84, True)])
+async def test_optional_review_returns_a_doubtful_diff_once(make_runtime, tmp_path, mode, score, follow_up):
+    import asyncio
+
+    from conftest import cue
+    from test_loop import call
+
+    rates = tmp_path / "rates.py"
+    rates.write_text("base = 1\ndouble = 2\n")
+    commit(tmp_path)
+
+    def rule(key, state):
+        if key == "move":
+            return {"done": 1} if "edited " in state else {"edit": 1}
+        if key == "resolves":
+            return {"yes": score}
+        if key == "finish":
+            return {"receipt": 1}
+        return {"routine": 1, "yes": 0}
+
+    replies = iter(
+        [
+            call("edit", path="rates.py", old_text="base = 1", new_text="base = 4"),
+            call("edit", path="rates.py", old_text="double = 2", new_text="double = 8"),
+        ]
+    )
+    rt, provider, s1, events = make_runtime(
+        rule, lambda *_: next(replies), review=mode, user_present=False, checks="off", max_steps=4
+    )
+    rt.say("Set the base rate to 4 and the double rate to 8.")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    requests = [state for key, state in s1.asked if key == "resolves"]
+    assert len(requests) == int(mode == "back")
+    if requests:
+        assert "+base = 4" in requests[0] and "double rate to 8" in requests[0]
+    assert sum(e.get("name") == "review" for e in events) == len(requests)
+    assert ("double = 8" in rates.read_text()) == follow_up
+    if follow_up:
+        assert "doubts" in cue(provider.requests[1][0])
+    assert len([e for e in events if e.get("type") == "tool_start" and e["name"] == "edit"]) == 1 + follow_up

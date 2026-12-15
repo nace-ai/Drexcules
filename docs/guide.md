@@ -190,6 +190,36 @@ Keep `--no-dev` on subsequent `uv run` commands in this environment. The final c
 adds the test runner for that invocation. It leaves out tests that require the optional extras.
 You can still [audit the measurements](../benchmarks/README.md#recompute) with Python alone.
 
+## Choose how to verify a fix
+
+Give Drexon a failing example or a test name when you have one. Mention the required
+environment if the tests must run in a container. A focused test that keeps the failure
+details and the final test count can save a second run just to see what passed.
+
+```bash
+drexon -p "Fix the callback in forms.py. Check the failing callback example and show the test summary."
+```
+
+System 1 runs known project checks by default. Use `--checks off` to skip automatic
+checks. A regular session still allows generated commands. Use `--inspect` for read-only
+questions. See [permissions](#what-can-leave-your-machine).
+
+### Optional diff review
+
+Try `--review back` when a change could pass the available tests and still miss a
+requirement. Before finishing, System 1 can compare a Git diff excerpt with the user's
+request. If it scores the fix below 0.85, it can send the work back to System 2 once
+per request. That can start several more model calls, edits and checks. Without a
+usable diff there is no review. Inspection mode disables it.
+
+```bash
+drexon --review back --max-requests 40 -p "Preserve the callback for forms that inherit their metadata."
+```
+
+Review is experimental and off by default. On [four selected issues](../benchmarks/review.md)
+it gained two passes in 16 attempts but reduced passes per dollar. A high score can
+still miss a bug. **F3** lets you review the recorded edits yourself without asking a model.
+
 ## Keep the tests unchanged
 
 When you need a source-only repair, say “Keep the tests unchanged.” To allow new tests, say “Keep existing tests unchanged and add a regression test.” Drexon checks common paths such as `tests/`, `test_*.py` and `*.spec.ts` and can hold a proposed change before it runs. The guard recognizes some literal writes in shell and Python commands. An unusual filename, indirect write or command with a computed path can escape detection. Review the diff or use a read-only mount for files that must stay unchanged.

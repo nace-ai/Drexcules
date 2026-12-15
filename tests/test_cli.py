@@ -87,6 +87,9 @@ def test_help_starts_with_an_offline_path_and_uses_valid_example_commands(invoke
     first = "\n".join(out.splitlines()[:20])
     assert all(word in first for word in ("--demo", "--doctor", "--inspect", "-p TASK"))
     assert "--no-gate" not in out and "--budget-usd" in out and "--max-requests" in out
+    assert "--review MODE" in out
+    assert parser().parse_args([]).review == "off"
+    assert parser().parse_args(["--review", "back"]).review == "back"
     assert "hundreds of decisions" in " ".join(out.split())
     assert "Both models can see project content" in out
     examples = [line for line in out.splitlines() if line.startswith("  drexon ")]
