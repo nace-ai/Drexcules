@@ -41,9 +41,11 @@ measured build with the [rename](https://github.com/nace-ai/DREXON/commit/f0062f
 Add `--checkout` to compare against the source in your working tree instead.
 
 [The check](defaults.py) verifies the measured source fingerprint and compares syntax trees
-across 58 modules, including the decision rules, prompt literals and model request code.
-It ignores docstrings and normalizes package names in imports. The two client factories
-read renamed environment variables, so we exercise those by building both clients offline
+across 72 modules, including the decision rules, prompts, tool descriptions, spreadsheet
+edits and model request code. It ignores docstrings and normalizes the package name in
+imports and the two Python commands that launch the tool helper and document indexer.
+It also compares the bundled price tables byte for byte. The two client factories read
+renamed environment variables, so we exercise those by building both clients offline
 with dummy credentials. All 40 headless settings matched, as did the default models and
 both [worker configurations](worker.py), including reasoning effort.
 
