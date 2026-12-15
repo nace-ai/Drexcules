@@ -360,22 +360,29 @@ would use more of the downstream generator’s context. No generator ran in this
 We timed file ranking without calling a model. The [27 development snapshots](search-cases.csv)
 come from six Verified repositories, including 15 from Django. They are separate from all scored
 task panels. Each ranking lists up to 24 files. We look for the first file also changed by the
-reference patch. The ranker sees the request and source tree only.
+reference patch. The ranker sees the request and source tree only. “Before” uses the search module
+from [`9209878`](https://github.com/nace-ai/Drexon/commit/92098787f8043b45e97e30954f912b2d34685a20)
+with the same dependencies as Drexon.
 
-| Search | Median before | Median after | Median subprocesses before → after | Reference first, both | Reference listed, both |
-|---|---:|---:|---:|---:|---:|
-| With ripgrep | 0.356 s | 0.261 s | 3 → 3 | 18/27 | 27/27 |
-| Without ripgrep | 6.193 s | 0.526 s | 27 → 2 | 18/27 | 27/27 |
+| Search | Build | Median time | Median subprocesses | Reference first | Reference listed |
+|---|---|---:|---:|---:|---:|
+| With ripgrep | Before | 0.334 s | 3 | 18/27 | 27/27 |
+| With ripgrep | Drexon | 0.285 s | 3 | 19/27 | 27/27 |
+| Without ripgrep | Before | 5.291 s | 27 | 18/27 | 27/27 |
+| Without ripgrep | Drexon | 0.459 s | 2 | 19/27 | 27/27 |
 
-With ripgrep the ordered lists matched each time. Without it, 26 lists changed when we replaced
-repeated grep processes with a single local scan. The first reference rank changed on one issue,
-from 12 to 10. Broad matches and large workspaces can exceed the sample limits. Ripgrep output
-is capped at 8 MiB per invocation. The fallback scans up to 100,000 files or 256 MiB, checking
-a six-second time limit between files. A miss does not establish that a symbol is absent.
+With ripgrep, 18 of the 27 ordered lists matched. Without it, all 27 changed. In both modes,
+the first file from the reference patch moved up on three issues and kept its rank on 24.
+The fallback now scans locally in one pass instead of launching grep repeatedly. The comparison
+also includes changes in term selection. The timer starts after selection.
+Broad matches and large workspaces can exceed the sample limits. Ripgrep output is capped at
+8 MiB per invocation. The fallback scans up to 100,000 files or 256 MiB, checking a six-second time
+limit between files. A miss does not establish that a symbol is absent.
 
-[Raw timings](search.csv) cover one run per setting with warm filesystem caches, alternating build
-order under concurrent load. They exclude query extraction, model decisions and editing. They cannot
-predict end-to-end success or time. [Reproduce the comparison](reproduce.md#timing-local-code-search).
+[Raw timings](search-revised.csv) cover one run per setting with warm filesystem caches, alternating
+build order. The [earlier run](search.csv) used the original version of the single-pass fallback.
+The timings exclude model decisions and editing. They cannot predict end-to-end success or time.
+[Reproduce the comparison](reproduce.md#timing-local-code-search).
 
 ### Which search terms help?
 
@@ -424,25 +431,26 @@ status stayed clean. The default search no longer builds this index.
 
 | Build | First build | Unchanged rebuild |
 |---|---:|---:|
-| Drexon with `--walk` | 8.24 s | 1.92 s |
-| Previous with tree search enabled | 7.99 s | 1.83 s |
+| Drexon with `--walk` | 6.91 s | 1.70 s |
+| Previous with tree search enabled | 6.90 s | 1.67 s |
 
-These are medians across [three pairs](tree.csv), with indexing forced in each version.
-The measurement excludes imports, model calls and answering a question. The modest timing
-difference under concurrent load is inconclusive. [Reproduce it locally](reproduce.md#measuring-the-optional-code-index).
+These are medians across [three pairs](tree-revised.csv), with indexing forced in each version.
+The measurement excludes imports, model calls and answering a question. The differences are
+sensitive to machine load. [Earlier measurements](tree.csv) · [Reproduce it locally](reproduce.md#measuring-the-optional-code-index).
 
 ## Standalone indexing
 
-We built a fresh index of the paper folder [six times](index.csv), one run at a time while other
-benchmarks ran on the same machine. The table gives medians over three builds per version. The first
-timer covers the first page of every readable PDF. The full timer includes that step and process startup.
+We built a fresh index of the paper folder [six times](index-revised.csv), one run at a time.
+The table gives medians over three builds per version. The first timer covers the first page of
+every readable PDF. The full timer includes that step and process startup.
 
 | Agent | First pages | Full index | PDFs indexed | Passages |
 |---|---:|---:|---:|---:|
-| Drexon | 4.5 s | 131.9 s | 866/867 | 17,646 |
-| Previous | 8.6 s | 232.3 s | 866/867 | 17,646 |
+| Drexon | 3.6 s | 118.2 s | 866/867 | 17,646 |
+| Previous | 7.3 s | 211.2 s | 866/867 | 17,646 |
 
-Each version produced the same SHA-256 three times. The versions differ on [12 scanned pages](index-deltas.csv)
+The extraction hashes for each version matched across all three runs and agreed with the
+corresponding [earlier measurements](index.csv). The versions differ on [12 scanned pages](index-deltas.csv)
 across two papers. All 17,646 passage titles matched. The release uses RapidOCR 3.10.1 in place of
 rapidocr-onnxruntime 1.4.4. We measured extraction time and compared text but have no transcriptions
 to score OCR accuracy. The [earlier candidate](index-candidate.csv) used the previous OCR package.

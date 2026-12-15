@@ -305,8 +305,9 @@ python benchmarks/prepare.py bighw_q1 "$runs/warm" --source /path/to/papers
 
 ### Timing a paper index
 
-To time a standalone build, install both revisions in separate environments with the workspace extra.
-Run the following command for each revision, substituting its Python executable.
+Use the [installed environments](#installing-the-measured-builds) for `measured-revised` and
+`measured-previous`. Both include the workspace and OCR dependencies. Run the following command
+for each revision, substituting its Python executable.
 
 ```sh
 python benchmarks/time_index.py /path/to/papers --python /path/to/env/bin/python
@@ -316,12 +317,13 @@ This script checks the source manifest, copies only the input files to a tempora
 `python -m callosum.workspace`. The full measurement includes process startup. The first-page time
 comes from the indexer. Checking and copying the files are outside both timers. This measures a missing
 application index with a warm operating system file cache. We alternate paired runs in the order
-current/previous, previous/current, current/previous. No model call is needed. The SHA-256 covers each
-extracted passage after the preview stage, ordered by path, page and row ID. Each entry is a UTF-8 JSON
+Drexon/previous, previous/Drexon, Drexon/previous in [the timing ledger](index-revised.csv). No model
+call is needed. The SHA-256 covers each extracted passage after the preview stage, ordered by path,
+page and row ID. Each entry is a UTF-8 JSON
 array of path, page, title and body with compact separators, followed by a newline.
 
 To identify changed pages, add `--compare-with /path/to/previous/bin/python` to the timing command.
-Use the release interpreter for `--python`. This builds two independent indexes and reports the
+Use `../measured-revised/.venv/bin/python` for `--python`. This builds two independent indexes and reports the
 character counts and SHA-256 hashes of changed bodies, plus a flag for changed titles. The comparison
 fails if passage keys are misaligned. [Recorded differences](index-deltas.csv) contain no paper text.
 
@@ -388,8 +390,9 @@ its first request will also depend on initialization and local search.
 
 ## Timing local code search
 
-Use a full Drexon clone with the `b5aaed9` package installed, the pinned Verified Parquet file,
-DuckDB and ripgrep. We ran on macOS 26.5.1, Apple M4 Pro, Python 3.12.12 and ripgrep 15.2.0.
+Use a full Drexon clone with [`9755978`](https://github.com/nace-ai/Drexon/commit/97559787bce8dd7f9219a82ede2d73442a3b6901) installed
+for [the reported runs](search-revised.csv) or `b5aaed9` for [the earlier measurements](search.csv).
+You also need the pinned Verified Parquet file, DuckDB and ripgrep. We ran on macOS 26.5.1, Apple M4 Pro, Python 3.12.12 and ripgrep 15.2.0.
 For each [case](search-cases.csv) make a fresh directory under one common parent, named exactly
 as the task ID. From the indicated project repository, unpack `git archive <base>` there without
 a `.git` directory. For example, the first snapshot can be prepared as follows.
@@ -408,7 +411,7 @@ means no reference file was listed. Each digest hashes the ordered paths joined 
 trailing newline. Operating system caching and concurrent jobs affect the timing.
 
 ```sh
-python benchmarks/time_search.py --run /path/to/test.parquet "$snapshots" > /tmp/search-repeat.csv
+../measured-revised/.venv/bin/python benchmarks/time_search.py --run /path/to/test.parquet "$snapshots" > /tmp/search-repeat.csv
 python benchmarks/time_search.py --file /tmp/search-repeat.csv
 ```
 
@@ -436,9 +439,9 @@ results. This isolates a change during development. Both builds already include 
 
 ### Measuring the optional code index
 
-Use the `qa_router` work directory from the local setup above. Run the following once per
-installation and pair, with the `walk` extra installed for the release. Alternate the order
-as in [the recorded runs](tree.csv). Each invocation creates a disposable copy of the same
+Use the `qa_router` work directory from the local setup above. Run this command with the
+`measured-revised` and `measured-previous` Python executables. Alternate the order
+as in [the recorded runs](tree-revised.csv). Each invocation creates a disposable copy of the same
 Git tree, builds the code and SQLite indexes twice and checks that Git status stays clean.
 
 ```sh
@@ -447,7 +450,7 @@ python benchmarks/time_search.py --tree "$runs/router/work"
 
 The two CSV rows give the stage, files, chunks, searchable passages, sizes in bytes of
 `index.json` and `lexical.sqlite`, then seconds for each index and for both together.
-In `tree.csv` we prefixed each row with the launch order and build. No API keys are needed.
+In `tree-revised.csv` we prefixed each row with the launch order and build. No API keys are needed.
 
 ## Locating source with System 1
 

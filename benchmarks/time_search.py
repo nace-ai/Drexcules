@@ -213,7 +213,7 @@ if __name__ == "__main__":
     mode.add_argument(
         "--run", nargs=2, type=Path, metavar=("VERIFIED_PARQUET", "SNAPSHOTS"), help="time both builds and emit CSV"
     )
-    parser.add_argument("--file", type=Path, default=HERE / "search.csv", help="read a recorded measurement")
+    parser.add_argument("--file", type=Path, default=HERE / "search-revised.csv", help="read a recorded measurement")
     args = parser.parse_args()
     if args.tree:
         tree(args.tree)

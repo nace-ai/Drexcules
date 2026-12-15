@@ -79,10 +79,19 @@ class Measurements(unittest.TestCase):
                 self.assertEqual(round(median(float(r["seconds"]) * 1000 for r in subset), 1), millis)
 
     def test_optional_tree_measurements(self):
-        with (HERE / "tree.csv").open() as source:
+        self.check_tree("tree.csv", [("current", 8.24, 1.92), ("baseline", 7.99, 1.83)])
+        self.check_tree("tree-revised.csv", [("revised", 6.91, 1.7), ("baseline", 6.9, 1.67)])
+
+    def check_tree(self, name, expected):
+        with (HERE / name).open() as source:
             rows = list(csv.DictReader(source))
         self.assertEqual(len(rows), 12)
-        for arm, first, rebuild in [("current", 8.24, 1.92), ("baseline", 7.99, 1.83)]:
+        sequence = [expected[i][0] for i in (0, 1, 1, 0, 0, 1)]
+        self.assertEqual(
+            [(int(row["order"]), row["arm"], row["stage"]) for row in rows],
+            [(i, arm, stage) for i, arm in enumerate(sequence, 1) for stage in ("first", "unchanged")],
+        )
+        for arm, first, rebuild in expected:
             for stage, elapsed in [("first", first), ("unchanged", rebuild)]:
                 times = [float(row["full_s"]) for row in rows if row["arm"] == arm and row["stage"] == stage]
                 self.assertEqual(len(times), 3)
@@ -94,6 +103,7 @@ class Measurements(unittest.TestCase):
 
     def test_index_timings(self):
         for file, arm, hashes, times in [
+            ("index-revised.csv", "revised", 2, ((3.6, 118.185), (7.3, 211.218))),
             ("index.csv", "current", 2, ((4.5, 131.939), (8.6, 232.286))),
             ("index-candidate.csv", "candidate", 1, ((3.7, 117.445), (8.6, 228.830))),
         ]:
@@ -114,6 +124,10 @@ class Measurements(unittest.TestCase):
                     self.assertEqual(len({r["sha256"] for r in sample}), 1)
                     self.assertEqual(median(float(r["first_s"]) for r in sample), first)
                     self.assertEqual(median(float(r["full_s"]) for r in sample), full)
+        with (HERE / "index.csv").open() as earlier, (HERE / "index-revised.csv").open() as current:
+            self.assertEqual(
+                [r["sha256"] for r in csv.DictReader(earlier)], [r["sha256"] for r in csv.DictReader(current)]
+            )
         with (HERE / "index-deltas.csv").open() as source:
             changes = list(csv.DictReader(source))
         self.assertEqual(len({(r["paper"], r["page"]) for r in changes}), 12)
@@ -155,6 +169,24 @@ class TestSearch(unittest.TestCase):
             partial.write_text("\n".join(ranks.read_text().splitlines()[:-1]))
             with self.assertRaisesRegex(ValueError, "Unmatched"):
                 list(summary(partial))
+
+    def test_latest_search(self):
+        from time_search import summary
+
+        out = io.StringIO()
+        with redirect_stdout(out):
+            summary(HERE / "search-revised.csv")
+        self.assertEqual(
+            out.getvalue().splitlines(),
+            [
+                "rg before · 0.334s median · 3 processes · 18/27 first · 27 listed",
+                "rg after · 0.285s median · 3 processes · 19/27 first · 27 listed",
+                "18/27 identical ordered lists",
+                "fallback before · 5.291s median · 27 processes · 18/27 first · 27 listed",
+                "fallback after · 0.459s median · 2 processes · 19/27 first · 27 listed",
+                "0/27 identical ordered lists",
+            ],
+        )
 
     def test_duplicate_and_invalid_rows(self):
         from time_search import summary
