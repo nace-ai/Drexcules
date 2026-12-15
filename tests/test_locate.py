@@ -1,4 +1,4 @@
-"""The search engine (`abilities/search/locate`, intern's): processors, the index and its tree under `.callosum_code/`, and
+"""The search engine (`abilities/search/locate`, intern's): processors, the index and its tree under `.drexon_code/`, and
 the cascade. A scripted System 1 that knows the answers proves the plumbing, on this repository's own source
 (tests/data/code_questions.json). Intern's tests/test_locate.py, without the tests of its tool and its CLI."""
 
@@ -19,22 +19,22 @@ from typing import ClassVar
 
 import pytest
 
-from callosum.abilities.search.client import DecisionClient, System1Unavailable
-from callosum.abilities.search.locate import index as wi
-from callosum.abilities.search.locate import tree
-from callosum.abilities.search.locate.lexical import Lexical
-from callosum.abilities.search.locate.processors import (
+from drexon.abilities.search.client import DecisionClient, System1Unavailable
+from drexon.abilities.search.locate import index as wi
+from drexon.abilities.search.locate import tree
+from drexon.abilities.search.locate.lexical import Lexical
+from drexon.abilities.search.locate.processors import (
     Derivative,
     KeyedProcessor,
     MarkdownProcessor,
     PythonProcessor,
     WindowProcessor,
 )
-from callosum.abilities.search.locate.search import CHUNKS_MAX, NONE, TRACE_RANKED, Left, Questions, search, survivors
-from callosum.abilities.search.locate.store import Store
-from callosum.abilities.search.locate.symbols import MAX_CHUNKS, CodeProcessor
-from callosum.abilities.search.locate.trace import PHASES, SearchNode, SearchTrace
-from callosum.system1.protocol import (
+from drexon.abilities.search.locate.search import CHUNKS_MAX, NONE, TRACE_RANKED, Left, Questions, search, survivors
+from drexon.abilities.search.locate.store import Store
+from drexon.abilities.search.locate.symbols import MAX_CHUNKS, CodeProcessor
+from drexon.abilities.search.locate.trace import PHASES, SearchNode, SearchTrace
+from drexon.system1.protocol import (
     Answer,
     Answers,
     ChoiceAnswer,
@@ -77,7 +77,7 @@ def test_python_files_chunk_by_symbol_with_methods_under_their_class(tmp_path: P
             return Widget()
         ''').lstrip()
     (tmp_path / "w.py").write_text(source)
-    d = PythonProcessor().process(tmp_path / "w.py", tmp_path / ".callosum_code")
+    d = PythonProcessor().process(tmp_path / "w.py", tmp_path / ".drexon_code")
     assert d.summary == "Widgets."
     assert [(c.key, c.kind, c.parent, c.start, c.end) for c in d.chunks] == [
         ("Widget", "class", None, 3, 9),
@@ -178,7 +178,7 @@ CODE = [
 def test_code_with_a_grammar_chunks_by_class_and_function(tmp_path: Path, name: str, source: str, symbols: list):
     (tmp_path / name).write_text(source)
     processor = next(p for p in wi.default_processors(tmp_path, tmp_path) if Path(name).suffix in p.suffixes)
-    d = processor.process(tmp_path / name, tmp_path / ".callosum_code")
+    d = processor.process(tmp_path / name, tmp_path / ".drexon_code")
     assert [(c.key, c.kind, c.parent, c.start, c.end) for c in d.chunks] == symbols
 
 
@@ -203,7 +203,7 @@ def test_a_definition_is_titled_by_its_signature_and_code_outside_definitions_is
         }
         """).lstrip()
     (tmp_path / "pool.go").write_text(source)
-    window, take = CodeProcessor().process(tmp_path / "pool.go", tmp_path / ".callosum_code").chunks
+    window, take = CodeProcessor().process(tmp_path / "pool.go", tmp_path / ".drexon_code").chunks
     assert (window.kind, window.start, window.end) == ("window", 1, 10)  # the comment above Take is not code
     # The type is in another file: the method is named by it and stands alone.
     assert (take.key, take.kind, take.parent, take.start, take.end) == ("Pool.Take", "method", None, 14, 17)
@@ -212,7 +212,7 @@ def test_a_definition_is_titled_by_its_signature_and_code_outside_definitions_is
 
 
 def test_code_keeps_its_windows_where_symbols_would_lose_lines(tmp_path: Path):
-    chunks = lambda name: CodeProcessor().process(tmp_path / name, tmp_path / ".callosum_code").chunks  # noqa: E731
+    chunks = lambda name: CodeProcessor().process(tmp_path / name, tmp_path / ".drexon_code").chunks  # noqa: E731
     (tmp_path / "script.sh").write_text("echo step\n" * 130)  # nothing defined
     assert [c.key for c in chunks("script.sh")] == ["L1-120", "L121-130"]
     # More definitions than a hand writes (generated code): each would be a card in the index.
@@ -235,7 +235,7 @@ def test_a_file_indexed_by_windows_is_chunked_by_symbols_once_its_grammar_is_ins
 
 def test_markdown_sections_nest_by_level_and_ignore_fenced_headings(tmp_path: Path):
     (tmp_path / "d.md").write_text("# Top\n\nIntro.\n\n```\n# not a heading\n```\n\n## A\n\ntext\n\n## B\n\nmore\n")
-    d = MarkdownProcessor().process(tmp_path / "d.md", tmp_path / ".callosum_code")
+    d = MarkdownProcessor().process(tmp_path / "d.md", tmp_path / ".drexon_code")
     assert d.summary == "Intro."
     assert [(c.key, c.parent, c.start, c.end) for c in d.chunks] == [
         ("Top", None, 1, 15),
@@ -246,7 +246,7 @@ def test_markdown_sections_nest_by_level_and_ignore_fenced_headings(tmp_path: Pa
 
 def test_rst_titles_are_sections_too(tmp_path: Path):
     (tmp_path / "d.rst").write_text("Title\n=====\n\nBody.\n\nPart\n----\n\nmore\n")
-    d = MarkdownProcessor().process(tmp_path / "d.rst", tmp_path / ".callosum_code")
+    d = MarkdownProcessor().process(tmp_path / "d.rst", tmp_path / ".drexon_code")
     assert [(c.key, c.parent) for c in d.chunks] == [("Title", None), ("Part", "Title")]
     assert d.summary == "Body."
 
@@ -270,9 +270,9 @@ def test_build_writes_the_index_and_refreshes_only_what_changed(tmp_path: Path):
 
     index = build(tmp_path)
     assert set(index.files) == {"pkg/a.py", "pkg/b.py", "README.md"}
-    assert (tmp_path / ".callosum_code" / "index.json").exists()
-    loaded = wi.load(tmp_path / ".callosum_code")
-    assert loaded is not None and loaded == index and loaded.home == tmp_path / ".callosum_code"
+    assert (tmp_path / ".drexon_code" / "index.json").exists()
+    loaded = wi.load(tmp_path / ".drexon_code")
+    assert loaded is not None and loaded == index and loaded.home == tmp_path / ".drexon_code"
     root = index.nodes["."]
     assert root.kind == "leaf" and sorted(root.files) == sorted(index.files)  # one group: every file on its card
     assert "  pkg/a.py | Alpha. | [alpha]" in root.card
@@ -299,12 +299,12 @@ def test_an_index_saved_before_a_change_to_the_cards_gets_them_again_without_a_f
     # for it: the index's version is the same, so every entry is kept, and only the tree and its cards are written.
     (tmp_path / "a.py").write_text('"""Alpha."""\n\ndef alpha():\n    return 1\n')
     index = build(tmp_path)
-    saved = tmp_path / ".callosum_code" / "index.json"
+    saved = tmp_path / ".drexon_code" / "index.json"
     old = json.loads(saved.read_text())
     del old["cards"]  # as an index saved before cards had a revision
     old["nodes"]["."]["card"] = "a card as it was written then"
     saved.write_text(json.dumps(old))
-    before = wi.load(tmp_path / ".callosum_code")
+    before = wi.load(tmp_path / ".drexon_code")
     assert before is not None and wi.stale(tmp_path, before)
 
     read: list[str] = []
@@ -372,7 +372,7 @@ class Stops:
 
 async def test_a_build_goes_on_when_its_caller_is_cancelled_and_the_next_caller_waits_for_it(tmp_path: Path):
     """Esc during an index build: the caller stops waiting, and nothing builds into the folder beside the build."""
-    store = Store(lambda root, home: [], "code-search", "", ".callosum_code")
+    store = Store(lambda root, home: [], "code-search", "", ".drexon_code")
     inside, most, entered, release = 0, 0, threading.Event(), threading.Event()
 
     def building(root: Path, build: bool) -> wi.Index:
@@ -402,7 +402,7 @@ def test_an_interrupted_build_resumes_from_what_it_saved(tmp_path: Path, monkeyp
     monkeypatch.setattr(wi, "CHECKPOINT_S", 0.0)
     for name in ["a.txt", "b.txt", "stop.txt", "z.txt"]:
         (tmp_path / name).write_text("stop" if name == "stop.txt" else name)
-    home = tmp_path / ".callosum_code"
+    home = tmp_path / ".drexon_code"
     Stops.seen = []
     with pytest.raises(KeyboardInterrupt):
         wi.build(tmp_path, home, processors=lambda root, home: [Stops()], report=lambda line: None)
@@ -422,7 +422,7 @@ def test_a_worker_crash_costs_only_the_file_that_crashed_it(tmp_path: Path):
     index = wi.build(tmp_path, processors=lambda root, home: [Pages()], report=lines.append)
     assert list(index.files) == ["p0.pg", "p1.pg", "p3.pg", "p4.pg"]
     assert index.files["p3.pg"].unit == "page"
-    assert (tmp_path / ".callosum_code" / "derived" / "p4.pg.md").read_text() == "--- Page 1 ---\np4.pg: page 4\n"
+    assert (tmp_path / ".drexon_code" / "derived" / "p4.pg.md").read_text() == "--- Page 1 ---\np4.pg: page 4\n"
     assert [line for line in lines if line.startswith("skip")] == [
         "skip p2.pg: RuntimeError: its processing crashed the worker process twice"
     ]
@@ -455,25 +455,26 @@ def test_empty_files_are_not_indexed(tmp_path: Path):
 def test_the_output_keeps_itself_out_of_git_and_leaves_the_rest_of_dot_intern_alone(tmp_path: Path):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     (tmp_path / "a.py").write_text("x = 1\n")
-    (tmp_path / ".callosum_code").mkdir()
-    (tmp_path / ".callosum_code" / "settings.toml").write_text("kept = true\n")  # the user's, stays visible to git
+    (tmp_path / ".drexon_code").mkdir()
+    (tmp_path / ".drexon_code" / "settings.toml").write_text("kept = true\n")  # the user's, stays visible to git
     build(tmp_path)
     build(tmp_path)
-    assert (tmp_path / ".callosum_code" / ".gitignore").read_text() == ".gitignore\nindex.json\n"
+    assert (tmp_path / ".drexon_code" / ".gitignore").read_text() == ".gitignore\nindex.json\n"
     wi.build(
-        tmp_path, tmp_path / ".callosum_code" / "workspace", report=lambda line: None
-    )  # a second home shares .callosum_code
-    assert (tmp_path / ".callosum_code" / ".gitignore").read_text() == ".gitignore\nindex.json\nworkspace/\n"
+        tmp_path, tmp_path / ".drexon_code" / "workspace", report=lambda line: None
+    )  # a second home shares .drexon_code
+    assert (tmp_path / ".drexon_code" / ".gitignore").read_text() == ".gitignore\nindex.json\nworkspace/\n"
     status = subprocess.run(["git", "-C", str(tmp_path), "status", "--short", "-uall"], capture_output=True, text=True)
-    assert status.stdout == "?? .callosum_code/settings.toml\n?? a.py\n"  # the index and its ignore file are silent
+    assert status.stdout == "?? .drexon_code/settings.toml\n?? a.py\n"  # the index and its ignore file are silent
 
 
 def test_the_index_skips_its_own_output(tmp_path: Path):
     (tmp_path / "x.py").write_text("x = 1\n")
     build(tmp_path)
-    (tmp_path / ".callosum_code" / "stray.md").write_text("# not indexed\n")
-    (tmp_path / ".callosum").mkdir()  # the folder under its name before 18 Nov 2026, left by an earlier version
-    (tmp_path / ".callosum" / "old.md").write_text("# not indexed either\n")
+    (tmp_path / ".drexon_code" / "stray.md").write_text("# not indexed\n")
+    for home in (".drexon", ".drexon_workspace", ".callosum", ".callosum_code", ".callosum_workspace"):
+        (tmp_path / home).mkdir()
+        (tmp_path / home / "old.md").write_text("# not indexed either\n")
     assert set(build(tmp_path).files) == {"x.py"}
 
 
@@ -687,7 +688,7 @@ class Gold:
 @pytest.fixture(scope="module")
 def repo_index(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, wi.Index]:
     root = tmp_path_factory.mktemp("repo")
-    shutil.copytree(REPO / "src" / "callosum", root / "src" / "callosum", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(REPO / "src" / "drexon", root / "src" / "drexon", ignore=shutil.ignore_patterns("__pycache__"))
     return root, wi.build(root, report=lambda line: None)
 
 
@@ -705,10 +706,10 @@ async def test_the_cascade_carries_a_right_answer_at_every_level_to_the_result(r
 
 async def test_scope_limits_the_search_to_a_folder(repo_index):
     root, index = repo_index
-    gold = Gold(index, ["src/callosum/abilities/watch.py", "src/callosum/tools.py"], [])
+    gold = Gold(index, ["src/drexon/abilities/watch.py", "src/drexon/tools.py"], [])
     client = DecisionClient(gold, lambda e: None)
-    result = await search(index, root, "where is a stuck command stopped", client, ASKS, scope="src/callosum/abilities")
-    assert result.files and all(p.startswith("src/callosum/abilities/") for p, _ in result.files)
+    result = await search(index, root, "where is a stuck command stopped", client, ASKS, scope="src/drexon/abilities")
+    assert result.files and all(p.startswith("src/drexon/abilities/") for p, _ in result.files)
     assert (await search(index, root, "anything", client, ASKS, scope="nowhere")).files == []
 
 

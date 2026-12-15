@@ -1,8 +1,8 @@
 [
-  {"id": "stuck-command", "question": "Where does System 1 decide that a running command is stuck?", "files": ["src/callosum/abilities/watch.py"], "symbols": ["Watch.due"]},
-  {"id": "held-looks", "question": "Where is a command that only reads files told apart from one that does something?", "files": ["src/callosum/abilities/guard/shell.py"], "symbols": ["only_looks"]},
-  {"id": "ranking", "question": "Where are candidate parts ranked by the words they share with the request?", "files": ["src/callosum/abilities/look/scout.py"], "symbols": ["bm25"]},
-  {"id": "receipt", "question": "Where is the summary of the finished work written for the user?", "files": ["src/callosum/abilities/finish/__init__.py"], "symbols": ["Finish.receipt"]},
-  {"id": "named-folder", "question": "Where is the folder a request is about worked out?", "files": ["src/callosum/workspace/job.py"], "symbols": ["folder_for"]},
-  {"id": "second-request", "question": "Where is a slow ask of the decision model sent a second time?", "files": ["src/callosum/system1/client.py"], "symbols": ["System1.ask"]}
+  {"id": "stuck-command", "question": "Where does System 1 decide that a running command is stuck?", "files": ["src/drexon/abilities/watch.py"], "symbols": ["Watch.due"]},
+  {"id": "held-looks", "question": "Where is a command that only reads files told apart from one that does something?", "files": ["src/drexon/abilities/guard/shell.py"], "symbols": ["only_looks"]},
+  {"id": "ranking", "question": "Where are candidate parts ranked by the words they share with the request?", "files": ["src/drexon/abilities/look/scout.py"], "symbols": ["bm25"]},
+  {"id": "receipt", "question": "Where is the summary of the finished work written for the user?", "files": ["src/drexon/abilities/finish/__init__.py"], "symbols": ["Finish.receipt"]},
+  {"id": "named-folder", "question": "Where is the folder a request is about worked out?", "files": ["src/drexon/workspace/job.py"], "symbols": ["folder_for"]},
+  {"id": "second-request", "question": "Where is a slow ask of the decision model sent a second time?", "files": ["src/drexon/system1/client.py"], "symbols": ["System1.ask"]}
 ]

@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from callosum.abilities.checks import Plan, project_check, repeatable
-from callosum.tools import Job
 from conftest import bash, check_thread, cue, say
+from drexon.abilities.checks import Plan, project_check, repeatable
+from drexon.tools import Job
 from test_loop import call
 
 
@@ -229,6 +229,12 @@ async def test_multiple_project_runners_are_not_a_clear_first_check(make_runtime
         ("pytest -q | tail -1", "error"),
         ("pytest -q 2>&1 | tail -1", "error"),
         ("pytest -q; echo finished", "error"),
+        ("make test | tail -1", "error"),
+        ("make check; echo finished", "error"),
+        ("npm run test | tail -1", "error"),
+        ("npx vitest run | tail -1", "error"),
+        ("make testdata | tail -1", "ok"),
+        ("npm run testdata | tail -1", "ok"),
         ("printf 'FAILED from an old log\\n' | tail -1", "ok"),
         ("printf '0 failed, 0 errors\\n'", "ok"),
         ("missing_program_550 - <<'PY'\nprint(1)\nPY\nprintf 'done\\n'", "error"),
@@ -243,6 +249,10 @@ async def test_runner_failures_are_visible_to_both_systems(make_runtime, tmp_pat
     runner = tmp_path / "pytest"
     runner.write_text("#!/bin/sh\necho '1 failed, 2 passed in 0.14s'\nexit 1\n")
     runner.chmod(0o755)
+    for program in ("make", "npm", "npx"):
+        fake = tmp_path / program
+        fake.write_text("#!/bin/sh\necho 'an earlier line'\necho 'make: *** [test] Error 1'\nexit 1\n")
+        fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.getenv('PATH')}")
     replies = iter([bash(command), say("I saw the result.")])
     rt, provider, _, events = make_runtime(decide, lambda *_: next(replies), max_steps=2)
@@ -264,6 +274,10 @@ async def test_runner_failures_are_visible_to_both_systems(make_runtime, tmp_pat
         "true",
         "printf success",
         "git diff --stat",
+        "git diff --stat; grep -n def calc.py | head -1",
+        "git diff --stat && git status --short",
+        "cd . && printf 'success' | tail -1",
+        "pwd; echo 'all tests passed'",
     ],
 )
 async def test_incidental_commands_are_not_checks(make_runtime, tmp_path, monkeypatch, command):
@@ -326,7 +340,7 @@ async def test_focused_check_names_local_siblings_in_both_contexts(make_runtime,
 
 
 def test_test_inventory_never_claims_completeness_for_a_large_or_linked_tree(tmp_path):
-    from callosum.abilities.checks import inventory
+    from drexon.abilities.checks import inventory
 
     folder = tmp_path / "tests"
     folder.mkdir()
@@ -347,7 +361,7 @@ def test_test_inventory_never_claims_completeness_for_a_large_or_linked_tree(tmp
     ],
 )
 def test_requested_package_and_post_edit_verification_use_the_same_folder(tmp_path, text):
-    from callosum.abilities.checks import requested_check
+    from drexon.abilities.checks import requested_check
 
     folder = tmp_path / "packages/web"
     folder.mkdir(parents=True)
@@ -416,8 +430,8 @@ async def test_a_controller_check_executes_fixed_argv_in_the_package_and_reports
 
 
 def test_nested_checks_use_real_package_paths_and_revalidate_them_at_execution(tmp_path):
-    from callosum.abilities.checks import requested_check
-    from callosum.tools import LocalCheck
+    from drexon.abilities.checks import requested_check
+    from drexon.tools import LocalCheck
 
     package = tmp_path / "server"
     package.mkdir()
@@ -461,6 +475,10 @@ async def test_empty_node_project_cannot_verify_a_change_even_with_exit_zero(mak
     runner = tmp_path / "node"
     runner.write_text("#!/bin/sh\necho 'ℹ tests 0\nℹ pass 0\nℹ fail 0\nℹ duration_ms 0.9'\n")
     runner.chmod(0o755)
+    for program in ("make", "npm", "npx"):
+        fake = tmp_path / program
+        fake.write_text("#!/bin/sh\necho 'an earlier line'\necho 'make: *** [test] Error 1'\nexit 1\n")
+        fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.getenv('PATH')}")
     edit = call("edit", path="fees.js", old_text="fee = 1", new_text="fee = 2")
     replies = iter([edit, say("The suite has no tests.")])
@@ -494,8 +512,8 @@ async def test_local_check_does_not_override_an_execution_environment(
     runtime.steps = 0
     assert await runtime.check.due() is None
     job = Job(call("edit", path="calc.py", old_text="a - b", new_text="a + b").tool_calls[0], 1)
-    from callosum.changes import Change
-    from callosum.llm.messages import ToolResult
+    from drexon.changes import Change
+    from drexon.llm.messages import ToolResult
 
     job.change = Change("calc.py", False)
     job.finish("done", ToolResult(call_id=job.call.id, tool_name="edit", status="ok", content="edited"))
@@ -532,8 +550,8 @@ def test_a_custom_test_runner_is_not_plain_pytest(tmp_path):
     ],
 )
 def test_only_an_executed_assertion_script_counts_as_a_check(command, recognized):
-    from callosum.abilities.checks import check_command
-    from callosum.llm.messages import ToolResult
+    from drexon.abilities.checks import check_command
+    from drexon.llm.messages import ToolResult
 
     job = Job(bash(command).tool_calls[0], 1)
     job.finish("done", ToolResult(call_id=job.call.id, tool_name="bash", status="ok", content=""))
@@ -568,7 +586,7 @@ async def test_inline_check_is_credited_without_replaying_the_script(make_runtim
 
 
 def test_focus_requires_a_related_module_an_edited_test_or_an_explicit_request():
-    from callosum.abilities.checks import focused_tests
+    from drexon.abilities.checks import focused_tests
 
     observed = {"tests/test_storage.py", "parser_test.py"}
     assert not focused_tests(["src/main.py"], {"tests/test_storage.py"}, "Fix the command line.")
@@ -608,8 +626,8 @@ async def test_controller_sees_the_actual_patch_before_choosing_a_check(make_run
     ],
 )
 def test_only_an_isolated_declaration_warrants_a_wiring_hint(tmp_path, declaration, usage, prompt, hint):
-    from callosum.abilities.wiring import declaration_only
-    from callosum.changes import Change
+    from drexon.abilities.wiring import declaration_only
+    from drexon.changes import Change
 
     src = f"import argparse\np = argparse.ArgumentParser()\n{declaration}\na = p.parse_args()\n{usage}\n"
     (tmp_path / "pager.py").write_text(src)
@@ -720,3 +738,91 @@ async def test_an_actual_heredoc_change_still_needs_checking(make_runtime):
     assert rt.wrote and not rt.check.unchecked
     assert "not been checked yet" in cue(provider.requests[1][0])
     assert any(e.get("receipt") and "inline assertions" in e["text"] for e in events)
+
+
+@pytest.mark.parametrize("guide", ["Run tests in the devcontainer.", "Use `make test`.", "Never run pytest."])
+async def test_conventional_checks_respect_the_project_runner(tmp_path, monkeypatch, make_runtime, guide):
+    from drexon.changes import Change
+    from drexon.llm.messages import ToolResult
+
+    example(tmp_path, monkeypatch)
+    (tmp_path / "AGENTS.md").write_text(guide)
+    rt, _, _, _ = make_runtime(decide, lambda *_: say("stop"), user_present=False)
+    assert guide in rt.thread[1].content
+    rt.request = "Run the tests and fix the failure."
+    assert await rt.check.due() is None
+    job = Job(call("edit", path="calc.py", old_text="a - b", new_text="a + b").tool_calls[0], 1)
+    job.change = Change("calc.py", False)
+    job.finish("done", ToolResult(call_id=job.call.id, tool_name="edit", status="ok", content="edited"))
+    rt.jobs[job.call.id] = job
+    rt.steps = 1
+    rt.check.last_ok = rt.check.unchecked = True
+    assert await rt.check.due() is None
+    assert rt.check.unchecked
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git diff --check",
+        "git diff --exit-code",
+        "git diff --quiet HEAD",
+        "git status --short; pytest -q",
+        "cd src && python -m unittest",
+        "grep -nc 'value' app.py",
+        "rg --quiet value app.py",
+        "git diff --stat; grep --count item f",
+        "pwd && test -s result.pdf",
+        "printf '%s' $(python3 run_tests.py)",
+        "cd app && npm run test",
+    ],
+)
+def test_meaningful_check_is_preserved_inside_a_compound_command(command):
+    from drexon.abilities.guard.shell import orientation_only
+
+    assert not orientation_only(command)
+
+
+_REPRO = "```python\nfrom calc import add\nprint(add(2, 3))\n```"
+
+
+@pytest.mark.parametrize(
+    ("request_text", "expected"),
+    [
+        (f"Please rerun my example.\n{_REPRO}", True),
+        (f"{_REPRO}\nRun the reproduction script.", True),
+        (f"Explain the example.\n{_REPRO}", False),
+        (f"Don't run the script.\n{_REPRO}", False),
+        (f"Never rerun my example. Run tests.\n{_REPRO}", False),
+        (f"Run the example. Skip tests.\n{_REPRO}", False),
+        ("Run this snippet.\n```py\nfrom calc import add\nadd(\n```", False),
+        ("Run this snippet.\n```bash\npython test.py\n```", False),
+        ("```py\n# Run the example\nimport calc\ncalc.add()\n```", False),
+        (f"Run the script.\n{_REPRO[:-3]}", False),
+    ],
+)
+def test_detect_requested_reproduction(request_text, expected):
+    from drexon.abilities.checks import requested_example
+
+    assert requested_example(request_text) is expected
+
+
+@pytest.mark.parametrize(
+    ("detail", "reminder"),
+    [
+        ("Traceback (most recent call last):\nValueError: bad arithmetic", True),
+        ("ValueError                  Traceback (most recent call last)", True),
+        ("No traceback to share.", False),
+        ("", False),
+    ],
+)
+async def test_example_adds_only_a_reminder(make_runtime, tmp_path, monkeypatch, detail, reminder):
+    example(tmp_path, monkeypatch)
+    fix = call("edit", path="calc.py", old_text="a - b", new_text="a + b")
+    rt, provider, _, events = make_runtime(decide, lambda *_: fix, user_present=False)
+    rt.say(f"Fix addition. Rerun the example.\n{_REPRO}\n{detail}")
+    await asyncio.wait_for(rt.wait_idle(), 10)
+    assert len(provider.requests) == 1
+    assert ("Check the full example" in cue(provider.requests[0][0])) is reminder
+    checks = [e for e in events if e["type"] == "tool_start" and e.get("own")]
+    assert [e["summary"] for e in checks] == ["python3 -m pytest -q"]

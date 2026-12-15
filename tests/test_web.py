@@ -6,9 +6,9 @@ import json
 import httpx
 import pytest
 
-from callosum import sessions
-from callosum.decisions import move_questions
 from conftest import cue, say
+from drexon import sessions
+from drexon.decisions import move_questions
 
 
 @pytest.fixture
@@ -24,8 +24,15 @@ def web_api(monkeypatch):
     return install
 
 
-async def test_web_is_pruned_without_a_key_or_when_disabled(make_runtime, monkeypatch):
+async def test_key_alone_never_enables_web(make_runtime, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "test-secret")
     rt, *_ = make_runtime(lambda *_: {"answer": 1}, lambda *_: say("ok"))
+    assert not rt.web.available and not rt.web.offered
+    await rt.close()
+
+
+async def test_web_is_pruned_without_a_key_or_when_disabled(make_runtime, monkeypatch):
+    rt, *_ = make_runtime(lambda *_: {"answer": 1}, lambda *_: say("ok"), web_search=True)
     monkeypatch.delenv("TAVILY_API_KEY", raising=False)
     assert not rt.web.offered
     monkeypatch.setenv("TAVILY_API_KEY", "test-secret")
@@ -60,6 +67,7 @@ async def test_web_runs_once_as_read_only_evidence_before_answering(make_runtime
             {"web": 0.99, "answer": 0.01} if name == "move" and "A sourced fact." not in state else {"answer": 1}
         ),
         lambda *_: say("The sourced answer: https://example.com/news"),
+        web_search=True,
     )
     try:
         rt.say("Find current public news online")
@@ -94,7 +102,7 @@ async def test_web_runs_once_as_read_only_evidence_before_answering(make_runtime
 )
 async def test_invalid_response_fails_without_inventing_evidence(make_runtime, web_api, response):
     web_api(lambda _: response)
-    rt, *_ = make_runtime(lambda *_: {"answer": 1}, lambda *_: say("ok"))
+    rt, *_ = make_runtime(lambda *_: {"answer": 1}, lambda *_: say("ok"), web_search=True)
     with pytest.raises(ValueError):
         await rt.web.asked("A public query")
     await rt.close()
@@ -106,7 +114,7 @@ async def test_sources_are_bounded_and_empty_results_are_explicit(make_runtime, 
             200, json={"results": [{"title": "t" * 500, "url": "https://example.com", "content": "x" * 10_000}] * 10}
         )
     )
-    rt, *_ = make_runtime(lambda *_: {"answer": 1}, lambda *_: say("ok"))
+    rt, *_ = make_runtime(lambda *_: {"answer": 1}, lambda *_: say("ok"), web_search=True)
     result = json.loads(await rt.web.asked("A public query"))
     assert len(result["sources"]) == 5
     assert len(result["sources"][0]["excerpt"]) == 2000
@@ -124,7 +132,9 @@ async def test_web_job_can_be_stopped(make_runtime, web_api):
         await asyncio.Event().wait()
 
     web_api(pending)
-    rt, *_ = make_runtime(lambda name, _: {"web": 1} if name == "move" else {"stop": 1}, lambda *_: say("ok"))
+    rt, *_ = make_runtime(
+        lambda name, _: {"web": 1} if name == "move" else {"stop": 1}, lambda *_: say("ok"), web_search=True
+    )
     try:
         rt.say("Search the public web")
         await asyncio.wait_for(started.wait(), 3)

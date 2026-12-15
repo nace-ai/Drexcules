@@ -8,26 +8,29 @@ from pathlib import Path
 
 import pytest
 from textual import events
-from textual.widgets import OptionList
+from textual.widgets import Markdown, OptionList
 
-from callosum.runtime import Runtime, Settings
-from callosum.system1.client import System1
-from callosum.system2 import System2
-from callosum.tui.app import CallosumApp, CueView, DecisionView, EntryView, ToolView, UserMessage, readout, spark
-from callosum.tui.masthead import (
-    GLINT_STEPS,
-    LAPS,
-    LINKS,
-    MARK_COLUMNS,
-    MARK_ROWS,
-    NAME_COLUMNS,
-    NAME_ROWS,
-    STEPS,
-    mark,
-    wordmark,
-)
-from callosum.tui.prompt import Prompt
 from conftest import FakeProvider, FakeS1, bash, say
+from drexon.decisions import Decision
+from drexon.runtime import Runtime, Settings
+from drexon.system1.client import System1
+from drexon.system2 import System2
+from drexon.tui.app import (
+    AgentMessage,
+    CueView,
+    DecisionView,
+    DrexonApp,
+    EntryView,
+    ToolView,
+    UserMessage,
+    readout,
+    spark,
+)
+from drexon.tui.masthead import layout
+from drexon.tui.overview import Overview
+from drexon.tui.prompt import Prompt
+from drexon.tui.rex import STEPS, mark
+from drexon.tui.wordmark import LARGE, SMALL, wordmark
 
 
 def rule(name: str, state: str) -> dict[str, float]:
@@ -36,15 +39,15 @@ def rule(name: str, state: str) -> dict[str, float]:
     return {"routine": 1.0, "yes": 0.0}
 
 
-def app_on(tmp_path: Path, script) -> CallosumApp:
-    """The app on a scripted session it starts itself, as `callosum` does (the runtime's tasks in the app's context)."""
+def app_on(tmp_path: Path, script, *, inspect: bool = False) -> DrexonApp:
+    """The app on a scripted session it starts itself, as `drexon` does (the runtime's tasks in the app's context)."""
     runtime = Runtime(
         System1(FakeS1(rule), timeout_s=2, attempts=1),
         System2(provider=FakeProvider(script), ref="fake/s2", model="s2"),
         tmp_path,
-        Settings(scout_budget=0),
+        Settings(scout_budget=0, inspect=inspect),
     )
-    return CallosumApp(argparse.Namespace(prompt=None), runtime, lister=listed)
+    return DrexonApp(argparse.Namespace(prompt=None), runtime, lister=listed)
 
 
 async def listed() -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
@@ -54,7 +57,7 @@ async def listed() -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     return system2, system1
 
 
-async def run(app: CallosumApp, pilot, seconds: float = 10) -> None:
+async def run(app: DrexonApp, pilot, seconds: float = 10) -> None:
     await asyncio.wait_for(app.rt.wait_idle(), seconds)
     await pilot.pause(0.2)
 
@@ -126,7 +129,10 @@ async def test_threshold_takes_a_share_or_a_percentage_and_nothing_out_of_range(
 
 
 async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_path: Path):
-    """The optional full tree walk is independent of the default bounded code search."""
+    """Exercise the real picker in both the base install and a checkout with the walk extra."""
+    from importlib.util import find_spec
+
+    installed = all(find_spec(package) is not None for package in ("networkx", "numpy", "scipy"))
     app = app_on(tmp_path, lambda m, c: say("ok"))
     runtime = app.rt
     async with app.run_test(size=(180, 50)) as pilot:
@@ -142,18 +148,23 @@ async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_
             await pilot.pause(0.1)
             return shown
 
-        assert "tree walk  off" in await switched() and runtime.settings.walk is True
-        assert "tree walk  on" in await switched() and runtime.settings.walk is False
+        assert "tree walk  off" in await switched()
+        assert runtime.settings.walk is installed
+        if not installed:
+            assert "drexon[walk]" in " ".join(str(n.render()) for n in app.query(".notice"))
+        assert ("tree walk  on" if installed else "tree walk  off") in await switched()
+        assert runtime.settings.walk is False
         app.command("/s1_caps", "tree walk on")
-        assert runtime.settings.walk is True
+        assert runtime.settings.walk is installed
         app.command("/s1_caps", "code search off")
         assert runtime.settings.walk is False
-        app.command("/s1_caps", "code search")  # no on or off: flipped
-        assert runtime.settings.walk is True
+        app.command("/s1_caps", "code search")  # no on or off: flipped if available
+        assert runtime.settings.walk is installed
         app.command("/s1_caps", "telepathy on")
         await pilot.pause(0.1)
         assert "No capability called 'telepathy'" in "\n".join(str(w.render()) for w in app.query(".notice"))
-        assert runtime.settings.walk is True
+        assert runtime.settings.walk is installed
+        assert runtime.settings.search
 
 
 async def test_web_capability_switches_independently_and_explains_a_missing_key(tmp_path: Path, monkeypatch):
@@ -237,10 +248,10 @@ async def test_the_pickers_list_what_the_providers_serve_grouped_by_provider(tmp
 
 
 async def test_resume_alone_lists_the_sessions_and_goes_on_with_the_one_picked(tmp_path: Path, monkeypatch):
-    from callosum import cli
-    from callosum.llm.messages import UserMessage as Said
+    from drexon import cli
+    from drexon.llm.messages import UserMessage as Said
 
-    monkeypatch.setenv("CALLOSUM_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("DREXON_HOME", str(tmp_path / "home"))
     (tmp_path / "home" / "sessions").mkdir(parents=True)
     journal = tmp_path / "home" / "sessions" / "20261118-120000-abc123.jsonl"
     project = tmp_path / "project"
@@ -264,7 +275,7 @@ async def test_resume_alone_lists_the_sessions_and_goes_on_with_the_one_picked(t
     later = FakeProvider(lambda m, c: say("Yes."))
     monkeypatch.setattr(cli, "build", lambda args, emit, journal=None: made(args.cwd, journal, later))
     args = argparse.Namespace(prompt=None, resume=True, cwd=tmp_path, model=None, system1=None)
-    app = CallosumApp(args, made(tmp_path, None, later), lister=listed)
+    app = DrexonApp(args, made(tmp_path, None, later), lister=listed)
     async with app.run_test(size=(180, 50)) as pilot:
         await pilot.pause(0.3)
         assert app.screen.__class__.__name__ == "Picker"
@@ -287,7 +298,7 @@ async def test_resume_alone_lists_the_sessions_and_goes_on_with_the_one_picked(t
 
 
 async def test_the_session_picker_lists_this_folders_sessions_and_tab_every_folders(tmp_path: Path):
-    from callosum.tui.app import Picker
+    from drexon.tui.app import Picker
 
     here = [("this folder", "a.jsonl", "fix the parser", "Nov 18 12:00 · 1 request")]
     every = [*here, ("~/elsewhere", "b.jsonl", "add a flag", "Nov 18 11:00 · 2 requests")]
@@ -376,8 +387,8 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
             "system1": None,
             "threshold": 0.5,
             "walk": False,
-            "web_search": True,
-            "theme": "callosum-dark",
+            "web_search": False,
+            "theme": "drexon-dark",
         }
         assert not app.is_running
 
@@ -467,21 +478,83 @@ async def test_a_decision_puts_its_runners_up_beside_it_where_there_is_room_and_
             assert all(len(line) <= view.size.width for line in drawn)
 
 
-async def test_the_masthead_draws_only_what_changed(tmp_path: Path):
-    """Idle, the mark and the name stand still and are not drawn again at each tick; at work, the mark's light
-    is, a step a tick."""
+@pytest.mark.parametrize("columns", [110, 220])
+async def test_trace_shows_why_the_controller_kept_working(tmp_path: Path, columns):
     app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(columns, 40)) as pilot:
+        app.runtime_event({"type": "user", "text": "edit the file", "t": 0.0})
+        for i, d in enumerate(
+            [
+                Decision("move", "before edit", "edit", probabilities={"edit": 0.95}),
+                Decision("move", "after edit", "done", probabilities={"done": 0.7, "run": 0.3}),
+                Decision("sure", "after edit", "run", probabilities={"done": 0.7, "bar": 0.9}),
+            ]
+        ):
+            app.runtime_event(d.event() | {"t": float(i)})
+        await pilot.pause(0.2)
+        overview = app.query_one(Overview).render().plain
+        assert "Edit" in overview and "Command" in overview and "Finish" not in overview
+        assert "done 0.70 < 0.90" in overview
+        app.select_trace("system1")
+        await pilot.pause(0.2)
+        _, proposal, chosen = app.query(DecisionView)
+        assert "move → done" in proposal.render().plain
+        lines = chosen.render().plain.splitlines()
+        assert "sure → run" in lines[0] and "done 0.70 < 0.90" in lines[-1]
+        assert all(len(line) <= chosen.size.width for line in lines)
+
+
+def test_loop_shows_a_redirect_without_replacing_an_earlier_step():
+    loop = Overview()
+    loop.add(Decision("move", "first", "check").event())
+    loop.add(Decision("unmade", "second", "edit").event())
+    loop.add(Decision("move", "third", "done").event())
+    loop.add(Decision("promise", "third", "run").event())
+    loop.add(Decision("unfinished", "fourth", "done").event())
+    loop.add(Decision("unfinished", "fifth", "answer").event())
+    loop.add(Decision("gate", "sixth", "edit").event())
+    assert [(item.action, item.reason) for item in loop.moves] == [
+        ("check", ""),
+        ("edit", "change missing"),
+        ("run", "more promised"),
+        ("answer", "answer incomplete"),
+        ("edit", "syntax check failed"),
+    ]
+
+
+def test_trace_labels_review_scores_and_keeps_near_cutoffs_distinct():
+    for name, action, scores, label in [
+        ("sure", "check", {"bar": 0.9, "done": 0.8999}, "done 0.8999 < 0.9"),
+        ("sure", "run", {"ask": 0.0, "bar": 0.5}, "ask 0.00 < 0.50"),
+        ("review", "read", {"resolves": 0.02, "not": 0.98}, "resolves 0.02"),
+    ]:
+        event = Decision(name, "after edit", action, probabilities=scores).event()
+        assert label in DecisionView(event | {"t": 2.0}).render().plain
+
+
+async def test_the_masthead_draws_only_what_changed(tmp_path: Path, monkeypatch):
+    """The opening sweep settles. A busy loop changes only the artwork."""
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    app.animation_level = "full"
     async with app.run_test(size=(180, 50)) as pilot:
+        app.started -= 10
         await pilot.pause(0.3)
         drawn: list[str] = []
-        for part in ("mark", "name", "table"):
-            widget = app.query_one(f"#mast-{part}")
+        for part in ("mast-mark", "mast-banner", "choose-1", "choose-2"):
+            widget = app.query_one(f"#{part}")
             widget.update = lambda content, part=part, update=widget.update: (drawn.append(part), update(content))[1]
         await pilot.pause(0.5)
         assert not drawn
         app.rt.phase = "working"
         await pilot.pause(0.5)
-        assert drawn.count("mark") >= 2 and "table" not in drawn
+        assert drawn.count("mast-mark") >= 2
+        assert not {"choose-1", "choose-2"}.intersection(drawn)
+        app.animation_level = "none"
+        await pilot.pause(0.2)
+        drawn.clear()
+        await pilot.pause(0.3)
+        assert not drawn
 
 
 def test_system1s_readout_has_its_figures_then_its_moves_as_wide_as_it_is():
@@ -504,36 +577,60 @@ def look(rows) -> tuple:
     return tuple((line.plain, tuple(line.spans)) for line in rows)
 
 
-def test_the_mark_is_two_links_and_a_light_runs_round_the_link_of_each_system_at_work():
-    idle = mark()
-    assert len(idle) == MARK_ROWS == 6 and all(line.cell_length == MARK_COLUMNS for line in idle)
-    assert look(idle) != look(mark(dark=False))  # the light look in its own tones
-    one, two = LINKS["1"], LINKS["2"]
-    # System 2's link is System 1's turned half round: each passes over the other once and under it once
-    assert {(MARK_COLUMNS - 1 - x, 2 * MARK_ROWS - 1 - y) for x, y in one} == set(two)
-    around = ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))
-    assert not any((x + dx, y + dy) in two for x, y in one for dx, dy in around)  # the one under is cut clear
-    # a light's way round a link: from the middle of its top, clockwise
-    far = {pixel: along for pixel, (along, _, _) in one.items()}
-    assert far[(7, 0)] < 0.05 and 0.2 < far[(13, 4)] < 0.3 and 0.7 < far[(0, 4)] < 0.8 and far[(6, 0)] > 0.95
-    assert len({look(mark(0, working)) for working in ("", "1", "12")}) == 3
-    first = [look(mark(step, "1")) for step in range(STEPS)]  # System 1's light: twice round in the steps
-    assert first[: LAPS["1"]] == first[LAPS["1"] :] and len(set(first)) == LAPS["1"]
-    both = [look(mark(step, "12")) for step in range(STEPS)]  # System 2's with it: once round
-    assert len(set(both)) == STEPS == LAPS["2"] and not set(both) & set(first)
-    assert look(mark(STEPS, "12")) == both[0] and look(idle) not in first + both  # and round again
+@pytest.mark.parametrize("width, height", [(14, 6), (26, 10), (48, 19)])
+def test_the_skull_and_jaw_light_independently(width, height):
+    idle = mark(width, height, True)
+    assert len(idle) == height and all(line.cell_length == width for line in idle)
+    assert look(idle) != look(mark(width, height, False))
+
+    assert all(ch == " " or 0x2800 < ord(ch) <= 0x28FF for row in idle for ch in row.plain)
+    assert any(ch.strip() for ch in idle[0].plain)
+    for side in ("1", "2", "12"):
+        active = mark(width, height, True, STEPS // 2, side)
+        assert [row.plain for row in active] == [row.plain for row in idle]
+    assert len({look(mark(width, height, True, STEPS // 2, side)) for side in ("", "1", "2", "12")}) == 4
+    assert mark(width, height, True, STEPS, "12") == mark(width, height, True, 0, "12")
 
 
-def test_the_name_is_set_in_its_own_letters_and_a_glint_passes_over_them():
-    name = wordmark()
-    assert len(name) == NAME_ROWS == 3 and all(line.cell_length == NAME_COLUMNS for line in name)
-    assert look(name) != look(wordmark(dark=False))
-    first, last = name[0].spans[0], name[0].spans[-1]
-    assert str(first.style) != str(last.style)  # from System 1's colour at its start to System 2's at its end
-    glints = [look(wordmark(True, step)) for step in range(GLINT_STEPS)]
-    crossing = [g for g in glints if g != look(name)]
-    assert 8 < len(crossing) < GLINT_STEPS // 2 and len(set(crossing)) == len(crossing)  # it crosses, then is away
-    assert glints[-1] == look(name)
+@pytest.mark.parametrize("width, height", [(LARGE, 5), (SMALL, 3)])
+def test_the_wordmark_fits_and_the_glint_never_moves_a_letter(width, height):
+    name = wordmark(width)
+    assert len(name) == height and all(line.cell_length == width for line in name)
+    assert look(name) != look(wordmark(width, dark=False))
+    assert look(name) != look(wordmark(width, glint=4))
+    assert [line.plain for line in name] == [line.plain for line in wordmark(width, glint=4)]
+    assert look(name) == look(wordmark(width, glint=STEPS))
+    mono = wordmark(width, monochrome=True)
+    assert "█" in mono[0].plain and all(line.cell_length == width for line in mono)
+    assert wordmark(15)[0].plain == "D R E X O N"
+
+
+@pytest.mark.parametrize("columns", [46, 60, 74, 100])
+def test_the_offline_intro_fits_and_does_not_clear_the_terminal(columns, monkeypatch):
+    from io import StringIO
+
+    from rich.console import Console
+
+    from drexon.tui.intro import introduction
+
+    monkeypatch.setenv("TERM", "xterm-256color")
+    output = StringIO()
+    console = Console(file=output, width=columns, height=24, force_terminal=True, color_system=None)
+    introduction(console)
+    text = output.getvalue()
+    assert "Runs the loop" in text and "Writes on demand" in text
+    assert "\x1b" not in text and max(map(len, text.splitlines())) <= columns
+
+
+def test_start_screen_stays_inside_the_prompt_margins_across_layout_boundaries():
+    for width in range(28, 160):
+        for height in range(3, 44):
+            design = layout(width, height)
+            assert design.icon % 2 == 0
+            assert design.title <= width - 4
+            assert design.body + design.icon + design.gap + 6 * design.boxed <= width - 4
+            frame = 4 * design.boxed + {LARGE: 7, SMALL: 5}.get(design.title, 0)
+            assert frame + max(design.main_height, design.rows) <= height
 
 
 async def test_esc_says_in_the_conversation_that_the_work_stopped(tmp_path: Path):
@@ -568,7 +665,7 @@ async def test_quitting_says_what_it_stopped_in_the_background(tmp_path: Path):
         tmp_path,
         Settings(scout_budget=0, first_watch_s=0.3),
     )
-    app = CallosumApp(argparse.Namespace(prompt=None), runtime, lister=listed)
+    app = DrexonApp(argparse.Namespace(prompt=None), runtime, lister=listed)
     async with app.run_test(size=(180, 50)) as pilot:
         app.rt.say("start the server and leave it running")
         await run(app, pilot)
@@ -576,14 +673,14 @@ async def test_quitting_says_what_it_stopped_in_the_background(tmp_path: Path):
 
 
 async def test_demo_cannot_switch_to_live_providers_or_open_a_journal():
-    from callosum import demo
+    from drexon import demo
 
     async def forbidden():
         pytest.fail("the offline demo must not list models")
 
     with demo.project() as folder:
         runtime = demo.build(folder, None, interactive=False)
-        app = CallosumApp(argparse.Namespace(prompt=demo.TASK, demo=True), runtime, lister=forbidden)
+        app = DrexonApp(argparse.Namespace(prompt=demo.TASK, demo=True), runtime, lister=forbidden)
         async with app.run_test(size=(90, 28)) as pilot:
             await asyncio.wait_for(runtime.wait_idle(), 5)
             app.command("/system2", "openai/test")
@@ -603,7 +700,7 @@ async def test_demo_cannot_switch_to_live_providers_or_open_a_journal():
 
 @pytest.mark.parametrize("columns, rows", [(44, 14), (80, 24), (124, 38)])
 async def test_welcome_and_starters_fill_the_draft_without_acting(tmp_path: Path, columns: int, rows: int):
-    from callosum.tui.overview import STARTERS
+    from drexon.tui.overview import STARTERS
 
     app = app_on(tmp_path, lambda m, c: pytest.fail("a starter should not run"))
     async with app.run_test(size=(columns, rows)) as pilot:
@@ -619,7 +716,65 @@ async def test_welcome_and_starters_fill_the_draft_without_acting(tmp_path: Path
         assert app.rt.s1.usage.asks == app.rt.s2.calls == 0
 
 
-async def test_trace_follows_the_window_then_respects_the_explicit_choice(tmp_path: Path):
+async def test_welcome_pickers_and_keycaps_preserve_an_existing_draft(tmp_path: Path):
+    from drexon.tui.overview import STARTERS
+
+    app = app_on(tmp_path, lambda *_: pytest.fail("picking and drafting should be free"))
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause(0.2)
+        prompt = app.query_one("#prompt", Prompt)
+        for i, text in enumerate(STARTERS.values(), 4):
+            await pilot.press(f"f{i}")
+            assert prompt.text == text and prompt.has_focus
+            await pilot.press("ctrl+c")
+        await pilot.press(*"keep", "f6")
+        assert prompt.selected_text == "keep"
+        for system in (1, 2):
+            await pilot.click(f"#choose-{system}")
+            await pilot.pause(0.2)
+            items = app.screen.query_one("#picker-list", OptionList)
+            assert items.option_count > 1
+            await pilot.press("escape")
+            assert app.landing and prompt.text == "keep" and prompt.has_focus
+        app.command("/system2", "ollama/qwen3:30b")
+        await pilot.pause()
+        assert app.landing and "qwen3:30b" in str(app.query_one("#choose-2").render())
+        assert app.rt.s1.usage.asks == app.rt.s2.calls == 0
+
+
+async def test_the_welcome_fits_after_resizing_and_opening_a_menu(tmp_path: Path):
+    app = app_on(tmp_path, lambda *_: say("done"))
+    async with app.run_test(size=(128, 38)) as pilot:
+        for width, height in [(128, 38), (80, 24), (44, 14), (72, 20), (90, 28)]:
+            await pilot.resize_terminal(width, height)
+            await pilot.pause(0.25)
+            box = app.query_one("#landing").region
+            assert box.contains_region(app.query_one("#status").region)
+            assert app.query_one("#starter-2").region.bottom <= app.query_one("#prompt-box").region.y
+            assert app.query_one("#mast-banner").display == (width >= 54)
+        # A shorter terminal keeps room above the large type by dropping the subtitle.
+        for height in (25, 26, 25):
+            await pilot.resize_terminal(80, height)
+            await pilot.pause(0.2)
+            banner = app.query_one("#mast-banner")
+            assert banner.region.y > app.query_one("#landing").region.y
+            assert ("D E C I S I O N" in str(banner.render())) == (height >= 26)
+        await pilot.press("slash")
+        await pilot.pause(0.2)
+        assert not app.query_one("#starters").display
+        await pilot.press("escape")
+        await pilot.pause(0.2)
+        assert app.query_one("#starters").display
+        await pilot.press(*"hi", "enter")
+        await run(app, pilot)
+        await pilot.press("f6")
+        assert not app.query_one("#prompt", Prompt).text
+        await app.clear_session()
+        await pilot.pause(0.2)
+        assert app.landing and app.query_one("#mast-banner").display
+
+
+async def test_trace_follows_the_window(tmp_path: Path):
     app = app_on(tmp_path, lambda m, c: say("ok"))
     async with app.run_test(size=(130, 40)) as pilot:
         await pilot.press(*"say hi", "enter")
@@ -664,13 +819,12 @@ async def test_a_small_command_list_keeps_the_last_selection_in_view(tmp_path: P
 
 
 async def test_live_demo_shows_the_change_and_both_check_outcomes(tmp_path: Path):
-    from callosum import demo
-    from callosum.tui.overview import Overview
-    from callosum.tui.progress import Operation, Reading, ReceiptView
+    from drexon import demo
+    from drexon.tui.progress import Operation, Reading, ReceiptView
 
     with demo.project() as folder:
         runtime = demo.build(folder, None, interactive=False)
-        app = CallosumApp(argparse.Namespace(prompt=demo.TASK, demo=True), runtime)
+        app = DrexonApp(argparse.Namespace(prompt=demo.TASK, demo=True), runtime)
         async with app.run_test(size=(126, 38)) as pilot:
             await run(app, pilot)
             assert runtime.display_error is None
@@ -688,11 +842,12 @@ async def test_live_demo_shows_the_change_and_both_check_outcomes(tmp_path: Path
             assert "Checks after the last change" in receipt.render().plain
             overview = app.query_one(Overview).render().plain
             assert "Ask System 2" in overview and "1 edit" in overview
+            assert "Generation requests" in overview
             assert "100%" not in overview  # scripted moves are not confidence estimates
 
 
 def test_receipts_never_collapse_a_failed_check_or_drop_a_note():
-    from callosum.tui.progress import ReceiptView
+    from drexon.tui.progress import ReceiptView
 
     failed = "Changed file.\n\nChecks after the last change\n- ✗ 1 failed"
     assert "1 failed" in ReceiptView(failed).render().plain
@@ -701,7 +856,7 @@ def test_receipts_never_collapse_a_failed_check_or_drop_a_note():
 
 
 def test_diff_preview_tracks_line_numbers_and_respects_terminal_width():
-    from callosum.tui.progress import patch_lines
+    from drexon.tui.progress import patch_lines
 
     rows = patch_lines(
         "@@ -8,3 +8,2 @@\n-old\n-wrong\n+new\n still here\n@@ -77 +76 @@\n-old\n+long line🎨" + "x" * 40, 28
@@ -719,7 +874,7 @@ def test_diff_preview_tracks_line_numbers_and_respects_terminal_width():
 
 
 async def test_older_trace_pages_are_available_from_the_keyboard(tmp_path: Path, monkeypatch):
-    from callosum.tui.app import TraceFeed
+    from drexon.tui.app import TraceFeed
 
     monkeypatch.setattr(TraceFeed, "PAGE", 12)
     app = app_on(tmp_path, lambda m, c: say("ok"))
@@ -763,3 +918,313 @@ async def test_scroll_a_long_conversation_without_defocusing_or_losing_the_promp
         await pilot.pause(0.1)
         assert feed.scroll_y == feed.max_scroll_y > end
         assert app.query_one("#prompt", Prompt).text == "draft"
+
+
+async def test_inspect_keeps_ui_and_actions_consistent(tmp_path: Path):
+    from textual.widgets import Static
+
+    app = app_on(tmp_path, lambda *_: say("I can inspect the files."), inspect=True)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        assert "Inspect" in str(app.query_one("#top", Static).content)
+        assert "review" in app.query_one("#prompt", Prompt).placeholder
+        assert not app.query_one("#starter-2").display
+        await pilot.press("f6")
+        assert not app.query_one("#prompt", Prompt).text
+        assert "Finds local evidence" in str(app.query_one("#choose-1", Static).content)
+        app.command("/s1_caps", "code search on")
+        app.command("/s1_caps", "web search on")
+        assert not app.rt.settings.web_search and not app.rt.settings.walk
+        await app.clear_session()
+        await pilot.pause()
+        assert app.rt.settings.inspect and not app.rt.settings.web_search
+        assert not app.query_one("#starter-2").display
+
+
+async def test_missing_tree_walk_extra_preserves_bounded_search(tmp_path: Path, monkeypatch):
+    from drexon.abilities import search
+
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    monkeypatch.setattr(search, "walk_issue", lambda: "Install drexon[walk]")
+    async with app.run_test(size=(86, 26)) as pilot:
+        app.command("/s1_caps", "tree walk on")
+        await pilot.pause()
+        assert app.rt.settings.search and not app.rt.settings.walk
+        assert "drexon[walk]" in " ".join(str(n.render()) for n in app.query(".notice"))
+
+
+async def test_edit_review_preserves_draft_and_keeps_a_stable_snapshot(tmp_path: Path):
+    from textual.containers import VerticalScroll
+    from textual.widgets import Static
+
+    from drexon.tui.progress import EditReview, Operation
+
+    app = app_on(tmp_path, lambda m, c: pytest.fail("Opening a preview cannot call the generator"))
+    async with app.run_test(size=(60, 18)) as pilot:
+        prompt = app.query_one(Prompt)
+        await pilot.press("f3")
+        assert not isinstance(app.screen, EditReview)
+        prompt.take_paste("Please wait for my review")
+
+        def edit(i, path, preview="", ok=True):
+            app.runtime_event(
+                dict(type="tool_start", name="edit", id=str(i), number=i, summary=path, own=False, held=False)
+            )
+            app.runtime_event(
+                dict(
+                    type="tool_done",
+                    id=str(i),
+                    ok=ok,
+                    status="done" if ok else "error",
+                    content="",
+                    elapsed=0.01,
+                    change=dict(path=path, preview=preview, added=None, removed=None),
+                )
+            )
+
+        edit(1, "first.py")
+        edit(2, "failed.py", ok=False)
+        edit(3, "nested/second.py", "@@ -2 +2 @@\n-old\n+" + "abcd" * 45 + " END_OF_LINE\n" + "+more\n" * 15)
+        await pilot.pause()
+        last = list(app.query(Operation))[-1]
+        assert "F3" in last.render().plain and "END_OF_LINE" not in last.render().plain
+        last.on_click()
+        assert "END_OF_LINE" in last.render().plain
+        await pilot.press("f3")
+        review = app.screen
+        assert isinstance(review, EditReview)
+        assert review.position == 1
+        body = review.query_one("#review-diff", Static)
+        assert "END_OF_LINE" in body.render().plain
+        assert "nested/second.py" in body.render().plain
+        await pilot.press("pagedown")
+        await pilot.pause(0.2)
+        assert review.query_one(VerticalScroll).scroll_y > 0
+        edit(4, "arrived.py", "@@ -1 +1 @@\n-a\n+b")
+        await pilot.pause()
+        assert len(review.edits) == 2
+        await pilot.press("left")
+        assert "first.py" in body.render().plain
+        assert "No text preview" in body.render().plain
+        await pilot.click("#review-later")
+        assert "nested/second.py" in body.render().plain
+        await pilot.resize_terminal(35, 12)
+        await pilot.pause()
+        assert review.query_one("#review-close").region.right <= 35
+        assert review.query_one("#review-close").region.bottom <= 12
+        await pilot.press("escape")
+        assert app.focused is prompt and prompt.text == "Please wait for my review"
+        assert app.rt.display_error is None
+        app.command("/edits", "")
+        await pilot.pause()
+        assert "arrived.py" in app.screen.query_one("#review-diff", Static).render().plain
+        await pilot.click("#review-close")
+        assert app.focused is prompt and prompt.text == "Please wait for my review"
+        assert not await asyncio.to_thread(lambda: any(tmp_path.iterdir()))
+
+
+@pytest.mark.parametrize("width", [11, 12, 13, 36, 43, 48, 80])
+def test_wrapped_patch_preserves_spacing_and_words_that_fit(width):
+    from textual.content import Content
+
+    from drexon.tui.progress import wrap_code
+
+    text = " + " + " " * 18 + "a" * 107 + "   変更  END_OF_LINE  🎨"
+    rows = wrap_code(Content(text), width)
+    assert all(0 < row.cell_length <= width for row in rows)
+    assert any("END_OF_LINE" in row.plain for row in rows)
+    assert "".join(row.plain for row in rows) == text
+
+
+def test_wrapped_patch_lines_keep_wide_text_and_line_numbers():
+    from drexon.tui.progress import patch_lines
+
+    rows = patch_lines("@@ -11117 +11117 @@\n-之前🎨🎨🎨🎨🎨\n+新しい🎨🎨🎨🎨🎨🎨", 19, wrap=True)
+    joined = "".join(row.plain for row in rows)
+    assert joined.count("11117") == 2
+    assert joined.count("🎨") == 11
+    assert "…" not in joined
+    assert "│" in joined
+    assert all(row.cell_length <= 19 for row in rows)
+
+
+@pytest.mark.parametrize("mounted", [True, False])
+async def test_a_later_answer_folds_only_long_drafts_even_in_replay(tmp_path: Path, mounted: bool):
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(106, 45)) as pilot:
+        draft = "# First pass\n\n" + "a tentative finding\n" * 6
+        app.runtime_event({"type": "user", "text": "What changed?"})
+        app.runtime_event({"type": "agent", "kind": "edit", "text": draft})
+        if mounted:
+            await pilot.pause()
+            assert app.query_one(AgentMessage).query_one(Markdown).display
+        app.runtime_event({"type": "agent", "kind": "status", "status": True, "text": "Checking"})
+        app.runtime_event({"type": "agent", "kind": "answer", "text": "The findings after verification. " * 4})
+        await pilot.pause()
+        first, status, latest = app.query(AgentMessage)
+        assert first.body == draft and not first.query_one(Markdown).display
+        assert "Earlier answer" in first.query_one(".head").render().plain
+        assert "First pass" in first.query_one(".head").render().plain
+        assert status.query_one(Markdown).display and latest.query_one(Markdown).display
+        assert app.query_one(Prompt).has_focus
+        await pilot.click(first.query_one(".head"))
+        assert first.query_one(Markdown).display
+        assert app.query_one(Prompt).has_focus
+        first.focus()
+        await pilot.press("space")
+        assert not first.query_one(Markdown).display
+        await pilot.press("enter")
+        assert first.query_one(Markdown).display
+        await pilot.press("escape")
+        assert app.query_one(Prompt).has_focus
+
+
+async def test_only_a_substantive_generated_summary_can_fold_an_answer_in_its_own_turn(tmp_path: Path):
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(120, 44)) as pilot:
+        text = "A longer explanation " * 18
+        answer = {"type": "agent", "kind": "answer", "text": text}
+        app.runtime_event(answer)
+        app.runtime_event({"type": "user", "text": "Another question"})
+        app.runtime_event(answer)
+        app.runtime_event({"type": "agent", "kind": "done", "text": "Done."})
+        app.runtime_event(answer)
+        app.runtime_event({"type": "agent", "kind": "done", "receipt": True, "text": text})
+        await pilot.pause()
+        assert all(m.query_one(Markdown).display for m in app.query(AgentMessage))
+        app.runtime_event({"type": "s2_start", "kind": "done", "id": "last"})
+        app.runtime_event({"type": "s2_done", "text": text, "id": "last", "error": None})
+        app.runtime_event({"type": "agent", "kind": "done", "text": text})
+        await pilot.pause()
+        assert [m.query_one(Markdown).display for m in app.query(AgentMessage)] == [True, True, False, True]
+
+
+async def test_a_headless_pilot_ignores_the_physical_keyboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("drexon.tui.prompt.shift_held", lambda: True)
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test() as pilot:
+        await pilot.press("a", "shift+enter", "b", "enter")
+        await run(app, pilot)
+        assert app.query_one(UserMessage).render().plain == "a\nb"
+
+
+def test_session_usage_counts_cached_input_once_and_marks_partial_prices(tmp_path):
+    from drexon.tui.usage import dollars, usage_view
+
+    rt = app_on(tmp_path, lambda *_: say("Unexpected")).rt
+    s1, s2 = rt.s1.usage, rt.s2.usage
+    s1.requests, s1.questions, s1.rate_limited = 7, 31, 2
+    s1.input_tokens, s1.output_tokens, s1.cost_usd = 3400, 122, 0.000136
+    rt.s2.calls = 3
+    s2.input_tokens, s2.output_tokens, s2.cost_usd = 19271, 1308, 0.0233
+    s2.cache_read_tokens, s2.cache_write_tokens = 13100, 2000
+    rt.settings.max_requests, rt.settings.budget_usd = 22, 0.1
+    wide = " ".join(usage_view(rt, 52, False).plain.split())
+    assert "10 / 22" in wide and "$0.023436 / $0.10" in wide
+    assert "31 decision questions" in wide and "2 rate limits" in wide
+    assert "13,100 read" in wide and "2,000 written" in wide
+    assert "3,400 19,271" in wide and "122 1,308" in wide
+    assert "$0.000136 $0.023300" in wide
+    assert "Partial" not in wide and "Scripted" not in wide
+    rt.s2.incomplete = 1
+    for width in (25, 37, 52):
+        text = usage_view(rt, width, False).plain
+        assert "System 1" in text and "System 2" in text
+        assert "$0.023436*" in text and "$0.023300*" in text and "Partial cost" in text
+    assert dollars(0, 1) == "—" and dollars(0.0000004) == "<$0.000001"
+    assert "No API charges" in usage_view(rt, 52, True).plain
+
+
+async def test_usage_is_local_refreshes_and_keeps_an_unsubmitted_draft(tmp_path):
+    from textual.widgets import Static
+
+    from drexon.tui.usage import SessionUsage
+
+    app = app_on(tmp_path, lambda *_: pytest.fail("opening usage must never start work"))
+    async with app.run_test(size=(80, 24)) as pilot:
+        prompt = app.query_one(Prompt)
+        prompt.text = "/usage"
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, SessionUsage)
+        assert app.rt.s2.calls == app.rt.s1.usage.requests == 0
+        panel = app.screen.query_one("#usage-data", Static)
+        assert "System 2" in panel.content.plain
+        app.rt.s1.usage.questions = 41
+        app.rt.s1.usage.unreported = 1
+        await pilot.pause(0.65)
+        assert "41 decision questions" in panel.content.plain
+        assert "Partial cost" in panel.content.plain
+        await pilot.resize_terminal(36, 14)
+        await pilot.pause()
+        close = app.screen.query_one("#usage-close")
+        assert close.region in app.screen.region
+        await pilot.press("pagedown", "escape")
+        assert app.focused is prompt and app.landing
+        prompt.text = "Track this change"
+        await pilot.click("#top")
+        await pilot.pause()
+        assert isinstance(app.screen, SessionUsage)
+        await pilot.click("#usage-close")
+        await pilot.pause()
+        assert app.focused is prompt and prompt.text == "Track this change"
+        assert app.rt.s2.calls == app.rt.s1.usage.requests == 0
+
+
+async def test_usage_can_stay_open_and_escape_does_not_interrupt_work(tmp_path, monkeypatch):
+    from textual.widgets import Static
+
+    app = app_on(tmp_path, lambda *_: say("This directory is empty."))
+    app.rt.s1.backend.rule = lambda name, state: (
+        {"answer": 1.0} if name == "move" and "has just written to the user" not in state else rule(name, state)
+    )
+    provider = app.rt.s2.provider
+    stream = provider.stream
+    started, proceed = asyncio.Event(), asyncio.Event()
+
+    async def pause(request):
+        started.set()
+        await proceed.wait()
+        async for event in stream(request):
+            yield event
+
+    monkeypatch.setattr(provider, "stream", pause)
+    async with app.run_test(size=(100, 32)) as pilot:
+        app.rt.say("Explain the directory")
+        await asyncio.wait_for(started.wait(), 3)
+        app.action_usage()
+        await pilot.pause()
+        assert "In-flight" in app.screen.query_one("#usage-data", Static).content.plain
+        await pilot.press("escape")
+        assert app.rt.phase == "working"
+        app.action_usage()
+        await pilot.pause()
+        await pilot.resize_terminal(60, 18)
+        proceed.set()
+        await run(app, pilot)
+        assert app.rt.phase == "idle" and len(provider.requests) == 1
+        await pilot.press("escape")
+        assert app.focused is app.query_one(Prompt)
+        assert app.query(AgentMessage)
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "reserve"), [(47, 18, 13), (46, 17, 11), (68, 22, 15), (80, 24, 13), (34, 17, 15), (60, 12, 11)]
+)
+def test_first_run_protects_space_for_setup_instructions(width, height, reserve, monkeypatch):
+    from io import StringIO
+
+    from rich.console import Console
+
+    from drexon.tui.intro import introduction
+
+    monkeypatch.setenv("TERM", "xterm-256color")
+    output = StringIO()
+    introduction(
+        Console(file=output, width=width, height=height, force_terminal=True, color_system=None), reserve=reserve
+    )
+    lines = output.getvalue().splitlines()
+    assert len(lines) + reserve <= height
+    assert all(len(line) <= width for line in lines)
+    if 2 <= height - reserve < 7:
+        assert lines[0] == "D R E X O N"

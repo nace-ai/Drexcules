@@ -10,13 +10,58 @@ import time
 
 import pytest
 
-from callosum.ids import new_id
-from callosum.llm.messages import REFUSED, AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from conftest import bash, check_thread, cue, say
+from drexon.ids import new_id
+from drexon.llm.messages import REFUSED, AssistantMessage, ToolCall, ToolResultMessage, Usage, UserMessage
+from drexon.tools import cpu_seconds
 
 
 def moves(**probs):
     return lambda name, state: probs.get(name, {"fold": 1.0, "wait": 1.0, "routine": 1.0})
+
+
+async def test_wait_idle_returns_after_closing_with_an_unhandled_message(make_runtime):
+    runtime, provider, _, _ = make_runtime(moves(), lambda *_: say("Should never run."))
+    runtime.say("Run this later")
+    await runtime.close()
+    await asyncio.wait_for(runtime.wait_idle(), 0.5)
+    assert not provider.requests
+
+
+@pytest.mark.parametrize("interrupt", [False, True])
+async def test_pending_replies_remain_interruptible_and_finish_once(make_runtime, interrupt):
+    """The CLI cannot close on the first of two replies. Esc can still stop the other one."""
+    runtime, provider, _, events = make_runtime(moves(), lambda *_: say("Answered."))
+    stream = provider.stream
+    release = asyncio.Event()
+
+    async def pause_second(request):
+        if "second question" in cue(request.messages):
+            await release.wait()
+        async for event in stream(request):
+            yield event
+
+    provider.stream = pause_second
+    runtime.specs = []
+    runtime.phase = "working"
+    runtime.idle.clear()
+    runtime.floor.reply("reply", "first question")
+    runtime.floor.reply("reply", "second question")
+    first, second = runtime.floor.sides.values()
+    runtime.finish_work()
+    await asyncio.wait_for(first, 2)
+    await asyncio.wait_for(runtime.queue.join(), 2)
+    assert not runtime.idle.is_set() and not second.done()
+    assert not any(e["type"] == "finished" for e in events)
+    if interrupt:
+        runtime.interrupt()
+    else:
+        release.set()
+    await asyncio.wait_for(runtime.wait_idle(), 2)
+    assert not runtime.floor.sides
+    assert second.cancelled() is interrupt
+    assert [e["stopped"] for e in events if e["type"] == "finished"] == [interrupt]
+    assert [e["kind"] for e in events if e["type"] == "agent"] == ["reply"] * (1 if interrupt else 2)
 
 
 async def test_system1_ends_a_run_that_system2_would_keep_verifying(make_runtime):
@@ -212,7 +257,7 @@ async def test_no_status_beside_a_reply_on_its_way(make_runtime):
     def script(messages, choice):
         text = cue(messages)
         if "[callosum · reply]" in text:
-            return say("Not yet: still on the tests.")
+            return say("Not yet: still on the tests.").model_copy(update={"usage": Usage(cost_usd=0.012)})
         if "[callosum · speak]" in text:
             return say("Where things stand: the tests.")
         if "[callosum · done]" in text:
@@ -238,7 +283,9 @@ async def test_no_status_beside_a_reply_on_its_way(make_runtime):
     await asyncio.sleep(0.1)
     runtime.say("any idea on the docs yet?")
     await asyncio.wait_for(runtime.wait_idle(), 10)
-    await asyncio.sleep(1.2)  # the reply lands
+    assert not runtime.floor.sides
+    assert next(e for e in events if e["type"] == "finished")["s2_cost_usd"] == pytest.approx(0.012)
+    assert [e["type"] for e in events if e["type"] in ("agent", "finished")] == ["agent", "agent", "finished"]
     assert [e for e in events if e["type"] == "decision" and e["name"] == "watch"]  # it was watched, with no update
     assert sorted(e["kind"] for e in events if e["type"] == "agent") == ["done", "reply"]
     assert not any("[callosum · speak]" in cue(m) for m, _ in provider.requests)
@@ -393,7 +440,7 @@ async def test_watch_moves_a_server_to_the_background(make_runtime):
 
 @pytest.mark.parametrize(
     ("command", "how"),
-    [("python3 -c 'while True: pass' | head -1", "busy computing"), ("sleep 30", "idle: waiting, not computing")],
+    [("python3 -c 'while True: pass' | head -1", "busy"), ("sleep 30", "idle: waiting, not computing")],
 )
 async def test_system1_sees_whether_a_silent_command_computes_or_waits(make_runtime, command, how):
     """A command that prints nothing may be a long search or a hang: its processor time tells which (Terminal-Bench,
@@ -441,6 +488,7 @@ async def test_system1_does_not_wait_on_a_command_it_moved_to_the_background(mak
         ("sleep 30", 0.6, 0.0),
         ("sleep 30 | tail -5", 0.6, 3.0),
         ("sleep 30 | tail -5", 0.9, 0.0),
+        ("sleep 30|tail -5", 0.6, 3.0),
     ],
 )
 async def test_a_command_that_computes_is_stopped_early_only_on_a_clear_call(
@@ -464,6 +512,59 @@ async def test_a_command_that_computes_is_stopped_early_only_on_a_clear_call(
     job = next(iter(runtime.jobs.values()))
     assert job.status == "killed" and first_kill_at <= job.elapsed < first_kill_at + 2.5
     assert job.result is not None and ("prints as it goes" in job.result.content) == ("tail" in command)
+
+
+@pytest.mark.parametrize(("share", "calls"), [(0.04, 1), (0.4, 2), (0.9, 2)])
+async def test_watch_preserves_a_cpu_limited_command_until_a_confident_stop(make_runtime, monkeypatch, share, calls):
+    """A scheduled process can be busy despite receiving less than half of a core."""
+    attempts = []
+    replies = iter([bash("sleep 30"), say("Stopped.")])
+
+    def rule(name, state):
+        if name == "watch":
+            attempts.append(state)
+            return {"kill": 0.6 if len(attempts) == 1 else 0.9}
+        return {"move": {"done": 0.9}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    rt, _, _, events = make_runtime(rule, lambda *_: next(replies), first_watch_s=0.2, max_watch_s=0.2)
+    monkeypatch.setattr("drexon.abilities.watch.cpu_seconds", lambda _: share * rt.batch[0].elapsed)
+    rt.say("Run it")
+    await asyncio.wait_for(rt.wait_idle(), 4)
+    assert len(attempts) == calls
+    if share == 0.4:
+        assert "partly busy" in attempts[0]
+    assert any(e["type"] == "tool_done" and e["status"] == "killed" for e in events)
+    assert [e["action"] for e in events if e.get("name") == "watch_guard"] == ["wait"] * (calls - 1)
+
+
+async def test_watch_does_not_report_a_negative_cpu_delta(make_runtime, monkeypatch):
+    """A child finishing between samples can reduce the reported processor time."""
+    samples = iter([0.2, 0.1, 0.18])
+    monkeypatch.setattr("drexon.abilities.watch.cpu_seconds", lambda _: next(samples))
+    attempts = []
+    replies = iter([bash("sleep 30"), say("Stopped.")])
+
+    def rule(name, state):
+        if name == "watch":
+            attempts.append(state.split("NOW")[-1])
+            return {"kill": 0.6 if len(attempts) < 3 else 0.9}
+        return {"move": {"done": 0.9}, "finish": {"compose": 0.9}}.get(name, {"routine": 1.0})
+
+    rt, _, _, _ = make_runtime(rule, lambda *_: next(replies), first_watch_s=0.2, max_watch_s=0.2)
+    rt.say("Run it")
+    await asyncio.wait_for(rt.wait_idle(), 4)
+    assert len(attempts) == 3
+    assert "earlier workers" in attempts[1] and "-0.1 s" not in attempts[1]
+    assert "0.1 s in the last" in attempts[2]
+
+
+def test_missing_cpu_statistics_are_distinct_from_a_sleeping_command(monkeypatch):
+    monkeypatch.setattr("drexon.tools.sys.platform", "darwin")
+    out = "  123  1-00:00:01.20\n  123  0:01.00\n  234  0:00.00\n"
+    monkeypatch.setattr("drexon.tools.subprocess.run", lambda *a, **kw: subprocess.CompletedProcess(a, 0, out))
+    assert cpu_seconds(123) == pytest.approx(86402.2)
+    assert cpu_seconds(234) == 0
+    assert cpu_seconds(345) is None
 
 
 async def test_guard_holds_a_risky_call(make_runtime, tmp_path):
@@ -833,7 +934,8 @@ async def test_a_receipt_lists_no_check_from_before_a_file_was_changed_again(mak
 async def test_a_receipt_marks_a_check_by_what_its_last_line_says(make_runtime, tmp_path, last, mark):
     """`pytest | tail -3` exits as tail does: receipts read "✓ ... → 4 failed, 62 passed in 9.38s"."""
     (tmp_path / "vendors.csv").write_text("vendor,terms\nAcme,net 30\n")
-    steps = iter([bash("sed -i.orig 's/net 30/net 45/' vendors.csv"), bash(f"echo '{last}' | tail -1")])
+    report = f"python3 -c \"print('{last}')\" | tail -1"
+    steps = iter([bash("sed -i.orig 's/net 30/net 45/' vendors.csv"), bash(report)])
 
     def rule(name, state):
         done = "tail -1" in state.split("NOW")[-1]
@@ -843,7 +945,7 @@ async def test_a_receipt_marks_a_check_by_what_its_last_line_says(make_runtime, 
     runtime.say("Acme moved us to net 45")
     await asyncio.wait_for(runtime.wait_idle(), 10)
     receipt = [e for e in events if e["type"] == "agent"][-1]["text"]
-    assert f"{mark} `echo '{last}' | tail -1` → {last}" in receipt
+    assert f"{mark} `{report}` → {last}" in receipt
 
 
 async def test_a_step_that_says_what_comes_next_is_not_cut_off(make_runtime):
@@ -913,7 +1015,7 @@ async def test_an_answer_that_says_the_work_is_not_done_does_not_end_it(make_run
 async def test_headless_system1_ends_the_work_only_past_a_next_step_that_finds_nothing_new(make_runtime):
     """end=next, with nobody there to ask for more: before System 1's done ends the work, System 2 is asked once
     whether anything is left. A new check (a fuzz run) would go ahead; a repeat of a passed check does not.
-    (Terminal-Bench, 14 Nov 2026: Callosum stopped at half a plain loop's steps; the plain loop's fuzz test after its
+    (Terminal-Bench, 14 Nov 2026: Drexon stopped at half a plain loop's steps; the plain loop's fuzz test after its
     own tests passed won the hidden tests.)"""
 
     def script(messages, choice):
@@ -936,6 +1038,46 @@ async def test_headless_system1_ends_the_work_only_past_a_next_step_that_finds_n
     assert ran == ["echo fixed > fix.txt", "test -s fix.txt && echo fuzz ok"]
     assert "[callosum · last]" in cue(provider.requests[2][0])  # asked outright, not started on a guess
     assert [e["text"] for e in events if e["type"] == "agent"][-1] == "Done: fixed, and a fuzz run found nothing."
+
+
+async def test_a_clarification_can_arrive_before_an_earlier_reply(make_runtime):
+    """A request for clarification can be ready before an earlier reply arrives."""
+    pending, release, asked = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    def script(messages, choice):
+        if "[callosum · reply]" in cue(messages):
+            return say("No changes yet.")
+        return say("Which branch?") if choice == "none" else bash("echo branches")
+
+    rule = moves(move={"ask": 1.0, "run": 0.1}, asks={"yes": 1.0}, floor={"reply": 1.0}, status={"yes": 0.0})
+    rt, provider, _, events = make_runtime(rule, script)
+    stream = provider.stream
+
+    async def pause_reply(request):
+        if "[callosum · reply]" in cue(request.messages):
+            pending.set()
+            await release.wait()
+        else:
+            await pending.wait()
+        async for event in stream(request):
+            yield event
+
+    def record(event):
+        events.append(event)
+        if event.get("phase") == "asking":
+            asked.set()
+
+    rt._emit = record
+    provider.stream = pause_reply
+    rt.say("Check the branch")
+    await asyncio.wait_for(rt.queue.join(), 2)
+    rt.say("Any changes yet?")
+    await asyncio.wait_for(asked.wait(), 3)
+    assert not rt.idle.is_set()
+    release.set()
+    await asyncio.wait_for(rt.wait_idle(), 2)
+    assert rt.phase == "asking"
+    assert [e["kind"] for e in events if e["type"] == "agent"][-2:] == ["ask", "reply"]
 
 
 async def test_a_question_that_asks_nothing_does_not_stall_the_work(make_runtime):
@@ -1082,18 +1224,18 @@ async def test_a_call_that_just_failed_is_not_run_again_unchanged(make_runtime, 
 
 
 async def test_a_headless_run_stops_when_nobody_reads_its_output(tmp_path, monkeypatch):
-    """`callosum --json -p ... | head -1`: the reader takes a line and closes the pipe. The next event could not be
+    """`drexon --json -p ... | head -1`: the reader takes a line and closes the pipe. The next event could not be
     printed, the error rose inside the runtime's loop and ended it, and the run waited for good (15 Nov 2026: a 1.3 s
     task was still there at 45 s). Nobody reads the run any more, so it stops, and its command with it."""
     import argparse
     import os
     import sys
 
-    from callosum import cli
-    from callosum.runtime import Runtime, Settings
-    from callosum.system1.client import System1
-    from callosum.system2 import System2
     from conftest import FakeProvider, FakeS1
+    from drexon import cli
+    from drexon.runtime import Runtime, Settings
+    from drexon.system1.client import System1
+    from drexon.system2 import System2
 
     command = "touch started; while true; do echo tick-61735; sleep 0.1; done"
 
@@ -1120,14 +1262,14 @@ async def test_a_headless_run_stops_when_nobody_reads_its_output(tmp_path, monke
 
 @pytest.mark.parametrize(("reply", "code"), [(say("Done."), 0), (AssistantMessage(stop="error", error="HTTP 404"), 1)])
 async def test_a_headless_run_exits_1_when_system2_fails(tmp_path, monkeypatch, reply, code):
-    """`callosum -p` with a model the provider does not know printed "System 2 failed: HTTP 404" and exited 0."""
+    """`drexon -p` with a model the provider does not know printed "System 2 failed: HTTP 404" and exited 0."""
     import argparse
 
-    from callosum import cli
-    from callosum.runtime import Runtime, Settings
-    from callosum.system1.client import System1
-    from callosum.system2 import System2
     from conftest import FakeProvider, FakeS1
+    from drexon import cli
+    from drexon.runtime import Runtime, Settings
+    from drexon.system1.client import System1
+    from drexon.system2 import System2
 
     def build(args, emit, journal=None):
         s1 = System1(FakeS1(moves(move={"answer": 1.0})), timeout_s=2, attempts=1)

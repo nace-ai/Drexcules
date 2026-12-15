@@ -5,8 +5,8 @@ import os
 
 import pytest
 
-from callosum.tools import Job, Toolbox
 from conftest import check_thread, cue, say
+from drexon.tools import Job, Toolbox
 from test_loop import call
 
 
@@ -47,6 +47,26 @@ async def test_a_rename_failure_preserves_the_original_and_cleans_up(tmp_path, m
     await asyncio.wait_for(job.settled.wait(), 2)
     assert job.result.status == "error" and "could not commit" in job.result.content
     assert list(tmp_path.iterdir()) == [source] and source.read_text() == "original"
+
+
+def test_concurrent_same_size_edit_is_not_overwritten_even_when_dates_match(tmp_path, monkeypatch):
+    from drexon import changes
+
+    source = tmp_path / "notes.txt"
+    source.write_bytes(b"before")
+    info = source.stat()
+    original = changes._preview
+
+    def editing(*args):
+        source.write_bytes(b"theirs")
+        os.utime(source, ns=(info.st_atime_ns, info.st_mtime_ns))
+        return original(*args)
+
+    monkeypatch.setattr(changes, "_preview", editing)
+    with pytest.raises(changes.Conflict, match="changed during"):
+        changes.apply(tmp_path, source, source, "edit", {"old_text": "before", "new_text": "mine"})
+    assert source.read_bytes() == b"theirs"
+    assert list(tmp_path.iterdir()) == [source]
 
 
 async def test_no_op_changes_leave_the_file_and_verification_state_alone(make_runtime, tmp_path):
@@ -108,3 +128,33 @@ async def test_previews_and_hints_are_bounded_and_respect_secret_files(tmp_path)
     assert not job.change.preview
     job, _ = await execute(tmp_path, "write", path="long.txt", content="number\n" * 5000)
     assert len(job.change.preview) <= 2500 and job.change.added == 5000
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_new_files_are_allowed_but_looping_parents_are_not(tmp_path, monkeypatch, fallback):
+    from drexon import changes
+
+    if fallback:
+        monkeypatch.setattr(changes, "_ALLOW_MISSING", None)
+    (tmp_path / "real").mkdir()
+    (tmp_path / "alias").symlink_to("real")
+    assert changes.destination(tmp_path / "alias/new/module.py") == tmp_path.resolve() / "real/new/module.py"
+    (tmp_path / "cycle").symlink_to("cycle")
+    with pytest.raises((RuntimeError, OSError)):
+        changes.destination(tmp_path / "cycle/file.py")
+
+
+async def test_retargeting_a_link_after_review_does_not_redirect_an_edit(tmp_path):
+    allowed = tmp_path / "planned"
+    allowed.write_text("original")
+    redirected = tmp_path / "other"
+    redirected.write_text("untouched")
+    link = tmp_path / "target"
+    link.symlink_to(allowed)
+    job = Job(call("write", path="target", content="new").tool_calls[0], 1)
+    job.target = link.resolve()
+    link.unlink()
+    link.symlink_to(redirected)
+    result = await Toolbox(tmp_path)._run(job)
+    assert result.status == "error" and "changed" in result.content
+    assert allowed.read_text() == "original" and redirected.read_text() == "untouched"

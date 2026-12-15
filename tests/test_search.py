@@ -10,12 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from callosum.abilities.search import CODE, Search, opened
-from callosum.abilities.search.client import DecisionClient
-from callosum.abilities.search.locate import index as wi
-from callosum.abilities.search.locate.search import Place, SearchResult, search
-from callosum.llm.messages import AssistantMessage, ToolResultMessage
 from conftest import FakeS1, check_thread, cue, say
+from drexon.abilities.search import CODE, Search, opened
+from drexon.abilities.search.client import DecisionClient
+from drexon.abilities.search.locate import index as wi
+from drexon.abilities.search.locate.search import Place, SearchResult, search
+from drexon.llm.messages import AssistantMessage, ToolResultMessage
 from test_loop import call, shop
 
 
@@ -112,8 +112,8 @@ async def test_system1_searches_the_code_and_system2_starts_with_what_it_found(m
     offered = [options for kind, options in s1.options if kind == "move"]
     assert "search" in offered[0] and all("search" not in options for options in offered[1:])  # once a request
     assert events[-1]["moves"]["search"] == 1
-    assert (tmp_path / ".callosum_code" / "index.json").exists()
-    assert (tmp_path / ".callosum_code" / ".gitignore").read_text().splitlines()[0] == ".gitignore"
+    assert (tmp_path / ".drexon_code" / "index.json").exists()
+    assert (tmp_path / ".drexon_code" / ".gitignore").read_text().splitlines()[0] == ".gitignore"
 
 
 def tiers(sure: float):
@@ -243,7 +243,7 @@ async def test_an_uncertain_search_still_keeps_file_access_with_system1(make_run
     assert ran.status == "refused" and "Call look" in ran.content
     moves = events[-1]["moves"]
     assert moves["look_held"] == 1
-    assert not walk_asks(s1) and not (tmp_path / ".callosum_code").exists()
+    assert not walk_asks(s1) and not (tmp_path / ".drexon_code").exists()
     for messages, _ in provider.requests:
         check_thread(messages)
 
@@ -319,10 +319,10 @@ async def test_code_search_switched_on_mid_session_builds_its_index(make_runtime
     runtime, _, _, _ = make_runtime(judged(0.95), steps(say("In apply_coupon.")))
     runtime.say("where is the coupon applied?")
     await asyncio.wait_for(runtime.wait_idle(), 20)
-    assert runtime.search.building is None and not (tmp_path / ".callosum_code").exists()
+    assert runtime.search.building is None and not (tmp_path / ".drexon_code").exists()
     runtime.search.set_walk(True)
     await asyncio.wait_for(runtime.search.building, 20)
-    assert runtime.settings.walk and (tmp_path / ".callosum_code" / "index.json").exists()
+    assert runtime.settings.walk and (tmp_path / ".drexon_code" / "index.json").exists()
 
 
 def walk_asks(s1) -> list[str]:
@@ -345,7 +345,7 @@ async def test_where_no_walk_can_run_the_session_goes_on_by_keywords(make_runtim
     assert "turned off" in runtime.search.why
     assert all("search" not in options for kind, options in s1.options if kind == "move")
     assert "def apply_coupon(cart, code):" in cue(provider.requests[1][0])  # found by its words, as before
-    assert not [e for e in events if e["type"] == "search"] and not (tmp_path / ".callosum_code").exists()
+    assert not [e for e in events if e["type"] == "search"] and not (tmp_path / ".drexon_code").exists()
 
 
 async def test_the_first_read_is_the_folder_and_the_code_is_system1s_to_search_for(make_walking, tmp_path: Path):
@@ -474,7 +474,7 @@ async def test_system1s_search_runs_at_its_bar_though_another_step_is_likelier(m
 async def test_an_ask_the_walk_repeats_is_answered_once(tmp_path: Path):
     """Intern's client answers a repeated ask from its cache, so a card judged twice gets one judgment; the copy of
     its walk here must be asked as it is there."""
-    from callosum.system1.protocol import NoulQuestion
+    from drexon.system1.protocol import NoulQuestion
 
     backend = FakeS1(walk("apply_coupon"))
     client = DecisionClient(backend)
@@ -489,7 +489,7 @@ async def test_an_ask_the_walk_repeats_is_answered_once(tmp_path: Path):
 async def test_what_a_request_names_by_its_path_is_opened_before_the_first_move(make_runtime, tmp_path: Path):
     """A file the request names needs no search: it is opened as a look would open it, and System 1 decides its
     first move with it in view."""
-    from callosum.abilities.look.engine import named
+    from drexon.abilities.look.engine import named
 
     shop(tmp_path)
     assert named(tmp_path, "in shop/cart.py, rename total (see check.py:8). Not e.g. version 2.0 or shop/") == [
@@ -541,8 +541,8 @@ async def test_from_a_folder_of_repositories_the_walk_runs_in_the_one_a_request_
     assert next(options for kind, options in s1.options if kind == "move")[:4] == ["edit", "run", "answer", "search"]
     walked = next(e for e in events if e["type"] == "search")
     assert walked["root"] == str(repo)
-    assert (tmp_path / "shoprepo" / ".callosum_code" / "index.json").is_file() and not (
-        tmp_path / ".callosum_code"
+    assert (tmp_path / "shoprepo" / ".drexon_code" / "index.json").is_file() and not (
+        tmp_path / ".drexon_code"
     ).exists()
     assert "shoprepo/shop/cart.py lines" in cue(provider.requests[0][0])
     runtime.say("and where is the total worked out?")  # a follow-up names nothing: the same repository

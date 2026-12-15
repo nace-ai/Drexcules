@@ -5,9 +5,9 @@ import subprocess
 
 import pytest
 
-from callosum import worktree
-from callosum.abilities.look import engine
 from conftest import cue, say
+from drexon import worktree
+from drexon.abilities.look import engine
 
 
 def git(root, *args):

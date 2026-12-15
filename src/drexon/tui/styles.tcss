@@ -1,0 +1,588 @@
+Screen {
+    layout: vertical;
+    background: $background;
+    color: $foreground;
+}
+
+#top, #hints {
+    height: 1;
+    padding: 0 2;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#top {
+    background: $surface;
+}
+
+#hints {
+    color: $muted;
+    margin-bottom: 1;
+}
+
+.-short #hints, .-medium #hints {
+    margin-bottom: 0;
+}
+
+/* The welcome fits into the space above the prompt, even with a short terminal. */
+#body, #left, #landing {
+    height: 1fr;
+    width: 1fr;
+}
+
+#body {
+    width: 100%;
+    margin: 1 0;
+}
+
+.-short #body, .-medium #body {
+    margin: 0;
+}
+
+#landing {
+    align: center middle;
+}
+
+#status {
+    height: auto;
+    max-width: 100%;
+    align: center middle;
+}
+
+#mast-content {
+    align: center middle;
+    height: auto;
+    width: 100%;
+}
+
+#mast-banner {
+    width: 100%;
+    height: auto;
+    text-align: center;
+    margin-bottom: 1;
+    text-wrap: nowrap;
+}
+
+#status.-boxed #mast-content {
+    padding: 1 2;
+    border: round $rule;
+}
+
+#mast-mark, #mast-name, #mast-table, #mast-main,
+#starters, .starter, .model-choice {
+    height: auto;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#mast-name {
+    margin-bottom: 1;
+}
+
+#starters {
+    margin-top: 1;
+    border-top: solid $rule;
+}
+
+#status.-spaced #choose-1 {
+    margin-bottom: 1;
+}
+
+#status.-padded #starters {
+    padding-top: 1;
+}
+
+#status.-compressed #mast-name, #status.-compressed #starters {
+    margin: 0;
+    border: none;
+}
+
+.model-choice:hover, .starter:hover {
+    background: $wash;
+}
+
+#landing.-completing #starters, #status.-no-starters #starters {
+    display: none;
+}
+
+/* One conversation with an optional trace. The view is selected by the app. */
+#conversation {
+    height: 1fr;
+    padding: 0 2;
+    scrollbar-size-vertical: 1;
+}
+
+#side {
+    width: 46%;
+    height: 1fr;
+    background: $surface;
+    margin-right: 2;
+    padding: 1 1;
+}
+
+#side.-overview {
+    width: 36%;
+    min-width: 38;
+    max-width: 54;
+}
+
+#side.-solo {
+    width: 1fr;
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
+}
+
+#tabs {
+    height: 2;
+    margin: 0 1;
+    border-bottom: solid $rule;
+}
+
+.trace-tab {
+    width: auto;
+    height: 1;
+    padding-right: 2;
+    color: $muted;
+}
+
+.trace-tab.-selected {
+    text-style: bold;
+    color: $foreground;
+}
+
+.trace-tab:hover {
+    color: $brand;
+}
+
+#tab-system1.-selected {
+    color: $s1;
+}
+
+#tab-system2.-selected {
+    color: $s2;
+}
+
+#tab-close {
+    width: 1fr;
+    padding: 0;
+    text-align: right;
+}
+
+#overview {
+    height: 1fr;
+    margin: 1 1 0 1;
+    text-wrap: nowrap;
+}
+
+#system2, #system1, #work, #decisions {
+    height: 1fr;
+    scrollbar-size-vertical: 1;
+}
+
+.trace-page {
+    height: auto;
+}
+
+.earlier {
+    height: 1;
+    margin: 1;
+    color: $brand;
+    text-style: bold;
+}
+
+.earlier:hover {
+    background: $wash;
+}
+
+.empty {
+    height: auto;
+    margin: 1 1;
+}
+
+/* System 1's readout: its figures and its moves over a hairline, set apart from the stream below. */
+#s1-usage {
+    height: auto;
+    padding: 0 1;
+    border-bottom: solid $rule;
+}
+
+/* The prompt: a frame in the accent while it has the keyboard, and in the colour of whose turn it is while the work
+runs, with what is happening now on it. It grows with what is written in it, up to a few lines, and scrolls past
+them. */
+#prompt-box {
+    margin: 0 2;
+    height: auto;
+    padding: 0 1;
+    background: $surface;
+    border: round $faint;
+    border-subtitle-align: right;
+}
+
+#prompt-box:focus-within {
+    border: round $s1-dim;
+}
+
+#prompt-box.-s1, #prompt-box.-you {
+    border: round $brand;
+}
+
+#prompt-box.-s2 {
+    border: round $s2;
+}
+
+#prompt-box.-tool, #prompt-box.-job {
+    border: round $warning;
+}
+
+#prompt-mark {
+    width: 2;
+    height: 1;
+    color: $brand;
+    text-style: bold;
+}
+
+#prompt-box.-s2 #prompt-mark {
+    color: $s2;
+}
+
+#prompt-box.-tool #prompt-mark, #prompt-box.-job #prompt-mark {
+    color: $warning;
+}
+
+#prompt {
+    width: 1fr;
+    height: auto;
+    max-height: 30vh;
+    padding: 0;
+    border: none;
+    background: transparent;
+}
+
+#prompt:focus {
+    border: none;
+    background-tint: transparent;
+}
+
+#prompt .text-area--selection {
+    background: $brand 30%;
+}
+
+#prompt .text-area--cursor {
+    color: $background;
+    background: $brand;
+}
+
+/* The commands a command being typed could be, listed over the prompt. */
+#command-menu {
+    margin: 0 2;
+    display: none;
+    height: auto;
+    max-height: 14;
+    padding: 0 1;
+    background: $surface;
+    border: round $faint;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* A name and what it does, in two columns: the welcome's and /help's rows. */
+.listing-row {
+    height: auto;
+}
+
+.listing-key {
+    height: 1;
+}
+
+.listing-does {
+    width: 1fr;
+    height: auto;
+}
+
+/* The conversation. */
+.user {
+    height: auto;
+    margin: 1 0 1 0;
+    padding: 0 1;
+    background: $wash;
+    border-left: wide $brand;
+}
+
+.reading, .operation, .receipt {
+    height: auto;
+    margin: 1 0;
+}
+
+.-medium .reading, .-medium .operation, .-short .reading, .-short .operation {
+    margin: 0;
+}
+
+.-short #side, .-medium #side {
+    padding: 0 1;
+}
+
+.agent {
+    height: auto;
+    margin: 1 0;
+}
+
+.agent .head {
+    height: 1;
+}
+
+.agent.-earlier .head {
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+.agent.-earlier .head:hover, .agent.-earlier:focus .head {
+    background: $wash;
+}
+
+.agent.-folded Markdown {
+    display: none;
+}
+
+.agent Markdown {
+    margin: 0 0 0 2;
+    padding: 0;
+    background: transparent;
+}
+
+.agent MarkdownBlock > .code_inline {
+    background: $wash !important;
+    color: $foreground !important;
+    text-style: none !important;
+}
+
+.agent MarkdownFence {
+    margin: 1 0;
+    background: $surface;
+    border-left: wide $rule;
+}
+
+.notice {
+    height: auto;
+    color: $muted;
+    margin: 1 0;
+}
+
+/* /help: the commands and the keys, each beside what it does. */
+.help {
+    height: auto;
+    margin: 1 0;
+}
+
+.help-title {
+    height: 1;
+    margin-top: 1;
+}
+
+/* System 2's thread: what entered it (System 1's cue, your words, notes) under a bar in System 1's colour, then what
+System 2 wrote, and its calls under a bar in the colour of how each stands. */
+.cue {
+    height: auto;
+    margin: 1 0 0 0;
+    padding: 0 1;
+    border-left: wide $s1-dim;
+    color: $muted;
+}
+
+.step {
+    height: auto;
+    margin: 1 0 0 0;
+    padding: 0 1;
+}
+
+.tool {
+    height: auto;
+    margin: 1 0 0 0;
+    padding: 0 1;
+    background: $surface;
+    border-left: wide $success;
+}
+
+.tool.-running {
+    border-left: wide $warning;
+}
+
+.tool.-failed {
+    border-left: wide $error;
+}
+
+/* A request's end: a rule across the thread with how it ended on it. */
+.finished {
+    height: 1;
+    margin: 1 0 1 0;
+    border-top: solid $faint;
+}
+
+/* System 1's view: the timeline it reads, its decisions and its walks, in the order they came. A decision is a line
+on a wash under a bar in System 1's colour: each begins a turn of the loop. */
+.entry {
+    height: auto;
+    padding: 0 1;
+}
+
+.decision {
+    height: auto;
+    padding: 0 1;
+}
+
+.look {
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+.choice {
+    margin: 1 0 0 0;
+    padding: 0 1 0 0;
+    background: $wash;
+    border-left: wide $s1;
+}
+
+.choice.fallback {
+    border-left: wide $muted;
+}
+
+.choice.refused {
+    border-left: wide $error;
+}
+
+.decision-panel {
+    margin: 1 0 1 0;
+}
+
+/* /system2 and /system1 with no model: a list to pick from. */
+Picker {
+    align: center middle;
+    background: $background 70%;
+}
+
+#picker {
+    width: 96;
+    max-width: 96%;
+    height: 70%;
+    border: round $brand;
+    background: $surface;
+    padding: 0 1;
+}
+
+#picker.-s2 {
+    border: round $s2;
+}
+
+#picker-filter {
+    height: 1;
+    margin: 1 0 1 0;
+    padding: 0 1;
+    background: $wash;
+    border: none;
+}
+
+#picker-filter:focus {
+    border: none;
+}
+
+#picker-list {
+    height: 1fr;
+    background: $surface;
+    border: none;
+    scrollbar-size-vertical: 1;
+}
+
+/* A read-only snapshot of the edits already present in the conversation. */
+EditReview {
+    align: center middle;
+    background: $background 70%;
+}
+
+#review {
+    width: 118;
+    max-width: 96%;
+    height: auto;
+    max-height: 94%;
+    border: round $s2;
+    background: $surface;
+    padding: 0 1;
+}
+
+#review-scroll {
+    height: auto;
+    max-height: 69vh;
+    background: $surface;
+    scrollbar-size-vertical: 1;
+    scrollbar-gutter: stable;
+}
+
+#review-diff {
+    height: auto;
+    padding: 1 0;
+}
+
+#review-controls {
+    height: 1;
+    align-horizontal: center;
+    background: $wash;
+}
+
+#review-controls Static {
+    width: auto;
+    padding: 0 1;
+    color: $brand;
+}
+
+#review-controls Static:disabled {
+    color: $muted;
+}
+
+#review-controls Static:enabled:hover {
+    text-style: bold underline;
+}
+
+SessionUsage {
+    align: center middle;
+    background: $background 70%;
+}
+
+#usage {
+    height: auto;
+    width: 58;
+    max-width: 96%;
+    max-height: 94%;
+    padding: 0 1;
+    border: round $s1;
+    background: $surface;
+}
+
+#usage-header {
+    height: 1;
+    margin-bottom: 1;
+}
+
+#usage-title {
+    width: 1fr;
+    color: $foreground;
+    text-style: bold;
+}
+
+#usage-scroll {
+    height: auto;
+    max-height: 68vh;
+    scrollbar-size-vertical: 1;
+    scrollbar-gutter: stable;
+}
+
+#usage-data {
+    height: auto;
+}
+
+#usage-close {
+    width: auto;
+    color: $brand;
+}
+
+#usage-close:hover {
+    text-style: bold underline;
+}

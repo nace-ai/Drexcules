@@ -9,14 +9,14 @@ from pathlib import Path
 
 import pytest
 
-from callosum.decisions import MOVE_GROUPS, MOVES
-from callosum.ids import new_id
-from callosum.llm.base import Completed, ProviderRequest
-from callosum.llm.messages import AssistantMessage, Message, ToolCall, ToolResultMessage
-from callosum.runtime import Runtime, Settings
-from callosum.system1.client import System1
-from callosum.system1.protocol import Answers, ChoiceAnswer, NoulAnswer
-from callosum.system2 import System2
+from drexon.decisions import MOVE_GROUPS, MOVES
+from drexon.ids import new_id
+from drexon.llm.base import Completed, ProviderRequest
+from drexon.llm.messages import AssistantMessage, Message, ToolCall, ToolResultMessage
+from drexon.runtime import Runtime, Settings
+from drexon.system1.client import System1
+from drexon.system1.protocol import Answers, ChoiceAnswer, NoulAnswer
+from drexon.system2 import System2
 
 
 class FakeS1:

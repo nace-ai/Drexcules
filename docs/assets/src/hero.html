@@ -1,0 +1,111 @@
+<!doctype html>
+<!-- Based on the Nace Drexbite hero. The sequence comes from drexon --demo.
+     Timing is illustrative. Set ?theme=light or ?t=4.2 for a still. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Drexon · The full-duplex decision-native agent harness</title>
+<style>
+  :root {
+    --paper: #0d1117; --ink: #f8faff; --accent: #a5b4fc; --soft: #b3bfd2; --rule: #303946;
+    --nace: url(../nace-logo-white.svg); --rex: url(../rex-dark.svg);
+  }
+  .light {
+    --paper: #fafbff; --ink: #192337; --accent: #4b53bd; --soft: #485a74; --rule: #c9d2e2;
+    --nace: url(../nace-logo-black.svg); --rex: url(../rex-light.svg);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1200px; height: 600px; overflow: hidden; }
+  body { background: var(--paper); color: var(--ink); position: relative; text-align: center;
+    font: 22px/1.2 "Helvetica Neue", Arial, sans-serif; }
+  .nace { position: absolute; top: 35px; left: 48px; display: flex; align-items: center; gap: 13px;
+    font-size: 19px; font-weight: 600; letter-spacing: .21em; }
+  .nace i { width: 31px; height: 33px; background: var(--nace) center / contain no-repeat; }
+  main { display: flex; flex-direction: column; align-items: center; }
+  .rex { width: 204px; height: 163px; background: var(--rex) center / contain no-repeat; margin-top: 29px; }
+  h1 { margin-top: 30px; line-height: 0; }
+  .word { width: 636px; fill: var(--ink); fill-rule: evenodd; }
+  .on { fill: var(--accent); }
+  .tag { margin-top: 28px; font-size: 21px; letter-spacing: .145em; font-weight: 500; color: var(--accent); }
+  footer { position: absolute; bottom: 0; width: 100%; height: 202px; border-top: 1px solid var(--rule); }
+  .claim { margin-top: 25px; font-size: 30px; font-weight: 500; letter-spacing: -.02em; }
+  .claim span { color: var(--soft); }
+  .loop { display: flex; align-items: center; justify-content: space-between; margin: 35px 76px 0; }
+  .step { display: flex; align-items: center; text-align: left; gap: 18px; color: var(--accent); }
+  .writer { color: var(--ink); }
+  .step svg { width: 48px; height: 48px; stroke-width: 1.65; }
+  .step b { display: block; font-size: 16px; letter-spacing: .15em; margin-bottom: 6px; }
+  .step span { color: var(--ink); font-size: 23px; font-weight: 500; letter-spacing: -.015em; }
+  .pending { color: var(--soft); opacity: .63; }
+  svg:not(.word) { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+  .link { color: var(--rule); width: 110px; stroke-width: 2; }
+  .link path + path { color: var(--accent); }
+</style>
+<div class="nace"><i></i>NACE</div>
+<main>
+  <div class="rex"></div>
+  <h1 aria-label="Drexon">
+    <svg class="word" viewBox="0 0 655 100" aria-hidden="true">
+      <path d="M0 2H37C70 2 90 20 90 50S70 98 37 98H0Z M23 22V78H37C56 78 66 68 66 50S56 22 37 22Z"/>
+      <path d="M120 2H163C188 2 202 14 202 34C202 48 195 58 182 63L205 98H178L158 67H143V98H120Z M143 22V48H161C172 48 178 44 178 35S172 22 161 22Z"/>
+      <path d="M234 2H305V22H257V40H299V59H257V78H306V98H234Z"/>
+      <path d="M333 2H360L379 33L398 2H425L393 49L426 98H398L379 66L359 98H332L365 49Z"/>
+      <g class="on">
+        <path d="M497 0C527 0 547 21 547 50S527 100 497 100S447 79 447 50S467 0 497 0Z M497 21C481 21 471 33 471 50S481 79 497 79S523 67 523 50S513 21 497 21Z"/>
+        <path d="M575 2H596L633 58V2H655V98H634L597 42V98H575Z"/>
+      </g>
+    </svg>
+  </h1>
+  <p class="tag">THE FULL-DUPLEX DECISION-NATIVE AGENT HARNESS</p>
+</main>
+<footer>
+  <div class="claim">Drex owns the loop. <span>Your LLM writes on demand.</span></div>
+  <div class="loop">
+    <div class="step">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="13.5" cy="13.5" r="10.25"/>
+        <path d="M21 21L29 29M13.5 8.5v6.2M13.5 18.5v.2"/>
+      </svg>
+      <div><b>SYSTEM 1</b><span>Finds a failing test</span></div>
+    </div>
+    <svg class="link" viewBox="0 0 110 24" aria-hidden="true">
+      <path d="M2 12H107M98 3L107 12L98 21"/>
+      <path d="M2 12H107M98 3L107 12L98 21"/>
+    </svg>
+    <div class="step writer">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M9 9L2 16L9 23M23 9L30 16L23 23M19 5L13 27"/>
+      </svg>
+      <div><b>SYSTEM 2</b><span>Patches the code</span></div>
+    </div>
+    <svg class="link" viewBox="0 0 110 24" aria-hidden="true">
+      <path d="M2 12H107M98 3L107 12L98 21"/>
+      <path d="M2 12H107M98 3L107 12L98 21"/>
+    </svg>
+    <div class="step">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="16" cy="16" r="13"/>
+        <path d="M9.5 16L14 20.5L23 11"/>
+      </svg>
+      <div><b>SYSTEM 1</b><span>All 3 tests pass</span></div>
+    </div>
+  </div>
+</footer>
+<script>
+  const params = new URLSearchParams(location.search)
+  document.documentElement.classList.toggle("light", params.get("theme") === "light")
+  const steps = [...document.querySelectorAll(".step")]
+  const links = [...document.querySelectorAll(".link path + path")]
+  window.END = 7
+  window.POSTER = 1.5
+  window.render = t => {
+    steps.forEach((step, i) => step.classList.toggle("pending", t < i * 1.8))
+    links.forEach((link, i) => {
+      const remaining = ((i + 1) * 1.8 - t) / .8
+      link.style.clipPath = `inset(0 ${Math.min(1, Math.max(0, remaining)) * 100}% 0 0)`
+    })
+  }
+  if (params.has("t")) render(Number(params.get("t")))
+  else if (matchMedia("(prefers-reduced-motion: reduce)").matches) render(window.END)
+  else requestAnimationFrame(function draw(ms) { render(ms / 1000 % window.END); requestAnimationFrame(draw) })
+</script>
+</html>
