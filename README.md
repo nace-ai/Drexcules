@@ -115,11 +115,12 @@ test, Drexon replied in a median 0.50 seconds versus 26.67 seconds for pi over t
 for the difference in passes per dollar includes zero. We used the original 36 issues and 13
 harder searches during development. These small samples give mixed results across generators.
 
-We tested the [default workflow](https://github.com/nace-ai/Drexon/commit/97559787bce8dd7f9219a82ede2d73442a3b6901)
-before renaming the package. The [release check](benchmarks/reproduce.md#checking-the-rename)
-compares the decision policy, prompts and settings. Each attempt starts with a fresh session
-and workspace. Drexon and pi 1.5.2 use the same generator, initial reasoning effort and
-OpenRouter route within each comparison.
+We ran 752 attempts per agent on 14–15 December 2026 (UTC). Each started with a fresh
+session and workspace. Drexon and pi 1.5.2 used the same generator, initial reasoning
+effort and OpenRouter route within each comparison. Drexon generally ran later than pi.
+The [measured defaults](https://github.com/nace-ai/Drexon/commit/97559787bce8dd7f9219a82ede2d73442a3b6901)
+predate the package rename. The [release check](benchmarks/reproduce.md#checking-the-rename)
+compares the decision policy, prompts and settings.
 
 **Passes per dollar** divides successes by the model cost of all attempts, including failures.
 Drexon’s cost includes both systems. Wall time includes startup, tools and retries, excluding

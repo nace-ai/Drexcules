@@ -189,6 +189,12 @@ infrastructure separately. A diagnostic rerun never replaces a scored attempt.
 
 ### Starting agents together
 
+For the project README, the gateway recorded pi requests from 10:46 to 23:14 UTC on
+14 December 2026. Drexon requests ran from 21:30 that day until 02:16 UTC on 15 December.
+These windows cover all 752 attempts per agent, including the reserved issues where
+we rotated the launch order. The windows are too broad to infer which agent ran first
+on any particular task.
+
 We specified a separate control for the difference in timing between the primary runs. It covers the
 86 local prompts other than the papers, with one fresh launch of Drexon, the previous build and pi
 together per prompt and generator. We updated the planned Drexon revision before the first
