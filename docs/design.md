@@ -4,13 +4,14 @@
 
 The optimization target is **correct tasks per dollar** with at least as many successes and less waiting. A cheap step that causes another generation, and a fast exit that misses a requirement, can both make a complete run worse.
 
-The measured controller predates the package rename. The generator still receives the same
-[role text and `[callosum]` cues](../src/drexon/prompts.py). These markers also identify notes
-inside saved conversations during compaction.
+The [generator instructions](../src/drexon/prompts.py) distinguish local evidence from current
+public information. System 1 offers only the sources available for that turn. It can ask for a
+custom command to retrieve public data in a regular session. Inspection mode has no command tool.
+The `[callosum]` delimiters still identify controller notes in saved conversations and during compaction.
 
 ## Follow one repair
 
-Run `drexon --demo --verbose`. This offline example uses scripted model responses, a temporary project and real commands. The trace illustrates the division of work.
+Run `drexon --demo --verbose`. This offline example uses scripted model responses, a temporary project and real commands. The [README animation](../README.md#how-the-loop-works) follows these events. Its timing is illustrative. To rebuild both themes, use the [recording script](assets/src/record_hero.py).
 
 | Event | Controller action | Information carried forward |
 |---|---|---|

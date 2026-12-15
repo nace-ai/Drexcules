@@ -35,6 +35,18 @@ Start `drexon` in a project, or use `drexon --cwd /path/to/project`. The welcome
 
 Click a starter or use **F4** to explore the project, **F5** to review uncommitted changes or **F6** to repair a failing test. These fill an empty draft for you to edit. **Enter** sends it. Inspection mode leaves out Repair. On a small terminal, the artwork shrinks to leave room for your prompt. Set `TEXTUAL_ANIMATIONS=none` to skip the opening sweep.
 
+### During a session
+
+The header tracks **S1** and **S2** spend separately. Click it or type `/usage` for the full
+breakdown. An asterisk marks a partial estimate. A dash means no price was reported. When
+some charges are missing, **Known** shows the subtotal that Drexon could account for.
+
+![A Drexon session showing the separate model costs, a one-line fix, passing tests and a follow-up question about a PyPI release.](assets/session.png)
+
+This replay comes from a live session in a temporary bike rental project. Drexon fixed a fare
+calculation, explained the new behavior and then answered a question about a public release.
+The clock and usage resume with the saved session.
+
 While a task is running, you can ask for progress or redirect the work. System 1 can answer a status question from its record of changed files and running commands. A request for an explanation may need System 2.
 
 In this [recorded session](../assets/duplex.gif), scripted user messages go to live
@@ -53,6 +65,9 @@ If you enable the optional tree walk, open **Decisions** to see the ranked files
 | Goal | Control |
 |---|---|
 | Send, including while a command runs | Enter |
+| Recall a prompt in this session, including after resume | Press ↑ in an empty prompt. ↓ moves forward. |
+| Revisit a turn without replacing your draft | Click a title under **Recent turns** in **Loop** when space permits. Sending a message returns to the latest turn. |
+| Inspect a command | Click its row for the full command and an output preview. **Generation** shows more detail. |
 | Insert a newline | Shift+Enter or Ctrl+J |
 | Complete a slash command | Type `/`, select with ↑ or ↓ and press Tab |
 | See the loop, individual decisions and generated output | F2 cycles views. Ctrl+B shows or hides the trace. `/trace s1` opens Decisions directly. |
@@ -168,9 +183,20 @@ drexon --max-requests 40 --budget-usd 0.25 -p "Fix the failing tests."
 
 Dollar and request limits are optional and apply to the entire session. Saved sessions retain each limit unless you specify a replacement. For example, `drexon -c --max-requests 60` adds room for 20 more requests to a session that has used 40. The existing dollar limit still applies. `/clear` starts a new session and resets usage.
 
-Use `/usage` to see both systems side by side, including batched decision questions and generator cache reads and writes. Cache tokens are already included in input. This view reads session counters locally. An asterisk marks an incomplete cost and a dash means pricing is unavailable. Charges can arrive after a call finishes. Use provider billing records for the final bill. Set `DREXON_S1_PRICE` to override the System 1 estimate in USD per million input tokens. Model totals exclude third-party tools, compute and storage.
+Use `/usage` to see both systems side by side, including batched decision questions and generator cache reads and writes. Cache tokens are already included in input. This view reads session counters locally. Charges can arrive after a call finishes. Use provider billing records for the final bill. Set `DREXON_S1_PRICE` to override the System 1 estimate in USD per million input tokens. Model totals exclude third-party tools, compute and storage.
+
+For [OpenRouter](https://openrouter.ai/docs/cookbook/administration/usage-accounting), Drexon uses the
+reported charge. When OpenRouter flags a request as using your own provider key, Drexon adds
+the reported upstream inference cost to the gateway charge. Missing components leave the estimate
+partial. Older sessions retain their recorded totals.
 
 ## Optional search
+
+For a current public fact, a regular session can use a focused HTTPS request through the
+existing command guard. For example, ask which version of a package shipped most recently
+and request a link and date. This works independently of the optional Tavily integration.
+Use `--inspect` to disable generated commands and built-in web search. The configured model
+endpoints still receive context in inspection mode.
 
 Default code search uses local candidate generation, exact locations and bounded ranking. Installing `rg` (ripgrep) speeds up text search. There is a Python fallback. Two additional capabilities are off by default.
 

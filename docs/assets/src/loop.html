@@ -1,0 +1,166 @@
+<!doctype html>
+<!-- A high-level replay of drexon --demo. Timings are illustrative. Try ?theme=light&t=5.5. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>How Drexon runs a repair</title>
+<style>
+  :root {
+    --paper: #0d1117; --ink: #f3f6ff; --muted: #b2c0d8; --line: #475674; --grid: #243147;
+    --s1: #a5b4fc; --s2: #eef4ff; --good: #66e1bb; --fail: #ff98a8; --chip: #151d30;
+  }
+  .light {
+    --paper: #fafbff; --ink: #192337; --muted: #455574; --line: #94a1be; --grid: #dfe4f5;
+    --s1: #4b53bd; --s2: #192337; --good: #007858; --fail: #ba3455; --chip: #edf0ff;
+  }
+  * { margin: 0; }
+  body { width: 1200px; height: 474px; background: var(--paper); }
+  svg { display: block; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  text { fill: var(--ink); font: 500 25px "Helvetica Neue", Arial, sans-serif; letter-spacing: -.4px; }
+  .role { font-size: 31px; font-weight: 600; letter-spacing: -.8px; }
+  .name { fill: currentColor; font-size: 18px; letter-spacing: 2.9px; font-weight: 700; }
+  .signal { fill: var(--muted); font-size: 22px; }
+  .rail { stroke: var(--line); stroke-width: 2; }
+  .port { fill: var(--paper); stroke: currentColor; stroke-width: 2; }
+  .node { color: var(--s1); }
+  .node.live { color: var(--pulse); }
+  .live text, .entry text { fill: currentColor; }
+  .entry text { font-size: 22px; }
+</style>
+<svg viewBox="0 0 1200 474" width="1200" height="474" aria-label="Drex chooses each step and calls the LLM for an edit. Both use the shared session.">
+  <defs>
+    <pattern id="dots" patternUnits="userSpaceOnUse" width="19" height="19">
+      <circle cx="1.5" cy="1.5" r="1.2" fill="var(--grid)"/>
+    </pattern>
+    <path id="chip" d="M-45 -74H45L74 -45V45L45 74H-45L-74 45V-45Z"/>
+    <g id="socket" stroke="currentColor">
+      <use href="#chip" transform="scale(1.14)" opacity=".22"/>
+      <use href="#chip" fill="var(--chip)" stroke-width="2"/>
+      <path d="M-78 -48L-48 -78H-26M26 78H48L78 48" stroke-width="3"/>
+      <path d="M-12 -62H12M-12 62H12" stroke-width="2" opacity=".42"/>
+    </g>
+    <path id="arrow" d="M-8 -7L0 0L-8 7" stroke-width="2.5" stroke="currentColor"/>
+    <g id="open" stroke="currentColor" stroke-width="2.6">
+      <path d="M-14 -15H0L11 -4V1M-14 -15V15H-4M0 -15V-4H11"/>
+      <circle cx="6" cy="10" r="7"/><path d="M11 15L17 21"/>
+    </g>
+    <g id="run" stroke="currentColor" stroke-width="2.6">
+      <rect x="-18" y="-14" width="36" height="28" rx="5"/>
+      <path d="M-10 -5L-4 0L-10 5M2 5H10"/>
+    </g>
+    <g id="check" stroke="currentColor" stroke-width="2.6">
+      <path d="M-9 0L-2 7L11 -7"/><circle r="17"/>
+    </g>
+    <path id="code" d="M-18 -20L-39 0L-18 20M7 -29L-7 29M18 -20L39 0L18 20" stroke="currentColor" stroke-width="5"/>
+  </defs>
+
+  <rect x="299" y="12" width="846" height="246" fill="url(#dots)"/>
+  <g class="rail">
+    <path id="read" d="M411 118H374Q360 118 350 108L319 77Q309 67 295 67H260"/>
+    <path id="test" d="M411 153H260"/>
+    <path id="finish" d="M411 188H374Q360 188 350 198L319 229Q309 239 295 239H260"/>
+    <path id="ask" d="M559 121H599Q615 121 626 110L647 89Q658 78 674 78H785Q801 78 812 89L833 110Q844 121 860 121H900"/>
+    <path id="return" d="M900 185H860Q844 185 833 196L812 217Q801 228 785 228H674Q658 228 647 217L626 196Q615 185 599 185H559"/>
+  </g>
+  <g color="var(--s1)">
+    <use href="#arrow" transform="translate(740 78)"/>
+    <use href="#arrow" transform="translate(719 228) rotate(180)" color="var(--s2)"/>
+  </g>
+  <g text-anchor="middle">
+    <text class="signal" x="730" y="53">Ask for an edit</text>
+    <text class="signal" x="730" y="266">Proposed edit</text>
+  </g>
+  <g class="node" id="read-label" transform="translate(75 67)">
+    <use href="#open"/><text x="40" y="9">Open files</text><circle class="port" cx="185" r="4"/>
+  </g>
+  <g class="node" id="test-label" transform="translate(75 153)">
+    <use href="#run"/><text x="40" y="9">Run tests</text><circle class="port" cx="185" r="4"/>
+  </g>
+  <g class="node" id="finish-label" transform="translate(75 239)">
+    <use href="#check"/><text x="40" y="9">Finish</text><circle class="port" cx="185" r="4"/>
+  </g>
+
+  <g id="controller" color="var(--s1)" transform="translate(485 153)" text-anchor="middle">
+    <use href="#socket"/>
+    <image id="rex" x="-48" y="-40" width="96" height="77"/>
+    <text class="name" y="137">SYSTEM 1 · DREX</text>
+    <text class="role" y="177">Chooses each step</text>
+  </g>
+  <g id="writer" color="var(--s2)" transform="translate(974 153)" text-anchor="middle">
+    <use href="#socket"/>
+    <use href="#code" opacity=".55"/>
+    <use id="pen" href="#code" stroke-dasharray="64 100"/>
+    <text class="name" y="137">SYSTEM 2 · LLM</text>
+    <text class="role" y="177">Writes on demand</text>
+  </g>
+  <use id="halo" href="#chip" stroke-width="5" stroke="currentColor"/>
+  <path id="trail" stroke-width="4" stroke="currentColor"/>
+  <g id="pulse" fill="currentColor">
+    <circle r="15" opacity=".13"/><circle r="9" opacity=".25"/><circle r="5"/>
+  </g>
+
+  <path d="M48 369H1152" stroke="var(--line)" opacity=".55"/>
+  <g transform="translate(0 422)">
+    <text x="54" y="8" style="font-size:23px;font-weight:600">Shared session</text>
+    <path d="M250 -16V16" stroke="var(--line)"/>
+    <g id="entries"></g>
+  </g>
+</svg>
+<script>
+  const params = new URLSearchParams(location.search)
+  const light = params.get("theme") === "light"
+  document.documentElement.classList.toggle("light", light)
+  const el = id => document.getElementById(id)
+  el("rex").setAttribute("href", light ? "../rex-light.svg" : "../rex-dark.svg")
+  // The failure points to the test file. Drex opens it before requesting the patch.
+  const trips = [
+    [.4, 2, "read", "s1"], [2.2, 4, "test", "fail"], [4.2, 5.7, "read", "s1"],
+    [5.9, 7, "ask", "s1"], [8, 9.1, "return", "s2"],
+    [9.3, 11.1, "test", "good"], [11.3, 12.2, "finish", "good"]
+  ]
+  const log = [
+    [0, 302, "Request", "muted"], [trips[0][1], 465, "Files", "s1"], [trips[1][1], 598, "Test failed", "fail"],
+    [trips[4][1], 798, "Patch", "s2"], [trips[5][1], 951, "Tests passed", "good"]
+  ]
+  el("entries").innerHTML = log.map(([, x, label, colour]) =>
+    `<g class="entry" color="var(--${colour})" transform="translate(${x} 0)">
+       <path fill="currentColor" d="M-7 0L0 -7L7 0L0 7Z"/><text x="18" y="8">${label}</text>
+     </g>`).join("")
+
+  window.END = 15
+  window.POSTER = 1.5
+  const clamp = n => Math.max(0, Math.min(1, n))
+  window.render = t => {
+    const [start, end, id, result] = trips.find(([, end]) => t <= end) || trips.at(-1)
+    const progress = clamp((t - start) / (end - start))
+    const roundTrip = id === "test" || id === "read"
+    const position = roundTrip ? clamp(Math.min(progress, 1 - progress) * 2.6) : progress
+    const path = el(id), length = path.getTotalLength()
+    const at = length * position
+    const point = path.getPointAtLength(at)
+    const colour = "var(--" + (roundTrip && progress < .5 ? "s1" : result) + ")"
+    document.body.style.setProperty("--pulse", colour)
+    for (const node of document.querySelectorAll(".node"))
+      node.classList.toggle("live", node.id === id + "-label" && position > .42)
+    const moving = progress > 0 && progress < 1
+    el("pulse").style.color = el("trail").style.color = colour
+    el("pulse").style.visibility = el("trail").style.visibility = moving ? "visible" : "hidden"
+    el("pulse").setAttribute("transform", `translate(${point.x} ${point.y})`)
+    el("trail").setAttribute("d", path.getAttribute("d"))
+    el("trail").setAttribute("stroke-dasharray", `38 ${length + 40}`)
+    el("trail").setAttribute("stroke-dashoffset", (roundTrip && progress > .5 ? 0 : 38) - at)
+    const writing = t >= trips[3][1] && t < trips[4][0]
+    el("pen").setAttribute("stroke-dashoffset", 64 * (1 - clamp((t - trips[3][1]) * 1.3)))
+    const halo = el("halo")
+    halo.setAttribute("transform", `translate(${writing ? 974 : 485} 153) scale(1.12)`)
+    halo.style.color = writing ? "var(--s2)" : t >= trips.at(-1)[1] ? "var(--good)" : "var(--s1)"
+    halo.style.opacity = writing ? .64 : moving ? .12 : .42
+    for (const [i, [when]] of log.entries()) {
+      const item = el("entries").children[i]
+      item.style.opacity = when === 0 ? 1 : clamp((t - when) * 5)
+    }
+  }
+  if (params.has("t")) render(Number(params.get("t")))
+  else if (matchMedia("(prefers-reduced-motion: reduce)").matches) render(window.END)
+  else requestAnimationFrame(function draw(ms) { render(ms / 1000 % window.END); requestAnimationFrame(draw) })
+</script>
+</html>
