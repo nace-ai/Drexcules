@@ -113,7 +113,8 @@ and OpenRouter route. Each attempt starts with a fresh session and workspace.
 
 **Passes per dollar** divides successes by the model cost of all attempts, including failures.
 Drexon’s cost includes both systems. Wall time includes startup, tools and retries. Setup and grading
-are excluded. Provider routing, cache hits and machine load can differ between runs.
+are excluded. Other requests shared the Drex account during testing. Provider routing, cache hits,
+account load and machine load can all affect these times.
 
 We used 36 original Verified issues and 13 harder searches during development. We reserved
 **24 additional Verified issues** for evaluation after fixing the workflow. These are small samples
