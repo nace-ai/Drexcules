@@ -356,6 +356,21 @@ async def test_a_request_that_names_a_env_shows_its_names_not_its_values(make_ru
     assert not any(secret in seen for secret in ("sk-old-123", "sk-or-456", "hf_789"))
 
 
+async def test_general_question_at_home_does_not_open_unrelated_files(make_runtime, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "diary.txt").write_text("Unrelated private notes")
+    (tmp_path / "ride.py").write_text("FREE_MINUTES = 30\n")
+    rt, provider, s1, events = make_runtime(lambda *_: {"answer": 1}, lambda *_: say("OK"), scout_budget=3000)
+    rt.say("Explain the difference between weather and climate.")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    assert not any(e["type"] == "look" for e in events)
+    rt.say("How many free minutes does ride.py allow?")
+    await asyncio.wait_for(rt.wait_idle(), 5)
+    assert "FREE_MINUTES = 30" in cue(provider.requests[-1][0])
+    for transcript in (s1.asked, provider.requests, events):
+        assert "diary.txt" not in str(transcript) and "Unrelated private notes" not in str(transcript)
+
+
 async def test_a_request_that_names_nothing_gets_the_folder(make_runtime, tmp_path):
     """System 2 has no `ls`: where the search finds nothing for the request, System 1 shows the folder, and its files
     where they are few and short, to System 2 and in its own state (what it judges a hanging command against)."""
