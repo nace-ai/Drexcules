@@ -49,8 +49,11 @@ already covered a line from the reference patch. File discovery alone cannot exp
   to 305. They averaged 5.81 questions each and accounted for 3.1% of model spend.
 * **Latency.** Drexon took 30.6 seconds per issue on average and pi took 16.8. The
   medians were 18.6 and 14.5 seconds. Drexon used the [test bridge](verified.md#time-spent-in-test-environments)
-  on 24 issues and pi on 12. A Drexon command running the gradient boosting test module on
-  `scikit-learn__scikit-learn-14710` took 203.64 seconds. The issue passed. Leaving out
+  on 24 issues and pi on 12. Mean time [in those calls](verified.md#how-much-wall-time-included-a-bridge-call)
+  was 14.29 seconds versus 2.83. Outside them, the means were 16.35 and 13.99 seconds.
+  None of Drexon’s 40 calls was marked as an automatic project check. The calls include
+  commands written by System 2. One ran the gradient boosting test module on
+  `scikit-learn__scikit-learn-14710` for 203.64 seconds. The issue passed. Leaving out
   [each issue in turn](comparison.md#could-a-single-task-change-the-conclusion) still left
   Drexon 5.2 to 14.7 seconds slower on average. The headline includes all 24.
 * **Edit scope.** The previous build passed 22 issues, including three submissions that
@@ -77,8 +80,10 @@ Drexon made 343 generator requests versus 489 for pi, plus 811 Drex requests cov
 [gateway times](measurements.md#runtime-and-reliability) gives less active time per
 attempt than pi (3.63 s + 7.86 s versus 12.61 s). Yet Drexon took 23.2 seconds per
 attempt and pi took 19.5. Drexon used the [test environment](verified.md#time-spent-in-test-environments)
-on 96 attempts versus 53. Commands and requests can overlap, and a test can run longer
-than the generation it follows. Gateway times alone cannot explain wall time.
+on 96 attempts versus 53. Calls to that environment averaged 8.28 seconds per Drexon
+attempt versus 6.33 for pi. Time outside those calls averaged 14.95 versus 13.18 seconds.
+Commands and model requests can overlap, so adding these durations to the gateway
+times would double count some of the work.
 
 The previous harness passed 81 attempts. Two of those passes changed recognized test
 paths despite the request. It issued 3,799 Drex requests and received 181 rate limits

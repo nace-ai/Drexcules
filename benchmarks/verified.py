@@ -16,7 +16,11 @@ RELAY = re.compile(r"(?:^|[\s;&|])swe-exec(?:\s|$)")
 
 def bridge_times(events, *, pi: bool):
     """Time completed shell calls mentioning the test bridge, including startup and other commands."""
-    pending = set()
+    # A call whose end precedes another start cannot overlap it. Track the
+    # largest sum of disjoint durations without aligning the two agents' clocks.
+    pending = {}
+    disjoint = 0.0
+    checks = 0
     times = []
     start, end, key = (
         ("tool_execution_start", "tool_execution_end", "toolCallId") if pi else ("tool_start", "tool_done", "id")
@@ -27,14 +31,18 @@ def bridge_times(events, *, pi: bool):
                 continue
             command = event["args"].get("command", "") if pi else event["summary"]
             if RELAY.search(command):
-                pending.add(event[key])
+                if event[key] in pending:
+                    raise ValueError("Duplicate active shell ID")
+                pending[event[key]] = disjoint, not pi and event.get("owner") == "check"
         elif event["type"] == end and event[key] in pending:
-            pending.remove(event[key])
+            prior, check = pending.pop(event[key])
             seconds = event["durationMs"] / 1000 if pi else event["elapsed"]
             if not math.isfinite(seconds) or seconds < 0:
                 raise ValueError("Invalid shell duration")
             times.append(seconds)
-    return len(times), max(times, default=0.0)
+            checks += check
+            disjoint = max(disjoint, prior + seconds)
+    return len(times), max(times, default=0.0), checks, round(disjoint, 6), round(math.fsum(times), 6)
 
 
 def initial_reads(events):
@@ -121,11 +129,21 @@ class Submission:
     hit: bool = False
     bridge_calls: int = 0
     longest_bridge_s: float = 0.0
+    bridge_checks: int = 0
+    disjoint_bridge_s: float = 0.0
+    sum_bridge_s: float = 0.0
+
+    @property
+    def bridge_upper(self):
+        return min(self.trial.seconds, self.sum_bridge_s)
 
     def validate(self):
         if (
-            self.bridge_calls < 0
-            or not 0 <= self.longest_bridge_s <= self.trial.seconds + 0.01
+            not 0 <= self.bridge_checks <= self.bridge_calls
+            or (self.trial.arm == "pi" and self.bridge_checks)
+            or not 0 <= self.longest_bridge_s <= self.disjoint_bridge_s <= self.sum_bridge_s
+            or self.disjoint_bridge_s > self.trial.seconds + 0.01
+            or self.sum_bridge_s > self.longest_bridge_s * self.bridge_calls + 1e-6
             or (not self.bridge_calls and self.longest_bridge_s)
         ):
             raise ValueError(f"Inconsistent shell timings for {self.trial.key}")
@@ -165,6 +183,9 @@ def load(path: Path, trials):
                 line["hit"] == "1",
                 int(line["bridge_calls"]),
                 float(line["longest_bridge_s"]),
+                int(line["bridge_checks"]),
+                float(line["disjoint_bridge_s"]),
+                float(line["sum_bridge_s"]),
             )
             row.validate()
             rows.append(row)
@@ -328,6 +349,38 @@ def audit(rows, rechecked=None):
     yield from table(
         ["Panel", "Model", "Agent", "Attempts", "With bridge", "≥60 s", "Max s", "Wall s", "Pass", "Issue (repeat)"],
         longest_calls(),
+    )
+    yield "### How much wall time included a bridge call?"
+    yield ""
+    yield "All attempts count, including those with no bridge call. **S1 checks** counts completed"
+    yield "bridge calls marked as controller checks. The other calls include generator-written commands."
+    yield "When two calls might overlap, we give a [range](reproduce.md#timing-the-test-bridge)."
+    yield "The last column subtracts bridge time from wall time. Some generation and decisions can"
+    yield "happen during a shell call. Removing the check could also change the fix or trigger more work."
+    yield "We cannot infer the time saving from skipping checks."
+    yield ""
+
+    def span(low, high, n):
+        values = (f"{low / n:.2f}", f"{high / n:.2f}")
+        return values[0] if values[0] == values[1] else "–".join(values)
+
+    def bridge_share():
+        for labels, part in rows_by_panel(rows):
+            count = len(part)
+            wall = math.fsum(r.trial.seconds for r in part)
+            low = math.fsum(r.disjoint_bridge_s for r in part)
+            high = math.fsum(r.bridge_upper for r in part)
+            yield [
+                *labels,
+                sum(r.bridge_calls for r in part),
+                sum(r.bridge_checks for r in part),
+                f"{wall / count:.2f}",
+                span(low, high, count),
+                span(wall - high, wall - low, count),
+            ]
+
+    yield from table(
+        ["Panel", "Model", "Agent", "Calls", "S1 checks", "Mean wall s", "During s", "Outside s"], bridge_share()
     )
     yield "## Which failures differed between agents?"
     yield ""

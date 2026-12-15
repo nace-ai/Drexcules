@@ -504,13 +504,24 @@ matched all nine.
 
 ### Timing the test bridge
 
-To reproduce the last two columns of [verdicts.csv](verdicts.csv), feed the ordered events
+To reproduce the last five columns of [verdicts.csv](verdicts.csv), feed the ordered events
 of one agent to [`bridge_times`](verified.py). Use `pi=True` for the original pi JSONL and
 `pi=False` for Drexon. Match each completed Bash call to its start by tool ID, skipping held
 commands. Search the command text in pi’s arguments or Drexon’s start summary for a separate
 `swe-exec` token. Count matching calls and take the longest `durationMs / 1000` for pi or
 `elapsed` in seconds for Drexon. Record zero when no call qualifies. This includes failures.
 A shell alias or a truncated summary may hide a call. A quoted example can count as a match.
+
+Count controller checks by `owner == "check"` on matched Drexon starts. The bridge
+can run generator-written commands even when System 1 requested verification.
+The remaining two columns bound the total time with a matching shell running.
+We use the order of events within an attempt. Each start records the largest sum of
+disjoint calls already completed. At its end, add the call’s duration to that saved
+value. Keep the larger of this result and the previous best. This gives a lower bound
+because every selected call finished before the next selected call started. For an
+upper bound, sum all matching durations and cap at the attempt’s wall time. The two
+values agree when calls run in sequence. The CSV retains the uncapped sum for audit.
+The resolution is one millisecond for pi and a hundredth of a second for Drexon.
 
 ### Comparing initial reads after grading
 

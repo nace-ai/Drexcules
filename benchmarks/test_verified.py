@@ -102,16 +102,53 @@ diff --git a/lib/b.py b/lib/b.py
                 ],
                 pi=False,
             ),
-            (2, 2.75),
+            (2, 2.75, 0, 2.75, 4.25),
         )
         pi = [
             {"type": "tool_execution_start", "toolCallId": "a", "toolName": "bash", "args": {"command": "swe-exec ls"}},
             {"type": "tool_execution_end", "toolCallId": "a", "durationMs": 2500},
         ]
-        self.assertEqual(bridge_times(pi, pi=True), (1, 2.5))
-        self.assertEqual(bridge_times(pi[:1], pi=True), (0, 0.0))
+        self.assertEqual(bridge_times(pi, pi=True), (1, 2.5, 0, 2.5, 2.5))
+        self.assertEqual(bridge_times(pi[:1], pi=True), (0, 0.0, 0, 0.0, 0.0))
         with self.assertRaises(ValueError):
             bridge_times([pi[0], {**pi[1], "durationMs": -1}], pi=True)
+
+    def test_bridge_time_uses_largest_disjoint_chain(self):
+        from verified import bridge_times
+
+        def start(n):
+            return {
+                "type": "tool_start",
+                "id": n,
+                "name": "bash",
+                "summary": "swe-exec run",
+                "owner": "check" if n == 3 else None,
+            }
+
+        def end(n, seconds):
+            return {"type": "tool_done", "id": n, "elapsed": seconds}
+
+        # A and C have disjoint lifetimes but B may overlap both. Include D in either chain.
+        events = [start(1), start(2), end(1, 4), start(3), end(2, 6), end(3, 4), start(4), end(4, 2)]
+        self.assertEqual(bridge_times(events, pi=False), (4, 6, 1, 10, 16))
+        events[4] = end(2, 9)
+        self.assertEqual(bridge_times(events, pi=False), (4, 9, 1, 11, 19))
+        with self.assertRaises(ValueError):
+            bridge_times([start(1), start(1)], pi=False)
+
+    def test_bridge_time_bounds_are_consistent(self):
+        row = replace(self.row, bridge_calls=2, longest_bridge_s=0.4, disjoint_bridge_s=0.6, sum_bridge_s=0.8)
+        row.validate()
+        for changes in (
+            dict(bridge_checks=3),
+            dict(disjoint_bridge_s=0.3),
+            dict(sum_bridge_s=0.5),
+            dict(sum_bridge_s=0.9),
+            dict(sum_bridge_s=float("nan")),
+            dict(trial=replace(row.trial, arm="pi"), bridge_checks=1),
+        ):
+            with self.assertRaises(ValueError):
+                replace(row, **changes).validate()
 
     def test_shell_durations_fit_inside_the_attempt(self):
         for calls, peak in [(-1, 0), (0, 1), (1, float("nan")), (2, self.row.trial.seconds + 1)]:
