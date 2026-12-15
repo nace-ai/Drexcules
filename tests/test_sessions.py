@@ -4,6 +4,7 @@ going on from it with System 2's thread and System 1's timeline as they were."""
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 from pathlib import Path
 
@@ -11,7 +12,7 @@ import pytest
 
 from conftest import FakeProvider, FakeS1, bash, say
 from drexon import sessions
-from drexon.llm.messages import ToolResultMessage, UserMessage
+from drexon.llm.messages import SystemMessage, ToolResultMessage, UserMessage
 from drexon.runtime import Runtime, Settings
 from drexon.system1.client import System1
 from drexon.system2 import System2
@@ -38,6 +39,25 @@ def home(tmp_path: Path, monkeypatch) -> Path:
     monkeypatch.setenv("DREXON_HOME", str(tmp_path / "home"))
     (tmp_path / "home" / "sessions").mkdir(parents=True)
     return tmp_path / "home" / "sessions"
+
+
+async def test_resume_refreshes_old_rules_and_date_without_changing_history(tmp_path: Path, home: Path):
+    rt = runtime(tmp_path, home / "new.jsonl", provider := FakeProvider(lambda *_: say("ok")))
+    old = "You are an agent running inside Callosum, an agent harness. Help users inspect files."
+    facts = "Working directory: /example. OS: Darwin. Today: 2020-02-20.\nProject note. Today: 2020-02-20."
+    previous = UserMessage(content="Explain the weather plugin.")
+    thread = [SystemMessage(content=old), SystemMessage(content=facts), previous]
+    rt.resume(sessions.State(cwd=tmp_path, thread=thread), None)
+    rt.start()
+    try:
+        rt.say("What is today's date?")
+        await asyncio.wait_for(rt.wait_idle(), 5)
+        messages, _ = provider.requests[0]
+        assert "general-purpose" in messages[0].content and messages[2] == previous
+        assert messages[1].content == facts.replace("2020-02-20", datetime.date.today().isoformat(), 1)
+        assert thread[0].content == old and thread[1].content == facts
+    finally:
+        await rt.close()
 
 
 async def test_a_resumed_session_goes_on_with_its_thread_and_timeline(tmp_path: Path, home: Path):

@@ -39,8 +39,8 @@ SPECS = [
     ToolSpec(
         name="bash",
         description="Run a shell command in the working directory (bash -c); returns stdout and stderr together. "
-        "stdin is closed, so never run anything that waits for input. For running, building and testing. Not for "
-        "searching or reading files: a command that only does that (grep, cat, sed -n, ls, find) is not run; call "
+        "stdin is closed, so never run anything that waits for input. For running, building, testing and permitted "
+        "public lookups. Not for searching or reading local files: read-only file commands (grep, cat, ls, find) are held; call "
         "look. A file is changed with edit (write for a new one), not with sed or a script.",
         parameters={
             "type": "object",
