@@ -43,6 +43,7 @@ jobs:
           uv run --frozen ruff check src tests scripts benchmarks
           uv run --frozen ruff format --check src tests scripts benchmarks
           uv run --frozen python -m unittest discover -s benchmarks
+          uv run --frozen python benchmarks/audit.py
           uv run benchmarks/test_gateway.py
       - if: matrix.python == '3.12'
         name: Install the wheel in a clean environment and run the offline demo

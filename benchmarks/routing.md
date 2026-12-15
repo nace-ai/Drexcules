@@ -29,8 +29,8 @@ We compared a [sample of provider receipts](receipts.csv) with the ledger. Input
 
 | Route | Cross-checked calls | Recovered calls | Cross-checked USD |
 | --- | --- | --- | --- |
-| Sonnet | 76 | 0 | 1.072162 |
-| DeepSeek | 41 | 1 | 0.041711 |
+| Sonnet | 78 | 0 | 1.097985 |
+| DeepSeek | 42 | 1 | 0.042034 |
 
 The sample covers available generation IDs during periodic checks. It is a spot check. It cannot establish the billed amount of calls for which the gateway saw no response.
 
