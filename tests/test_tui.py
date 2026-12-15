@@ -79,7 +79,7 @@ async def test_the_conversation_is_left_and_the_two_systems_right(tmp_path: Path
 
 
 async def test_recent_turns_navigate_without_disturbing_draft_or_clock(tmp_path: Path):
-    app = app_on(tmp_path, lambda *_: pytest.fail("navigation must stay local"))
+    app = app_on(tmp_path, lambda *_: say("All set."))
     async with app.run_test(size=(155, 46)) as pilot:
         app.rt.timeline.start -= 180
         for i in range(9):
@@ -98,6 +98,9 @@ async def test_recent_turns_navigate_without_disturbing_draft_or_clock(tmp_path:
         assert prompt.text == "still typing" and prompt.has_focus
         assert list(app.query(UserMessage))[index].region.y in range(feed.region.y, feed.region.y + 3)
         assert app.rt.s2.calls == 0
+        await pilot.press("enter")
+        await run(app, pilot)
+        assert feed.scroll_y == feed.max_scroll_y and app.rt.s2.calls == 1
         await pilot.resize_terminal(54, 17)
         await pilot.pause()
         assert app.query_one("#top").region.height == 1
@@ -455,6 +458,8 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
         assert app.rt is not old and app.rt.s2 is old.s2 and app.rt.s2.calls == 0 and not app.rt.s1.usage.asks
         assert not app.query_one("#conversation").query(UserMessage)
         assert app.query_one("#work").query(".empty") and app.query_one("#decisions").query(".empty")
+        await pilot.press("up")
+        assert not app.query_one(Prompt).text and not app.query_one(Overview).history
         await pilot.press(*"again", "enter")
         await run(app, pilot)
         assert app.rt.s2.calls == 1

@@ -1022,6 +1022,8 @@ class DrexonApp(App):
             # The space above the prompt is first known after layout. Show both roles on the first frame.
             self.call_after_refresh(self.draw_status)
         if self.args.prompt:
+            if not self.demo:
+                self.query_one(Prompt).remember(self.args.prompt)
             self.runtime.say(self.args.prompt)
 
     async def pick_session(self) -> None:
@@ -1208,6 +1210,9 @@ class DrexonApp(App):
         self.decided.clear()
         self.latencies.clear()
         self.writing.clear()
+        prompt = self.query_one(Prompt)
+        prompt.sent.clear()
+        prompt.back = 0
         journal = journal_path() if journaled else None
         self.runtime = Runtime(s1, s2, old.cwd, old.settings, emit=self.runtime_event, journal=journal)
         self.runtime.start()
