@@ -368,6 +368,14 @@ Indexing makes zero model calls. Paper question timings include agent startup an
 
 ## Run integrity
 
+We count provider errors as part of the task. In the first DeepSeek attempt at
+`doc2_cobalt_open`, the final request returned HTTP 200 and then a 502 error inside
+the stream. Drexon stopped without answering. We kept the failure and all four
+generator requests. The [receipt](routing.md#provider-receipts) confirmed 6,806 input
+tokens, 113 output tokens and a zero charge for the last request. The attempt still
+cost $0.00103108 across the two systems. HTTP error counts use the transport status
+and therefore miss this kind of error.
+
 Two problems in development runs changed the protocol before the primary comparison.
 
 * An offline Verified pilot could still reach a host container service. We discarded that pilot, closed

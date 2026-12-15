@@ -162,7 +162,10 @@ start and duration in microseconds and the HTTP status, or 0 if the gateway saw 
   the stream. A cumulative count in two chunks must be counted once.
 * For stopped streams check the provider receipt using the request ID in private logs. Use `recovered=1`
   when it replaces missing stream counts. Only publish numerical usage. If the generator charge is absent
-  for Sonnet, use the cache-aware rate card. DeepSeek calls with tokens require a charge.
+  for Sonnet, use the cache-aware rate card. For DeepSeek, require an explicit charge field
+  when the stream reports tokens. A zero charge with tokens requires a provider receipt
+  confirming both token counts, cache reads and zero total cost. Keep the original grade
+  and all other charges. A stream can fail after the initial HTTP 200 response.
 
 [The usage normalizer](usage.py) accepts decoded JSON objects for a single POST. For example,
 `observed("sonnet", events)` returns the inclusive input, cache counts, output and reported charge

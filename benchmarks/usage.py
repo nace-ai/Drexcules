@@ -28,6 +28,8 @@ def observed(route: str, events: Iterable[dict]) -> dict:
     if route == "ds":
         tokens = usage.get("prompt_tokens", 0)
         output = usage.get("completion_tokens", 0)
+        if (tokens or output) and "cost" not in usage:
+            raise ValueError("DeepSeek returned tokens without a charge field")
         details = usage.get("prompt_tokens_details", {})
         read = details.get("cached_tokens") or 0
         if details.get("cache_write_tokens"):
@@ -68,7 +70,8 @@ class Receipt:
             or self.input != request.input
             or self.output != request.output
             or self.cache_read != request.cache_read
-            or self.usd <= 0
+            or self.usd < 0
+            or (self.usd == 0) != request.zero_charge
             or not math.isclose(request.usd, self.usd, abs_tol=1.1e-9, rel_tol=0)
         ):
             raise ValueError(f"Receipt differs from the ledger on attempt {self.attempt}, request {self.number}")

@@ -32,14 +32,18 @@ class Request:
     output: int
     cache_read: int
     cache_write: int
-    reported_usd: float  # Zero if the rate card applies.
+    reported_usd: float  # Zero for the rate card or a confirmed unbilled DeepSeek response.
     recovered: int
+
+    @property
+    def zero_charge(self):
+        return self.route == "ds" and self.input > 0 and self.reported_usd == 0
 
     @property
     def usd(self):
         if self.route == "drex":
             return self.input * DREX / 1e6
-        if self.reported_usd:
+        if self.route == "ds" or self.reported_usd:
             return self.reported_usd
         fresh = self.input - self.cache_read - self.cache_write
         return (2 * fresh + 0.1 * self.cache_read + 2.5 * self.cache_write + 10 * self.output) / 1e6
@@ -72,8 +76,10 @@ class Request:
         if self.route == "drex":
             if not self.questions or self.effort or self.cache_read or self.cache_write or self.reported_usd:
                 raise ValueError("Invalid Drex usage")
-        elif self.questions or (self.route == "ds" and (self.cache_write or (self.input and not self.reported_usd))):
+        elif self.questions or (self.route == "ds" and self.cache_write):
             raise ValueError("Invalid generator usage")
+        if self.zero_charge and (self.status != 200 or not self.output):
+            raise ValueError("Incomplete usage for a zero charge")
 
 
 def active(rows):
@@ -190,8 +196,8 @@ def verify_receipts(path: Path, data):
                 raise ValueError(f"Unmatched or duplicate receipt {key}")
             receipt.verify(requests[key])
             checked[key] = receipt
-    if any(r.recovered and key not in checked for key, r in requests.items()):
-        raise ValueError("Missing receipt for an interrupted stream")
+    if any((r.recovered or r.zero_charge) and key not in checked for key, r in requests.items()):
+        raise ValueError("Missing receipt for a recovered or zero-charge generation")
     return checked
 
 
@@ -280,6 +286,19 @@ def audit(trials, data, receipts=None):
         yield from table(["Route", "Cross-checked calls", "Recovered calls", "Cross-checked USD"], checked())
         yield "The sample covers available generation IDs during periodic checks. It is a spot check. It cannot establish the billed amount of calls for which the gateway saw no response."
         yield ""
+        unbilled = [(t, p) for t in trials for p in data[t.key] if p.zero_charge]
+        if unbilled:
+            yield "The following DeepSeek calls reported tokens and an explicit zero charge. Each has a"
+            yield "matching receipt. We retain the requests, tokens, elapsed time and original grades."
+            yield "The fixed-rate sensitivity analysis prices these tokens at the same rates as other calls."
+            yield ""
+            yield from table(
+                ["Panel", "Task", "Agent", "Rep", "Request", "Input", "Output", "Passed"],
+                (
+                    [t.panel, f"`{t.task}`", LEDGER_LABEL[t.arm], t.rep, p.number, p.input, p.output, t.passed]
+                    for t, p in unbilled
+                ),
+            )
         if any(t.arm == FOLLOWUP["arm"] for t in trials):
             yield "For the two agents in the README we also checked large charges. Each cell below covers"
             yield "generator calls with a positive observed cost. The first two ratios count independently"
@@ -360,7 +379,7 @@ def audit(trials, data, receipts=None):
     yield ""
     yield "`attempt` is the one-based position in `results.measured_keys()`, the primary positions followed by the follow-up positions in the ordered [plan](plan.toml). Within an attempt, `number` counts requests by start time. `body` identifies the first identical payload in that attempt. It does not distinguish a retry from an intentional repeat. Times are microseconds relative to the first gateway request. `status` 0 means no response. Active time counts overlapping intervals once per system and can extend beyond the client’s exit. It differs from task wall time."
     yield ""
-    yield "Input includes cache reads and writes. `reported_usd` is the upstream charge when supplied. For a zero field, use the [measurement rates](README.md#measurement). `recovered` marks a receipt obtained after a stream stopped. The ledger omits request and response text, payload hashes, credentials, provider IDs and absolute timestamps."
+    yield "Input includes cache reads and writes. `reported_usd` is the upstream charge when supplied. For Drex and for Sonnet with a zero field, use the [measurement rates](README.md#measurement). A DeepSeek response with tokens and a zero price requires an independent receipt. `recovered` marks a receipt obtained after a stream stopped. The ledger omits request and response text, payload hashes, credentials, provider IDs and absolute timestamps."
     yield ""
 
 

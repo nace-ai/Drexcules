@@ -161,6 +161,38 @@ class TestLedger(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify_receipts(path, data)
 
+    def test_zero_token_charge_requires_a_matching_deepseek_receipt(self):
+        req = replace(self.rows[-1], reported_usd=0, recovered=0)
+        self.assertEqual(req.usd, 0)
+        reconcile(replace(self.t, s2_usd=0, recovered=0), [*self.rows[:-1], req])
+        receipt = Receipt(req.attempt, req.number, req.input, req.output, req.cache_read, 0.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "receipts.csv"
+            data = {self.t.key: [req]}
+
+            def check(*rows):
+                with path.open("w", newline="") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(f.name for f in fields(Receipt))
+                    writer.writerows(map(astuple, rows))
+                return verify_receipts(path, data)
+
+            self.assertEqual(check(receipt), {(req.attempt, req.number): receipt})
+            with self.assertRaises(ValueError):
+                check()
+            for change in (dict(usd=1e-10), dict(usd=-1e-10), dict(usd=0.33), dict(output=req.output - 1)):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    check(replace(receipt, **change))
+            with self.assertRaises(ValueError):
+                receipt.verify(replace(req, route="sonnet"))
+
+    def test_missing_charge_and_explicit_zero_are_distinct(self):
+        usage = {"prompt_tokens": 6806, "completion_tokens": 113}
+        with self.assertRaises(ValueError):
+            observed("ds", [{"usage": usage}])
+        result = observed("ds", [{"usage": {**usage, "cost": 0}}])
+        self.assertEqual((result["input"], result["output"], result["reported_usd"]), (6806, 113, 0))
+
     def test_charges_are_checked_separately_for_each_panel_and_agent(self):
         from accounting import receipt_coverage
 
