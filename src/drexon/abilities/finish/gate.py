@@ -103,7 +103,7 @@ def _python(*folders: Path) -> str | None:
 
 
 def _parses_with(python: str | None, path: Path) -> bool:
-    """`python` reads the file as code: the project's Python may be newer than DREXON's (or a Python 2)."""
+    """`python` reads the file as code: the project's Python may be newer than Drexon's (or a Python 2)."""
     if python is None:
         return False
     code = "import ast, sys; compile(open(sys.argv[1], 'rb').read(), sys.argv[1], 'exec', ast.PyCF_ONLY_AST, 1)"

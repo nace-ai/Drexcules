@@ -901,7 +901,7 @@ class Runtime:
         if kind == "done" and self.settings.end == "next" and not self.settings.user_present and not self.text_only:
             # Nobody is there to ask for more, so before the work ends System 2 is asked once whether anything is
             # left: if it answers, its answer ends the work; if it calls tools, System 1 judges whether they find out
-            # something new (Terminal-Bench, 14 Nov 2026: DREXON stopped at half a plain loop's steps, and the
+            # something new (Terminal-Bench, 14 Nov 2026: Drexon stopped at half a plain loop's steps, and the
             # plain loop's later steps, such as a fuzz test after its own tests passed, won the hidden tests).
             self.launch("last")
             assert self.gen is not None

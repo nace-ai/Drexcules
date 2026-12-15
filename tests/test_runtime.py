@@ -1015,7 +1015,7 @@ async def test_an_answer_that_says_the_work_is_not_done_does_not_end_it(make_run
 async def test_headless_system1_ends_the_work_only_past_a_next_step_that_finds_nothing_new(make_runtime):
     """end=next, with nobody there to ask for more: before System 1's done ends the work, System 2 is asked once
     whether anything is left. A new check (a fuzz run) would go ahead; a repeat of a passed check does not.
-    (Terminal-Bench, 14 Nov 2026: DREXON stopped at half a plain loop's steps; the plain loop's fuzz test after its
+    (Terminal-Bench, 14 Nov 2026: Drexon stopped at half a plain loop's steps; the plain loop's fuzz test after its
     own tests passed won the hidden tests.)"""
 
     def script(messages, choice):

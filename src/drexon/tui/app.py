@@ -125,9 +125,9 @@ COMMANDS = {
     "/dark": "Use dark colours",
     "/light": "Use light colours",
     "/clear": "Start a fresh session with the same settings",
-    "/reload": "Reload DREXON and resume this session",
+    "/reload": "Reload Drexon and resume this session",
     "/help": "Show commands and keyboard shortcuts",
-    "/quit": "Exit DREXON (Ctrl+Q)",
+    "/quit": "Exit Drexon (Ctrl+Q)",
 }
 # System 1's capabilities (/s1_caps): setting name and description, each independently on or off.
 S1_CAPS = {

@@ -205,7 +205,7 @@ def rows_by_panel(rows):
 
 
 def disagreements(rows):
-    """Locate DREXON losses on matched attempts. The three diagnostics can overlap."""
+    """Locate Drexon losses on matched attempts. The three diagnostics can overlap."""
     index = {r.trial.key: r for r in rows}
     if len(index) != len(rows):
         raise ValueError("Duplicate Verified attempt")
@@ -264,7 +264,7 @@ def audit(rows, rechecked=None):
             solved[row.trial.task, row.trial.model].append(row.changed)
     yield "# Diagnosing Verified failures"
     yield ""
-    yield "A passing local check can miss required behavior. These [grader summaries](verdicts.csv) cover every primary and follow-up Verified attempt. Frozen is `e5003e8`. DREXON is the later build used in the README. The first comparisons use submitted paths and official outcomes. A separate check at the end compares initial reads with the reference change after grading."
+    yield "A passing local check can miss required behavior. These [grader summaries](verdicts.csv) cover every primary and follow-up Verified attempt. Frozen is `e5003e8`. Drexon is the later build used in the README. The first comparisons use submitted paths and official outcomes. A separate check at the end compares initial reads with the reference change after grading."
     yield ""
     if rechecked:
         yield "## Grader startup failures"
@@ -331,21 +331,21 @@ def audit(rows, rechecked=None):
     )
     yield "## Which failures differed between agents?"
     yield ""
-    yield "Pair each DREXON attempt with the same issue, generator and repetition from the named control."
+    yield "Pair each Drexon attempt with the same issue, generator and repetition from the named control."
     yield "The first four counts partition the pairs by which agents passed. The last three count"
-    yield "overlapping observations on **control-only passes**, where DREXON failed."
+    yield "overlapping observations on **control-only passes**, where Drexon failed."
     yield ""
     yield "* **Read** counts initial [line matches](#did-the-first-lookup-reach-the-reference-change)."
-    yield "* **Edited** counts DREXON patches touching a file from the reference change. Different edits in"
+    yield "* **Edited** counts Drexon patches touching a file from the reference change. Different edits in"
     yield "  the same file qualify."
-    yield "* **Receipt** counts DREXON attempts that returned a local change summary. This can happen"
+    yield "* **Receipt** counts Drexon attempts that returned a local change summary. This can happen"
     yield "  after a check that only covers part of the behavior."
     yield ""
     yield "Repeated attempts can disagree even with the same agent. The pairing does not control model"
     yield "sampling. Neither a missed line nor a receipt establishes why a patch failed."
     yield ""
     yield from table(
-        ["Panel", "Model", "Control", "Both", "DREXON only", "Control only", "Neither", "Read", "Edited", "Receipt"],
+        ["Panel", "Model", "Control", "Both", "Drexon only", "Control only", "Neither", "Read", "Edited", "Receipt"],
         disagreements(rows),
     )
     yield "## Did the patch respect the request to leave tests alone?"

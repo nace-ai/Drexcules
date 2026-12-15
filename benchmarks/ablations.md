@@ -2,7 +2,7 @@
 
 The [plan](experiments.toml) covers 1034 [additional attempts](experiments.csv). None count in the primary report. Terminal-Bench [stopped early](terminal.md). The Terminal-Bench stopping comparison covers the earlier candidate only. Every ratio includes the cost of failures and timeouts.
 
-Passes, walks and receipts are totals. Cost, requests and tokens are means per attempt. Test share averages reported verifier fractions and gives the sample count in parentheses. Requests count HTTP attempts. Input tokens include cache reads. The walk and stop conditions change only the indicated flags on the same build. Previous uses the earlier DREXON build with its own defaults. Frozen is the `e5003e8` build. pi uses the same generator with its own agent loop.
+Passes, walks and receipts are totals. Cost, requests and tokens are means per attempt. Test share averages reported verifier fractions and gives the sample count in parentheses. Requests count HTTP attempts. Input tokens include cache reads. The walk and stop conditions change only the indicated flags on the same build. Previous uses the earlier Drexon build with its own defaults. Frozen is the `e5003e8` build. pi uses the same generator with its own agent loop.
 
 Differences subtract the alternative from the named reference. Ratios use the listed alternative as denominator. Brackets are 95% paired task bootstrap intervals. They preserve all attempts for a sampled task. These are small diagnostic sets, especially the three long tasks. Paired runs can still differ in time of day, provider, load and cache state. A difference between builds can reflect multiple changes.
 
@@ -201,7 +201,7 @@ Keep full context uses `--forget-above 0`.
 
 ## Reproduce before editing on ten Verified issues · Sonnet
 
-We compared [the control](https://github.com/nace-ai/DREXON/commit/ae661c01655c3a383ab3416c369ae77f63acf8fc) and [one extra instruction](https://github.com/nace-ai/DREXON/commit/73e42b0ba4983bcbc6744400efc8c8e1c2e8c684) in the first scheduled generation. The cue asks for a focused check before and after editing. The ten issues are the cases from the original 49 with an explicit request for both steps, a parseable Python example containing a call, and no Python traceback. The original instruction required a traceback and an import statement. These are development cases.
+We compared [the control](https://github.com/nace-ai/Drexon/commit/ae661c01655c3a383ab3416c369ae77f63acf8fc) and [one extra instruction](https://github.com/nace-ai/Drexon/commit/73e42b0ba4983bcbc6744400efc8c8e1c2e8c684) in the first scheduled generation. The cue asks for a focused check before and after editing. The ten issues are the cases from the original 49 with an explicit request for both steps, a parseable Python example containing a call, and no Python traceback. The original instruction required a traceback and an import statement. These are development cases.
 
 | Setting | Passed | Passes/$ | $ | Mean s | Median s | Drex $ | Walks | Receipts | Test share |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -261,7 +261,7 @@ different things and neither need reproduce the bug.
 
 ## Batch short text matches with a move on all company drive tasks · DeepSeek
 
-[Separate request](https://github.com/nace-ai/DREXON/commit/8aab5c4776e55e52323d67d5bd35033647ad3a57) and [Batched](https://github.com/nace-ai/DREXON/commit/a3fe32d2341663c268431d597585097f130c8608) differ only in when short plain-text matches are ranked. The latter can ask up to four relevance questions alongside the next move. Both use the same 104-file drive.
+[Separate request](https://github.com/nace-ai/Drexon/commit/8aab5c4776e55e52323d67d5bd35033647ad3a57) and [Batched](https://github.com/nace-ai/Drexon/commit/a3fe32d2341663c268431d597585097f130c8608) differ only in when short plain-text matches are ranked. The latter can ask up to four relevance questions alongside the next move. Both use the same 104-file drive.
 
 | Setting | Passed | Passes/$ | $ | Mean s | Median s | Drex $ | Walks | Receipts | Test share |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -279,7 +279,7 @@ different things and neither need reproduce the bug.
 
 ## Batch short text matches with a move on all company drive tasks · Sonnet
 
-[Separate request](https://github.com/nace-ai/DREXON/commit/8aab5c4776e55e52323d67d5bd35033647ad3a57) and [Batched](https://github.com/nace-ai/DREXON/commit/a3fe32d2341663c268431d597585097f130c8608) differ only in when short plain-text matches are ranked. The latter can ask up to four relevance questions alongside the next move. Both use the same 104-file drive.
+[Separate request](https://github.com/nace-ai/Drexon/commit/8aab5c4776e55e52323d67d5bd35033647ad3a57) and [Batched](https://github.com/nace-ai/Drexon/commit/a3fe32d2341663c268431d597585097f130c8608) differ only in when short plain-text matches are ranked. The latter can ask up to four relevance questions alongside the next move. Both use the same 104-file drive.
 
 | Setting | Passed | Passes/$ | $ | Mean s | Median s | Drex $ | Walks | Receipts | Test share |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -297,7 +297,7 @@ different things and neither need reproduce the bug.
 
 ## Questions requiring facts from notes · DeepSeek
 
-[Separate request](https://github.com/nace-ai/DREXON/commit/8aab5c4776e55e52323d67d5bd35033647ad3a57) and [Batched](https://github.com/nace-ai/DREXON/commit/a3fe32d2341663c268431d597585097f130c8608) differ only in when short plain-text matches are ranked. The latter can ask up to four relevance questions alongside the next move. Both use the same 104-file drive.
+[Separate request](https://github.com/nace-ai/Drexon/commit/8aab5c4776e55e52323d67d5bd35033647ad3a57) and [Batched](https://github.com/nace-ai/Drexon/commit/a3fe32d2341663c268431d597585097f130c8608) differ only in when short plain-text matches are ranked. The latter can ask up to four relevance questions alongside the next move. Both use the same 104-file drive.
 These six extra cases use simple [answer fragments](experiments.toml) and can accept a wrong explanation. They test specifically for loss of evidence from notes.
 
 | Setting | Passed | Passes/$ | $ | Mean s | Median s | Drex $ | Walks | Receipts | Test share |
@@ -316,7 +316,7 @@ These six extra cases use simple [answer fragments](experiments.toml) and can ac
 
 ## Questions requiring facts from notes · Sonnet
 
-[Separate request](https://github.com/nace-ai/DREXON/commit/8aab5c4776e55e52323d67d5bd35033647ad3a57) and [Batched](https://github.com/nace-ai/DREXON/commit/a3fe32d2341663c268431d597585097f130c8608) differ only in when short plain-text matches are ranked. The latter can ask up to four relevance questions alongside the next move. Both use the same 104-file drive.
+[Separate request](https://github.com/nace-ai/Drexon/commit/8aab5c4776e55e52323d67d5bd35033647ad3a57) and [Batched](https://github.com/nace-ai/Drexon/commit/a3fe32d2341663c268431d597585097f130c8608) differ only in when short plain-text matches are ranked. The latter can ask up to four relevance questions alongside the next move. Both use the same 104-file drive.
 These six extra cases use simple [answer fragments](experiments.toml) and can accept a wrong explanation. They test specifically for loss of evidence from notes.
 
 | Setting | Passed | Passes/$ | $ | Mean s | Median s | Drex $ | Walks | Receipts | Test share |
@@ -335,7 +335,7 @@ These six extra cases use simple [answer fragments](experiments.toml) and can ac
 
 ## Check an adjacent case in the same reproduction · DeepSeek
 
-Compared with [the control](https://github.com/nace-ai/DREXON/commit/761ab2310fe0bae36c034b5188d919adf78fced7), [the new cue](https://github.com/nace-ai/DREXON/commit/8faae60e77b8ab82cf7fb219f59cf4098b173d6e) asks the generator to find where the first incorrect value appears and include one nearby input in a requested reproduction. These are all eight of the 13 additional issues with explicit instructions for a before and after check and edge cases but no qualifying Python example. Earlier failures informed this change. The two builds share the same test protections.
+Compared with [the control](https://github.com/nace-ai/Drexon/commit/761ab2310fe0bae36c034b5188d919adf78fced7), [the new cue](https://github.com/nace-ai/Drexon/commit/8faae60e77b8ab82cf7fb219f59cf4098b173d6e) asks the generator to find where the first incorrect value appears and include one nearby input in a requested reproduction. These are all eight of the 13 additional issues with explicit instructions for a before and after check and edge cases but no qualifying Python example. Earlier failures informed this change. The two builds share the same test protections.
 
 | Setting | Passed | Passes/$ | $ | Mean s | Median s | Drex $ | Walks | Receipts | Test share |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -367,7 +367,7 @@ different things and neither need reproduce the bug.
 
 ## Check an adjacent case in the same reproduction · Sonnet
 
-Compared with [the control](https://github.com/nace-ai/DREXON/commit/761ab2310fe0bae36c034b5188d919adf78fced7), [the new cue](https://github.com/nace-ai/DREXON/commit/8faae60e77b8ab82cf7fb219f59cf4098b173d6e) asks the generator to find where the first incorrect value appears and include one nearby input in a requested reproduction. These are all eight of the 13 additional issues with explicit instructions for a before and after check and edge cases but no qualifying Python example. Earlier failures informed this change. The two builds share the same test protections.
+Compared with [the control](https://github.com/nace-ai/Drexon/commit/761ab2310fe0bae36c034b5188d919adf78fced7), [the new cue](https://github.com/nace-ai/Drexon/commit/8faae60e77b8ab82cf7fb219f59cf4098b173d6e) asks the generator to find where the first incorrect value appears and include one nearby input in a requested reproduction. These are all eight of the 13 additional issues with explicit instructions for a before and after check and edge cases but no qualifying Python example. Earlier failures informed this change. The two builds share the same test protections.
 
 | Setting | Passed | Passes/$ | $ | Mean s | Median s | Drex $ | Walks | Receipts | Test share |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -399,7 +399,7 @@ different things and neither need reproduce the bug.
 
 ## Recognize named calls in 13 original issues · Sonnet
 
-[The control](https://github.com/nace-ai/DREXON/commit/b777f645e814e77640bce8cea4668760b61f2261) treated any substring of pasted code as a code mention. [Named calls](https://github.com/nace-ai/DREXON/commit/4f7b3b8b229444cfbe9c4aab0b0569a760f46a1b) matches complete identifiers there and gives extra weight to function calls in the first line. We selected all issues in this panel whose ordered search terms or weights changed. This tests the two changes together. The issues were previously inspected. [Local ranking](README.md#which-search-terms-help) separates the rules before any model calls.
+[The control](https://github.com/nace-ai/Drexon/commit/b777f645e814e77640bce8cea4668760b61f2261) treated any substring of pasted code as a code mention. [Named calls](https://github.com/nace-ai/Drexon/commit/4f7b3b8b229444cfbe9c4aab0b0569a760f46a1b) matches complete identifiers there and gives extra weight to function calls in the first line. We selected all issues in this panel whose ordered search terms or weights changed. This tests the two changes together. The issues were previously inspected. [Local ranking](README.md#which-search-terms-help) separates the rules before any model calls.
 
 | Setting | Passed | Passes/$ | $ | Mean s | Median s | Drex $ | Walks | Receipts | Test share |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -440,7 +440,7 @@ ranges is a diagnostic after the run. It cannot isolate a causal effect.
 
 ## Recognize named calls in 7 harder search issues · DeepSeek
 
-[The control](https://github.com/nace-ai/DREXON/commit/b777f645e814e77640bce8cea4668760b61f2261) treated any substring of pasted code as a code mention. [Named calls](https://github.com/nace-ai/DREXON/commit/4f7b3b8b229444cfbe9c4aab0b0569a760f46a1b) matches complete identifiers there and gives extra weight to function calls in the first line. We selected all issues in this panel whose ordered search terms or weights changed. This tests the two changes together. The issues were previously inspected. [Local ranking](README.md#which-search-terms-help) separates the rules before any model calls.
+[The control](https://github.com/nace-ai/Drexon/commit/b777f645e814e77640bce8cea4668760b61f2261) treated any substring of pasted code as a code mention. [Named calls](https://github.com/nace-ai/Drexon/commit/4f7b3b8b229444cfbe9c4aab0b0569a760f46a1b) matches complete identifiers there and gives extra weight to function calls in the first line. We selected all issues in this panel whose ordered search terms or weights changed. This tests the two changes together. The issues were previously inspected. [Local ranking](README.md#which-search-terms-help) separates the rules before any model calls.
 
 | Setting | Passed | Passes/$ | $ | Mean s | Median s | Drex $ | Walks | Receipts | Test share |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -481,7 +481,7 @@ ranges is a diagnostic after the run. It cannot isolate a causal effect.
 
 ## Recognize named calls in 7 harder search issues · Sonnet
 
-[The control](https://github.com/nace-ai/DREXON/commit/b777f645e814e77640bce8cea4668760b61f2261) treated any substring of pasted code as a code mention. [Named calls](https://github.com/nace-ai/DREXON/commit/4f7b3b8b229444cfbe9c4aab0b0569a760f46a1b) matches complete identifiers there and gives extra weight to function calls in the first line. We selected all issues in this panel whose ordered search terms or weights changed. This tests the two changes together. The issues were previously inspected. [Local ranking](README.md#which-search-terms-help) separates the rules before any model calls.
+[The control](https://github.com/nace-ai/Drexon/commit/b777f645e814e77640bce8cea4668760b61f2261) treated any substring of pasted code as a code mention. [Named calls](https://github.com/nace-ai/Drexon/commit/4f7b3b8b229444cfbe9c4aab0b0569a760f46a1b) matches complete identifiers there and gives extra weight to function calls in the first line. We selected all issues in this panel whose ordered search terms or weights changed. This tests the two changes together. The issues were previously inspected. [Local ranking](README.md#which-search-terms-help) separates the rules before any model calls.
 
 | Setting | Passed | Passes/$ | $ | Mean s | Median s | Drex $ | Walks | Receipts | Test share |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

@@ -160,7 +160,7 @@ def additional(data, table, labels, paired):
     )
     yield "## Search confidence on the matched attempts"
     yield ""
-    yield "Each group uses DREXON’s **first recorded keyword ranking** in the attempt. A missing ranking can mean that direct lookups already supplied enough information. The confidence split is observational. It does not measure the effect of imposing a search strategy."
+    yield "Each group uses Drexon’s **first recorded keyword ranking** in the attempt. A missing ranking can mean that direct lookups already supplied enough information. The confidence split is observational. It does not measure the effect of imposing a search strategy."
     yield ""
     routes = [
         ("Confident", lambda t: t.first_confident),

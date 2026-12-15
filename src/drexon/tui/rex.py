@@ -1,4 +1,4 @@
-"""DREXON's T. rex. The skull and jaw light up separately for decisions and generation."""
+"""Drexon's T. rex. The skull and jaw light up separately for decisions and generation."""
 
 from __future__ import annotations
 

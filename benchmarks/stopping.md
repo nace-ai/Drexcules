@@ -15,7 +15,7 @@ after seeing that result. Treat both experiments as development evidence.
 
 We fixed the following plan before starting the replication.
 
-* Use the [same wheel](https://github.com/nace-ai/DREXON/commit/97559787bce8dd7f9219a82ede2d73442a3b6901)
+* Use the [same wheel](https://github.com/nace-ai/Drexon/commit/97559787bce8dd7f9219a82ede2d73442a3b6901)
   as the main report. Run all 13 `swe-light` issues in [plan order](plan.toml).
   No issue from the 24-case reserved panel enters this analysis. Keep the primary defaults fixed.
 * Run two **new** repetitions per issue at each setting with each generator, for 104

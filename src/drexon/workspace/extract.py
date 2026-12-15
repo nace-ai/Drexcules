@@ -3,7 +3,7 @@ CSV/TSV and Parquet files.
 
 A document comes out as pages of text (a PDF's pages, a workbook's tabs, a Word document in parts of about 3,000
 characters) and, for data, tables: each a DuckDB view over a file under the folder (the CSV or Parquet file itself,
-or a CSV staged from a workbook tab). Each library is imported on use, so DREXON runs without the extra.
+or a CSV staged from a workbook tab). Each library is imported on use, so Drexon runs without the extra.
 
 Adapted from Nace's nace-harness (`intern/extensions/workspace/documents.py`, Apache-2.0): the page lines of words
 and OCR boxes (`lines`, `_tilt`), the OCR cache, a sheet's header row, the table profile.
@@ -31,7 +31,7 @@ TABLE_FILES = frozenset({".csv", ".tsv", ".parquet"})
 INDEXED = DOCUMENTS | TABLE_FILES
 LIBRARIES = {"duckdb": "duckdb", "pymupdf": "pymupdf", "openpyxl": "openpyxl", "docx": "python-docx"}
 INSTALL = (
-    "The user can add document support from the DREXON checkout with uv tool install --force '.[workspace]' "
+    "The user can add document support from the Drexon checkout with uv tool install --force '.[workspace]' "
     "(use '.[workspace,ocr]' for scanned pages)."
 )
 
@@ -180,7 +180,7 @@ class PageOcr:
                 raise ValueError("Incomplete OCR page")
         except (FileNotFoundError, ValueError, TypeError):
             if not ocr_available():
-                self.problem = f"{OCR_MISSING}. Add '.[workspace,ocr]' from the DREXON checkout."
+                self.problem = f"{OCR_MISSING}. Add '.[workspace,ocr]' from the Drexon checkout."
                 return None
             try:
                 boxes = self._recognize(page)

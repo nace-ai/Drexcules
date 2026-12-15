@@ -74,7 +74,7 @@ def render(primary, rows, spreads):
     yield "order and waited for the entire group to finish before starting another. Each process used"
     yield "a separate working copy, home, port and session. These attempts stay outside all primary scores."
     yield ""
-    yield f"DREXON ran at [`{rev[:7]}`](https://github.com/nace-ai/DREXON/commit/{rev}),"
+    yield f"Drexon ran at [`{rev[:7]}`](https://github.com/nace-ai/Drexon/commit/{rev}),"
     yield "the same revision as the [final local evaluation](followup.csv). The two controls used the"
     yield "same versions as in the original evaluation. We fixed all revisions before this check."
     yield f"The median spread from first to last launch was {median(spreads):.1f} ms. The maximum"
@@ -112,7 +112,7 @@ def render(primary, rows, spreads):
     )
     yield "## Same comparison, different launch window"
     yield ""
-    yield "Differences use DREXON minus the indicated control. Positive pass differences mean more"
+    yield "Differences use Drexon minus the indicated control. Positive pass differences mean more"
     yield "successes. Negative cost and time differences mean less spent and faster completion. We use"
     yield "the same [paired task bootstrap](README.md#measurement) as the main report. Primary rows have"
     yield "three attempts per prompt. Together rows have one. This comparison cannot isolate a time effect."

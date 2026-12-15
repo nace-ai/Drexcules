@@ -48,7 +48,7 @@ def parser() -> argparse.ArgumentParser:
             '  drexon --max-requests 40 "Run the tests and fix the first failure."\n'
             "  drexon -c\n\n"
             "Both models can see project content. Use a trusted project or an isolated\n"
-            "environment. See https://github.com/nace-ai/DREXON/blob/main/docs/guide.md"
+            "environment. See https://github.com/nace-ai/Drexon/blob/main/docs/guide.md"
         ),
     )
     start = p.add_argument_group("Getting started")

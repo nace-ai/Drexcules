@@ -1,4 +1,4 @@
-# Measuring DREXON
+# Measuring Drexon
 
 We want more correct results per dollar, with at least as many successes and less waiting.
 **Passes per dollar** divides a row’s pass count by the cost of every attempt, including failures.
@@ -9,18 +9,18 @@ balance of quick questions and long engineering tasks would dominate it.
 ## What runs
 
 [The plan](plan.toml) fixes the tasks, models and repetitions. Start with the
-[task comparison](comparison.md) for the latest DREXON and pi results. The [full measurements](measurements.md) include archived attempts. Use the [version comparison](measurements.md#what-changed-since-the-frozen-run)
+[task comparison](comparison.md) for the latest Drexon and pi results. The [full measurements](measurements.md) include archived attempts. Use the [version comparison](measurements.md#what-changed-since-the-frozen-run)
 to see how the last round of changes affected the same workload.
 
 | Name in the report | Revision | What ran |
 |---|---|---|
-| DREXON | [`9755978`](https://github.com/nace-ai/DREXON/commit/97559787bce8dd7f9219a82ede2d73442a3b6901) | System 1 directs search, checks and stopping. Rerun on every panel except Terminal-Bench. |
-| Frozen | [`e5003e8`](https://github.com/nace-ai/DREXON/commit/e5003e8046d675852b2da47dc0667c630a5a41b1) | First release build. Used for the DREXON row on Terminal-Bench, which stopped early. |
-| Candidate | [`4d1904b`](https://github.com/nace-ai/DREXON/commit/4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b) | Earlier controller, checks and stopping policy. Tree walk available via `--walk`. |
-| Previous | [`e166169`](https://github.com/nace-ai/DREXON/commit/e1661695a1680e5b9a90b16fa206a7f8029837a9) | Starting point `5fefebc` plus the required client headers. Original defaults, including the tree walk. |
+| Drexon | [`9755978`](https://github.com/nace-ai/Drexon/commit/97559787bce8dd7f9219a82ede2d73442a3b6901) | System 1 directs search, checks and stopping. Rerun on every panel except Terminal-Bench. |
+| Frozen | [`e5003e8`](https://github.com/nace-ai/Drexon/commit/e5003e8046d675852b2da47dc0667c630a5a41b1) | First release build. Used for the Drexon row on Terminal-Bench, which stopped early. |
+| Candidate | [`4d1904b`](https://github.com/nace-ai/Drexon/commit/4d1904b0b2ce4ad3c975519a8f0cd50d5fd7e38b) | Earlier controller, checks and stopping policy. Tree walk available via `--walk`. |
+| Previous | [`e166169`](https://github.com/nace-ai/Drexon/commit/e1661695a1680e5b9a90b16fa206a7f8029837a9) | Starting point `5fefebc` plus the required client headers. Original defaults, including the tree walk. |
 | pi | `@earendil-works/pi-coding-agent@1.5.2` | Fresh configuration. Skills, extensions, prompt templates, MCP and context files disabled. `--no-approve`. |
 
-DREXON is the public name of the harness measured as `callosum`. The archived packages,
+Drexon is the public name of the harness measured as `callosum`. The archived packages,
 worker IDs, benchmark inputs and selection prefix keep the original spelling. The
 [reproduction guide](reproduce.md) uses those exact builds.
 
@@ -29,37 +29,37 @@ calls the revision `revised`. Each matched table uses **one whole build** per wo
 failures. Both comparisons use the same Previous, Candidate and pi attempts. The
 [request ledger](requests.csv.gz) covers both builds, including the unmatched Terminal-Bench grades.
 
-Every DREXON build uses its default workflow with the guard enabled. On Verified, it trusts
+Every Drexon build uses its default workflow with the guard enabled. On Verified, it trusts
 `swe-exec`, the bridge to the project’s test environment. Each attempt has a new workspace and session.
 We set the same generator, initial reasoning effort and OpenRouter API route within each comparison.
 The [gateway audit](routing.md) records the upstream providers and effort actually used.
 
 ### What the 24 reserved issues showed
 
-With Sonnet, DREXON and pi both passed 20 issues and both missed three. pi also passed
-`django__django-15128`. DREXON reached the relevant file and changed it, but the
+With Sonnet, Drexon and pi both passed 20 issues and both missed three. pi also passed
+`django__django-15128`. Drexon reached the relevant file and changed it, but the
 official test for combining queries with conflicting aliases still failed. In fact, on all
-four DREXON failures, [the first lookup](verified.md#did-the-first-lookup-reach-the-reference-change)
+four Drexon failures, [the first lookup](verified.md#did-the-first-lookup-reach-the-reference-change)
 already covered a line from the reference patch. File discovery alone cannot explain these misses.
 
 * **Success and cost.** The [paired comparison](comparison.md#paired-differences) gives
-  27.62 passes per dollar for DREXON and 25.63 for pi. The 95% paired interval for the
-  difference spans −1.3 to +6.3. DREXON made fewer generator requests (92 vs 123), but
+  27.62 passes per dollar for Drexon and 25.63 for pi. The 95% paired interval for the
+  difference spans −1.3 to +6.3. Drexon made fewer generator requests (92 vs 123), but
   the [213 Drex requests](comparison.md#how-much-work-went-through-each-model) brought the total
   to 305. They averaged 5.81 questions each and accounted for 3.1% of model spend.
-* **Latency.** DREXON took 30.6 seconds per issue on average and pi took 16.8. The
-  medians were 18.6 and 14.5 seconds. DREXON used the [test bridge](verified.md#time-spent-in-test-environments)
-  on 24 issues and pi on 12. A DREXON command running the gradient boosting test module on
+* **Latency.** Drexon took 30.6 seconds per issue on average and pi took 16.8. The
+  medians were 18.6 and 14.5 seconds. Drexon used the [test bridge](verified.md#time-spent-in-test-environments)
+  on 24 issues and pi on 12. A Drexon command running the gradient boosting test module on
   `scikit-learn__scikit-learn-14710` took 203.64 seconds. The issue passed. Leaving out
   [each issue in turn](comparison.md#could-a-single-task-change-the-conclusion) still left
-  DREXON 5.2 to 14.7 seconds slower on average. The headline includes all 24.
+  Drexon 5.2 to 14.7 seconds slower on average. The headline includes all 24.
 * **Edit scope.** The previous build passed 22 issues, including three submissions that
   changed [recognized test paths](verified.md#did-the-patch-respect-the-request-to-leave-tests-alone).
-  Neither DREXON nor pi changed a flagged path. We use the official grades for the primary
+  Neither Drexon nor pi changed a flagged path. We use the official grades for the primary
   comparison and report the effect of excluding those passes separately.
 
 The [13 harder searches](comparison.md#where-did-the-pass-counts-differ) were development
-issues. Results also varied by generator. With DeepSeek, DREXON saved 38.5% of model cost
+issues. Results also varied by generator. With DeepSeek, Drexon saved 38.5% of model cost
 relative to pi and took 64.9 seconds per attempt versus 172.9, but passed 19/26 versus 20/26.
 With Sonnet it passed 21/26 versus 20/26, at nearly the same passes per dollar.
 The different directions and small samples limit what we can infer about other projects.
@@ -68,10 +68,10 @@ The different directions and small samples limit what we can infer about other p
 
 The revised build [recognizes failed checks behind shell wrappers](constraints.md) and respects
 explicit requests to leave tests alone when directly editing recognized test paths. We also fixed
-[stale source references](https://github.com/nace-ai/DREXON/commit/e0a70e4),
-[repeated reads of unchanged files](#local-code-search), [rate-limit backoff](https://github.com/nace-ai/DREXON/commit/47a2015)
-and [deeply nested tool arguments](https://github.com/nace-ai/DREXON/commit/1618544).
-The [file tracking fix](https://github.com/nace-ai/DREXON/commit/e2b969c) catches same-sized edits
+[stale source references](https://github.com/nace-ai/Drexon/commit/e0a70e4),
+[repeated reads of unchanged files](#local-code-search), [rate-limit backoff](https://github.com/nace-ai/Drexon/commit/47a2015)
+and [deeply nested tool arguments](https://github.com/nace-ai/Drexon/commit/1618544).
+The [file tracking fix](https://github.com/nace-ai/Drexon/commit/e2b969c) catches same-sized edits
 that share a timestamp on Linux. All scored attempts used fresh sessions. The terminal interface
 changed too. Runs here use the noninteractive interface.
 
@@ -79,7 +79,7 @@ changed too. Runs here use the noninteractive interface.
 
 These are development decisions. We inspected the tasks and sometimes selected them because of
 a failure. The numbers describe the [individual experiments](ablations.md), each on its own
-build and workload. The [latest comparison](comparison.md) uses fresh DREXON attempts.
+build and workload. The [latest comparison](comparison.md) uses fresh Drexon attempts.
 
 * **Keep a full tree walk optional.** On the 36 original Verified issues, enabling it in the
   [Sonnet experiment](ablations.md#optional-tree-walk-on-the-36-original-issues--sonnet)
@@ -131,8 +131,8 @@ infrastructure separately. A diagnostic rerun never replaces a scored attempt.
 ### Starting agents together
 
 We specified a separate control for the difference in timing between the primary runs. It covers the
-86 local prompts other than the papers, with one fresh launch of DREXON, the previous build and pi
-together per prompt and generator. We updated the planned DREXON revision before the first
+86 local prompts other than the papers, with one fresh launch of Drexon, the previous build and pi
+together per prompt and generator. We updated the planned Drexon revision before the first
 synchronized launch, first to include retry and file tracking fixes, then to use the same revision
 as the full rerun. We kept the same tasks and scoring rules. This [control](synchronized.md)
 has its own ledger and does not enter the primary results.
@@ -170,7 +170,7 @@ The [supplementary plan](experiments.toml) isolates the following decisions.
   paths and ranges with the reference patch after grading.
 
 The supplementary analysis plans 1,034 separate attempts. We match on task, generator, agent and
-repetition. No supplementary attempt enters a primary comparison. The [original supplementary plan](https://github.com/nace-ai/DREXON/blob/fbb9046/benchmarks/experiments.toml)
+repetition. No supplementary attempt enters a primary comparison. The [original supplementary plan](https://github.com/nace-ai/Drexon/blob/fbb9046/benchmarks/experiments.toml)
 also lists uncollected attempts.
 
 Two other development comparisons have separate ledgers. The [citation experiment](citations.md)
@@ -192,7 +192,7 @@ against instructions. We also report passes with no recognized test-path changes
   The [rate limit analysis](routing.md#rate-limits-and-matched-latency) also compares matching attempts
   and whole tasks where neither arm received a 429. Those subsets can favor easier tasks.
 * Costs are USD for model inference. We apply the [Drex console rate](https://console.nace.ai/docs/drex/reference/pricing)
-  of $0.04 per million input tokens to every DREXON version. Output tokens are recorded separately. For
+  of $0.04 per million input tokens to every Drexon version. Output tokens are recorded separately. For
   DeepSeek we use reported request charges. For Sonnet, where the stream can report zero cost, we use
   $2 per million fresh input tokens, $0.10 per million cache reads, $2.50 per million cache writes and
   $10 per million output tokens. We checked those rates against sampled upstream generation receipts.
@@ -314,7 +314,7 @@ status stayed clean. The default search no longer builds this index.
 
 | Build | First build | Unchanged rebuild |
 |---|---:|---:|
-| DREXON with `--walk` | 8.24 s | 1.92 s |
+| Drexon with `--walk` | 8.24 s | 1.92 s |
 | Previous with tree search enabled | 7.99 s | 1.83 s |
 
 These are medians across [three pairs](tree.csv), with indexing forced in each version.
@@ -329,7 +329,7 @@ timer covers the first page of every readable PDF. The full timer includes that 
 
 | Agent | First pages | Full index | PDFs indexed | Passages |
 |---|---:|---:|---:|---:|
-| DREXON | 4.5 s | 131.9 s | 866/867 | 17,646 |
+| Drexon | 4.5 s | 131.9 s | 866/867 | 17,646 |
 | Previous | 8.6 s | 232.3 s | 866/867 | 17,646 |
 
 Each version produced the same SHA-256 three times. The versions differ on [12 scanned pages](index-deltas.csv)
@@ -385,7 +385,7 @@ From the project root, choose a new output file and open it in a browser.
 python benchmarks/explore.py drexon-results.html
 ```
 
-The [viewer](explorer.html.in) compares the same DREXON and pi attempts as the project README.
+The [viewer](explorer.html.in) compares the same Drexon and pi attempts as the project README.
 Add `--archive` to include earlier builds and stopped panels with complete comparisons. Each file
 embeds selected numerical columns, IDs and labels. It needs no server, network, credentials or
 JavaScript packages. Select a workload and a generator. The summaries cover all attempts in that
@@ -396,7 +396,7 @@ cost and wall time with intervals. The [bootstrap](measurements.md#paired-differ
 all attempts on one task together. Changing prices also refreshes the cost and efficiency intervals.
 
 Filter the task list for fewer passes, more passes or a tie, then sort by the largest absolute change in mean cost,
-time, total requests or total tokens. Negative differences mean DREXON used less. Open any row to
+time, total requests or total tokens. Negative differences mean Drexon used less. Open any row to
 see individual attempts. Scroll the table horizontally for the two systems’ costs, request and token
 counts, rate limits, walks and compactions. The price menu holds usage fixed and changes only the
 rates described [above](#measurement).
@@ -413,12 +413,12 @@ python benchmarks/audit.py
 The audit stops at the first discrepancy. Use `python benchmarks/audit.py --write` to regenerate
 the reports and the marked tables in the top-level README. To check one report, run its script
 directly with `--check`, for example `python benchmarks/accounting.py --check`. For the test suite,
-including the replay tests that import DREXON, run `uv sync --locked` and then
+including the replay tests that import Drexon, run `uv sync --locked` and then
 `uv run --frozen python -m unittest discover -s benchmarks`.
 
 The reader checks the graded task × model × repetition × agent keys from the plan and its cutoff list.
 It rejects extra, duplicate or missing attempts. The matched reports restrict the ledger to tasks completed
-by DREXON and all three controls. The version comparison additionally requires both DREXON builds.
+by Drexon and all three controls. The version comparison additionally requires both Drexon builds.
 
 [Reproduce the workloads](reproduce.md) describes the 77 public local cases, required external data,
 pinned benchmark revisions, grader limitations and the 25 private questions.

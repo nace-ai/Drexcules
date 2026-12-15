@@ -393,10 +393,10 @@ def test_doctor_needs_the_pdf_reader_even_when_ocr_is_present(invoke, monkeypatc
     _, out, _ = invoke("--doctor", "--json")
     details = {row["name"]: row["detail"] for row in json.loads(out)["checks"]}
     assert "optional" in details["Scanned PDFs"] and "[workspace,ocr]" in details["Scanned PDFs"]
-    assert "DREXON checkout" in details["Extras"]
+    assert "Drexon checkout" in details["Extras"]
     assert "uv tool install --force '.[workspace,ocr" in details["Extras"]
     assert "install 'drexon[" not in extract.INSTALL
-    assert "DREXON checkout" in extract.INSTALL and "'.[workspace,ocr]'" in extract.INSTALL
+    assert "Drexon checkout" in extract.INSTALL and "'.[workspace,ocr]'" in extract.INSTALL
 
 
 @pytest.mark.parametrize(

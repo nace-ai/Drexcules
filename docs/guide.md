@@ -1,17 +1,17 @@
-# Using DREXON
+# Using Drexon
 
 [Quick start](../README.md#quick-start) · [Interactive use](#in-the-terminal) · [Headless runs](#headless-runs) · [Costs](#limits-and-cost) · [Documents](#documents-and-data) · [Data access](#what-can-leave-your-machine)
 
 ## Choose the two models
 
-DREXON reads exported environment variables. Start with `drexon --doctor`. It checks local configuration and installed packages offline. A passing check tells you nothing about account balance, endpoint availability or model access.
+Drexon reads exported environment variables. Start with `drexon --doctor`. It checks local configuration and installed packages offline. A passing check tells you nothing about account balance, endpoint availability or model access.
 
 | Role | Default | Configuration |
 |---|---|---|
 | System 1 decides the next step | `drex-latest` | Set `DREX_API_KEY`. Use `--system1` or `DREXON_SYSTEM1` to select a model. |
 | System 2 generates code, commands and replies | `anthropic/claude-sonnet-5-5` | Set `ANTHROPIC_API_KEY` or choose a different provider with `-m provider/model` or `DREXON_SYSTEM2`. |
 
-Sign in at [console.nace.ai/dashboard](https://console.nace.ai/dashboard) and create a key under **API Keys**. DREXON also accepts `NACE_API_KEY` for the console. Each generator provider controls access to its own models. A Nace console key covers only System 1.
+Sign in at [console.nace.ai/dashboard](https://console.nace.ai/dashboard) and create a key under **API Keys**. Drexon also accepts `NACE_API_KEY` for the console. Each generator provider controls access to its own models. A Nace console key covers only System 1.
 
 Some other System 2 configurations are shown below. Replace `MODEL` with an identifier you have access to. The generator needs tool calling.
 
@@ -32,7 +32,7 @@ Click a starter or use **F4** to explore the project, **F5** to review uncommitt
 
 While a task is running, you can ask for progress or redirect the work. System 1 can answer a status question from its record of changed files and running commands. A request for an explanation may need System 2.
 
-![DREXON runs a test suite, answers a progress question and adds a test for negative prices while repairing a parser.](../assets/duplex.gif)
+![Drexon runs a test suite, answers a progress question and adds a test for negative prices while repairing a parser.](../assets/duplex.gif)
 
 In this [recorded session](../scripts/readme_assets/duplex_gif.py), scripted user messages go to live
 models in a temporary Python project. The test suite pauses for nine seconds to leave time for a
@@ -155,7 +155,7 @@ Use `/usage` to see both systems side by side, including batched decision questi
 
 Default code search uses local candidate generation, exact locations and bounded ranking. Installing `rg` (ripgrep) speeds up text search. There is a Python fallback. Two additional capabilities are off by default.
 
-- **Tree walk** requires `drexon[walk]`. From the DREXON checkout run `uv tool install --force '.[walk]'`. Include any other extras you want to keep in the same brackets. Enable with `--walk` or `/s1_caps tree walk on`. A weak match can trigger a project-wide index in `.drexon_code/` and hundreds of extra decisions. Check the [trade-offs](../benchmarks/README.md#single-setting-comparisons) before using it across many tasks.
+- **Tree walk** requires `drexon[walk]`. From the Drexon checkout run `uv tool install --force '.[walk]'`. Include any other extras you want to keep in the same brackets. Enable with `--walk` or `/s1_caps tree walk on`. A weak match can trigger a project-wide index in `.drexon_code/` and hundreds of extra decisions. Check the [trade-offs](../benchmarks/README.md#single-setting-comparisons) before using it across many tasks.
 - **Web search** requires `TAVILY_API_KEY` and `--web-search` or `/s1_caps web search on`. If System 1 selects it, the current request, including any piped text, goes to Tavily. The built-in search accepts at most 2,000 characters, runs once per request and returns up to five excerpts with URLs. Check the underlying sources. The `web_search` event reports credits separately. Leave it off for confidential requests.
 
 ## Documents and data
@@ -170,7 +170,7 @@ drexon --cwd ./reports -p "Find the lease renewal date and cite the page."
 
 The workspace extra handles PDF, Word, workbooks, CSV and Parquet. It includes the AGPL-licensed PyMuPDF package. The OCR extra adds local recognition for scanned pages with bundled RapidOCR models. If an older installation contains both OpenCV wheels and import fails, reinstall in a clean tool environment. In a development checkout, use `uv sync --locked --reinstall-package opencv-python-headless`.
 
-DREXON indexes a selected folder in the background and stores extracted text under `.drexon_workspace/` there. Use a project folder with only the materials you intend to share. System 1 can select passages before indexing finishes. A failed search in a large folder can mean indexing is incomplete. System 2 can request a page or sheet, write a query over tabular data or propose a cell change. Check formulas, formats and sheet names after an edit.
+Drexon indexes a selected folder in the background and stores extracted text under `.drexon_workspace/` there. Use a project folder with only the materials you intend to share. System 1 can select passages before indexing finishes. A failed search in a large folder can mean indexing is incomplete. System 2 can request a page or sheet, write a query over tabular data or propose a cell change. Check formulas, formats and sheet names after an edit.
 
 ## Coding-only development
 
@@ -192,9 +192,9 @@ You can still [audit the measurements](../benchmarks/README.md#recompute) with P
 
 ## Keep the tests unchanged
 
-When you need a source-only repair, say “Keep the tests unchanged.” To allow new tests, say “Keep existing tests unchanged and add a regression test.” DREXON checks common paths such as `tests/`, `test_*.py` and `*.spec.ts` and can hold a proposed change before it runs. The guard recognizes some literal writes in shell and Python commands. An unusual filename, indirect write or command with a computed path can escape detection. Review the diff or use a read-only mount for files that must stay unchanged.
+When you need a source-only repair, say “Keep the tests unchanged.” To allow new tests, say “Keep existing tests unchanged and add a regression test.” Drexon checks common paths such as `tests/`, `test_*.py` and `*.spec.ts` and can hold a proposed change before it runs. The guard recognizes some literal writes in shell and Python commands. An unusual filename, indirect write or command with a computed path can escape detection. Review the diff or use a read-only mount for files that must stay unchanged.
 
-An exit code of zero can come from the last command in a pipeline. DREXON also checks recognizable test summaries for failures and empty suites. A passing check only covers what the command exercised. Use **F2** to inspect the command and its output.
+An exit code of zero can come from the last command in a pipeline. Drexon also checks recognizable test summaries for failures and empty suites. A passing check only covers what the command exercised. Use **F2** to inspect the command and its output.
 
 ## What can leave your machine
 
@@ -202,6 +202,6 @@ System 1 receives the request, decision context and selected excerpts. System 2 
 
 Regular sessions can **write files and run shell commands, tests and project code** with your permissions. Commands can access the network, environment variables and local services. The guard can miss risks. Use an isolated environment with limited credentials and access for unfamiliar projects. Keep host service sockets out of that environment. Review diffs and verification output.
 
-DREXON removes known model and web API keys from the environment it passes to project commands. `DREXON_PASS_ENV` explicitly shares named variables as a comma-separated list. This filter cannot protect secrets stored elsewhere. Inspect logs, traces, session files and indexes before sharing anything. Skipping journals with `--no-session` still allows indexes, project changes and output you redirect yourself.
+Drexon removes known model and web API keys from the environment it passes to project commands. `DREXON_PASS_ENV` explicitly shares named variables as a comma-separated list. This filter cannot protect secrets stored elsewhere. Inspect logs, traces, session files and indexes before sharing anything. Skipping journals with `--no-session` still allows indexes, project changes and output you redirect yourself.
 
 For questions or support, reach out in the Nace Discord: https://discord.com/invite/nace-ai

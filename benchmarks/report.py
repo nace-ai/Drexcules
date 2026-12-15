@@ -11,7 +11,7 @@ from breakdown import additional
 from results import ARMS, HERE, PANELS, Trial, comparable, group, latest, measured
 
 LABEL = {
-    "current": "DREXON",
+    "current": "Drexon",
     "revised": "Revised",
     "candidate": "Candidate",
     "baseline": "Previous",
@@ -21,7 +21,7 @@ LABEL = {
 }
 # The wide comparison uses latest() and keeps the frozen Terminal-Bench results.
 # Reports reading raw ledgers must distinguish the two revisions even when both occur.
-LEDGER_LABEL = {**LABEL, "current": "Frozen", "revised": "DREXON"}
+LEDGER_LABEL = {**LABEL, "current": "Frozen", "revised": "Drexon"}
 DRAWS = 5_000
 SEED = 20261214
 SUITES = {
@@ -160,7 +160,7 @@ def versions(data: list[Trial]) -> Iterable[str]:
     """Compare all scheduled attempts of both versions, including any decline."""
     yield "## What changed since the frozen run"
     yield ""
-    yield "Each row compares the frozen DREXON build (`current` in [trials.csv](trials.csv))"
+    yield "Each row compares the frozen Drexon build (`current` in [trials.csv](trials.csv))"
     yield "with the revised defaults (`revised` in [followup.csv](followup.csv)). We keep failures"
     yield "in both runs. The follow-up covers every planned attempt outside Terminal-Bench."
     yield "Changes can reflect model responses, caches and server load as well as the code."
@@ -193,9 +193,9 @@ def report(data: list[Trial]) -> Iterable[str]:
     yield "Rebuild with `python benchmarks/report.py`. See the [method](README.md) and [individual attempts](trials.csv)."
     yield ""
     if measured_versions:
-        yield "DREXON uses the [revised defaults](followup.csv) **except on Terminal-Bench**, which uses the frozen `e5003e8` run. The [version comparison](#what-changed-since-the-frozen-run) keeps both runs separate. The controls are shared."
+        yield "Drexon uses the [revised defaults](followup.csv) **except on Terminal-Bench**, which uses the frozen `e5003e8` run. The [version comparison](#what-changed-since-the-frozen-run) keeps both runs separate. The controls are shared."
     else:
-        yield "DREXON uses the frozen `e5003e8` defaults."
+        yield "Drexon uses the frozen `e5003e8` defaults."
     yield "Previous uses the starting defaults. Candidate is the earlier experimental build run alongside Previous and pi. Every comparison requires all four builds on the same task, model and repetition. [Terminal-Bench stopped early](terminal.md). The three completed tasks are a small, nonrandom subset. The other graded attempts remain in the ledger. The release rerun generally came later, so provider and load changes can affect the comparisons."
     yield ""
     yield "## Outcomes"
@@ -206,7 +206,7 @@ def report(data: list[Trial]) -> Iterable[str]:
     yield from table(head, ([*k, *score(r)] for k, r in cells(data)))
     yield "## Paired differences"
     yield ""
-    yield f"DREXON minus each comparator. Success is in percentage points. Δ passes/$ is the change in successes per dollar. Cost and time use the percentage change in the mean. Brackets give 95% intervals over {DRAWS:,} paired task bootstrap samples, stratified by panel. Each draw keeps all repeats of an issue together. Intervals reflect only these tasks. Saturated pass rates can give zero-width intervals."
+    yield f"Drexon minus each comparator. Success is in percentage points. Δ passes/$ is the change in successes per dollar. Cost and time use the percentage change in the mean. Brackets give 95% intervals over {DRAWS:,} paired task bootstrap samples, stratified by panel. Each draw keeps all repeats of an issue together. Intervals reflect only these tasks. Saturated pass rates can give zero-width intervals."
     yield ""
     yield from table(
         ["Workload", "Model", "Compared with", "Success (pp)", "Δ passes/$", "Cost (%)", "Wall (%)"], deltas(data)
@@ -325,7 +325,7 @@ def report(data: list[Trial]) -> Iterable[str]:
     )
     yield "## Who gathered evidence and checked the work"
     yield ""
-    yield "DREXON event counts and seconds per attempt. First S2 measures time from the first user event to the first generation request, where recorded. Move sums decision latency. Watch sums decisions about running processes. Search sums search event durations, including local work. These can overlap other activity. Reads count evidence events, each of which can contain multiple files. Checks are tool executions chosen by the controller. Receipts are summaries rendered from the observed results. pi has no equivalent events."
+    yield "Drexon event counts and seconds per attempt. First S2 measures time from the first user event to the first generation request, where recorded. Move sums decision latency. Watch sums decisions about running processes. Search sums search event durations, including local work. These can overlap other activity. Reads count evidence events, each of which can contain multiple files. Checks are tool executions chosen by the controller. Receipts are summaries rendered from the observed results. pi has no equivalent events."
     yield ""
     yield from table(
         [

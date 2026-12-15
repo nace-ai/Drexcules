@@ -5,9 +5,9 @@ An answer could point to the right definition and still need another search. We 
 
 | Configuration | Revision | Change |
 | --- | --- | --- |
-| Control | [`dcf2a1d`](https://github.com/nace-ai/DREXON/commit/dcf2a1d8fb5b7e80a53ceae4bcd1a2dc36b665ea) | Existing evidence and answer instructions. |
-| Answer cue | [`f374060`](https://github.com/nace-ai/DREXON/commit/f37406004bdf9b9345abcb22e06057fd0f2ce08b) | Ask for the file and symbol for each relevant step. Batch requests for any missing evidence before answering. |
-| Cue + helper | [`ae661c0`](https://github.com/nace-ai/DREXON/commit/ae661c01655c3a383ab3416c369ae77f63acf8fc) | Also share at most one short Python definition from the same file, chosen from existing candidates using calls in the excerpt. |
+| Control | [`dcf2a1d`](https://github.com/nace-ai/Drexon/commit/dcf2a1d8fb5b7e80a53ceae4bcd1a2dc36b665ea) | Existing evidence and answer instructions. |
+| Answer cue | [`f374060`](https://github.com/nace-ai/Drexon/commit/f37406004bdf9b9345abcb22e06057fd0f2ce08b) | Ask for the file and symbol for each relevant step. Batch requests for any missing evidence before answering. |
+| Cue + helper | [`ae661c0`](https://github.com/nace-ai/Drexon/commit/ae661c01655c3a383ab3416c369ae77f63acf8fc) | Also share at most one short Python definition from the same file, chosen from existing candidates using calls in the excerpt. |
 
 Each build ran once on the 23 location questions with each generator. We then ran two more
 attempts on five cases selected after a missing citation or a second answer in development.

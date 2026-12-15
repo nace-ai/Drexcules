@@ -327,7 +327,7 @@ def ignore(root: Path, home: Path, name: str = INDEX_FILE) -> None:
         line = home.relative_to(project).as_posix() + "/"
     else:  # a home elsewhere is all cache: out of git, and (the tag) out of every walk outside a git work tree
         (home / ".gitignore").write_text("*\n")
-        (home / CACHE_TAG).write_text(CACHE_SIGNATURE + "\n# The index of DREXON; rebuilt as needed.\n")
+        (home / CACHE_TAG).write_text(CACHE_SIGNATURE + "\n# The index of Drexon; rebuilt as needed.\n")
         return
     ignore = project / ".gitignore"
     lines = ignore.read_text().splitlines() if ignore.exists() else []
@@ -417,7 +417,7 @@ def _process(root: Path, home: Path, available: list[Processor], report: Report,
             if result.name not in missing:
                 missing.add(result.name or "")
                 report(
-                    f"{processor.name} files skipped: {result} (add '.[workspace]' or '.[workspace,ocr]' from the DREXON checkout)"
+                    f"{processor.name} files skipped: {result} (add '.[workspace]' or '.[workspace,ocr]' from the Drexon checkout)"
                 )
         elif isinstance(result, BaseException):
             report(f"skip {rel}: {type(result).__name__}: {result}")

@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>DREXON · Benchmark explorer</title>
+<title>Drexon · Benchmark explorer</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -151,7 +151,7 @@
     </section>
     <section id="differences" aria-label="Paired differences" hidden>
       <div id="estimates"></div>
-      <p>DREXON minus pi. Cost and time show the percent change in the mean. Brackets give 95% intervals
+      <p>Drexon minus pi. Cost and time show the percent change in the mean. Brackets give 95% intervals
       from <span id="draws"></span> paired bootstrap samples. Each sample draws whole tasks within each panel,
       keeping their repeats together. These intervals describe this task mix. If every attempt passes, the
       observed pass gap stays zero in every sample.</p>
@@ -166,12 +166,12 @@
     </div>
   </div>
   <section class="sheet" aria-label="Task breakdown">
-    <div class="th grid"><span>Task</span><span class="now num">DREXON</span><span class="ref num" id="other"></span>
+    <div class="th grid"><span>Task</span><span class="now num">Drexon</span><span class="ref num" id="other"></span>
       <span class="scale"><span>Less</span><span>More</span></span><span class="num" id="unit"></span>
     </div>
     <div id="tasks"></div>
   </section>
-  <p class="reading">Pass counts appear for both agents. Each bar shows the mean per-attempt difference, DREXON minus the comparator. Open a row to compare attempts.</p>
+  <p class="reading">Pass counts appear for both agents. Each bar shows the mean per-attempt difference, Drexon minus the comparator. Open a row to compare attempts.</p>
   <footer><p><span id="version"></span> · pi 1.5.2</p><p>Claude Sonnet 5.5 at medium effort and DeepSeek V4.1 Flash at high effort. Both use OpenRouter. System 1 uses Drex on the Nace console.</p><br>All summaries include failures and timeouts. Filters affect only the task list. Cost includes both models and excludes local compute and grading. Input counts include cache reads and writes. The request totals include retries. Repeated attempts share tests. These task samples are small. See benchmarks/measurements.md for paired intervals and benchmarks/README.md for conditions.</footer>
 </main>
 <script type="application/json" id="data"><!-- MEASUREMENTS --></script>
@@ -248,7 +248,7 @@ function breakdown(name, price, agent, control) {
     const table = node("table", "");
     table.setAttribute("aria-label", title);
     const head = table.createTHead().insertRow();
-    head.append(...[title, "DREXON", name].map((value) => node("th", value)));
+    head.append(...[title, "Drexon", name].map((value) => node("th", value)));
     const body = table.createTBody();
     metrics.forEach((label, j) => {
       const heading = node("th", label);
@@ -276,7 +276,7 @@ function refresh() {
   const tasks = new Set(agent.map((r) => r.task)).size;
   const note =
     agent[0].panel.startsWith("tb-")
-      ? "Stopped early. Only frozen build e5003e8 is available for DREXON. These tasks are a small, nonrandom subset."
+      ? "Stopped early. Only frozen build e5003e8 is available for Drexon. These tasks are a small, nonrandom subset."
       : agent[0].panel === "swe-extra"
         ? "Reserved sample, one attempt per agent. The starting agent rotates across issues."
         : ["locr", "loc2", "reword"].includes(agent[0].panel)
@@ -291,14 +291,14 @@ function refresh() {
     note +
     (agent[0].panel.startsWith("tb-") || agent[0].panel === "swe-extra"
       ? ""
-      : " DREXON " + version + " ran later.");
+      : " Drexon " + version + " ran later.");
   const name = labels[$("arm").value],
     price = $("rates").value;
   $("other").textContent = name;
   $("metrics").replaceChildren();
   const perDollar = (a) => (sum(a, price) ? number(sum(a, "passed") / sum(a, price), 2) : "—");
   for (const [title, fn] of [
-    ["DREXON passes", passes],
+    ["Drexon passes", passes],
     ["Passes per dollar", perDollar],
     ["Mean cost", (a) => money(avg(a, price))],
     ["Mean wall time", (a) => ticks(avg(a, "seconds"))],
@@ -313,7 +313,7 @@ function refresh() {
     fixed_usd: "Fixed generator rates keep observed cache hits. Only DeepSeek prices can differ.",
   };
   $("price").textContent =
-    "Total spend · DREXON " +
+    "Total spend · Drexon " +
     money(sum(agent, price)) +
     " · " +
     name +
@@ -462,7 +462,7 @@ for (const button of [$("toggle"), $("totals")]) {
 }
 $("arm").closest("label").hidden = pair;
 $("arm").closest(".filters").classList.toggle("pair", pair);
-$("version").textContent = "DREXON " + version +
+$("version").textContent = "Drexon " + version +
   (arms.includes("frozen") ? " · Frozen e5003e8" : "") +
   (pair ? "" : " · Previous e166169 · Candidate 4d1904b");
 setup(

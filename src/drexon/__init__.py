@@ -1,4 +1,4 @@
-"""DREXON: an agent harness whose loop is run by System 1, a fast decision model. System 2 only generates."""
+"""Drexon: an agent harness whose loop is run by System 1, a fast decision model. System 2 only generates."""
 
 from importlib.metadata import PackageNotFoundError, version
 

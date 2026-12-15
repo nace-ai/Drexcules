@@ -176,7 +176,7 @@ def test_parallel_source_scans_do_not_print_compiler_warnings_or_change_warning_
         assert all(c[0].name == "def expression" for c in scanned)
         assert not emitted
         assert warnings.filters == filters
-        warnings.warn("outside DREXON", SyntaxWarning, stacklevel=1)
+        warnings.warn("outside Drexon", SyntaxWarning, stacklevel=1)
         assert len(emitted) == 1
 
 

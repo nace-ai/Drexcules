@@ -31,9 +31,9 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/nace-ai/DREXON"
-Documentation = "https://github.com/nace-ai/DREXON#readme"
-Issues = "https://github.com/nace-ai/DREXON/issues"
+Repository = "https://github.com/nace-ai/Drexon"
+Documentation = "https://github.com/nace-ai/Drexon#readme"
+Issues = "https://github.com/nace-ai/Drexon/issues"
 
 [project.optional-dependencies]
 # Only the opt-in tree index needs graph partitioning. Default source search uses local syntax and text.

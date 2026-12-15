@@ -2,7 +2,7 @@
 
 Each request marks up to four cache breakpoints: the system prompt (which, in Anthropic's order, also covers
 the tool definitions), the end of the previous request, the end of this one, and, when this request's last turn
-ends with a short note after its tool results (DREXON's cue), the end of those results. A turn then reads
+ends with a short note after its tool results (Drexon's cue), the end of those results. A turn then reads
 everything the previous turn sent from the cache and pays full price only for what is new; and requests that
 differ only in that last note share the cache.
 

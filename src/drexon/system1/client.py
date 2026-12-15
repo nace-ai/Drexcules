@@ -1,5 +1,5 @@
 """System 1 as the runtime uses it: one ask, timed and counted. An ask that fails returns no answers, and the
-decision falls back to what a plain agent loop would do; DREXON degrades, it does not stop."""
+decision falls back to what a plain agent loop would do; Drexon degrades, it does not stop."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Verify the published standalone measurements without API keys, fixtures or a DREXON install."""
+"""Verify the published standalone measurements without API keys, fixtures or a Drexon install."""
 
 import csv
 import io

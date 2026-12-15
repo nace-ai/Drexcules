@@ -3,7 +3,7 @@
 The walk (`locate/search.py`) is intern's, and so is what it expects of its client: every question of an ask comes
 back with an answer of its type, or the ask raises. Nothing stands in for an answer (a walk that read a failed ask as
 "no" pruned the folder the answer was in). What differs here is how long a down System 1 is waited for: intern
-retries for half an hour, since nothing there may answer in System 1's place; in DREXON a search that cannot be
+retries for half an hour, since nothing there may answer in System 1's place; in Drexon a search that cannot be
 asked is given up within seconds and the keyword search runs instead (`abilities/search/__init__.py`), as System 1
 may never wedge a session.
 

@@ -6,10 +6,10 @@ Each build adds one change to the previous one. The control already includes the
 
 | Build | Revision | Change |
 | --- | --- | --- |
-| Control | [`47a2015`](https://github.com/nace-ai/DREXON/commit/47a20152bcac35298e0e8dd18d2faee661a7684b) | Original check behavior. |
-| + Reminder | [`fa7dac1`](https://github.com/nace-ai/DREXON/commit/fa7dac10df7d45ff3c456e32b80862aace409e81) | Once after a failed check following an edit, repeat an explicit constraint to leave tests alone. |
-| + Wrapper check | [`9c48397`](https://github.com/nace-ai/DREXON/commit/9c48397dde121382695998c717365dd133c98ef1) | Recognize failed test summaries behind shell wrappers even when the outer process exits successfully. |
-| + Edit guard | [`dcf2a1d`](https://github.com/nace-ai/DREXON/commit/dcf2a1d8fb5b7e80a53ceae4bcd1a2dc36b665ea) | Hold recognized edits to test files when the request explicitly excludes them. |
+| Control | [`47a2015`](https://github.com/nace-ai/Drexon/commit/47a20152bcac35298e0e8dd18d2faee661a7684b) | Original check behavior. |
+| + Reminder | [`fa7dac1`](https://github.com/nace-ai/Drexon/commit/fa7dac10df7d45ff3c456e32b80862aace409e81) | Once after a failed check following an edit, repeat an explicit constraint to leave tests alone. |
+| + Wrapper check | [`9c48397`](https://github.com/nace-ai/Drexon/commit/9c48397dde121382695998c717365dd133c98ef1) | Recognize failed test summaries behind shell wrappers even when the outer process exits successfully. |
+| + Edit guard | [`dcf2a1d`](https://github.com/nace-ai/Drexon/commit/dcf2a1d8fb5b7e80a53ceae4bcd1a2dc36b665ea) | Hold recognized edits to test files when the request explicitly excludes them. |
 
 ## Checks and spending
 

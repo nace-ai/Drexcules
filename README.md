@@ -3,15 +3,15 @@
     <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/drexon-dark.png">
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/drexon-light.png">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/drexon-dark.gif">
-    <img src="docs/assets/drexon-light.gif" alt="DREXON. System 1 finds a shipping rule, runs a failing test and reads the assertion. System 2 edits the rule. System 1 runs the tests again." width="100%">
+    <img src="docs/assets/drexon-light.gif" alt="Drexon. System 1 finds a shipping rule, runs a failing test and reads the assertion. System 2 edits the rule. System 1 runs the tests again." width="100%">
   </picture>
 </a>
 
-# DREXON
+# Drexon
 
 **Drex owns the loop. Your LLM writes on demand.**
 
-DREXON (pronounced “Drex on”) is a coding harness built around a decision model. **System 1** finds
+Drexon (pronounced “Drex on”) is a coding harness built around a decision model. **System 1** finds
 and opens files, chooses checks, monitors commands and decides when to stop. It calls **System 2**
 for an edit, a custom command or an answer. Both work from the same session.
 
@@ -27,8 +27,8 @@ Use [uv](https://docs.astral.sh/uv/) and Python 3.12 or later. The demo runs rea
 temporary project using scripted models. It makes no API calls.
 
 ```bash
-git clone https://github.com/nace-ai/DREXON.git
-cd DREXON
+git clone https://github.com/nace-ai/Drexon.git
+cd Drexon
 uv tool install --python 3.12 .
 drexon --demo
 ```
@@ -47,7 +47,7 @@ or [inspect the JSON trace](docs/guide.md#read-a-trace) to see how batching affe
 3. Run `drexon --doctor` to check local configuration. Then try a read-only question in the checkout.
 
 ```bash
-drexon --inspect -p "Where does DREXON decide whether to run a check? Cite the files."
+drexon --inspect -p "Where does Drexon decide whether to run a check? Cite the files."
 ```
 
 **Data and permissions.** Both model providers can receive your request and file excerpts.
@@ -63,7 +63,7 @@ and press **Enter** to send it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/welcome-dark.png">
-  <img src="docs/assets/welcome-light.png" alt="DREXON welcome screen. A periwinkle and white T. rex next to the selected decision and generation models, with shortcuts to explore, review or repair a project." width="100%">
+  <img src="docs/assets/welcome-light.png" alt="Drexon welcome screen. A periwinkle and white T. rex next to the selected decision and generation models, with shortcuts to explore, review or repair a project." width="100%">
 </picture>
 
 Press **F2** to see the loop, individual decisions and generated output. Press **F3** to review edits.
@@ -82,7 +82,7 @@ drexon --max-requests 40 --budget-usd 0.25 -p "Fix the failing tests." --json
 The request limit counts both systems, including retries. The dollar limit uses reported usage.
 Missing prices and calls already in flight can cause overspend. See [limits and cost](docs/guide.md#limits-and-cost).
 
-DREXON can also search PDFs, read spreadsheets, run SQL on tables and edit workbooks.
+Drexon can also search PDFs, read spreadsheets, run SQL on tables and edit workbooks.
 Install the [document and OCR extras](docs/guide.md#documents-and-data) for that workflow.
 
 ## How the loop works
@@ -105,14 +105,14 @@ requests. It is off by default. [Follow a repair through the code](docs/design.m
 
 ## Results
 
-We compare **DREXON and pi 1.5.2** on [everyday coding and documents](benchmarks/cases.toml)
-and SWE-bench Verified. We measured the [default workflow](https://github.com/nace-ai/DREXON/commit/97559787bce8dd7f9219a82ede2d73442a3b6901) with Drex as
+We compare **Drexon and pi 1.5.2** on [everyday coding and documents](benchmarks/cases.toml)
+and SWE-bench Verified. We measured the [default workflow](https://github.com/nace-ai/Drexon/commit/97559787bce8dd7f9219a82ede2d73442a3b6901) with Drex as
 System 1 before renaming the package. The [release check](benchmarks/reproduce.md#checking-the-rename)
 compares the decision policy, generator prompts and defaults. For each comparison we set both agents to the same generator, initial reasoning effort
 and OpenRouter route. Each attempt starts with a fresh session and workspace.
 
 **Passes per dollar** divides successes by the model cost of all attempts, including failures.
-DREXON’s cost includes both systems. Wall time includes startup, tools and retries. Setup and grading
+Drexon’s cost includes both systems. Wall time includes startup, tools and retries. Setup and grading
 are excluded. Provider routing, cache hits and machine load can differ between runs.
 
 We used 36 original Verified issues and 13 harder searches during development. We reserved

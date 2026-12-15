@@ -1,4 +1,4 @@
-"""System 2's cost counts what the provider bills, including generations DREXON cancels (steps stopped by the
+"""System 2's cost counts what the provider bills, including generations Drexon cancels (steps stopped by the
 user): their input is billed even though no reply comes back."""
 
 import asyncio

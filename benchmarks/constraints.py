@@ -103,7 +103,7 @@ def render(rows):
     yield from table(
         ["Build", "Revision", "Change"],
         (
-            [NAMES[arm], f"[`{rev[:7]}`](https://github.com/nace-ai/DREXON/commit/{rev})", description]
+            [NAMES[arm], f"[`{rev[:7]}`](https://github.com/nace-ai/Drexon/commit/{rev})", description]
             for (arm, rev), description in zip(PLAN["builds"].items(), descriptions, strict=True)
         ),
     )

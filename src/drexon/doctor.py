@@ -80,7 +80,7 @@ def inspect(cwd: Path, system1: str | None, model: str | None, web_search: bool,
         options = ",".join(name for name, include in extras.items() if include)
         add(
             "Extras",
-            "Run from the DREXON checkout. Include all extras you want to keep. "
+            "Run from the Drexon checkout. Include all extras you want to keep. "
             f"Example · uv tool install --force '.[{options}]'",
             "info",
         )
@@ -133,7 +133,7 @@ def report(
     if as_json:
         print(json.dumps(result))
     else:
-        print(f"DREXON {__version__}  ·  Offline setup check\n")
+        print(f"Drexon {__version__}  ·  Offline setup check\n")
         for item in result["checks"]:
             mark = {"ok": "✓", "info": "·", "error": "!"}[item["state"]]
             prefix = f"  {mark}  {item['name']:<12} "

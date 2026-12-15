@@ -101,7 +101,7 @@ def render(rows):
     yield from markdown(
         ["Configuration", "Revision", "Change"],
         (
-            [LABELS[k], f"[`{rev[:7]}`](https://github.com/nace-ai/DREXON/commit/{rev})", change]
+            [LABELS[k], f"[`{rev[:7]}`](https://github.com/nace-ai/Drexon/commit/{rev})", change]
             for (k, rev), change in zip(PLAN["builds"].items(), edits, strict=True)
         ),
     )

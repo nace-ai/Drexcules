@@ -1,4 +1,4 @@
-# How DREXON decides what to do next
+# How Drexon decides what to do next
 
 **System 1 owns the loop.** Its controller builds the available actions, rules out impossible ones and uses Drex for choices that require judgment. System 2 produces the next edit, custom command or reply. Both work from one session. A generated tool result, a file that System 1 opened and a user correction can all change the next decision.
 
@@ -89,9 +89,9 @@ The [message handler](../src/drexon/abilities/floor.py) decides how to incorpora
 
 The [watcher](../src/drexon/abilities/watch.py) can wait, move a job to the background or stop it. A long computation and a hang can look alike. CPU activity and elapsed time affect that decision. A process may have only part of a CPU available. During the first two minutes, a command using at least 10% of one CPU or piping output through `head` or `tail` requires a stop probability of at least 0.70. The decision trace shows when a local rule keeps the command running. An explicit user stop still interrupts it immediately.
 
-Before committing a text or workbook edit, DREXON [compares the original bytes](../src/drexon/changes.py) with the file on disk. A mismatch stops the edit. This narrows the window for a concurrent save to be overwritten. Another process can still write between that check and the rename. Shell commands use their own file handling.
+Before committing a text or workbook edit, Drexon [compares the original bytes](../src/drexon/changes.py) with the file on disk. A mismatch stops the edit. This narrows the window for a concurrent save to be overwritten. Another process can still write between that check and the rename. Shell commands use their own file handling.
 
-The [finish gate](../src/drexon/abilities/finish/) checks supported syntax and distinguishes changes made in this request from existing work. A receipt can describe observed changes and successful checks after the last edit. A newer file version seen during the final decision invalidates earlier checks. A workbook value appears only if the workbook still matches the bytes that DREXON verified. It cannot prove that hidden tests pass, that external state changed correctly or that the solution meets every requirement. An explanation still needs generation. Budget exhaustion or a loop with no new evidence can end with work incomplete.
+The [finish gate](../src/drexon/abilities/finish/) checks supported syntax and distinguishes changes made in this request from existing work. A receipt can describe observed changes and successful checks after the last edit. A newer file version seen during the final decision invalidates earlier checks. A workbook value appears only if the workbook still matches the bytes that Drexon verified. It cannot prove that hidden tests pass, that external state changed correctly or that the solution meets every requirement. An explanation still needs generation. Budget exhaustion or a loop with no new evidence can end with work incomplete.
 
 Read [the operating limits](guide.md#what-can-leave-your-machine) before using the agent on unfamiliar code. Tool guards and confidence scores alone cannot isolate a command from its environment.
 
