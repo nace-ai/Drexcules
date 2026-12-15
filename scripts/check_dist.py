@@ -20,6 +20,9 @@ def contents(folder: Path) -> Path:
     source = folder / f"{PACKAGE}.tar.gz"
     wheel = folder / f"{PACKAGE}-py3-none-any.whl"
     required = {"drexon/llm/prices.toml", "drexon/tui/styles.tcss", "drexon/__main__.py"}
+    license_text = (ROOT / "LICENSE").read_bytes()
+    if not license_text.strip():
+        raise ValueError("Empty project license")
     with tarfile.open(source) as archive:
         code = set()
         for member in archive.getmembers():
@@ -39,6 +42,9 @@ def contents(folder: Path) -> Path:
                 raise ValueError(f"Unexpected source entry {name}")
             if name.name.startswith(".env") or "__pycache__" in name.parts:
                 raise ValueError(f"Local file in archive {name}")
+        if archive.extractfile(f"{PACKAGE}/LICENSE").read() != license_text:
+            raise ValueError("Source license differs from LICENSE")
+        source_metadata = BytesParser().parsebytes(archive.extractfile(f"{PACKAGE}/PKG-INFO").read())
     with zipfile.ZipFile(wheel) as archive:
         dist = f"{PACKAGE}.dist-info/"
         packaged = {name for name in archive.namelist() if not name.startswith(dist)}
@@ -50,8 +56,11 @@ def contents(folder: Path) -> Path:
         metadata = BytesParser().parsebytes(archive.read(dist + "METADATA"))
         if metadata["Name"] != PROJECT["name"] or metadata["Version"] != PROJECT["version"]:
             raise ValueError("Distribution identity differs from the client manifest")
-        if not archive.read(dist + "licenses/LICENSE"):
-            raise ValueError("Missing license")
+        if archive.read(dist + "licenses/LICENSE") != license_text:
+            raise ValueError("Wheel license differs from LICENSE")
+        for info in (source_metadata, metadata):
+            if info["License-Expression"] != PROJECT["license"] or info["License-File"] != "LICENSE":
+                raise ValueError("Distribution license metadata differs from pyproject.toml")
     return wheel
 
 

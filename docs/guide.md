@@ -213,7 +213,7 @@ drexon --doctor
 drexon --cwd ./reports -p "Find the lease renewal date and cite the page."
 ```
 
-The workspace extra handles PDF, Word, workbooks, CSV and Parquet. It includes the AGPL-licensed PyMuPDF package. The OCR extra adds local recognition for scanned pages with bundled RapidOCR models. If an older installation contains both OpenCV wheels and import fails, reinstall in a clean tool environment. In a development checkout, use `uv sync --locked --reinstall-package opencv-python-headless`.
+The workspace extra handles PDF, Word, workbooks, CSV and Parquet. It includes PyMuPDF, which offers [AGPL and commercial licenses](https://pymupdf.readthedocs.io/en/latest/about.html#license-and-copyright). The OCR extra adds local recognition for scanned pages with bundled RapidOCR models. If an older installation contains both OpenCV wheels and import fails, reinstall in a clean tool environment. In a development checkout, use `uv sync --locked --reinstall-package opencv-python-headless`.
 
 Drexon indexes a selected folder in the background and stores extracted text under `.drexon_workspace/` there. Use a project folder with only the materials you intend to share. System 1 can select passages before indexing finishes. A failed search in a large folder can mean indexing is incomplete. System 2 can request a page or sheet, write a query over tabular data or propose a cell change. Check formulas, formats and sheet names after an edit.
 

@@ -572,23 +572,23 @@ def test_inner_nodes_get_cards_naming_their_subgroups_and_central_files(tmp_path
 
 
 def test_the_root_card_says_what_the_folders_under_it_are_for(tmp_path: Path):
-    # Seen live: the map pinned for the agent listed `str, async, worker` and NDI tests; nothing said audit.
-    for name in ("audit", "billing", "web"):
+    # Generic terms such as `str`, `async` and `worker` once obscured what each service did.
+    for name in ("alerts", "billing", "web"):
         (tmp_path / "services" / name).mkdir(parents=True)
     for i in range(12):
-        (tmp_path / "services" / "audit" / f"m{i}.py").write_text(f"def handle_audit_{i}():\n    pass\n")
+        (tmp_path / "services" / "alerts" / f"m{i}.py").write_text(f"def handle_alerts_{i}():\n    pass\n")
         (tmp_path / "services" / "billing" / f"m{i}.py").write_text(f"def handle_billing_{i}():\n    pass\n")
         page = f"import {{ api }} from './api';\nexport const p{i} = 1;\n"  # a first line, not a description
         (tmp_path / "services" / "web" / f"page{i}.ts").write_text(page)
-    front = "---\ntitle: audit (NAVI)\nsummary: The financial audit app: task graph and working papers.\n---\n"
-    (tmp_path / "services" / "audit" / "README.md").write_text(front + "\n# Audit\n\nLong text.\n")
+    front = "---\ntitle: alerts (Example)\nsummary: Send notifications when a shipment is delayed.\n---\n"
+    (tmp_path / "services" / "alerts" / "README.md").write_text(front + "\n# Alerts\n\nLong text.\n")
     (tmp_path / "services" / "billing" / "pyproject.toml").write_text(
         '[project]\nname = "billing"\ndescription = "Invoice billing from contracts"\n'
     )
     index = build(tmp_path)
     root = index.nodes["."]  # services/, with no description of its own: the described folders under it
     assert root.label == "services" and (purpose := root.card.splitlines()[1]).startswith("purpose: ")
-    assert "audit — The financial audit app: task graph and working papers." in purpose  # its README's front matter
+    assert "alerts — Send notifications when a shipment is delayed." in purpose  # its README's front matter
     assert "billing — Invoice billing from contracts" in purpose  # its package's description
     assert "import" not in root.card.split("most central files:")[0]
     judged = [n.card for k, n in index.nodes.items() if k != "."]  # the cards System 1 judges stay as they were
@@ -793,8 +793,7 @@ class Folders(Gold):
 
 
 async def test_a_scope_starts_the_walk_at_its_folder_whatever_the_folders_above_it_score(tmp_path: Path):
-    # Seen live: `. · [services, shared]` scored 0.03 for a revenue question scoped to services/main_service, and
-    # the search ended after that one ask, never judging anything in scope.
+    # A parent folder scored 0.03 and the search stopped before it reached the requested folder.
     index = three_tops(tmp_path)
     scope = {f for f in index.files if f.startswith("b/")}
     judge = Folders(index, lambda node, gold: 0.01 if scope <= set(node.files) else gold)
@@ -864,7 +863,7 @@ async def test_a_file_that_is_not_among_its_group_s_most_central_is_still_found_
 
 
 async def test_the_question_s_words_steer_the_walk_to_a_file_no_card_on_the_way_points_to(tmp_path: Path):
-    # Seen live: the revenue templates hold the question's words, but every card above them scored under the others.
+    # The target contains the query terms even though its parent cards score below their siblings.
     index = three_tops(tmp_path)
     above = {n.key for n in index.nodes.values() if "b/part7/m2.py" in n.files}
     judge = Folders(index, lambda node, gold: 0.01 if node.key in above else 0.03)  # the cards lead away from b
