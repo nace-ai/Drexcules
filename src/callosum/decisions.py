@@ -28,6 +28,8 @@ MOVES = {
     "is what the user asked for",
     "answer": "have the agent write its answer now: the user asked a question or wants findings, an explanation, "
     "a review or a plan in words, not a change, and no step so far has given it",
+    "open": "System 1 opens relevant candidates listed in NOW. A specific definition, caller, or test is missing "
+    "and one of these places can supply it directly, without a wider search",
     "search": "System 1 searches the project's code for where the request's subject lives and opens what it finds "
     "for the agent (some seconds): the request is about code, and the code it concerns has not been shown yet, or "
     "what was shown is not where its subject lives",
@@ -38,8 +40,8 @@ MOVES = {
     "starts reading them all in the background): the request needs what they say or the data in them, and that has "
     "not been shown yet, or more of them have been read since the last search and what was shown fell short. Not "
     "for a request about the code, the tools or the session itself",
-    "check": "System 1 runs again, unchanged, the command named in NOW that the agent ran before its latest "
-    "change: it is a test, a build or a run of the changed code, so its result now shows whether the change works",
+    "check": "System 1 runs the exact local check offered in NOW to reproduce a problem or verify a change. Choose this when "
+    "the offered command is appropriate and allowed by the user, including when it is a previous failing test",
     "speak": "tell the user where things stand, then keep working: they have heard nothing for many steps or "
     "minutes, or the work reached a milestone or a finding they should hear before it goes on",
     "ask": "stop and ask the user: going on needs a decision, a permission or facts only the user has (a secret, a "
@@ -58,7 +60,7 @@ MOVE_INSTRUCTIONS = (
 )
 # The root compares purposes; the children compare actions only within that purpose.
 MOVE_GROUPS = {
-    "gather": ("search", "documents", "web"),
+    "gather": ("open", "search", "documents", "web"),
     "work": ("edit", "run", "check"),
     "communicate": ("answer", "speak", "ask"),
     "yield": ("wait", "done"),

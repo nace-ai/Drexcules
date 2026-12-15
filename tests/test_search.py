@@ -182,7 +182,7 @@ async def test_a_look_in_words_walks_the_tree_and_one_by_name_does_not(make_walk
 
 async def test_the_whole_tree_is_walked_once_a_request(make_walking, tmp_path: Path):
     """System 1 walked the project for the request. A look in words that names no folder walks it no more: the
-    keyword search answers it, and System 2 may search for itself. One that names a folder walks that folder.
+    keyword search answers it. One that names a folder walks that folder.
     (SWE-bench with DeepSeek, 2 Dec 2026: looks walking the whole project again were 30% of what walks cost.)"""
     shop(tmp_path)
     looks = ["where the discount is taken off", "where the discount is taken off in shop"]
@@ -226,10 +226,8 @@ def judged(sure: float, first: str = "search"):
     return rule
 
 
-async def test_where_system1_is_not_sure_of_what_it_found_system2_searches_for_itself(make_runtime, tmp_path: Path):
-    """The default, walks off. The keyword search finds a part and System 1 gives it 0.6: System 2 is shown it,
-    told the search was not sure, and its own grep runs, as a plain loop's would. No walk runs and no index is
-    built."""
+async def test_an_uncertain_search_still_keeps_file_access_with_system1(make_runtime, tmp_path: Path):
+    """A weak match still gets a useful handoff. With walks off, no index is built."""
     shop(tmp_path)
     git_init(tmp_path)
     replies = steps(call("bash", command="grep -rn coupon shop | head -5"), say("In apply_coupon."))
@@ -238,13 +236,13 @@ async def test_where_system1_is_not_sure_of_what_it_found_system2_searches_for_i
     await asyncio.wait_for(runtime.wait_idle(), 20)
     first = cue(provider.requests[0][0])
     assert "[callosum] Searched for you" in first and "def apply_coupon(cart, code):" in first
-    assert "The search was not sure this is the place" in first and "search and read for yourself" in first
+    assert "The search was not sure this is the place" in first and "refs:" in first
     searches = [e for e in events if e["type"] == "search"]
     assert len(searches) == 1 and searches[0]["tier"] == "keywords" and searches[0]["sure"] is False
     ran = results(provider.requests[1][0])[-1]
-    assert ran.status == "ok" and "shop/cart.py" in ran.content and "Call look" not in ran.content  # the grep ran
+    assert ran.status == "refused" and "Call look" in ran.content
     moves = events[-1]["moves"]
-    assert moves["look_free"] == 1 and moves["look_own"] == 1 and "look_held" not in moves
+    assert moves["look_held"] == 1
     assert not walk_asks(s1) and not (tmp_path / ".callosum_code").exists()
     for messages, _ in provider.requests:
         check_thread(messages)
@@ -263,20 +261,19 @@ async def test_where_system1_is_sure_of_what_it_found_the_looking_stays_its_own(
     assert events[-1]["moves"]["look_held"] == 1 and "look_free" not in events[-1]["moves"]
 
 
-async def test_where_the_search_finds_nothing_system2_is_told_to_search_for_itself(make_runtime, tmp_path: Path):
+async def test_a_search_that_finds_nothing_offers_exact_lookups(make_runtime, tmp_path: Path):
     shop(tmp_path)
     replies = steps(call("bash", command="ls shop"), say("In apply_coupon."))
     runtime, provider, _, events = make_runtime(judged(0.0), replies)
     runtime.say("where is the coupon applied?")
     await asyncio.wait_for(runtime.wait_idle(), 20)
     first = cue(provider.requests[0][0])
-    assert "found no place to be sure of" in first and "Search and read for yourself" in first
-    assert results(provider.requests[1][0])[-1].status == "ok" and events[-1]["moves"]["look_own"] == 1
+    assert "found no place to be sure of" in first and "files:" in first
+    assert results(provider.requests[1][0])[-1].status == "refused" and events[-1]["moves"]["look_held"] == 1
 
 
-async def test_system2s_own_search_ends_with_its_next_step_of_the_work(make_runtime, tmp_path: Path):
-    """Its search commands run until a step of its does more than search. After that the looking is System 1's
-    again: the next grep is held."""
+async def test_a_weak_search_never_grants_raw_shell_read_access(make_runtime, tmp_path: Path):
+    """Separate searches with a real command. That command alone should run."""
     shop(tmp_path)
     replies = steps(
         call("bash", command="grep -rn coupon shop"),
@@ -288,17 +285,16 @@ async def test_system2s_own_search_ends_with_its_next_step_of_the_work(make_runt
     runtime.say("where is the coupon applied?")
     await asyncio.wait_for(runtime.wait_idle(), 20)
     statuses = [r.status for r in results(provider.requests[-1][0])]
-    assert statuses == ["ok", "ok", "refused"]
+    assert statuses == ["refused", "ok", "refused"]
     moves = events[-1]["moves"]
-    assert moves["look_own"] == 1 and moves["look_held"] == 1
+    assert moves["look_held"] == 2
 
 
-@pytest.mark.parametrize(("sure", "status"), [(0.6, "ok"), (0.95, "refused")])
-async def test_a_look_in_words_is_searched_by_keywords_and_opens_system2s_search_where_it_is_not_sure(
-    make_runtime, tmp_path: Path, sure: float, status: str
+@pytest.mark.parametrize("sure", [0.6, 0.95])
+async def test_a_look_in_words_conveys_uncertainty_without_releasing_shell_search(
+    make_runtime, tmp_path: Path, sure: float
 ):
-    """A look in words is the same search. Sure, the part is shown and the looking stays System 1's. Not sure, the
-    part is shown with the word that the search was not sure, and System 2's own grep runs."""
+    """Only the uncertainty note differs between the two searches."""
     shop(tmp_path)
     replies = steps(
         call("look", what="where the coupon code is applied"),
@@ -310,7 +306,7 @@ async def test_a_look_in_words_is_searched_by_keywords_and_opens_system2s_search
     await asyncio.wait_for(runtime.wait_idle(), 20)
     looked, grep = results(provider.requests[-1][0])
     assert "def apply_coupon(cart, code):" in looked.content
-    assert ("The search was not sure" in looked.content) == (sure < 0.9) and grep.status == status
+    assert ("The search was not sure" in looked.content) == (sure < 0.9) and grep.status == "refused"
     searches = [e for e in events if e["type"] == "search"]
     assert len(searches) == 1 and searches[0]["tier"] == "keywords" and searches[0]["sure"] is (sure >= 0.9)
     assert not walk_asks(s1)

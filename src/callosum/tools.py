@@ -1,4 +1,4 @@
-"""System 2's tools, run as jobs: every call starts at once, streams its output, and can be killed or detached
+"""Tools run in order, with concurrent reads between changes. A job streams output and can be killed or detached
 (left running in the background) by System 1 while it runs. No call has a fixed timeout: System 1 watches it.
 
 System 2 has no tool that searches or reads the project's files: it says what it needs to see (`look`) and System 1
@@ -22,9 +22,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from callosum import changes
+from callosum.environment import process_env
 from callosum.images import image_part, images_in, is_image, unescape
 from callosum.llm.base import ToolSpec
 from callosum.llm.messages import ToolCall, ToolResult
+from callosum.secret_files import secret
+from callosum.verification import RUNNER, missing_command, outcome
 from callosum.workspace.tools import SQL_ROWS, SqlSession, is_document, read_document, table_folder
 
 HEAD_CHARS = 8_000
@@ -48,7 +52,8 @@ SPECS = [
         name="read",
         description="Read a document: a PDF, Word document, workbook or Parquet file is shown as text, page by "
         "page (a workbook's tabs, a Word document in parts): use pages, or tab for a workbook. An image (png, jpg, "
-        "gif, webp) is shown as the image. Not for code or text files: call look for those.",
+        "gif, webp) is shown as the image. Use look for code and text files. For matching indexed document "
+        "passages use look with `docs: search terms`.",
         parameters={
             "type": "object",
             "properties": {
@@ -108,8 +113,10 @@ LOOK = ToolSpec(
     "more of it, an image such as a screenshot as the image), a place (src/app.py:120 or src/app.py:100-180), names (apply_coupon, or Cart.total in "
     "shop/cart.py), or a few words on what you are looking for (where the retry delay is computed; revenue in "
     "/data/reports), in the project or in a repository the words name. This is how you search and read files: ask "
-    "for everything you need in one call. Where a result says the search was not sure, your own commands that "
-    "search or read files run.",
+    "for everything you need in one call. Prefix a line with `refs: identifier` for all uses (including tests), "
+    "`text: exact phrase` for a case-sensitive literal, or `files: *cart*.py` for matching project files. "
+    "For local Git state use `git:status`, `git:staged`, `git:unstaged`, `git:untracked` or `git:changes`, "
+    "optionally followed by one relative path.",
     parameters={
         "type": "object",
         "properties": {"what": {"type": "string", "description": "What to find or open, one request per line."}},
@@ -119,6 +126,15 @@ LOOK = ToolSpec(
 SPECS.append(LOOK)
 # For a folder with no documents or tables: no `sql` and no `read`. Fewer tokens in every session's first request.
 CODE_SPECS = [SPECS[0], LOOK, *SPECS[2:4]]
+# Add workbook fields only to the document tool set. Keep the small text edit for code.
+SPECS[3] = SPECS[3].model_copy(deep=True)
+SPECS[3].description += (
+    " For one existing .xlsx number or inline string, supply tab, old_text and new_text as plain values. "
+    "Use the exact row_label and column_label for repeated values. An optional cell (A1 address) must agree. "
+    "Only change requested cells. The result is verified automatically."
+)
+WORKBOOK_FIELDS = ("tab", "cell", "row_label", "column_label")
+SPECS[3].parameters["properties"].update({name: {"type": "string"} for name in WORKBOOK_FIELDS})
 # Code mode: one program for a whole piece of work, so a System 2 round is not spent on each command.
 PY = ToolSpec(
     name="py",
@@ -136,7 +152,32 @@ PY = ToolSpec(
 )
 READ_ONLY = frozenset({"read", "sql", "look", "search", "web_search"})
 
+Owner = Literal["search", "check", "web"]  # controller calls, absent from System 2's thread
 JobStatus = Literal["running", "done", "killed", "refused"]
+
+
+def validate_call(call: ToolCall, specs: list[ToolSpec]) -> str | None:
+    """Enforce the advertised tool set and its flat argument schema before any effect."""
+    spec = next((tool for tool in specs if tool.name == call.name), None)
+    if not spec:
+        return f"[callosum] {call.name!r} is unavailable. Available tools: {', '.join(t.name for t in specs)}."
+    if call.name in ("edit", "write") and any(
+        k in call.arguments and k not in spec.parameters["properties"] for k in WORKBOOK_FIELDS
+    ):
+        return "[callosum] Workbook fields are available only on a document edit. No action taken."
+    for name in spec.parameters["required"]:
+        if name not in call.arguments:
+            return f"[callosum] {call.name} needs {name!r}. No action taken."
+    for name, schema in spec.parameters["properties"].items():
+        if name not in call.arguments:
+            continue
+        kind = schema["type"]
+        value = call.arguments[name]
+        if type(value) is not {"string": str, "integer": int, "boolean": bool}[kind]:
+            return f"[callosum] {call.name} needs {name!r} to be a {kind}. No action taken."
+        if name in {"path", "command", "code", "query", "what"} and (not value.strip() or "\0" in value):
+            return f"[callosum] Invalid or empty {name!r} in {call.name}. No action taken."
+    return None
 
 
 def bounded(text: str) -> str:
@@ -191,7 +232,9 @@ def summary(call: ToolCall) -> str:
     if call.name == "write":
         return f"{a.get('path', '')} ({len(str(a.get('content', '')))} chars)"
     if call.name == "edit":
-        return f"{a.get('path', '')}"
+        tab = f" · {a['tab']}" if a.get("tab") else ""
+        cell = f"!{a['cell']}" if a.get("cell") else ""
+        return f"{a.get('path', '')}{tab}{cell}"
     return ", ".join(f"{k}={str(v)[:60]}" for k, v in a.items())
 
 
@@ -238,13 +281,37 @@ def signature(call: ToolCall) -> str:
 
 
 def command_of(job: Job) -> str:
-    return re.sub(r"^cd \S+ && ", "", summary(job.call))  # the agent's habit of cd-ing to the project first
+    return summary(job.call)
+
+
+@dataclass(frozen=True)
+class LocalCheck:
+    """Only the controller can supply argv and a project-relative working directory."""
+
+    argv: tuple[str, ...]
+    directory: str = "."
+
+    def describe(self) -> str:
+        command = shlex.join(self.argv)
+        return command if self.directory == "." else f"cd {shlex.quote(self.directory)} && {command}"
+
+    def folder(self, root: Path) -> Path:
+        base = root.resolve()
+        target = base / self.directory
+        if not self.argv or not target.is_dir() or target.resolve() != target or not target.is_relative_to(base):
+            raise ValueError("The check's project folder is missing, linked or outside this session.")
+        return target
 
 
 @dataclass
 class Job:
     call: ToolCall
     number: int
+    owner: Owner | None = None
+    check: LocalCheck | None = None
+    change: changes.Change | None = None
+    target: Path | None = None
+    nearby: list[tuple[str, int, int]] = field(default_factory=list)
     started: float = field(default_factory=time.monotonic)
     status: JobStatus = "running"
     attached: bool = True
@@ -258,6 +325,12 @@ class Job:
     last_output: float | None = None
     quiet_checked: bool = False
     cpu_mark: tuple[float, float] | None = None  # (elapsed, processor seconds) at the latest watch
+
+    @property
+    def changed(self) -> bool:
+        if self.call.name in ("edit", "write"):
+            return self.change is not None
+        return self.status != "refused" and writes(self.call)
 
     @property
     def elapsed(self) -> float:
@@ -313,13 +386,22 @@ class Toolbox:
         self.web_search: Callable[[str], Awaitable[str]] | None = None
         self._sql: dict[Path, SqlSession] = {}
 
-    def start(self, call: ToolCall, after: Job | None, done: Callable[[Job], None]) -> Job:
+    def start(
+        self,
+        call: ToolCall,
+        after: tuple[Job, ...] | None,
+        done: Callable[[Job], None],
+        *,
+        owner: Owner | None = None,
+        check: LocalCheck | None = None,
+    ) -> Job:
         self._count += 1
-        job = Job(call=call, number=self._count)
+        job = Job(call=call, number=self._count, owner=owner, check=check)
 
         async def run() -> None:
-            if after is not None:
-                await after.settled.wait()
+            if after:
+                for dependency in after:
+                    await dependency.settled.wait()
                 job.started = time.monotonic()
             try:
                 result = await self._run(job)
@@ -375,16 +457,34 @@ class Toolbox:
             session = self._sql.setdefault(folder, SqlSession(folder))
             ok, text = await asyncio.to_thread(session.run, str(a.get("query", "")), int(a.get("limit") or SQL_ROWS))
             return _result(call, "ok" if ok else "error", bounded(text), job.started)
-        if call.name == "write":
-            path = self.path(a.get("path", ""))
-            path.parent.mkdir(parents=True, exist_ok=True)
-            content = str(a.get("content", ""))
-            existed = path.exists()
-            path.write_text(content)
-            verb = "overwrote" if existed else "created"
-            return _result(call, "ok", f"{verb} {path} ({content.count(chr(10)) + 1} lines)", job.started)
-        if call.name == "edit":
-            return self._edit(job, self.path(a.get("path", "")), a)
+        if call.name in ("write", "edit"):
+            path = self.path(a["path"])
+            target = path.resolve()
+            if job.target is not None and target != job.target:
+                return _result(
+                    call, "error", "The target of this path changed. Check it before trying again.", job.started
+                )
+            try:
+                if (
+                    any(k in a for k in WORKBOOK_FIELDS)
+                    or path.suffix.lower() == ".xlsx"
+                    or target.suffix.lower() == ".xlsx"
+                ):
+                    if call.name != "edit":
+                        raise changes.Conflict(
+                            "Use edit for existing workbook cells. A text write cannot create a workbook."
+                        )
+                    from callosum.workspace import cells
+
+                    note, job.change = await cells.edit(self.cwd.resolve(), path, target, a)
+                else:
+                    note, job.change = changes.apply(self.cwd, path, call.name, a)
+            except changes.Conflict as error:
+                if not secret(str(path)) and not secret(str(target)) and target.is_relative_to(self.cwd.resolve()):
+                    rel = target.relative_to(self.cwd.resolve()).as_posix()
+                    job.nearby = [(rel, max(1, n - 4), n + 8) for n in error.lines]
+                return _result(call, "error", str(error), job.started)
+            return _result(call, "ok", note, job.started)
         if call.name == "py":
             # The program is a file, so a traceback names its own lines; it runs under the harness's Python, which
             # has callosum.pytool, while sh() finds the project's own programs on PATH as bash does.
@@ -401,19 +501,26 @@ class Toolbox:
     async def _bash(self, job: Job, command: str) -> ToolResult:
         # Output goes to a pipe of our own, not one asyncio owns: asyncio's wait() would also wait for every process
         # holding its pipe, and a command that leaves a server in the background would then never end.
+        # Preserve the test exit status when a generator limits its output with a pipe.
+        runner = RUNNER.search(command) is not None
+        options = ("-o", "pipefail") if runner and "|" in command else ()
+        if job.check is not None:
+            if job.owner != "check" or job.check.describe() != command:
+                raise ValueError("The command does not match the selected check.")
+            args, folder = job.check.argv, job.check.folder(self.cwd)
+        else:
+            args, folder = ("bash", *options, "-c", command), self.cwd
         read_fd, write_fd = os.pipe()
         try:
             proc = await asyncio.create_subprocess_exec(
-                "bash",
-                "-c",
-                command,
-                cwd=self.cwd,
+                *args,
+                cwd=folder,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=write_fd,
                 stderr=write_fd,
                 start_new_session=True,
                 env={
-                    **os.environ,
+                    **process_env(),
                     "PYTHONUNBUFFERED": "1",
                     "TERM": "dumb",
                     "PAGER": "cat",
@@ -459,25 +566,18 @@ class Toolbox:
             transport.close()
         code = proc.returncode
         body = bounded(job.output).rstrip() or "(no output)"
-        status: Literal["ok", "error"] = "ok" if code == 0 else "error"
-        return _result(job.call, status, f"{body}\n[exit {code}]" if code else body, job.started)
-
-    def _edit(self, job: Job, path: Path, a: dict) -> ToolResult:
-        if not path.is_file():
-            return _result(job.call, "error", f"no file at {path}", job.started)
-        text = path.read_text()
-        old, new = str(a.get("old_text", "")), str(a.get("new_text", ""))
-        count = text.count(old) if old else 0
-        if count == 0:
-            return _result(
-                job.call, "error", "old_text was not found; look at the place and copy the text exactly", job.started
-            )
-        if count > 1 and not a.get("replace_all"):
+        if code == 0 and not job.check and (missing := missing_command(command, body)):
             return _result(
                 job.call,
                 "error",
-                f"old_text occurs {count} times; add context to make it unique or set replace_all",
+                f"{body}\n[exit 0, but `{missing}` was unavailable. Its part of the command did not run.]",
                 job.started,
             )
-        path.write_text(text.replace(old, new) if a.get("replace_all") else text.replace(old, new, 1))
-        return _result(job.call, "ok", f"edited {path} ({count} replacement{'s' if count > 1 else ''})", job.started)
+        if code == 0 and runner:
+            failed, detail = outcome(body)
+            if failed:
+                return _result(
+                    job.call, "error", f"{body}\n[exit 0, verification incomplete: {detail[:160]}]", job.started
+                )
+        status: Literal["ok", "error"] = "ok" if code == 0 else "error"
+        return _result(job.call, status, f"{body}\n[exit {code}]" if code else body, job.started)

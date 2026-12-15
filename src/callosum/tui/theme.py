@@ -1,14 +1,7 @@
-"""The look: near-black, cool grays and two signal colours, one for each system, in dark (the default) and light.
+"""Semantic colours shared by the conversation, trace and terminal artwork.
 
-A near-black page, cards a shade lighter, hairline rules, pale ink, a cool gray for what is secondary and a fainter
-one for tracks and rails. The two accents say who did what, everywhere on the screen: cyan (`s1`, also `brand`) is
-System 1, the loop's owner, and what is alive in the session with it (its decisions, its cues, the prompt, since what
-you write goes to it first); violet (`s2`) is System 2 and what it writes. Green only for what went right, amber for
-what is in flight or needs a look, red for what went wrong. The light look swaps page and ink and takes deeper tones
-(`/light`, `/dark`).
-
-Widgets name colours by role (`INK`, `MUTED`, ...), which are the theme's variables: `Content` reads them when it
-draws, so a switch of theme redraws everything in the other look.
+Mint identifies System 1 and lavender identifies System 2. The label or glyph also carries
+the meaning on terminals with limited colour support.
 """
 
 from __future__ import annotations
@@ -16,40 +9,44 @@ from __future__ import annotations
 from textual.theme import Theme
 
 LIGHT = {
-    "paper": "#f5f6f8",
+    "paper": "#f6f8fc",
     "card": "#ffffff",
-    "wash": "#eceff3",
-    "rule": "#d5dae2",
-    "faint": "#b9c1cb",
-    "ink": "#0e1217",
-    "ink-soft": "#2c3540",
-    "muted": "#687380",
-    "green": "#23884a",
-    "amber": "#a9690c",
-    "red": "#c93545",
-    "select": "#dfe7f1",
-    "s1": "#0a7ea4",
-    "s1-dim": "#8fc3d6",
-    "s2": "#6a4bd8",
-    "s2-dim": "#b9aaee",
+    "wash": "#e8eef6",
+    "rule": "#d4deeb",
+    "faint": "#a5b3c7",
+    "ink": "#192337",
+    "ink-soft": "#344561",
+    "muted": "#556884",
+    "green": "#177247",
+    "amber": "#975715",
+    "red": "#bc3146",
+    "select": "#d8e6f5",
+    "s1": "#007967",
+    "s1-dim": "#86c8ba",
+    "s2": "#684bb8",
+    "s2-dim": "#b6a8e4",
+    "added": "#e2f4eb",
+    "removed": "#ffe9ed",
 }
 DARK = {
-    "paper": "#090b0f",
-    "card": "#0e1116",
-    "wash": "#141920",
-    "rule": "#232b36",
-    "faint": "#3a4451",
-    "ink": "#e2e8ef",
-    "ink-soft": "#a8b3c0",
-    "muted": "#66727f",
-    "green": "#7fd88a",
-    "amber": "#e8b25a",
-    "red": "#f2707d",
-    "select": "#182230",
-    "s1": "#46d9f5",
-    "s1-dim": "#1f5f70",
-    "s2": "#a995ff",
-    "s2-dim": "#4b4380",
+    "paper": "#0e1118",
+    "card": "#151a24",
+    "wash": "#1e2634",
+    "rule": "#283446",
+    "faint": "#414f64",
+    "ink": "#e8edf6",
+    "ink-soft": "#becad9",
+    "muted": "#91a0b5",
+    "green": "#9addaa",
+    "amber": "#f4c074",
+    "red": "#ff919e",
+    "select": "#2c3b53",
+    "s1": "#6de0c2",
+    "s1-dim": "#386b67",
+    "s2": "#b6a4ff",
+    "s2-dim": "#595181",
+    "added": "#162d2b",
+    "removed": "#351f2c",
 }
 
 PAPER = "$background"
@@ -75,9 +72,6 @@ S_MUTED_ITALIC = f"italic {MUTED}"
 S_BRAND_BOLD = f"bold {BRAND}"
 S_S1 = f"bold {S1}"
 S_S2 = f"bold {S2}"
-S_CHIP = f"bold {INK} on {WASH}"
-"""A setting's value on the masthead, on a wash so a change of level is seen at once."""
-S_CHIP_MUTED = f"{MUTED} on {WASH}"
 S_KEY = f"bold {INK_SOFT} on {WASH}"
 """A key's cap in the footer."""
 
@@ -108,6 +102,8 @@ def make_theme(name: str, c: dict[str, str], *, dark: bool) -> Theme:
         error=c["red"],
         dark=dark,
         variables={
+            "added": c["added"],
+            "removed": c["removed"],
             "rule": c["rule"],
             "faint": c["faint"],
             "wash": c["wash"],

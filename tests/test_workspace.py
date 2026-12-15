@@ -286,7 +286,9 @@ async def test_the_receipt_off_git_names_what_a_command_changed_and_moved(make_r
     assert "`done/a.txt` (moved from a.txt)" in final["text"] and "`notes.md` (M)" in final["text"]
 
 
-async def test_system2_learns_where_the_documents_text_is_even_when_system1_finds_nothing(make_runtime, tmp_path):
+async def test_system2_can_ask_system1_for_other_matches_even_when_the_first_search_finds_nothing(
+    make_runtime, tmp_path
+):
     office(tmp_path)
     runtime, provider, _, _ = make_runtime(
         lambda name, state: {"move": SEARCH_DOCS}.get(name, {"routine": 1.0}),
@@ -296,7 +298,7 @@ async def test_system2_learns_where_the_documents_text_is_even_when_system1_find
     runtime.say("Is there anything about quarterly zeppelin maintenance?")
     await asyncio.wait_for(runtime.wait_idle(), 15)
     first = " ".join(m.content for m in provider.requests[0][0] if isinstance(m, UserMessage))
-    assert ".callosum_workspace/text/" in first and "grep cannot read a PDF" in first
+    assert "docs: search terms" in first and "grep" not in first
 
 
 async def test_system2_is_told_a_python_that_can_edit_a_workbook(make_runtime, tmp_path):
@@ -309,6 +311,7 @@ async def test_system2_is_told_a_python_that_can_edit_a_workbook(make_runtime, t
     runtime.say("Set the Q4 rent in the budget workbook to 46,000.")
     await asyncio.wait_for(runtime.wait_idle(), 15)
     first = " ".join(m.content for m in provider.requests[0][0] if isinstance(m, UserMessage))
+    assert "use edit with path, tab, old_text and new_text" in first
     python = shlex.split(first.split("use openpyxl with ", 1)[1].split(", which has it")[0])[0]
     check = await asyncio.create_subprocess_exec(python, "-c", "import openpyxl")
     assert await check.wait() == 0
@@ -363,3 +366,343 @@ def test_git_ignored_and_noindex_folders_are_not_the_folders_documents(tmp_path)
     pdf(tmp_path / "papers.noindex" / "copy.pdf", ["A copy."])
     assert sample(tmp_path) == ["app.py"] and not needs_index(tmp_path)
     assert needs_index(tmp_path / "dev" / "evals")
+
+
+async def test_partial_folder_coverage_does_not_claim_unread_documents(tmp_path, monkeypatch):
+    from callosum.abilities.documents.scout import scout_documents as scout
+
+    (tmp_path / "empty.pdf").touch()
+    (tmp_path / "working.csv").write_text("item,count\nspanner,2\n")
+    (tmp_path / "oversize.pdf").write_bytes(b"0" * 200)
+    monkeypatch.setattr(indexing, "MAX_FILE_BYTES", 100)
+    report = io.StringIO()
+    build(tmp_path, out=report)
+    assert Index(tmp_path).progress() == (1, 2, True)
+    assert "1 indexed" in report.getvalue() and "1 failed" in report.getvalue() and "1 oversized" in report.getvalue()
+    found = await scout(tmp_path, "find spanners", None)
+    assert found.failed == 1 and found.read == 1
+    assert "1 failed" in found.digest() and "1 oversized" in found.digest() and "all 2 read" not in found.digest()
+    (tmp_path / "third.csv").write_text("item,count\nbolt,3\n")
+    monkeypatch.setattr(indexing, "MAX_DOCUMENTS", 2)
+    build(tmp_path, out=io.StringIO())
+    assert "file limit" in (await scout(tmp_path, "find spanners", None)).digest()
+
+
+def test_search_and_sql_do_not_use_stale_or_redirected_content(tmp_path):
+    folder = tmp_path / "Project ? #"
+    folder.mkdir()
+    source = folder / "tools.csv"
+    source.write_text("item,count\nspanner,2\n")
+    build(folder, out=io.StringIO())
+    index = Index(folder)
+    assert index.search(["spanner"]) and index.tables()
+    source.write_text("item,count\nwrench,25\n")
+    assert not index.search(["spanner"]) and not index.tables() and not index.entry(source.name)
+    build(folder, out=io.StringIO())
+    assert index.search(["wrench"])
+    source.rename(tmp_path / "outside.csv")
+    source.symlink_to(tmp_path / "outside.csv")
+    assert not index.search(["wrench"]) and not index.tables() and not index.entry(source.name)
+
+
+@pytest.mark.parametrize("initial", [b"", b"incomplete index"])
+def test_unavailable_index_is_a_cache_miss_for_all_readers(tmp_path, initial):
+    folder = tmp_path / HOME
+    folder.mkdir()
+    (folder / "index.sqlite").write_bytes(initial)
+    index = Index(tmp_path)
+    assert index.progress() == (0, 0, False)
+    assert not index.entry("terms.pdf") and not index.tables() and not index.search(["terms"])
+    # Opening a document before startup has finished falls back to its original contents.
+    pdf(tmp_path / "terms.pdf", ["Lookup while the index starts"])
+    from callosum.workspace.tools import read_document
+
+    ok, body = read_document(tmp_path / "terms.pdf", tmp_path)
+    assert ok and "Lookup while the index starts" in body
+
+
+def test_partial_pages_or_invalid_titles_force_reextraction(tmp_path):
+    import contextlib
+
+    pdf(tmp_path / "terms.pdf", ["page one", "page two"])
+    build(tmp_path, out=io.StringIO())
+    index = Index(tmp_path)
+    assert len(index.entry("terms.pdf")["pages"]) == 2
+    with contextlib.closing(sqlite3.connect(index.path)) as con:
+        con.execute("UPDATE files SET titles='['")
+        con.commit()
+        assert index.entry("terms.pdf") is None
+        con.execute("UPDATE files SET titles=?", ('["a","b"]',))
+        con.execute("DELETE FROM passages WHERE page=2")
+        con.commit()
+    assert index.entry("terms.pdf") is None
+
+
+def test_parallel_pdf_reads_match_serial_and_keep_priority_and_tables(tmp_path, monkeypatch):
+    from callosum.workspace import readers
+
+    office(tmp_path)
+    pdf(tmp_path / "later.pdf", ["Another lease expires at the end of September."])
+    (tmp_path / "empty.pdf").write_bytes(b"")
+    monkeypatch.setattr(indexing, "GLIMPSE_OVER", 1)
+    monkeypatch.setattr(readers.os, "cpu_count", lambda: 6)
+
+    def contents():
+        out = io.StringIO()
+        build(tmp_path, first=["later"], out=out)
+        index = Index(tmp_path)
+        assert index.progress() == (5, 6, True)
+        assert index.coverage().failed == 1
+        assert index.glimpsed() and "read 1/6 later.pdf" in out.getvalue()
+        assert index.tables() and index.search(["parking"])[0].page == 2
+        with sqlite3.connect(index.path) as con:
+            return con.execute("SELECT * FROM passages ORDER BY path, page").fetchall()
+
+    original = contents()
+    with sqlite3.connect(Index(tmp_path).path) as con:
+        con.execute("DELETE FROM files")
+        con.execute("DELETE FROM passages")
+    monkeypatch.setattr(readers, "PARALLEL_AT", 2)
+    assert contents() == original
+    with readers.Readers(tmp_path, ["handbook.pdf", "later.pdf"]) as pool:
+        pending = list(pool.prepare(["later.pdf"], readers.first_page))
+        assert pending[0][1].result().startswith("Another lease")
+
+
+def test_reader_unavailable_falls_back_once_in_order(tmp_path, monkeypatch):
+    from callosum.workspace import readers
+
+    attempts = []
+
+    def unavailable(*a, **kw):
+        attempts.append(1)
+        raise PermissionError
+
+    monkeypatch.setattr(readers, "ProcessPoolExecutor", unavailable)
+    monkeypatch.setattr(readers.os, "cpu_count", lambda: 6)
+    names = [f"{i}.pdf" for i in range(150)]
+    with readers.Readers(tmp_path, names) as pool:
+        for _ in range(2):
+            assert list(pool.prepare(names, readers.first_page)) == [(rel, None) for rel in names]
+    assert len(attempts) == 1
+
+
+def test_resume_reuses_the_preview_row_without_duplicate_matches(tmp_path):
+    path = tmp_path / "terms.pdf"
+    pdf(path, ["The quick brown fox jumps over the lazy dog."])
+    info = path.stat()
+    con = indexing.connect(tmp_path)
+    con.execute(
+        "INSERT INTO files(path,size,mtime_ns,state) VALUES(?,?,?,'listed')",
+        (path.name, info.st_size, info.st_mtime_ns),
+    )
+    con.execute("INSERT INTO passages VALUES (?,0,'terms','The quick brown fox')", (path.name,))
+    con.commit()
+    con.close()
+    build(tmp_path, out=io.StringIO())
+    assert [hit.page for hit in Index(tmp_path).search(["fox"])] == [1]
+
+
+async def test_document_ranking_keeps_record_numbers_and_matches_deep_inside_long_pages(tmp_path, monkeypatch):
+    from callosum.abilities.documents import scout
+    from callosum.system1.client import System1
+    from callosum.system1.protocol import Answers, NoulAnswer
+    from callosum.workspace.extract import Doc
+
+    for n in range(25):
+        (tmp_path / f"invoice_2024_{n:03}.pdf").touch()
+    line = "Perishable cargo must ship in insulated boxes."
+    prefix = "Replacement clauses and legal terms for returning packages.\n" * 250
+
+    def read(path, root, home):
+        return Doc([prefix + line if "023" in path.name else "Invoice and shipping records."], ["page 1"])
+
+    monkeypatch.setattr(indexing, "extract", read)
+    build(tmp_path, out=io.StringIO())
+    states = []
+
+    class Rank:
+        async def decide(self, state, questions):
+            states.append(state)
+            assert len(questions) == scout.JUDGED
+            return Answers(answers={k: NoulAnswer(noul=0.99 if k == "0" else 0.01) for k in questions})
+
+    result = await scout.scout_documents(tmp_path, "Which invoice 2024-023 mentions perishable cargo?", System1(Rank()))
+    assert len(states) == 1 and "invoice_2024_023" in states[0] and line in states[0]
+    assert prefix not in states[0]
+    (passage,) = result.shown
+    assert passage.hit.path == "invoice_2024_023.pdf" and line in passage.hit.body
+    assert "excerpt" in passage.hit.body and not result.also
+    assert len(passage.hit.body) < scout.BUDGET_CHARS
+    numeric = await scout.scout_documents(tmp_path, "Find invoice_2024_023", None)
+    assert numeric.shown[0].hit.path == passage.hit.path
+
+
+def test_document_terms_keep_quarters_and_find_related_word_forms(tmp_path):
+    from callosum.abilities.documents.scout import query_terms
+
+    terms = query_terms("Show quarterly expenses for Q4 and the policy for working remotely", tmp_path)
+    assert "Q4" in terms and "remote*" in terms
+
+
+async def test_docs_lookup_runs_inside_the_named_folder_without_a_new_model_call(make_runtime, tmp_path):
+    folder = office(tmp_path / "archive")
+    build(folder, out=io.StringIO())
+    rt, _, _, _ = make_runtime(lambda *_: {"routine": 1}, lambda *_: say("ok"))
+    assert "No document folder" in (await rt.look.asked("docs: parking"))[1]
+    await rt.documents.aim(folder)
+    before = rt.s1.usage.asks
+    _, text = await rt.look.asked("docs: parking\ndocs: invoices")
+    assert f"{folder}/policies/handbook.pdf page 2" in text and "lot C" in text
+    assert "contracts/supply.docx" in text and "45 days" in text
+    (folder / "policies/handbook.pdf").write_bytes(b"edited")
+    assert "lot C" not in (await rt.look.asked("docs: parking"))[1]
+    assert rt.s1.usage.asks == before
+
+
+async def test_docs_lookup_handles_missing_or_empty_index(make_runtime, tmp_path):
+    folder = office(tmp_path)
+    rt, _, _, _ = make_runtime(lambda *_: {"routine": 1}, lambda *_: say("ok"))
+    await rt.documents.aim(folder)
+    assert "No document index" in (await rt.look.asked("docs: returns"))[1]
+    assert not (folder / HOME).exists()
+    build(folder, out=io.StringIO())
+    assert "supply words" in (await rt.look.asked("docs:   "))[1]
+    assert "No matches" in (await rt.look.asked("docs: zeppelin"))[1]
+
+
+@pytest.mark.parametrize("redirect", ["", ".gitignore", "index.sqlite", "index.sqlite-wal", "index.sqlite-shm"])
+def test_index_rejects_redirected_cache_files(tmp_path, redirect):
+    root = tmp_path / "project"
+    root.mkdir()
+    home = root / HOME
+    if redirect:
+        home.mkdir()
+        outside = tmp_path / "untouched"
+        outside.write_text("private")
+        (home / redirect).symlink_to(outside)
+    else:
+        outside = tmp_path / "folder"
+        outside.mkdir()
+        home.symlink_to(outside, target_is_directory=True)
+    with pytest.raises(OSError):
+        build(root, out=io.StringIO())
+    assert not Index(root).exists()
+    if redirect:
+        assert outside.read_text() == "private"
+    else:
+        assert list(outside.iterdir()) == []
+
+
+def test_cache_never_publishes_a_partial_file_or_follows_redirects(tmp_path):
+    from callosum.workspace import cache
+
+    home = tmp_path / HOME
+    cache.publish(home, "ocr/page.json", "complete")
+    target = home / "ocr" / "page.json"
+    with pytest.raises(ValueError), cache.writer(home, "ocr/page.json") as out:
+        out.write("partial")
+        assert target.read_text() == "complete"
+        raise ValueError("reader stopped")
+    assert list(target.parent.iterdir()) == [target]
+    with cache.writer(home, "ocr/page.json") as out:
+        out.write("new")
+        assert target.read_text() == "complete"
+    assert target.read_text() == "new"
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    for folder in ("text", "tables"):
+        (home / folder).symlink_to(outside, target_is_directory=True)
+        with pytest.raises(OSError):
+            cache.publish(home, f"{folder}/nested/tab.csv", "data")
+    assert not list(outside.iterdir())
+    with pytest.raises(OSError):
+        cache.publish(home, "../outside/other", "data")
+    other = tmp_path / "alias"
+    other.hardlink_to(target)
+    with pytest.raises(OSError):
+        cache.publish(home, "ocr/page.json", "data")
+    assert other.read_text() == "new"
+
+
+def test_stale_record_cannot_remove_a_file_outside_the_cache(tmp_path):
+    target = tmp_path / "keep.txt"
+    target.write_text("safe")
+    build(tmp_path, out=io.StringIO())
+    with sqlite3.connect(Index(tmp_path).path) as con:
+        con.execute("INSERT INTO files(path,size,mtime_ns,state) VALUES('../../keep',0,0,'indexed')")
+    build(tmp_path, out=io.StringIO())
+    assert target.read_text() == "safe"
+
+
+def test_sql_refreshes_visible_sources_and_isolates_scratch_tables(tmp_path):
+    from callosum.workspace.tools import SqlSession
+
+    project = tmp_path / "project"
+    project.mkdir()
+    first = project / "orders.csv"
+    first.write_text("id,total\n1,42\n")
+    other = tmp_path / "other.csv"
+    other.write_text("id,total\n2,73\n")
+    sql = SqlSession(project)
+    ok, text = sql.run("CREATE TABLE tmp AS SELECT * FROM orders; SELECT total FROM tmp")
+    assert ok and "42" in text
+    assert sql.run("SELECT total FROM tmp")[0]
+    assert not sql.run(f"SELECT * FROM read_csv('{other}')")[0]
+    first.unlink()
+    first.symlink_to(other)
+    assert not sql.run("SELECT total FROM orders")[0]
+    assert not sql.run(f"SELECT * FROM read_csv('{first}')")[0]
+    (project / "more.csv").write_text("id,total\n5,98\n")
+    assert "98" in sql.run("SELECT total FROM more")[1]
+
+
+def test_sql_uses_the_named_folder_and_disambiguates_normalized_names(tmp_path, monkeypatch):
+    from callosum.workspace.tools import SqlSession
+
+    folder = tmp_path / "data"
+    folder.mkdir()
+    (folder / "a b.csv").write_text("x\n10\n")
+    (folder / "a-b.csv").write_text("x\n15\n")
+    (tmp_path / "a b.csv").write_text("x\n30\n")
+    monkeypatch.chdir(tmp_path)
+    ok, text = SqlSession(folder).run("SELECT a_b.x + a_b_2.x FROM a_b, a_b_2")
+    assert ok and "25" in text
+
+
+def test_workbook_queries_reconstruct_views_and_ignore_cached_sql(tmp_path):
+    import json
+
+    from callosum.workspace.tools import SqlSession
+
+    office(tmp_path)
+    build(tmp_path, out=io.StringIO())
+    rel = "finance/plan.xlsx"
+    with sqlite3.connect(Index(tmp_path).path) as db:
+        raw = json.loads(db.execute("SELECT tables FROM files WHERE path=?", (rel,)).fetchone()[0])
+        assert "select" not in raw[0]
+        raw[0]["select"] = "SELECT 9999 AS Q2"
+        raw[0]["name"] = "different"
+        db.execute("UPDATE files SET tables=? WHERE path=?", (json.dumps(raw), rel))
+    sql = SqlSession(tmp_path)
+    query = """SELECT "Q2" FROM finance__plan__sales WHERE "Region"='North'"""
+    assert "130" in sql.run(query)[1]
+    staged = tmp_path / HOME / "tables" / f"{rel}.1.csv"
+    staged.unlink()
+    assert "130" in sql.run(query)[1]
+    assert staged.is_file()
+
+
+async def test_parallel_sql_calls_never_consume_another_result(tmp_path):
+    toolbox = Toolbox(tmp_path)
+    jobs = [run(toolbox, "sql", {"query": f"SELECT {i} AS my_result"}) for i in range(8)]
+    for i, result in enumerate(await asyncio.gather(*jobs)):
+        assert result.status == "ok" and f"| {i} |" in result.content
+
+
+def test_document_page_ranges_are_bounded_by_the_file_length():
+    from callosum.workspace.tools import _pages
+
+    assert _pages("1-999999999999", 2) == [1, 2]
+    assert _pages("9" * 5000, 1) == []

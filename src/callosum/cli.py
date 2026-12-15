@@ -7,6 +7,7 @@ import asyncio
 import codecs
 import datetime
 import json
+import math
 import os
 import select
 import sys
@@ -20,17 +21,7 @@ from callosum.llm.registry import ConfigError
 from callosum.runtime import Runtime, Settings
 from callosum.system1.client import from_env as system1_from_env
 from callosum.system2 import from_ref as system2_from_ref
-
-DIM, BOLD, CYAN, MAGENTA, GREEN, RED, YELLOW, RESET = (
-    "\033[2m",
-    "\033[1m",
-    "\033[36m",
-    "\033[35m",
-    "\033[32m",
-    "\033[31m",
-    "\033[33m",
-    "\033[0m",
-)
+from callosum.terminal import AnswerOnly, Printer
 
 
 def sure_at(text: str) -> float:
@@ -44,10 +35,25 @@ def sure_at(text: str) -> float:
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="callosum", description="An agent harness whose loop belongs to System 1.")
+    p = argparse.ArgumentParser(
+        prog="callosum",
+        description="System 1 chooses the next action. System 2 writes code, commands and answers.",
+        epilog='Start with callosum --doctor, then run callosum in a trusted project or use -p "your task".',
+    )
+    p.add_argument(
+        "--demo", action="store_true", help="run an offline repair with scripted models in a temporary project"
+    )
+    p.add_argument("--doctor", action="store_true", help="check local setup and required keys without connecting")
     p.add_argument("prompt", nargs="?", help="a first message (the TUI sends it at start)")
     p.add_argument("-p", "--print", dest="headless", metavar="TASK", help="run TASK headless and print the session")
-    p.add_argument("--json", action="store_true", help="headless: print every event as a JSON line")
+    output = p.add_mutually_exclusive_group()
+    output.add_argument(
+        "--json", action="store_true", help="print every event as a JSON line, or the setup report as JSON"
+    )
+    output.add_argument("-q", "--quiet", action="store_true", help="with -p, print only the final answer on stdout")
+    output.add_argument(
+        "-v", "--verbose", action="store_true", help="include decisions, probabilities and timings in the transcript"
+    )
     p.add_argument("--model", "-m", help="System 2, as provider/model (default $CALLOSUM_SYSTEM2 or Claude Sonnet 5.5)")
     p.add_argument("--system1", help="System 1 decision model on the console (default drex-latest)")
     p.add_argument(
@@ -60,8 +66,8 @@ def parser() -> argparse.ArgumentParser:
         default="on",
         help="System 2's hidden reasoning; off: it reasons in its visible text when a step needs it (faster)",
     )
-    p.add_argument("--cwd", type=Path, default=Path.cwd())
-    p.add_argument("--max-steps", type=int, default=120)
+    p.add_argument("--cwd", type=Path, default=Path.cwd(), help="project folder (default current directory)")
+    p.add_argument("--max-steps", type=int, default=120, help="work steps per request (default 120)")
     p.add_argument(
         "--forget-above",
         type=int,
@@ -92,15 +98,22 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--walk",
         action=argparse.BooleanOptionalAction,
-        default=True,
-        help="code search by a walk of the project's tree where the keyword search is not sure (60-280 System 1 "
-        "asks a walk, and an index in .callosum_code/; on by default); with --no-walk you search yourself there. "
-        "/s1_caps in the terminal UI",
+        default=False,
+        help="also walk an indexed project tree when bounded code search is uncertain (off by default, "
+        "can add hundreds of decisions and writes .callosum_code/). Toggle in /s1_caps",
     )
     p.add_argument("--scout-full", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--scout-pad", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--review", choices=["off", "back", "sure", "gate"], default="off", help=argparse.SUPPRESS)
-    p.add_argument("--checks", choices=["s2", "s1", "off"], default="s2", help=argparse.SUPPRESS)
+    p.add_argument(
+        "--checks",
+        choices=["s2", "s1", "off"],
+        default="s1",
+        help=(
+            "System 1 selects checks by default. s2 also asks the generator to check its work. "
+            "off disables automatic checks. Local tests execute project code."
+        ),
+    )
     p.add_argument("--scout-lean", action="store_true", help=argparse.SUPPRESS)  # 16 parts of 20 lines, one ask
     p.add_argument("--py", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--no-gate", action="store_true", help=argparse.SUPPRESS)  # ablations of the rules in code
@@ -135,7 +148,7 @@ def parser() -> argparse.ArgumentParser:
 
 def journal_path() -> Path:
     folder = sessions.folder()
-    folder.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     return folder / f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{new_id()[:6]}.jsonl"
 
 
@@ -181,6 +194,10 @@ def take(args: argparse.Namespace, journal: Path) -> sessions.State:
 
 
 def build(args: argparse.Namespace, emit, journal: Path | None = None) -> Runtime:
+    if getattr(args, "demo", False):
+        from callosum.demo import build as build_demo
+
+        return build_demo(args.cwd, emit, interactive=not args.headless)
     if getattr(args, "scout_lean", False):  # experiment: half the scout's System 1 tokens (dev/scout_bench: 68% vs 75%)
         from callosum.abilities.look import scout
 
@@ -215,104 +232,6 @@ def build(args: argparse.Namespace, emit, journal: Path | None = None) -> Runtim
         emit=emit,
         journal=None if getattr(args, "no_session", False) else journal or journal_path(),
     )
-
-
-class Printer:
-    """The headless view: the conversation, System 2's steps and System 1's decisions, one line each."""
-
-    def __init__(self, color: bool) -> None:
-        self.color = color
-        self.streaming: str | None = None
-
-    def c(self, code: str, text: str) -> str:
-        return f"{code}{text}{RESET}" if self.color else text
-
-    def __call__(self, e: dict) -> None:
-        t = e["type"]
-        out = None
-        if t == "user":
-            out = self.c(BOLD, f"you › {e['text']}")
-        elif t == "decision":
-            probs = " ".join(f"{k} {v:.2f}" for k, v in sorted(e["probabilities"].items(), key=lambda kv: -kv[1]))
-            tag = " (fallback)" if e["fallback"] else ""
-            out = self.c(MAGENTA, f"  S1 {e['name']:<5} → {e['action']}{tag}  [{probs}] {e['latency_ms']:.0f}ms")
-        elif t == "look":
-            shown = ", ".join(f"{c['path']}:{c['start']}-{c['end']}" for c in e["shown"]) or e.get("error") or "none"
-            who = "for S2" if e["by"] == "s2" else "opened"
-            out = self.c(
-                MAGENTA, f"  S1 look  → {who}: {shown}  [{e.get('what', '')[:60]}, {e.get('seconds', 0):.1f}s]"
-            )
-        elif t == "scout":
-            shown = (
-                ", ".join(f"{c['path']}:{c['start']} ({c['p']:.2f})" for c in e["shown"]) or e.get("error") or "none"
-            )
-            out = self.c(
-                MAGENTA, f"  S1 read  → {shown}  [{e.get('judged', 0)} parts judged, {e.get('seconds', 0):.1f}s]"
-            )
-        elif t == "forget":
-            out = self.c(
-                MAGENTA,
-                f"  S1 forgot → {e['put_away']} of {e['judged']} old outputs ({e['chars']:,} characters) and the "
-                f"reasoning of {e['reasoning_steps']} steps, at {e['prompt_tokens']:,} tokens  [{e['seconds']:.1f}s]",
-            )
-        elif t == "doc_scout":
-            shown = (
-                ", ".join(f"{c['path']}{f' p{c["page"]}' if c.get('page') else ''} ({c['p']:.2f})" for c in e["shown"])
-                or e.get("error")
-                or "none"
-            )
-            out = self.c(
-                MAGENTA,
-                f"  S1 docs{'+' if e.get('again') else ' '} → {shown}  "
-                f"[{e.get('judged', 0)} passages judged, {e.get('seconds', 0):.1f}s]",
-            )
-        elif t in ("index_start", "index_done"):
-            out = self.c(DIM, f"  index: {e.get('folder') or e.get('killed') or e.get('line')}")
-        elif t == "indexing" and (e.get("finished") or e.get("error")):
-            done = f"{e.get('total')} files, {e.get('read')} read, {(e.get('duration_ms') or 0) / 1000:.1f}s"
-            out = self.c(DIM, f"  code index: {e.get('error') or done}")
-        elif t == "search":  # the places themselves are on the look line that follows
-            found = f"{len(e.get('shown', []))} places opened, {e.get('also', 0)} named"
-            cost = f"{e.get('asks', 0)} asks, ${e.get('cost_usd', 0):.4f}, {e.get('seconds', 0):.1f}s"
-            how = "find" if e.get("tier") == "keywords" else "walk"  # the cheap search stood in for the walk
-            out = self.c(MAGENTA, f"  S1 {how}  → {e.get('error') or found}  [{cost}]")
-        elif t == "s2_done" and e["kind"] in ("edit", "run", "answer", "last") and e["calls"] and e["text"].strip():
-            out = self.c(CYAN, f"  S2 {e['kind']}: {e['text'].strip()[:300]}")
-        elif t == "tool_start":
-            out = self.c(
-                DIM,
-                f"     #{e['number']} {e['name']} {e['summary'][:140]}"
-                + (" [held]" if e["held"] else "")
-                + (" [System 1's own]" if e.get("own") else ""),
-            )
-        elif t == "tool_done":
-            mark = {"done": "✓" if e["ok"] else "✗", "killed": "■ killed", "refused": "⊘ held"}[e["status"]]
-            out = self.c(DIM, f"     {mark} {e['elapsed']:.1f}s")
-        elif t == "tool_detached":
-            out = self.c(YELLOW, f"     ↷ #{e['number']} moved to the background")
-        elif t == "agent":
-            out = self.c(
-                GREEN if e["kind"] != "error" else RED,
-                f"agent ({e['kind']}{', System 1' if e.get('status') or e.get('receipt') else ''}) › {e['text'].strip()}",
-            )
-        elif t == "s2_cancelled":
-            out = self.c(YELLOW, "  S2 generation cancelled")
-        elif t == "error":
-            out = self.c(RED, f"error: {e['text']}")
-        elif t == "s1_error":
-            out = self.c(RED, f"  {e['text']}")
-        elif t == "finished":
-            r = e.get("this_request", e)
-            # asks run side by side (a walk is 60-280 of them): their sum read "S1 149 asks 187.3s" in a 16 s run
-            each = f", {r['s1_ms'] / r['s1_asks'] / 1000:.1f}s each" if r["s1_asks"] else ""
-            s1 = f"S1 {r['s1_asks']} asks{each}"
-            out = self.c(
-                DIM,
-                f"── {'stopped' if e['stopped'] else 'finished'} in {e['elapsed']:.1f}s: {e['steps']} "
-                f"steps, S2 {r['s2_calls']} calls ${r['s2_cost_usd']:.4f}, {s1}, moves {r['moves']}",
-            )
-        if out:
-            print(out, flush=True)
 
 
 PIPED_CHARS = 100_000  # shortcut: longer input is cut, not kept in a file System 2 could search; upgrade if logs come
@@ -355,13 +274,25 @@ def with_piped(task: str, stdin: TextIO | None = None, wait_s: float = 3.0) -> s
 
 
 async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> int:
-    show = (lambda e: print(json.dumps(e, default=str), flush=True)) if args.json else Printer(sys.stdout.isatty())
+    if args.json:
+
+        def show(event: dict) -> None:
+            print(json.dumps(event, default=str), flush=True)
+    elif args.quiet:
+        show = AnswerOnly()
+    else:
+        show = Printer(sys.stdout.isatty() and not os.getenv("NO_COLOR"), verbose=args.verbose)
     unread = asyncio.Event()
     failed = False
 
     def emit(event: dict) -> None:
         nonlocal failed  # System 2 or the session failed: a script running `callosum -p` should know (exit 1)
-        failed = failed or event.get("type") == "error" or (event.get("type"), event.get("kind")) == ("agent", "error")
+        failed = (
+            failed
+            or event.get("limit_reached", False)
+            or event.get("type") == "error"
+            or (event.get("type"), event.get("kind")) == ("agent", "error")
+        )
         # `callosum --json -p ... | head -1`: the reader closes the pipe and the next print raises. Raised inside the
         # runtime's loop it ended the loop, and the run waited for good. Nobody reads the run any more: it stops.
         if not unread.is_set():
@@ -370,6 +301,10 @@ async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> i
             except OSError:
                 unread.set()
 
+    if getattr(args, "demo", False):
+        from callosum.demo import TITLE
+
+        emit({"type": "demo", "text": TITLE})
     runtime = build(args, emit, picked[0] if picked else None)
     if picked:
         runtime.resume(picked[1], picked[0])
@@ -385,13 +320,16 @@ async def headless(args: argparse.Namespace, picked: Resumed | None = None) -> i
         await runtime.wait_idle()
 
     run, left = asyncio.create_task(work()), asyncio.create_task(unread.wait())
-    await asyncio.wait({run, left}, return_when=asyncio.FIRST_COMPLETED)
-    left.cancel()
-    await runtime.close()
+    try:
+        await asyncio.wait({run, left}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        left.cancel()
+        run.cancel()
+        await asyncio.gather(run, left, return_exceptions=True)
+        await runtime.close()
     if not unread.is_set():
         run.result()  # an error in the run is raised here, as before
-        return 1 if failed else 0
-    run.cancel()
+        return 1 if failed or runtime.display_error else 0
     devnull = os.open(os.devnull, os.O_WRONLY)  # Python flushes stdout as it exits, and would report the pipe again
     os.dup2(devnull, sys.stdout.fileno())
     os.close(devnull)
@@ -402,9 +340,58 @@ RELOAD_ENV = "CALLOSUM_TUI_RELOAD"
 """Set for the process /reload starts: the picks to open on, as JSON. Read once, and not passed on to tools."""
 
 
+def validate(args: argparse.Namespace) -> None:
+    if args.max_steps < 1 or args.scout_budget < 0 or args.forget_above < 0:
+        raise ConfigError("--max-steps must be positive. --scout-budget and --forget-above cannot be negative.")
+    if args.headless is not None and (not args.headless.strip() or args.prompt is not None):
+        raise ConfigError("Give -p one nonempty task, without a separate prompt.")
+    if args.doctor and (args.headless or args.prompt or args.continue_ or args.resume or args.session):
+        raise ConfigError("--doctor checks configuration only. Omit the task and session options.")
+    if args.demo and (
+        args.doctor or args.headless or args.prompt or args.continue_ or args.resume or args.session or args.say
+    ):
+        raise ConfigError("--demo runs its own offline example. Omit other tasks, sessions and setup checks.")
+    if args.quiet and not args.headless:
+        raise ConfigError("--quiet needs a task with -p.")
+    if args.verbose and not (args.headless or args.demo):
+        raise ConfigError("--verbose needs a task with -p or --demo.")
+    if ((args.json and not (args.doctor or args.demo)) or args.say) and not args.headless:
+        raise ConfigError("--json and --say need a task with -p. --doctor also accepts --json.")
+    for item in args.say:
+        delay, _, text = item.partition(":")
+        try:
+            seconds = float(delay)
+        except ValueError:
+            seconds = -1
+        if not math.isfinite(seconds) or seconds < 0 or not text.strip():
+            raise ConfigError("--say expects SECONDS:TEXT with a nonnegative delay and a message.")
+
+
 def main() -> None:
     args = parser().parse_args()
-    picks = json.loads(os.environ.pop(RELOAD_ENV, None) or "{}")
+    if args.demo:
+        from callosum.demo import TASK, project
+
+        try:
+            validate(args)
+        except ConfigError as e:
+            parser().error(str(e))
+        if args.json or args.verbose or not (sys.stdin.isatty() and sys.stdout.isatty()):
+            args.headless = TASK
+        else:
+            args.prompt = TASK
+        while True:
+            with project() as folder:
+                args.cwd, args.no_session = folder, True
+                if not run(args, {}):
+                    return
+    try:
+        picks = json.loads(os.environ.pop(RELOAD_ENV, None) or "{}")
+        if not isinstance(picks, dict):
+            raise ValueError
+    except ValueError:
+        print("callosum: ignoring invalid reload settings", file=sys.stderr)
+        picks = {}
     if picks:  # restarted by /reload: its session and the picks made before it, and no first message sent again
         args.prompt, args.continue_, args.resume, args.session = None, False, False, picks.get("session")
         for flag, pick in (
@@ -417,26 +404,44 @@ def main() -> None:
         ):
             if picks.get(pick) is not None:
                 setattr(args, flag, picks[pick])
-    try:  # a missing key or unknown model is one line on the terminal, not a crash inside the TUI
+    run(args, picks)
+
+
+def run(args: argparse.Namespace, picks: dict) -> bool | None:
+    try:
+        if not args.demo:
+            validate(args)
+        if args.doctor:
+            from callosum.doctor import report
+
+            sys.exit(report(args.cwd, args.system1, args.model, args.web_search, as_json=args.json))
         picked = resumed(args)
+        if not args.cwd.is_dir() or not os.access(args.cwd, os.R_OK | os.X_OK):
+            raise ConfigError(f"Cannot open {args.cwd}. Use --cwd with an existing directory.")
         if args.headless:
             if args.resume:
                 raise ConfigError(
                     "-p takes --session PATH|ID or --continue; --resume lists sessions in the terminal UI"
                 )
-            args.headless = with_piped(args.headless)
+            if not args.demo:
+                args.headless = with_piped(args.headless)
             sys.exit(asyncio.run(headless(args, picked)))
         runtime = build(args, None, picked[0] if picked else None)
         if picked:
             runtime.resume(picked[1], picked[0])
+    except KeyboardInterrupt:
+        sys.exit(130)
     except ConfigError as e:
-        sys.exit(f"callosum: {e}")
+        print(f"callosum: {e}\nRun callosum --doctor to check your setup.", file=sys.stderr)
+        sys.exit(2)
     from callosum.tui.app import CallosumApp
 
     app = CallosumApp(args, runtime, resumed=picked[1] if picked else None)
     if picks.get("theme"):
         app.theme = picks["theme"]
     app.run()
+    if args.demo:
+        return app.replay_demo
     if app.reloading is not None:
         # The same interpreter and command line, so an editable install or a reinstall runs its new code.
         os.execve(sys.executable, sys.orig_argv, {**os.environ, RELOAD_ENV: json.dumps(app.reloading)})

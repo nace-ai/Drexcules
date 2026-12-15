@@ -15,17 +15,21 @@ import contextlib
 import difflib
 import hashlib
 import re
+import stat
 import subprocess
 from typing import TYPE_CHECKING
 
-from callosum import prompts
+from callosum import prompts, worktree
 from callosum.abilities import Ability
+from callosum.abilities.checks import check_command
 from callosum.abilities.finish import gate
-from callosum.abilities.look import FAILURE
 from callosum.decisions import MORE_WORK, REVIEW, UNFINISHED, Decision
+from callosum.environment import git_executable, process_env
 from callosum.llm.messages import AssistantMessage
+from callosum.secret_files import secret
 from callosum.system1.protocol import NoulAnswer, NoulQuestion
-from callosum.tools import check_part, command_of, summary, writes
+from callosum.tools import summary
+from callosum.verification import outcome
 from callosum.workspace.index import walk
 
 if TYPE_CHECKING:
@@ -73,32 +77,43 @@ class Finish(Ability):
     def changes(self) -> tuple[str, dict[str, str]]:
         """What the folder holds now, to compare with later: ("git", `git status` and `git diff --numstat` lines by
         path) in a git work tree; off git ("files", size and mtime by path), or ("none", {}) past snapshot_files."""
-        out: dict[str, str] = {}
-        for argv in (["git", "status", "--porcelain", "-uall"], ["git", "diff", "HEAD", "--numstat"]):
-            try:
-                run = subprocess.run(argv, cwd=self.cwd, capture_output=True, text=True, timeout=5)
-            except (OSError, subprocess.TimeoutExpired):
-                return self._snapshot()
-            if run.returncode != 0:
-                return self._snapshot()
-            for line in run.stdout.splitlines():
-                if JUNK.search(line):
-                    continue
-                if argv[1] == "status":
-                    out[line[3:]] = line[:2].strip()
-                elif len(bits := line.split("\t")) == 3:
-                    out[bits[2]] = f"{out.get(bits[2], 'M')} +{bits[0]} -{bits[1]}"
-        # with each file's content: changed again, a file can keep its counts (0.05 to 0.10 is +1 -1 either way), and
-        # a file git does not track reads "??" however often it changes
+
+        def git(*argv: str) -> str:
+            result = subprocess.run(
+                [git_executable(), *argv], env=process_env(), cwd=self.cwd, capture_output=True, check=True, timeout=5
+            )
+            return result.stdout.decode("utf-8", errors="replace")
+
+        try:
+            out = {p: code.strip() for p, code in worktree.status(self.cwd).items() if not JUNK.search(p)}
+        except (OSError, subprocess.SubprocessError):
+            return self._snapshot()
+        if any(flag != "??" for flag in out.values()):
+            # A repository without a first commit has status but no HEAD yet.
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                counts = git(
+                    "diff",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--no-renames",
+                    "--relative",
+                    "--numstat",
+                    "-z",
+                    "HEAD",
+                    "--",
+                    ".",
+                )
+                for row in counts.split("\0"):
+                    parts = row.split("\t", 2)
+                    if len(parts) == 3 and parts[2] in out:
+                        out[parts[2]] += f" +{parts[0]} -{parts[1]}"
         return "git", {p: f"{v}{SEEN}{self.content(p)}" for p, v in out.items()}
 
     def content(self, path: str) -> str:
         """A file's content as a short hash, read again only when its size or mtime moves; past 8 MB, those alone."""
-        if path[:1] == '"' == path[-1:] and "\\" not in path:
-            path = path[1:-1]  # git quotes a path with a space
         try:
-            st = (self.cwd / path).stat()
-            if st.st_size > 8_000_000:
+            st = (self.cwd / path).lstat()
+            if st.st_size > 8_000_000 or not stat.S_ISREG(st.st_mode) or secret(path):
                 return f"{st.st_size}:{st.st_mtime_ns}"
             key = (path, st.st_size, st.st_mtime_ns)
             if key not in self.hashes:
@@ -110,7 +125,13 @@ class Finish(Ability):
     def fingerprint(self) -> str:
         """The change so far, as a hash: git's diff, or off git the changed files' sizes and times."""
         try:
-            run = subprocess.run(["git", "diff", "HEAD"], cwd=self.cwd, capture_output=True, timeout=10)
+            run = subprocess.run(
+                [git_executable(), "diff", "--no-ext-diff", "--no-textconv", "HEAD", "--", "."],
+                env=process_env(),
+                cwd=self.cwd,
+                capture_output=True,
+                timeout=10,
+            )
             if run.returncode == 0:
                 return hashlib.sha1(run.stdout).hexdigest()[:12]
         except (OSError, subprocess.TimeoutExpired):
@@ -136,11 +157,11 @@ class Finish(Ability):
         """The folder as the request finds it (`changes`), keeping the text of the files already changed by then: what
         this request changes in them is counted from there, not from the last commit (`counted`)."""
         before = self.changes()
-        self.kept = {}
-        for path in list(before[1])[:50] if before[0] == "git" else []:
-            with contextlib.suppress(OSError, UnicodeDecodeError):
-                if (self.cwd / path).stat().st_size < 1_000_000:
-                    self.kept[path] = (self.cwd / path).read_text()
+        self.kept = {
+            path: body
+            for path in (list(before[1])[:50] if before[0] == "git" else [])
+            if (body := worktree.safe_text(self.cwd, path)) is not None
+        }
         return before
 
     def counted(self, changed: dict[str, str]) -> dict[str, str]:
@@ -149,14 +170,21 @@ class Finish(Ability):
         file read "M +47 -0" for the 21 lines it added (22 Nov 2026)."""
         out = {path: "new" if how == "??" else how for path, how in changed.items()}
         for path, how in changed.items():
-            if path in self.kept and (" +" in how or how == "??"):  # one git does not track, already there: changed
-                with contextlib.suppress(OSError, UnicodeDecodeError):
-                    was, now = self.kept[path].splitlines(), (self.cwd / path).read_text().splitlines()
-                    ops = difflib.SequenceMatcher(None, was, now, autojunk=False).get_opcodes()
-                    added = sum(j2 - j1 for tag, _, _, j1, j2 in ops if tag in ("replace", "insert"))
-                    removed = sum(i2 - i1 for tag, i1, i2, _, _ in ops if tag in ("replace", "delete"))
-                    out[path] = f"{'M' if how == '??' else how.split()[0]} +{added} -{removed}"
+            if path in self.kept and (body := worktree.safe_text(self.cwd, path)) is not None:
+                was, now = self.kept[path].splitlines(), body.splitlines()
+                ops = difflib.SequenceMatcher(None, was, now).get_opcodes()
+                added = sum(j2 - j1 for tag, _, _, j1, j2 in ops if tag in ("replace", "insert"))
+                removed = sum(i2 - i1 for tag, i1, i2, _, _ in ops if tag in ("replace", "delete"))
+                out[path] = f"{'M' if how == '??' else how.split()[0]} +{added} -{removed}"
         return out
+
+    def git_delta(self, now: dict[str, str]) -> dict[str, str]:
+        before = self.before[1] if self.before[0] == "git" else {}
+        changed = {p: v.split(SEEN)[0] for p, v in now.items() if before.get(p) != v}
+        # Restoring a previously dirty file to HEAD (or removing an untracked one) is a change too.
+        for path in before.keys() - now.keys():
+            changed[path] = "M" if (self.cwd / path).exists() else "D"
+        return changed
 
     async def changed(self) -> dict[str, str]:
         """What this request changed: by git; off git, by the folder's files before and after (a command's changes
@@ -164,11 +192,11 @@ class Finish(Ability):
         kind, now = await asyncio.to_thread(self.changes)  # git status takes ~0.3 s on a large tree: not on the loop
         before_kind, before = self.before
         if kind == "git":
-            return {p: v.split(SEEN)[0] for p, v in now.items() if before.get(p) != v}
+            return self.git_delta(now)
         if kind == "files" and before_kind == "files":
             return moved(before, now)
         mine = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and j.result is not None]
-        return {str(j.call.arguments.get("path")): "edited" for j in mine if j.call.name in ("edit", "write")}
+        return {str(j.call.arguments["path"]): "edited" for j in mine if j.change is not None}
 
     def marks(self, changed: dict[str, str]) -> dict[str, str]:
         """The changed files with their size and mtime: a file changed again still reads "M" (or "A") off git."""
@@ -183,33 +211,56 @@ class Finish(Ability):
         return out
 
     def diff(self) -> str:
-        """The request's change as git shows it, with files git does not track yet; "" off git."""
-        try:
-            run = subprocess.run(["git", "diff", "HEAD"], cwd=self.cwd, capture_output=True, text=True, timeout=10)
-            new = subprocess.run(
-                ["git", "ls-files", "--others", "--exclude-standard"],
-                cwd=self.cwd,
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-        except (OSError, subprocess.TimeoutExpired):
+        """Only the current request's changes. Exclude unrelated dirty files and sensitive paths."""
+        kind, now = self.changes()
+        if kind != "git":
             return ""
-        if run.returncode != 0 or not run.stdout.strip():
-            return ""  # nothing git tracks has changed: a script of its own is not the change to read
-        parts = [run.stdout]
-        for path in new.stdout.splitlines()[:5]:
-            if not JUNK.search(path):
-                with contextlib.suppress(OSError):
-                    parts.append(f"new file {path}:\n{(self.cwd / path).read_text(errors='replace')[:2000]}")
-        return "\n".join(x for x in parts if x.strip())
+        parts, clean = [], []
+        for path, flag in sorted(self.git_delta(now).items())[:40]:
+            if secret(path) or (self.cwd / path).is_symlink():
+                continue
+            body = "" if flag.startswith("D") else worktree.safe_text(self.cwd, path)
+            if body is None:
+                continue
+            if path in self.kept:
+                delta = difflib.unified_diff(self.kept[path].splitlines(), body.splitlines(), path, path, lineterm="")
+                parts.append("\n".join(delta)[:4000])
+            elif path in self.before[1]:
+                continue  # pre-existing changes without a safe before image
+            elif flag == "??":
+                parts.append(f"new file {path}:\n{body[:2000]}")
+            else:
+                clean.append(path)
+        if clean:
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                run = subprocess.run(
+                    [
+                        git_executable(),
+                        "--literal-pathspecs",
+                        "diff",
+                        "--no-ext-diff",
+                        "--no-textconv",
+                        "--relative",
+                        "--no-renames",
+                        "HEAD",
+                        "--",
+                        *clean,
+                    ],
+                    env=process_env(),
+                    cwd=self.cwd,
+                    capture_output=True,
+                    timeout=10,
+                    check=True,
+                )
+                parts.insert(0, run.stdout[:16000].decode(errors="replace"))
+        return "\n".join(s for s in parts if s.strip())[:16000]
 
     def changed_by(self) -> int:
         """The latest finished job that can have made a change just seen: the checks that count come after it. Among
         the jobs since the last change seen, the last that writes (a test run after an edit in one step is a check of
         it); when none plainly does, the last of them all."""
         since = [j for j in self.rt.jobs.values() if j.result is not None and j.number > self.after]
-        writers = [j.number for j in since if writes(j.call)]
+        writers = [j.number for j in since if j.changed]
         return max(writers or [j.number for j in since], default=self.after)
 
     def saw(self, changed: dict[str, str]) -> None:
@@ -251,7 +302,7 @@ class Finish(Ability):
         Once a request: a second end stands, so a file the user wants that way cannot hold the work forever."""
         if self.gated or not self.settings.finish_gate or not self.rt.wrote:
             return False
-        broken = await asyncio.to_thread(gate.broken, self.cwd, list(await self.changed()))
+        broken = await asyncio.to_thread(gate.broken, self.cwd, list(await self.changed()), self.kept)
         if not broken:
             return False
         self.gated, self.rt.text_only, self.rt.text_only_streak = True, None, 0
@@ -277,31 +328,32 @@ class Finish(Ability):
         mine = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and j.result is not None]
         if not changed:
             return ""
-        last_edit = max([j.number for j in mine if j.call.name in ("edit", "write")] + [self.after])
+        last_edit = max([j.number for j in mine if j.change is not None] + [self.after])
         checks = [
-            j
+            (j, command)
             for j in sorted(mine, key=lambda j: j.number)
-            if j.call.name == "bash" and (j.number > last_edit or (j.number == last_edit and check_part(j.call)))
+            if j.number >= last_edit and (command := check_command(j))
         ]
-        lines = ["Done. Changed: " + ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:12]) + "."]
+        files = ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:12])
+        remaining = f" and {len(changed) - 12} more" if len(changed) > 12 else ""
+        lines = [f"Changed {files}{remaining}."]
+        verified = [j.change.verified for j in mine if j.change and j.change.verified]
+        lines.extend(f"- Verified {detail}" for detail in verified[-5:])
         if checks:
-            lines.append("\nChecks after the last change:")
-            for j in checks[-3:]:
+            lines.append("\nChecks after the last change")
+            for j, command in checks[-3:]:
                 assert j.result is not None
-                tail = next((x.strip() for x in reversed(j.result.content.splitlines()) if x.strip()), "")
-                # `pytest | tail -1` exits as tail does: its last line says how the check went ("4 failed, 62 passed")
-                mark = "✓" if j.result.status == "ok" and not FAILURE.search(tail) else "✗"
-                command = check_part(j.call) if j.number == last_edit else command_of(j)
+                failure, tail = outcome(j.result.content)
+                mark = "✓" if j.result.status == "ok" and not failure else "✗"
                 lines.append(f"- {mark} `{command[:120]}` → {tail[:160]}")
-        else:
+        elif any(j.number > last_edit and j.call.name in ("bash", "py") for j in mine):
+            lines.append("\nNo check has completed since the last change.")
+        elif not verified or self.rt.check.unchecked:
             lines.append("\nNo command has run since the last change.")
         if self.reviewed[1] is not None:
             lines.append(f"\nSystem 1 read the change against the request: {self.reviewed[1]:.2f} that it resolves it.")
         if text := self.rt.status.latest_text():
             lines.append(f"\nThe agent's last note: {text[:400]}")
-        lines.append(
-            "\n(System 1 wrote this receipt from the changes and the checks; ask for details if you want them.)"
-        )
         return "\n".join(lines)
 
     async def end(self, decision: Decision) -> None:

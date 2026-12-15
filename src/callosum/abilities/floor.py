@@ -48,7 +48,7 @@ class Floor(Ability):
         match decision.action:
             case "fold":
                 self.inbox.append(prompts.FOLD_NOTE.format(text=text))
-                rt.unseen += 1
+                rt.refocus(text)
             case "reply":
                 enough = decision.extra.get("status")
                 if isinstance(enough, float) and enough >= self.settings.threshold:
@@ -60,6 +60,7 @@ class Floor(Ability):
             case "steer":
                 self.inbox.append(prompts.STEER_NOTE.format(text=text))
                 await rt.halt("the user changed course")
+                rt.refocus(text, steer=True)
                 rt.phase = "working"
                 await rt.step("the user interrupted the work with a new message")
             case "stop":
@@ -101,7 +102,7 @@ class Floor(Ability):
     def fork(self) -> list[Message]:
         messages = list(self.rt.thread)
         for job in self.rt.batch:
-            if job.call.id in self.rt.check.own:
+            if job.owner:
                 continue  # not a call of System 2's: no result of it belongs in its thread
             if job.result and job.attached:
                 content = job.result.content

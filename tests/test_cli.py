@@ -44,3 +44,188 @@ def test_piped_input_is_bounded_and_decodes_split_unicode(tmp_path, monkeypatch,
     with path.open(encoding="utf-8") as stdin:
         assert with_piped("review", stdin) == f"review\n\n{content[:8192]}\n[stdin cut at 8,192 characters]"
     assert "cut at 8,192" in capsys.readouterr().err
+
+
+@pytest.fixture
+def invoke(monkeypatch, capsys, tmp_path):
+    import sys
+
+    from callosum import cli
+    from callosum.environment import CREDENTIALS
+
+    monkeypatch.chdir(tmp_path)
+    for key in (*CREDENTIALS, "CALLOSUM_SYSTEM1", "CALLOSUM_SYSTEM2", "DREX_BASE_URL", "ANTHROPIC_BASE_URL"):
+        monkeypatch.delenv(key, raising=False)
+
+    def run(*argv):
+        monkeypatch.setattr(sys, "argv", ["callosum", *argv])
+        with pytest.raises(SystemExit) as exc:
+            cli.main()
+        out, err = capsys.readouterr()
+        return exc.value.code, out, err
+
+    return run
+
+
+def test_doctor_reports_all_missing_keys_without_a_request(invoke, tmp_path, monkeypatch):
+    import socket
+
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a: pytest.fail("doctor should not use the network"))
+    status, out, _ = invoke("--doctor")
+    assert status == 1
+    assert "DREX_API_KEY" in out and "ANTHROPIC_API_KEY" in out
+    assert "https://console.nace.ai/dashboard" in out and "API Keys" in out
+    assert not list(tmp_path.iterdir())
+
+
+def test_doctor_json_honors_model_and_key_alias_without_showing_secrets(invoke, monkeypatch):
+    import json
+
+    monkeypatch.setenv("NACE_API_KEY", "fake-secret")
+    monkeypatch.setenv("CALLOSUM_SYSTEM2", "openai/something")
+    monkeypatch.setenv("DREX_BASE_URL", "https://test.invalid/fake-secret")
+    status, out, err = invoke("--doctor", "--json", "-m", "ollama/local-model")
+    assert status == 0 and json.loads(out)["ok"]
+    assert "fake-secret" not in out + err
+    assert "ollama/local-model" in out and "drex-latest" in out
+    monkeypatch.setenv("FIREWORKS_API_KEY", "fake-secret")
+    status, out, _ = invoke("--doctor", "--system1", "decisions:test-model")
+    assert "fireworks" in out and "CALLOSUM_SYSTEM2" in out and "fake-secret" not in out
+    assert status == 1 and "OPENAI_API_KEY" in out and "OPENROUTER_API_KEY" in out
+
+
+def test_doctor_handles_broken_settings_offline(invoke, monkeypatch):
+    monkeypatch.setenv("DREX_API_KEY", "fake")
+    monkeypatch.setenv("DREX_BASE_URL", "bad-host/secret-value")
+    status, out, err = invoke("--doctor", "--cwd", "nowhere", "--model", "typo")
+    assert status == 1
+    assert "DREX_BASE_URL" in out and "provider/model" in out and "nowhere" in out
+    assert "secret-value" not in out + err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("--max-steps", "0"),
+        ("--scout-budget", "-1"),
+        ("--forget-above", "-2"),
+        ("--say", "later:check", "-p", "test"),
+        ("--say", "nan:invalid", "-p", "test"),
+        ("--say", "-1:early", "-p", "test"),
+        ("--say", "3:  ", "-p", "test"),
+        ("--say", "3:hi"),
+        ("--json",),
+        ("--cwd", "nowhere"),
+        ("--doctor", "-p", "task"),
+        ("-p", "task", "more"),
+        ("-p", "   "),
+    ],
+)
+def test_bad_options_fail_before_startup(invoke, argv):
+    status, _, err = invoke(*argv)
+    assert status == 2
+    assert "DREX_API_KEY" not in err and "Traceback" not in err
+
+
+def test_missing_live_key_points_to_setup(invoke):
+    status, _, err = invoke("-p", "hello")
+    assert status == 2
+    assert "DREX_API_KEY" in err and "--doctor" in err and "Traceback" not in err
+
+
+def test_demo_is_an_offline_isolated_real_repair(invoke, tmp_path, monkeypatch):
+    import json
+    import socket
+
+    from callosum import demo
+
+    monkeypatch.setenv("DREX_API_KEY", "private-placeholder")
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a: pytest.fail("demo must not connect"))
+    marker = tmp_path / "shipping.py"
+    marker.write_text("user work")
+    status, out, err = invoke("--demo", "--json", "--cwd", str(tmp_path))
+    assert status == 0 and "private-placeholder" not in out + err
+    assert list(tmp_path.iterdir()) == [marker]
+    assert marker.read_text() == "user work"
+    assert os.environ["DREX_API_KEY"] == "private-placeholder"
+    events = list(map(json.loads, out.splitlines()))
+    assert events[0]["type"] == "demo" and events[0]["text"] == demo.TITLE
+    assert events[-1]["type"] == "finished" and not events[-1]["stopped"]
+    assert events[-1]["s2_calls"] == 1 and events[-1]["s1_failed"] == 0
+    starts = [e for e in events if e["type"] == "tool_start"]
+    assert [e.get("owner") or e["name"] for e in starts] == ["check", "edit", "check"]
+    assert starts[0]["summary"] == starts[-1]["summary"] == "python3 -m unittest -q"
+    first, fix, last = [e for e in events if e["type"] == "tool_done"]
+    assert not first["ok"] and "AssertionError" in first["content"]
+    assert ">= FREE_SHIPPING" in fix["change"]["preview"]
+    assert last["ok"] and "Ran 3 tests" in last["content"]
+    # A check and the evidence selection in the same decision both stand.
+    edit = next(i for i, e in enumerate(events) if e["type"] == "s2_start")
+    opened = {p["path"] for e in events[:edit] if e["type"] == "look" for p in e["shown"]}
+    assert opened == set(demo.FILES)
+    assert any(e.get("receipt") and "shipping.py" in e["text"] for e in events)
+
+
+def test_demo_rejects_live_requests_and_sessions(invoke):
+    for argv in (["-p", "other"], ["--session", "foo"], ["--say", "1:stop"], ["--doctor"], ["custom prompt"]):
+        status, _, err = invoke("--demo", *argv)
+        assert status == 2 and "offline" in err
+
+
+def test_demo_transcript_is_compact_and_decisions_can_be_expanded(invoke):
+    status, out, _ = invoke("--demo")
+    assert status == 0 and "S2 1 generation" in out
+    assert "AssertionError: 55 != 50" in out and "Ran 3 tests" in out
+    assert "+    return 0 if subtotal >=" in out and "1.00" not in out
+    status, out, _ = invoke("--demo", "--verbose")
+    assert status == 0 and "check 1.00" in out
+
+
+def test_quiet_output_keeps_only_the_answer_and_strips_terminal_controls(capsys):
+    from callosum.terminal import AnswerOnly
+
+    printer = AnswerOnly()
+    printer({"type": "user", "text": "Question"})
+    printer({"type": "agent", "kind": "speak", "text": "Still working"})
+    printer({"type": "agent", "kind": "answer", "text": "A draft"})
+    printer({"type": "s1_error", "text": "Connection failed"})
+    printer({"type": "agent", "kind": "done", "text": "Final answer\x1b[0m\x07"})
+    printer({"type": "finished"})
+    out, err = capsys.readouterr()
+    assert out.startswith("Final answer") and "\x1b" not in out and "\x07" not in out
+    assert err == "Connection failed\n"
+
+
+def test_module_command_uses_the_installed_cli(tmp_path):
+    import subprocess
+    import sys
+
+    from callosum import __version__
+
+    result = subprocess.run(
+        [sys.executable, "-m", "callosum", "--version"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == f"callosum {__version__}"
+    assert not result.stderr
+
+
+def test_prices_mark_unknown_or_incomplete_bills():
+    from callosum.terminal import price_label
+
+    assert price_label(0, 0) == ""
+    assert price_label(0, 1) == "cost unavailable"
+    assert price_label(0.062, 2) == "~$0.0620 (partial)"
+    assert price_label(0.062, 0) == "~$0.0620"
+
+
+@pytest.mark.parametrize("value", ["bad-price", "nan", "-0.1", "inf"])
+def test_doctor_diagnoses_invalid_price_offline(invoke, monkeypatch, value):
+    monkeypatch.setenv("CALLOSUM_S1_PRICE", value)
+    monkeypatch.setenv("DREX_API_KEY", "test")
+    status, out, err = invoke("--doctor", "-m", "ollama/local-model")
+    assert status == 1
+    assert "CALLOSUM_S1_PRICE" in out and "Traceback" not in err

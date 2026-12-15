@@ -12,6 +12,11 @@ from typing import Annotated, Literal, Protocol
 import httpx
 from pydantic import BaseModel, Field, SecretStr
 
+from callosum.names import USER_AGENT
+from callosum.system1.usage import DREX_USD_PER_MILLION, System1Usage
+
+CONSOLE_URL = "https://console.nace.ai/v1"
+
 
 class ChoiceQuestion(BaseModel):
     type: Literal["choice"] = "choice"
@@ -104,6 +109,10 @@ def _retry_after(response: httpx.Response, otherwise: float) -> float:
         return otherwise
 
 
+class DecisionRejected(RuntimeError):
+    """No more attempts for this ask. Credentials failed or the endpoint exhausted its retry budget."""
+
+
 class DecisionBackend(Protocol):
     name: str
 
@@ -121,6 +130,7 @@ class DecisionsApiBackend:
         models: list[str],
         *,
         timeout_s: float = 10.0,
+        price_per_million: float | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.name = f"decisions-api:{models[0]}"
@@ -128,21 +138,30 @@ class DecisionsApiBackend:
         self._key = api_key
         self._models = models
         self._timeout_s = timeout_s
+        if price_per_million is None and base_url.rstrip("/") == CONSOLE_URL:
+            price_per_million = DREX_USD_PER_MILLION
+        self._price_per_million = price_per_million
         self._transport = transport
         self._http: httpx.AsyncClient | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._paced_until = 0.0
         self._next_request = 0.0
+        self._retry_at = 0.0
+
+    @property
+    def pacing(self) -> bool:
+        return time.monotonic() < self._paced_until
 
     async def pace(self) -> None:
         """Returns when the next request may leave: at once, unless the endpoint refused one lately; then PACE_S
         after the one before it, in the order they came."""
-        now = time.monotonic()
-        if now >= self._paced_until:
-            return
-        at = max(self._next_request, now)
-        self._next_request = at + PACE_S
-        await asyncio.sleep(at - now)
+        while self.pacing:
+            now = time.monotonic()
+            at = max(self._next_request, self._retry_at, now)
+            self._next_request = at + PACE_S
+            await asyncio.sleep(at - now)
+            if at >= self._retry_at:  # another request may have extended Retry-After while we slept
+                return
 
     def _client(self) -> httpx.AsyncClient:
         """One pooled client per event loop: an ask reuses a kept-alive connection instead of paying for a new
@@ -157,12 +176,24 @@ class DecisionsApiBackend:
             self._loop = loop
         return self._http
 
-    async def decide(self, state: str, questions: dict[str, Question]) -> Answers:
+    async def aclose(self) -> None:
+        client, self._http = self._http, None
+        if client is not None:
+            await client.aclose()
+
+    async def decide(self, state: str, questions: dict[str, Question], *, meter: System1Usage | None = None) -> Answers:
         items = list(questions.items())
         if len(items) <= MAX_QUESTIONS_PER_CALL:
-            return await self._decide(state, questions)
+            return await self._decide(state, questions, meter)
         batches = [dict(items[i : i + MAX_QUESTIONS_PER_CALL]) for i in range(0, len(items), MAX_QUESTIONS_PER_CALL)]
-        results = await asyncio.gather(*(self._decide(state, batch) for batch in batches))
+        tasks = [asyncio.create_task(self._decide(state, batch, meter)) for batch in batches]
+        try:
+            results = await asyncio.gather(*tasks)
+        finally:
+            # An unsuccessful batch invalidates the ask. Do not keep spending on its siblings.
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
         return Answers(
             answers={name: answer for r in results for name, answer in r.answers.items()},
             cost_usd=sum(r.cost_usd for r in results),
@@ -170,7 +201,7 @@ class DecisionsApiBackend:
             output_tokens=sum(r.output_tokens for r in results),
         )
 
-    async def _decide(self, state: str, questions: dict[str, Question]) -> Answers:
+    async def _decide(self, state: str, questions: dict[str, Question], meter: System1Usage | None) -> Answers:
         payload = {
             name: q.model_copy(update={"instructions": _without_media(q.instructions)}).model_dump()
             for name, q in questions.items()
@@ -185,19 +216,57 @@ class DecisionsApiBackend:
             timeout = httpx.USE_CLIENT_DEFAULT if last else httpx.Timeout(self._timeout_s)
             try:
                 request = {"model": model, "state": state, "questions": payload}
-                headers = {"Authorization": f"Bearer {self._key.get_secret_value()}"}
-                await self.pace()
-                response = await client.post(self._url, headers=headers, json=request, timeout=timeout)
-                for attempt in range(MAX_RETRIES):
+                headers = {
+                    "Authorization": f"Bearer {self._key.get_secret_value()}",
+                    "X-Nace-Client": USER_AGENT,
+                    "User-Agent": USER_AGENT,
+                }
+                for attempt in range(MAX_RETRIES + 1):
+                    await self.pace()
+                    if meter:
+                        meter.sent(len(questions))
+                    try:
+                        response = await client.post(self._url, headers=headers, json=request, timeout=timeout)
+                    except (asyncio.CancelledError, httpx.HTTPError):
+                        # The provider may bill an abandoned request even if the client never sees its usage.
+                        if meter:
+                            meter.unreported += 1
+                        raise
                     if response.status_code not in RETRY_STATUSES:
                         break
-                    self._paced_until = time.monotonic() + PACED_S
-                    await asyncio.sleep(_retry_after(response, RATE_LIMIT_RETRY_S * 2**attempt))
-                    await self.pace()
-                    response = await client.post(self._url, headers=headers, json=request, timeout=timeout)
+                    if meter:
+                        meter.rate_limited += 1
+                    now = time.monotonic()
+                    self._paced_until = now + PACED_S
+                    if "retry-after" in response.headers:
+                        self._retry_at = max(self._retry_at, now + _retry_after(response, 0.0))
+                    if attempt < MAX_RETRIES:
+                        await asyncio.sleep(_retry_after(response, RATE_LIMIT_RETRY_S * 2**attempt))
+                status = response.status_code
+                if last and status in RETRY_STATUSES:
+                    raise DecisionRejected(f"Decision API still busy after retries (HTTP {status}).")
+                if status in (401, 402, 403) or (last and 400 <= status < 500 and status not in (408, 409, 429)):
+                    hint = " Check your API key and account access." if status in (401, 402, 403) else ""
+                    raise DecisionRejected(f"Decision API rejected the request (HTTP {status}).{hint}")
                 response.raise_for_status()
-                body = response.json()
+                try:
+                    body = response.json()
+                    usage = body.get("usage") or {}
+                    cost = float(usage.get("cost") or 0)
+                    tokens_in = int(usage.get("input_tokens") or 0)
+                    tokens_out = int(usage.get("output_tokens") or 0)
+                except (ValueError, TypeError, AttributeError, OverflowError):
+                    if meter:
+                        meter.unreported += 1
+                    raise
+                if meter:
+                    if not tokens_in and not cost:
+                        meter.unreported += 1
+                    else:
+                        meter.add(tokens_in, tokens_out, cost, rate=self._price_per_million)
                 raw = body["answers"]
+                if not isinstance(raw, dict):
+                    raise ValueError("malformed decision response")
                 for name, q in questions.items():
                     # The protocol scores as the expected level index, 0..n-1; the harness scale is 0..1.
                     if isinstance(q, ScoreQuestion) and isinstance(a := raw.get(name), dict) and "score" in a:
@@ -207,13 +276,10 @@ class DecisionsApiBackend:
                         levels = range(len(q.criteria))
                         a["probabilities"] = [float(p.get(str(i), 0.0)) for i in levels] if isinstance(p, dict) else []
                         a["legend"] = q.criteria  # the servers echo the levels, as a dict or a list
-                usage = body.get("usage") or {}
-                return Answers(
-                    answers=raw,
-                    cost_usd=float(usage.get("cost") or 0),
-                    input_tokens=int(usage.get("input_tokens") or 0),
-                    output_tokens=int(usage.get("output_tokens") or 0),
-                )
-            except (httpx.HTTPError, KeyError, ValueError, TypeError) as e:
-                last_error = e
+                return Answers(answers=raw, cost_usd=cost, input_tokens=tokens_in, output_tokens=tokens_out)
+            except httpx.HTTPStatusError as e:
+                last_error = RuntimeError(f"HTTP {e.response.status_code}")
+            except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError, OverflowError) as e:
+                # Validation errors can quote request data. Keep raw bodies and credentials out of the journal.
+                last_error = RuntimeError(type(e).__name__)
         raise RuntimeError(f"every decision model failed: {last_error}")

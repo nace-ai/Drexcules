@@ -21,6 +21,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from callosum.workspace import cache
+
 #: Binary office files grep cannot read: what makes a folder worth an index.
 DOCUMENTS = frozenset({".pdf", ".docx", ".xlsx", ".xlsm", ".xls", ".parquet"})
 WORKBOOKS = frozenset({".xlsx", ".xlsm", ".xls"})
@@ -47,7 +49,7 @@ Box = tuple[float, float, float, float, str]
 class Table:
     name: str  # the view's name in the `sql` tool
     source: str  # the file under the folder, `#tab` for a workbook's
-    select: str  # what the view selects: read_csv/read_parquet of a path relative to the folder
+    sheet: int = 0  # one-based tab number for staged workbooks
     rows: int = 0
     columns: list[str] = field(default_factory=list)
     profile: str = ""
@@ -141,15 +143,15 @@ class PageOcr:
         return self._folder
 
     def __call__(self, page: Any) -> str | None:
-        kept = self.folder / f"{page.number + 1}.json"
-        if kept.exists():
-            boxes = [tuple(b) for b in json.loads(kept.read_text())]
-        elif not ocr_available():
-            return None
-        else:
+        relative = self.folder.relative_to(self.home) / f"{page.number + 1}.json"
+        kept = cache.file(self.home, relative)
+        try:
+            boxes = [tuple(b) for b in json.loads(kept.read_text(encoding="utf-8"))]
+        except (FileNotFoundError, ValueError, TypeError):
+            if not ocr_available():
+                return None
             boxes = self._recognize(page)
-            kept.parent.mkdir(parents=True, exist_ok=True)
-            kept.write_text(json.dumps(boxes))
+            cache.publish(self.home, relative, json.dumps(boxes))
         # The recognizer is Chinese-English: a full stop in a figure comes back as the ideographic one.
         return lines(boxes).replace("。", ".")  # type: ignore[arg-type]
 
@@ -280,38 +282,56 @@ def literal(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
-def connect(root: Path) -> Any:
-    """An in-memory DuckDB that reads files relative to `root`."""
+def connect(root: Path, paths: list[Path] | None = None) -> Any:
+    """For user queries allow the enumerated data files only. Extraction runs trusted statements."""
     import duckdb
 
     con = duckdb.connect()
-    con.execute(f"SET file_search_path = {literal(str(root))}")
+    con.execute("SET file_search_path = ?", [str(root)])
+    if paths is not None:
+        con.execute("SET allow_persistent_secrets = false")
+        con.execute("SET autoinstall_known_extensions = false")
+        con.execute("SET autoload_known_extensions = false")
+        con.execute("SET allow_community_extensions = false")
+        con.execute("SET allowed_paths = ?", [[str(p) for p in paths]])
+        con.execute("SET enable_external_access = false")
+        con.execute("SET lock_configuration = true")
     return con
 
 
-def table_file(path: Path, root: Path) -> Doc:
-    import duckdb
-
-    rel = path.relative_to(root).as_posix()
-    name = table_name(rel)
+def file_name(path: Path, root: Path) -> str:
+    name = table_name(path.relative_to(root).as_posix())
     if any(path.with_suffix(s).exists() for s in TABLE_FILES - {path.suffix.lower()}):
         name = f"{name}_{path.suffix[1:].lower()}"  # a.csv beside a.parquet: each its own table
-    con = connect(root)
-    select = f"SELECT * FROM read_parquet({literal(rel)})"
-    if path.suffix.lower() != ".parquet":
-        for options in ("", ", encoding='latin-1'"):  # an export from Excel on Windows or a Mac
-            select = f"SELECT * FROM read_csv({literal(rel)}{options})"
-            try:
-                con.execute(f'CREATE VIEW "{name}" AS {select}')
-                con.execute(f'DESCRIBE "{name}"')
-                break
-            except duckdb.InvalidInputException:
-                con.execute(f'DROP VIEW IF EXISTS "{name}"')
-                if options:
-                    raise
+    return name
+
+
+def view(con: Any, name: str, path: Path, *, sheet: bool = False) -> None:
+    """Derive the entire statement here. An index supplies metadata only."""
+    import duckdb
+
+    if not re.fullmatch(r"\w+", name):
+        raise ValueError("Invalid table name")
+    file = literal(str(path))
+    sql = f'CREATE OR REPLACE VIEW "{name}" AS SELECT * FROM '
+    if sheet:
+        con.execute(sql + f"""read_csv({file}, header=true, delim=',', quote='"', escape='"', strict_mode=false)""")
+    elif path.suffix.lower() == ".parquet":
+        con.execute(sql + f"read_parquet({file})")
     else:
-        con.execute(f'CREATE VIEW "{name}" AS {select}')
-    table = profile(con, Table(name, rel, select))
+        try:
+            con.execute(sql + f"read_csv({file})")
+            con.execute(f'DESCRIBE "{name}"')
+        except duckdb.InvalidInputException:
+            con.execute(sql + f"read_csv({file}, encoding='latin-1')")
+
+
+def table_file(path: Path, root: Path) -> Doc:
+    rel = path.relative_to(root).as_posix()
+    name = file_name(path, root)
+    con = connect(root, [path])
+    view(con, name, path)
+    table = profile(con, Table(name, rel))
     return Doc([render(con, table, path.name)], [f"table {name}"], [table], note=f"{table.rows} rows")
 
 
@@ -326,14 +346,9 @@ def _workbook(path: Path, root: Path, home: Path) -> Doc:
             continue
         name = table_name(rel, title)
         staged = home / "tables" / f"{rel}.{n}.csv"
-        caption = _stage(rows, staged)
-        where = staged.relative_to(root).as_posix() if staged.is_relative_to(root) else str(staged)
-        select = (
-            f"SELECT * FROM read_csv({literal(where)}, header=true, delim=',', "
-            "quote='\"', escape='\"', strict_mode=false)"
-        )
-        con.execute(f'CREATE VIEW "{name}" AS {select}')
-        table = profile(con, Table(name, f"{rel}#{title}", select))
+        caption = _stage(rows, home, staged)
+        view(con, name, staged, sheet=True)
+        table = profile(con, Table(name, f"{rel}#{title}", sheet=n))
         tables.append(table)
         pages.append(render(con, table, f"tab {title}" + (f": {caption}" if caption else "")))
         titles.append(f"tab {title}" + (f": {caption}" if caption else ""))
@@ -377,13 +392,12 @@ def _header_row(rows: list[list[Any]]) -> int:
     return 0
 
 
-def _stage(rows: list[list[Any]], staged: Path) -> str:
+def _stage(rows: list[list[Any]], home: Path, staged: Path) -> str:
     """A tab's rows as a CSV with its header first; returns the rows above the header as a caption."""
     at = _header_row(rows)
     caption = " ".join(str(v).strip() for r in rows[:at] for v in r if v is not None)[:200]
     header = [" ".join(str(v).split()) if v is not None else f"col{i}" for i, v in enumerate(rows[at], 1)]
-    staged.parent.mkdir(parents=True, exist_ok=True)
-    with staged.open("w", newline="") as f:
+    with cache.writer(home, staged.relative_to(home)) as f:
         writer = csv.writer(f)
         writer.writerow(header)
         writer.writerows(rows[at + 1 :])

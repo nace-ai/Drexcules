@@ -223,3 +223,17 @@ async def test_a_step_that_thinks_itself_out_goes_again_with_less_thinking():
     for _ in range(4):
         await s2.generate([], [], "auto")
     assert provider.efforts == ["high", "medium", "low", "high"]
+
+
+async def test_a_failed_last_stream_keeps_already_billed_work():
+    from callosum.llm.base import ProviderError
+
+    class Incomplete:
+        async def stream(self, request):
+            yield Billed(usage=Usage(input_tokens=2000, cost_usd=0.01))
+            raise ProviderError("connection lost", retryable=False)
+
+    s2 = System2(provider=Incomplete(), ref="fake/s2", model="s2")
+    result = await s2.generate([], [], "auto")
+    assert result.stop == "error"
+    assert result.usage.input_tokens == 2000 and s2.usage.cost_usd == 0.01

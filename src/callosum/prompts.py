@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime
 import platform
+import shutil
 from pathlib import Path
 
 # The rules are the same in every session and stand first, before anything of the session (the folder, the date): a
@@ -22,12 +23,14 @@ You are an agent running inside Callosum, an agent harness. Help users inspect f
 
 - You do not search or read files yourself: the code and text you need are found and opened for you, and reach you \
 in look results and in notes starting with [callosum], as the files are now. To see more, call look and say what you \
-need (a path, a place such as path:line, names, or a few words); ask for everything you need in one call. Where \
-a search was not sure of what it found you are told so: then search and read for yourself with commands.
+need, one request per line. Use refs: name for all uses, text: exact phrase for literal matches, files: *.py \
+for file names, or a path, line range, symbol or description. Never write a shell command to search or open files.
 - Each step asks you for one thing, in a line starting with [callosum · ...]: a change (edit; write only for new \
 files or full rewrites), a command (bash), or words to the user. Give that, through the tool, not a description of \
 it. If you cannot yet, call look for what is missing, or say in a line what blocks you.
-- Edit only code you have been shown, and copy the text you replace exactly.
+- The excerpts already shown are current. Edit a unique excerpt directly, copying it exactly. An edit needs \
+no full-file read. Ask for more only when specific information is missing. Trust a completed exact search \
+within its stated scope. A partial scan cannot prove absence.
 - Keep command output small: cut a long output down to what matters (tail, grep).
 - Formats stated in the task or docs (names, keys, nesting, order) are a contract: match them exactly.
 - Run commands in the foreground, servers and long builds too, with no `&`, `nohup`, `sleep` or timeouts: the \
@@ -90,43 +93,39 @@ DOUBTED = (
     "again at what the request describes and shows: cover what the change misses, or go on if it is right."
 )
 # The run cue after a change no command has run since
-UNCHECKED = "[callosum · run] Your change has not been checked yet: run its check now."
+PROBE = (
+    "[callosum] The program ran, but several source files changed and no clear test of their interaction "
+    "is visible. Write one focused local check of the highest-risk unverified requirement, including a "
+    "boundary case. Assert expected results. Keep it short and leave project files untouched. "
+    "Respect the user's constraints. If no meaningful check is possible, say why."
+)
+UNCHECKED = (
+    "[callosum · run] Your change has not been checked yet. Run a focused check of the requested behavior now. "
+    "Use the specified runner if given. Where existing tests miss the change, exercise it directly with "
+    "assertions on the expected result and a relevant edge case. Keep the output short."
+)
 LOOK_HELD = (
     "[callosum] Not run: this command only searches or reads files, and looking is not a step of yours. Call look "
     "with what you need to see (a path, a place such as path:line, names, or a few words): it is found and opened "
     "for you."
 )
 CHECKED_NOTE = "[callosum] After your change the harness ran `{command}` again ({how} after {elapsed}):\n{content}"
-FOLDER_NOTE = (
-    "[callosum] Opened for you: {what}, as it is now.\n\n{folder}\n\nCall look for what you need to see of it."
-)
-NAMED_NOTE = (
-    "[callosum] Opened for you: what your request names, as the files are now.\n\n{code}\n\n"
-    "Call look for what else you need to see."
-)
+FOLDER_NOTE = "[callosum] Opened for you: {what}, as it is now.\n\n{folder}"
+NAMED_NOTE = "[callosum] Opened for you: what your request names, as the files are now.\n\n{code}"
 SEARCHED_NOTE = (
     "[callosum] Searched for you: where in the project's code your request's subject lives, as the files are now, "
-    "the likeliest place first.\n\n{code}\n\nCall look only for what this does not show."
+    "the likeliest place first.\n\n{code}"
 )
-# Where System 1's search was not sure (abilities/look, `free`): System 2 reads what it found and decides, and its
-# own search commands run. A plain loop's way, for the requests the cheap search cannot place.
-SEARCH_YOURSELF = (
-    "[callosum] The search was not sure this is the place. If it is not, search and read for yourself: commands "
-    "that only search or read files (grep, rg, find, ls, sed -n, cat) run for you now."
+REFINE_LOOK = (
+    "[callosum] The search was not sure this is the place. If you need more evidence, call look with a narrower "
+    "request, for example `refs: apply_coupon`, `text: invalid coupon`, `files: *coupon*` or `src/cart.py:40-80`."
 )
-SEARCHED_UNSURE_NOTE = (
-    "[callosum] Searched for you: what the project's code holds on your request's subject, as the files are now, "
-    "the likeliest place first.\n\n{code}\n\n" + SEARCH_YOURSELF.removeprefix("[callosum] ")
-)
+SEARCHED_UNSURE_NOTE = SEARCHED_NOTE + "\n\n" + REFINE_LOOK
 SEARCHED_NOTHING_NOTE = (
-    "[callosum] Searched the project's code for your request's subject and found no place to be sure of. Search "
-    "and read for yourself: commands that only search or read files (grep, rg, find, ls, sed -n, cat) run for you "
-    "now."
+    "[callosum] Searched the project's code for your request's subject and found no place to be sure of. "
+    + REFINE_LOOK.removeprefix("[callosum] ")
 )
-OPENED_NOTE = (
-    "[callosum] Opened for you: the code the failure above points at, as the files are now.\n\n{code}\n\n"
-    "Call look only for what this does not show."
-)
+OPENED_NOTE = "[callosum] Opened for you: the code the failure above points at, as the files are now.\n\n{code}"
 FAILED_NOT_DONE = (
     "[callosum] Your latest call failed (its result is above), so the work is not done: nothing has run "
     "since. See what went wrong and take the step that puts it right."
@@ -148,6 +147,10 @@ DETACHED_RESULT = (
     "later message when it ends. Go on with work that does not need its result."
 )
 JOB_ENDED_NOTE = "[callosum] Background job #{number} (`{command}`) ended after {elapsed}:\n{content}"
+GUARD_UNAVAILABLE = (
+    "[callosum] This call was held because System 1 could not assess it. It did not run. "
+    "Use a safe alternative or explain the blocker to the user."
+)
 REFUSED_RESULT = (
     "[callosum] System 1 held this call: it looks risky for what the user asked (P={p:.2f}). If it is really "
     "needed, ask the user first."
@@ -177,13 +180,12 @@ THINK_IN_WRITING = (
 )
 
 
-# Checks on System 1's call (--checks s1, with --review): System 2 is not told to check its change. System 1 reads
-# the change, ends the work when it is sure of it, and otherwise has System 2 run a check (the UNCHECKED note).
-# --checks off: System 2 is not told to check, and nobody asks it to (as pi's prompt, which asks for none).
+# The default asks for a single change. The controller chooses how to verify it.
 CHECK_RULE = ", and check it (run it, test it) before you call it done."  # how SYSTEM's last line ends
 S1_CHECKS = (
-    ". System 1 reads each change you make against the request: it ends the work when the change settles it, and "
-    "tells you when it wants a check run. After a change, run no check of your own before it does."
+    ". System 1 chooses how to verify the change and runs known checks itself. "
+    "When asked for a change, make the related edits together, including all wiring needed for the "
+    "requested behavior, then stop. Only write a verification command when System 1 asks you for one."
 )
 BIG_STEPS = (
     "\nEach step you take costs the user a round trip of seconds, so make every step as large as it can be. Put "
@@ -199,7 +201,7 @@ def system_prompt(
     thinking: bool = True,
     big_steps: bool = False,
     py: bool = False,
-    checks: str = "s2",
+    checks: str = "s1",
 ) -> list[str]:
     """The system prompt's parts, in order: the rules (the same in every session), then the session's own facts."""
     os_name = platform.system()
@@ -213,4 +215,8 @@ def system_prompt(
         assert CHECK_RULE in rules
         rules = rules.replace(CHECK_RULE, S1_CHECKS if checks == "s1" else ".")
     rules = rules.rstrip("\n")
-    return [rules + extra, ENV.format(**facts, instructions=instructions(cwd)).rstrip("\n")]
+    local = ""
+    if shutil.which("python") is None and shutil.which("python3") is not None:
+        local = "Local shell: use `python3`. There is no `python` on PATH here. "
+        local += "Respect any separate project or container command for running tests.\n"
+    return [rules + extra, ENV.format(**facts, instructions=local + instructions(cwd)).rstrip("\n")]

@@ -25,20 +25,24 @@ in the thread: their results reach System 2 as notes.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 import traceback
 from collections.abc import Callable
+from dataclasses import asdict
 from pathlib import Path
 
 from callosum import prompts, sessions
 from callosum.abilities.check import Check
+from callosum.abilities.checks import Plan
 from callosum.abilities.documents import AGAIN, Documents
 from callosum.abilities.finish import Finish
 from callosum.abilities.floor import Floor
 from callosum.abilities.forget import Forget
-from callosum.abilities.guard import Guard
+from callosum.abilities.guard import STALLED, Guard
 from callosum.abilities.look import Look
+from callosum.abilities.related import Related
 from callosum.abilities.search import Search
 from callosum.abilities.status import Status
 from callosum.abilities.watch import Watch
@@ -73,14 +77,14 @@ from callosum.state import BRIEF, Entry, Timeline, ago
 from callosum.system1.client import System1, System1Usage
 from callosum.system1.protocol import ChoiceAnswer, NoulAnswer, NoulQuestion, Question
 from callosum.system2 import System2
-from callosum.tools import CODE_SPECS, PY, READ_ONLY, SPECS, Job, Toolbox, summary, writes
+from callosum.tools import CODE_SPECS, PY, READ_ONLY, SPECS, Job, LocalCheck, Owner, Toolbox, summary, validate_call
 from callosum.workspace.job import folder_for
 
 SHORT_ANSWERS = 2  # answers a request may have sent back for lacking what it asks for; the next one stands
 REFUSALS = 2  # replies in a row a provider may refuse before the session fails: each is asked for again
 STEPS = (*WORK, "last")  # what System 2 writes with its tools on: a step of the work, or its word that none is left
 JUST_SAID = "the agent has just written to the user"  # the step right after System 2's words reached the user
-MUST_SEE = (AGAIN, prompts.CUT_OFF)  # notes System 2 must read before the work may end
+MUST_SEE = (AGAIN, prompts.CUT_OFF, STALLED)  # notes System 2 must read before the work may end
 # Events for the live view alone: the journal has what they show (tool results, the walk's `search` event).
 UNJOURNALED = frozenset({"s1_entry", "search_trace"})
 
@@ -116,10 +120,12 @@ class Runtime:
         journal: Path | None = None,
     ) -> None:
         self.s1, self.s2, self.cwd = s1, s2, cwd
+        self._retired: list[System1] = []
         self.settings = settings or Settings()
         self._emit = emit
+        self.display_error: str | None = None
         self.journal_path = journal
-        self.journal = journal.open("a") if journal else None
+        self.journal = sessions.open_journal(journal) if journal else None
         self.thread: list[Message] = [
             SystemMessage(content=part)
             for part in prompts.system_prompt(
@@ -130,8 +136,7 @@ class Runtime:
                 checks=self.settings.checks,
             )
         ]
-        # The tools, fixed for the session at its first request (a stable list keeps the prompt cache): `sql` and
-        # `read` (documents by page and tab) only where there are documents or tables.
+        # Start with code tools. Expand once if the session grows to include documents or tables.
         self.specs: list | None = None
         self.inbox: list[str] = []  # what System 2 reads with its next request: the user's words, notes
         self.unseen = 0  # messages the user wrote mid-work that are in the inbox, not yet sent to System 2
@@ -151,7 +156,10 @@ class Runtime:
         self.steps = 0
         self.wrote = False  # this request has run something that may have changed files
         self.trigger: str | None = None  # the latest step of the work System 2 was asked for (edit, run, answer)
-        self.request = ""  # the user's words that began the request in progress
+        self.request = ""  # active task with clarifications, used by local code and document searches
+        self.latest_input = ""  # only this user message may become a web query
+        self._pending_focus: list[str] = []
+        self._steered = False
         self.text_only: str | None = None  # the kind of the latest work step when it wrote text only, nothing since
         self.text_only_streak = 0
         self.bare = False  # System 2's latest step was only the word done: nothing left to do, no answer written
@@ -168,12 +176,19 @@ class Runtime:
         self.s1_errors: set[str] = set()  # why it did not, each said to the user once
         self.counts: dict[str, int] = {}
         self._reported: set[str] = set()
+        self._call_ids: set[str] = set()
         self._task: asyncio.Task | None = None
+        self._handling: asyncio.Task | None = None
+        self._spawned: set[asyncio.Task] = set()
+        self._stopping = self._closed = False
+        self.limit_reached = False
+        self.unusable = 0
         self._opening: asyncio.Task | None = None
         # What System 1 took over from the classic loop, one object each (callosum/abilities/): each keeps its own
         # state and reads the shared state above through this runtime.
         self.look = Look(self)
         self.search = Search(self)
+        self.related = Related(self)
         self.documents = Documents(self)
         self.web = Web(self)
         self.check = Check(self)
@@ -186,6 +201,7 @@ class Runtime:
         self.abilities = (
             self.look,
             self.search,
+            self.related,
             self.documents,
             self.web,
             self.check,
@@ -202,6 +218,13 @@ class Runtime:
         self.toolbox.web_search = self.web.asked
 
     # ------------------------------------------------------------------ public
+    def set_system1(self, model: System1) -> None:
+        """A walk under way may still use the current backend. Close it at session end."""
+        self._retired.append(self.s1)
+        model.usage = self.s1.usage
+        self.s1 = model
+        self.search.client = None
+
     def start(self) -> None:
         self._task = asyncio.get_running_loop().create_task(self._loop())
         self._opening = self.spawn(self.search.open())  # the code index, built beside the first request
@@ -211,8 +234,10 @@ class Runtime:
         they were, the session's journal appended to. An answer the agent's question waits for is still one."""
         if journal is not None and journal != self.journal_path:
             self.drop()
-            self.journal_path, self.journal = journal, journal.open("a")
+            self.journal_path, self.journal = journal, sessions.open_journal(journal)
         self.thread = list(state.thread)
+        self.inbox = list(state.inbox)
+        self._call_ids = {c.id for m in self.thread if isinstance(m, AssistantMessage) for c in m.tool_calls}
         now = time.monotonic()
         self.timeline.start = now - state.elapsed
         self.timeline.entries = [
@@ -224,6 +249,7 @@ class Runtime:
             self.phase, self.request = "asking", state.request
         self.look.oriented = len(self.thread) > 2  # the folder was shown in the session's first request
         self.look.seen.spans = {path: [(a, b) for a, b in spans] for path, spans in state.seen.items()}
+        self.look.seen.stamps = {path: tuple(stamp) for path, stamp in state.stamps.items()}
         self.search.target = Path(state.target) if state.target else None
         self.counts = dict(state.counts)
         spent = state.usage
@@ -231,8 +257,12 @@ class Runtime:
             self.s2.usage = Usage.model_validate(spent["s2"])
             self.s2.cancelled = Usage.model_validate(spent.get("s2_cancelled", {}))
             self.s2.calls = spent.get("s2_calls", 0)
+            self.s2.incomplete = spent.get("s2_incomplete", 0)
         if "s1" in spent:
-            self.s1.usage = System1Usage(**spent["s1"])
+            prior = spent["s1"]
+            self.s1.usage = System1Usage(**prior)
+            if "requests" not in prior:  # old sessions counted completed and failed decisions
+                self.s1.usage.requests = self.s1.usage.asks + self.s1.usage.failed
         self.emit({"type": "resumed", "cwd": str(self.cwd), "messages": len(self.thread)})
 
     def drop(self) -> None:
@@ -257,6 +287,12 @@ class Runtime:
             self.queue.put_nowait(UserSaid(text.strip()))
 
     def interrupt(self, why: str = "the user pressed stop") -> None:
+        """Preempt a pending model decision. No queued step may dispatch work ahead of Stop."""
+        if self._closed or self._stopping:
+            return
+        self._stopping = True
+        if self._handling is not None:
+            self._handling.cancel()
         self.queue.put_nowait(Stop(why))
 
     async def wait_idle(self) -> None:
@@ -267,20 +303,29 @@ class Runtime:
                 return
 
     async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        if self._task:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
         await self.halt("the session closed", everything=True)
         if self.documents.index_job is not None:
             await self.documents.index_job.kill("the session closed")  # a later build resumes where it stopped
-        if self._task:
-            self._task.cancel()
-        for task in (self._opening, self.search.building):  # a build under way ends in its thread; its index is kept
-            if task is not None:
-                task.cancel()
+        tasks = list(self._spawned)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        self.idle.set()
+        await asyncio.gather(*(s.aclose() for s in [self.s1, *self._retired]), return_exceptions=True)
+        self._retired.clear()
         if not self.busy:  # mid-step the thread is half a step: the last state saved at a wait stands
             self.save()
         if self.journal:
-            self.journal.write(json.dumps({"type": "thread", "messages": [m.model_dump() for m in self.thread]}) + "\n")
-            self.journal.close()
-            self.journal = None
+            self._record({"type": "thread", "messages": [m.model_dump() for m in self.thread]})
+            if self.journal:
+                self.journal.close()
+                self.journal = None
 
     @property
     def busy(self) -> bool:
@@ -289,17 +334,28 @@ class Runtime:
     def stats(self) -> dict:
         u, s1 = self.s2.usage, self.s1.usage
         return {
+            "model_requests": self.s2.calls + s1.requests,
+            "cost_usd": round(u.cost_usd + s1.cost_usd, 9),
+            "cost_incomplete": self.s2.incomplete + s1.unreported,
             "s2_calls": self.s2.calls,
+            "s2_incomplete": self.s2.incomplete,
             "s2_input_tokens": u.input_tokens,
             "s2_output_tokens": u.output_tokens,
             "s2_cache_read_tokens": u.cache_read_tokens,
-            "s2_cost_usd": round(u.cost_usd, 5),
-            "s2_cancelled_cost_usd": round(self.s2.cancelled.cost_usd, 5),
+            "s2_cache_write_tokens": u.cache_write_tokens,
+            "s2_reasoning_tokens": u.reasoning_tokens,
+            "s2_cost_usd": round(u.cost_usd, 9),
+            "s2_cancelled_cost_usd": round(self.s2.cancelled.cost_usd, 9),
+            "s1_requests": s1.requests,
+            "s1_questions": s1.questions,
+            "s1_rate_limited": s1.rate_limited,
+            "s1_unreported": s1.unreported,
             "s1_asks": s1.asks,
             "s1_failed": s1.failed,
             "s1_ms": round(s1.total_ms),
             "s1_input_tokens": s1.input_tokens,
-            "s1_cost_usd": round(s1.cost_usd, 6),
+            "s1_output_tokens": s1.output_tokens,
+            "s1_cost_usd": round(s1.cost_usd, 9),
             "moves": dict(self.counts),
         }
 
@@ -307,27 +363,62 @@ class Runtime:
     def emit(self, event: dict) -> None:
         event = {"t": round(time.monotonic() - self.timeline.start, 3), **event}
         if self.journal and event["type"] not in UNJOURNALED:
+            self._record(event)
+        if self._emit is None:
+            return
+        try:
+            self._emit(event)
+        except Exception as exc:
+            # Reporting an error through the same failed renderer must not kill the event loop
+            # or leave wait_idle() waiting forever. Send one diagnostic without recursion.
+            self.display_error = f"Cannot display {event['type']} ({type(exc).__name__})."
+            try:
+                self._emit({"t": event["t"], "type": "error", "text": self.display_error})
+            except Exception:
+                self._emit = None
+                self.interrupt("the display stopped responding")
+
+    def _record(self, event: dict) -> None:
+        assert self.journal is not None
+        try:
             self.journal.write(json.dumps(event, default=str) + "\n")
             self.journal.flush()
-        if self._emit:
-            self._emit(event)
+        except OSError as exc:
+            failed, self.journal = self.journal, None
+            with contextlib.suppress(OSError):
+                failed.close()
+            self.emit({"type": "error", "text": f"Cannot update the session journal ({exc})."})
 
     def _on_output(self, job: Job, text: str) -> None:
         self.emit({"type": "tool_output", "id": job.call.id, "text": text})
         self.watch.printed(job)
 
     def spawn(self, coro) -> asyncio.Task:
-        return asyncio.get_running_loop().create_task(coro)
+        task = asyncio.create_task(coro)
+        self._spawned.add(task)
+        task.add_done_callback(self._spawned.discard)
+        return task
 
     async def _loop(self) -> None:
         while True:
             event = await self.queue.get()
+            if self._stopping and not isinstance(event, Stop):
+                # The stop handler settles the whole batch, including completed calls.
+                continue
+            self._handling = asyncio.create_task(self._handle(event))
             try:
-                await self._handle(event)
+                await self._handling
+            except asyncio.CancelledError:
+                if self._closed or not self._stopping:
+                    raise
             except Exception as e:  # the session must survive a bug in one handler
                 self.emit({"type": "error", "text": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()})
                 await self.halt("an internal error", everything=False)
                 self.finish_work(stopped=True)
+            finally:
+                self._handling = None
+                if isinstance(event, Stop):
+                    self._stopping = False
 
     async def _handle(self, event: object) -> None:
         match event:
@@ -346,7 +437,12 @@ class Runtime:
             case IndexMore(job=job, why=why):
                 await self.documents.more(job, why)
             case Stop(why=why):
-                if self.phase != "idle" or self.floor.sides:
+                if (
+                    not self.idle.is_set()
+                    or self.phase != "idle"
+                    or self.floor.sides
+                    or any(j.status == "running" for j in self.jobs.values())
+                ):
                     self.inbox.append(prompts.STOP_NOTE.format(text=f"({why})"))
                     self.timeline.add("note", f"stopped: {why}")
                     await self.halt(why, everything=True)
@@ -371,7 +467,9 @@ class Runtime:
             decision = Decision(name, moment, allowed[0], subject=subject)
         else:
             # the watch is about the running command, not the whole work: a brief state (a third of the tokens)
-            state = self.timeline.render(now, recent=BRIEF if name == "watch" else None)
+            # A new batch of indexed pages needs the earlier retrieval history too.
+            gathering = name == "move" and "done" not in allowed and not self.documents.fresh
+            state = self.timeline.render(now, recent=BRIEF if name == "watch" else None, gathering=gathering)
             questions = move_questions(allowed) if name == "move" else {name: question(name, allowed)}
             asked = await self.s1.ask(state, {**questions, **(extra or {})})
             self.s1_missed = self.s1_missed + 1 if asked.error else 0
@@ -418,35 +516,65 @@ class Runtime:
         return False
 
     # ------------------------------------------------------------------ the user
+    def refocus(self, text: str, *, steer: bool = False) -> None:
+        """Revisit the evidence after the current batch has settled, never halfway through a change."""
+        if steer:
+            self._pending_focus.clear()
+            self._steered = True
+        self._pending_focus.append(text)
+        self.unseen += 1
+
+    async def aim(self, text: str, *, new: bool = False, steer: bool = False) -> None:
+        """Share the user's correction with mechanical tools as well as the two conversation histories."""
+        if self._opening is not None:
+            await asyncio.shield(self._opening)
+        folder = await asyncio.to_thread(folder_for, text, self.cwd)
+        self.latest_input = text
+        if new or steer:
+            self.request = text
+        else:
+            self.request = f"{self.request}\n{text}".strip()
+            if folder in (None, self.cwd.resolve()) and self.documents.folder is not None:
+                folder = self.documents.folder
+        if not new:
+            self.search.new_request()
+            self.related.new_request()
+            self.documents.new_request()
+            self.look.in_a_row = 0
+            self.check.refocus(steer=steer)
+        if steer:
+            self.trigger, self.text_only, self.text_only_streak = None, None, 0
+        await self.search.aim(text)
+        if folder is not None and self.settings.workspace:
+            await self.documents.aim(folder)
+        documents = self.documents.folder is not None
+        if self.specs is None or (documents and not any(s.name == "sql" for s in self.specs)):
+            self.specs = self._tools(documents)
+        self.toolbox.folder = self.documents.folder or self.cwd
+        if self.settings.scout:
+            elsewhere = folder is not None and folder != self.cwd.resolve()
+            await self.look.first(text, folder if elsewhere else None)
+
     async def _on_user(self, text: str) -> None:
         self.emit({"type": "user", "text": text})
         self.guard.user_wrote()
         if self.phase in ("idle", "asking"):
             new = self.phase == "idle"  # a new request, not the answer to the agent's question
-            before = asyncio.ensure_future(asyncio.to_thread(self.finish.found)) if new else None
-            folder = folder_for(text, self.cwd) if new or self.specs is None else None
-            documents = await self.documents.holds(folder) > 0  # what the folder holds, not what the request asks
-            if self.specs is None:
-                self.specs = self._tools(documents)
-            if self._opening is not None:
-                await self._opening  # whether the code can be searched here: milliseconds, known before the first move
-            await self.search.aim(text)  # a repository the request names is where its walks run
+            before = self.spawn(asyncio.to_thread(self.finish.found)) if new else None
             if new:
                 for ability in self.abilities:
                     ability.new_request()
-                await self.documents.aim(folder)  # where System 1's `documents` move searches, if it chooses it
-                self.wrote, self.trigger, self.request = False, None, text
+                self.wrote, self.trigger = False, None
                 self.steps, self.request_at, self.text_only, self.text_only_streak = 0, time.monotonic(), None, 0
                 self.spent_at = self.stats()
                 self.reopened, self.short, self.pushed = False, 0, False
+                self.unusable = self.refused = 0
+                self.limit_reached = False
             self.timeline.add("user", text, "answer to the agent's question" if self.phase == "asking" else "")
             self.inbox.append(text if not self.inbox else f'The user wrote: "{text}"')
             self.phase, self.nothing_new = "working", True
             self.idle.clear()
-            if new and self.settings.scout:
-                # a folder named outside the working directory, or inside one too broad to read whole (a home folder)
-                elsewhere = folder is not None and folder != self.cwd.resolve()
-                await self.look.first(text, folder if elsewhere else None)
+            await self.aim(text, new=new)
             if before is not None:  # read alongside the scout; System 2 has changed nothing yet
                 self.finish.before = await before  # what System 1's receipt will not count as this request's
             await self.step("the user has just written")
@@ -454,7 +582,7 @@ class Runtime:
         if not self.busy:  # between steps, waiting on background jobs
             self.timeline.add("user", text, "while the agent waited")
             self.inbox.append(prompts.FOLD_NOTE.format(text=text))
-            self.unseen += 1
+            self.refocus(text)
             self.phase = "working"
             await self.step("the user has just written")
             return
@@ -468,7 +596,17 @@ class Runtime:
         if self.busy or self.phase not in ("working", "waiting"):
             return
         self.phase = "working"
+        if self._pending_focus:
+            await self.aim("\n".join(self._pending_focus), steer=self._steered)
+            self.latest_input = self._pending_focus[-1]
+            self._pending_focus.clear()
+            self._steered = False
         if self.steps >= self.settings.max_steps:
+            if self.text_only and not self.bare and not self.unseen:
+                self.finish_work()
+                return
+            self.limit_reached = True
+            self.emit({"type": "limit", "text": f"Reached the limit of {self.settings.max_steps} steps."})
             self.inbox.append("[callosum] The step budget for this request is spent: stop here.")
             self.launch("done")
             return
@@ -491,7 +629,14 @@ class Runtime:
         moment = f"step {self.steps}: {why}"
         if not self.text_only:
             await self.look.follow()  # System 1's own step: it opens the code the latest failure points at
-        if self.trigger in WORK and not self.unseen and not news and self.look.same_again():
+            if (
+                not self.unseen
+                and not news
+                and (await self.check.incomplete(moment) or await self.guard.redirect(moment))
+            ):
+                return
+        related = await self.related.prepare() if not self.text_only else []
+        if self.trigger in WORK and not self.unseen and not news and not related and self.look.same_again():
             # A step that only asked to see more changes nothing about what comes next: System 2 is asked for the
             # same thing again, with what it needed now in view. A fact, so no ask.
             looked = self.look.in_a_row + 1
@@ -499,8 +644,10 @@ class Runtime:
             self.launch(self.trigger)
             self.look.in_a_row = looked
             return
-        check = None if self.text_only else self.check.due()
+        check = None if self.text_only or self.unseen else await self.check.due()
         mine = [*WORK, *(["check"] if check is not None else [])]  # the steps that carry the work on
+        if related:
+            mine.append("open")
         if self.web.offered and not self.text_only:
             mine.append("web")
         if self.search.offered and not self.text_only:
@@ -576,7 +723,8 @@ class Runtime:
             now += f"\nFiles this request has changed so far: {listed or 'none'}."
         extra: dict[str, Question] = {}
         if "done" in allowed:
-            extra["finish"] = question("finish")
+            if not self.text_only or self.bare:  # a written answer already stands when System 1 ends here
+                extra["finish"] = question("finish")
             if self.text_only is None and self.status.latest_text():
                 extra["promise"] = NoulQuestion(instructions=PROMISE)
             if self.text_only is None and not changed:
@@ -586,11 +734,22 @@ class Runtime:
         status = await self.status.text(changed) if "speak" in allowed else ""
         if status:
             extra["status"] = NoulQuestion(instructions=SPEAK_STATUS.format(status=status))
+        now += self.related.questions(related, extra)
         # System 1's likeliest option stands (threshold 0): the fallback is only for when it does not answer
         decision = await self.decide("move", allowed, fallback, now, moment=moment, extra=extra, threshold=0.0)
+        opened = self.related.open(related, decision)
+        # An answer or a known check can consume high-confidence auxiliary
+        # reads immediately. An explicit open still follows a chain of calls.
+        if decision.action == "open" or (opened and decision.action not in ("check", "answer")):
+            # The chosen code is in the shared session. It may itself point at a missing definition.
+            # Candidates are consumed even if an answer was missing, so this cannot spin on one set.
+            await self.step("System 1 checked the related code")
+            return
         kind, probs = decision.action, decision.probabilities
         p = probs.get(kind, 1.0)
-        own = [m for m in ("search", "documents", "web") if m in allowed and probs.get(m, 0.0) >= self.settings.search_bar]
+        own = [
+            m for m in ("search", "documents", "web") if m in allowed and probs.get(m, 0.0) >= self.settings.search_bar
+        ]
         if kind in WORK and own:
             # its own search first, where System 1 gives it this much: then the step it chose, with what it found
             mine_first = max(own, key=lambda m: probs[m])
@@ -601,7 +760,7 @@ class Runtime:
 
         def carry_on() -> str:
             """The step that carries the work on when System 1's first choice does not stand: its likeliest."""
-            ranked = sorted((k for k in mine if k in probs and k in allowed), key=lambda k: -probs[k])
+            ranked = sorted((k for k in mine if k != "open" and k in probs and k in allowed), key=lambda k: -probs[k])
             return ranked[0] if ranked else self._default(check)
 
         if kind == "answer" and self.text_only and why == JUST_SAID:
@@ -688,8 +847,13 @@ class Runtime:
             self.emit({"type": "phase", "phase": "waiting"})
             return
         if kind == "check" and check is not None:
-            await self.check.run(check)
-            return
+            # A new command needs an affirmative decision. No project check on fallback or a weak plurality.
+            if check.previous is not None or (
+                not decision.fallback and probs.get("check", 0) >= self.settings.threshold
+            ):
+                await self.check.run(check)
+                return
+            kind = "run"
         if kind == "web":
             await self.web.run()
             return
@@ -702,17 +866,27 @@ class Runtime:
         if kind == "done" and self.text_only and not self.bare:
             self.finish_work()  # its latest step already answered the user
             return
+        # A weak stop can already turn into a run. Aim that command at the
+        # missing evidence without adding a step to a confident stop.
+        if (
+            kind == "run"
+            and decision.action == "done"
+            and not self.text_only
+            and not decision.fallback
+            and p < self.settings.done_sure
+        ):
+            self.check.target_interaction(changed, moment)
         if kind == "done":
             await self.finish.end(decision)
             return
         self.launch(kind)
 
-    def _default(self, check: Job | None) -> str:
+    def _default(self, check: Plan | None) -> str:
         """The step when System 1 does not answer, from the facts: a known check after a change, else a command where
         the change has none, else what System 2 was last asked for. Before it was asked for anything: an answer to a
         question, a change otherwise. Never "carry on": System 2 is not handed the loop. (18 Nov 2026: the console
         refused an ask with 429, and "what is the revenue number in ...?" got the cue to make the change now.)"""
-        if check is not None:
+        if check is not None and check.previous is not None:
             return "check"
         if self.check.unchecked:
             return "run"
@@ -757,24 +931,39 @@ class Runtime:
     async def generate(
         self, gen_id: str, kind: str, messages: list[Message], choice: str, done, text: str = "", context: str = ""
     ) -> None:
-        message = await self.s2.generate(
-            messages,
-            self.specs,
-            choice,
-            on_text=lambda t: self.emit({"type": "s2_text", "id": gen_id, "kind": kind, "text": t}),
-            on_reasoning=lambda t: self.emit({"type": "s2_reasoning", "id": gen_id, "kind": kind, "text": t}),
-        )
+        try:
+            message = await self.s2.generate(
+                messages,
+                self.specs,
+                choice,
+                on_text=lambda t: self.emit({"type": "s2_text", "id": gen_id, "kind": kind, "text": t}),
+                on_reasoning=lambda t: self.emit({"type": "s2_reasoning", "id": gen_id, "kind": kind, "text": t}),
+            )
+        except Exception as exc:
+            # A broken stream adapter must post a terminal event, too. Its exception can include private data.
+            message = AssistantMessage(stop="error", error=f"provider stream failed ({type(exc).__name__})")
         if done is GenDone:
             await self.queue.put(GenDone(gen_id, kind, message))
         else:
             await self.queue.put(SideDone(gen_id, kind, text, message, context))
+
+    @staticmethod
+    def invalid_note(msg: AssistantMessage) -> str:
+        names = ", ".join(bad.name[:60] or "unknown" for bad in msg.invalid_tool_calls[:10])
+        return f"[callosum] Calls to {names} had unparsable arguments and did not run. Use valid JSON to retry."
+
+    def generation_failed(self, why: str) -> None:
+        text = f"System 2 failed: {why}"
+        self.timeline.add("note", text)
+        self.emit({"type": "agent", "kind": "error", "text": text})
+        self.finish_work(stopped=True)
 
     async def _on_gen_done(self, event: GenDone) -> None:
         if self.gen is None or self.gen[0] != event.id:
             return  # a generation stopped by a steer or a stop
         kind = self.gen[1]  # what System 2 was asked for
         self.gen = None
-        msg = event.message
+        msg = self.unique_calls(event.message)
         self.emit(
             {
                 "type": "s2_done",
@@ -809,17 +998,32 @@ class Runtime:
             self.emit(Decision("refused", f"step {self.steps}: {kind}", kind, extra={"again": self.refused}).event())
             self.again(kind)
             return
-        if msg.error or msg.stop == "error":
-            self.timeline.add("note", f"System 2 failed: {msg.error}")
-            self.emit({"type": "agent", "kind": "error", "text": f"System 2 failed: {msg.error}"})
-            self.finish_work(stopped=True)
+        if msg.error or msg.stop in ("error", "aborted"):
+            self.generation_failed(msg.error or f"provider returned {msg.stop}")
             return
-        if kind in ("speak", "ask", "done") and not msg.tool_calls and not msg.text.strip():
-            # Words were asked for and none came, even when asked again (DeepSeek on Fireworks, 14 Nov 2026: calls
-            # despite tool_choice none, dropped): System 2 is asked for its answer with its tools on.
-            self.timeline.add("note", f"System 2 wrote nothing when asked to {kind}; it is asked for its answer")
-            self.launch("answer")
+        if not msg.tool_calls and (msg.stop == "length" or msg.invalid_tool_calls or not msg.text.strip()):
+            # An incomplete step is never a final answer. Keep empty/invalid assistant messages out of the
+            # provider thread. System 1 sees what happened and decides the next cue, within a finite budget.
+            self.unusable += 1
+            self.steps += 1
+            if msg.stop == "length":
+                reason = prompts.CUT_OFF
+            elif msg.invalid_tool_calls:
+                reason = self.invalid_note(msg)
+            else:
+                reason = "[callosum] Your reply was empty. Return a usable step or a complete answer."
+            self.timeline.add("note", reason)
+            self.text_only, self.text_only_streak, self.nothing_new = None, 0, False
+            if self.limit_reached or self.unusable >= 3:
+                self.generation_failed("no usable reply within the retry or step limit")
+                return
+            self.inbox.append(reason)
+            if not self.unseen and kind in ("speak", "ask", "done") and self.steps < self.settings.max_steps:
+                self.launch("answer")
+            else:
+                await self.step("the step returned no usable answer or calls", without=("done", "ask", "speak"))
             return
+        self.unusable = 0
         failed = self.failed()  # of the step before this one: the thread still ends on its results
         self.thread.append(msg)
         self.steps += 1
@@ -836,16 +1040,8 @@ class Runtime:
         if self.shadowed and msg.tool_calls:  # System 1's word on the step it would have cut, for the record
             self.spawn(self.finish.more_work(msg))
         self.shadowed = False
-        for bad in msg.invalid_tool_calls:
-            self.inbox.append(
-                f"[callosum] Your call to {bad.name} had unparsable arguments ({bad.error}); it did not run."
-            )
-        if msg.stop == "length" and not msg.tool_calls:  # cut off, most often inside a long tool call that was dropped
-            self.inbox.append(prompts.CUT_OFF)
-            self.timeline.add("note", "System 2's step was cut off at the output limit: nothing in it ran")
-            self.text_only, self.text_only_streak, self.nothing_new = None, 0, False
-            await self.step("the agent's step was cut off at the output limit, so nothing in it ran")
-            return
+        if msg.invalid_tool_calls:
+            self.inbox.append(self.invalid_note(msg))
         if msg.tool_calls:
             if msg.text.strip():
                 self.timeline.add("step", msg.text, kind)
@@ -879,6 +1075,9 @@ class Runtime:
         self.timeline.add("say", msg.text or "(nothing)", kind)
         self.emit({"type": "agent", "kind": kind, "text": msg.text})
         self.status.last_said, self.nothing_new = time.monotonic(), True
+        if self.limit_reached:
+            self.finish_work(stopped=True)
+            return
         if self.unseen:  # the user wrote while this was being written: their message comes first
             self.text_only = None
             await self.step("the user wrote while the agent was writing to them")
@@ -917,24 +1116,44 @@ class Runtime:
 
     # ------------------------------------------------------------------ a step's calls
     def _tools(self, documents: bool) -> list:
-        """The session's tools: the lean list for work on code, the full one where the first request is about the
-        folder's documents or tables. shortcut: a later request about documents gets no `sql` in this session (bash
-        still reads them); decide per request if that turns out to matter."""
+        """Keep the smaller tool set until the session needs tables or document pages."""
         specs = SPECS if documents else CODE_SPECS
         return [*specs, PY] if self.settings.py else specs
 
-    async def start_batch(self, msg: AssistantMessage) -> None:
-        """Run a step's calls: System 2's, or one System 1 makes itself (`self.check.own`), which runs the same way."""
-        if any(writes(c) for c in msg.tool_calls):
-            self.wrote = True
-            self.check.rechecked = False  # a new change: the check that ran before it may run again
-        held: dict[str, str] = {}  # call id -> the result it gets instead of running
-        self.look.screen(msg, held)
+    def unique_calls(self, msg: AssistantMessage) -> AssistantMessage:
+        """Keep the provider's IDs unless absent or reused. Every call needs exactly one matching result."""
+        if not msg.tool_calls:
+            return msg
+        calls = []
+        for call in msg.tool_calls:
+            if not call.id or call.id in self._call_ids or call.id in self.jobs:
+                call = call.model_copy(update={"id": f"call_{new_id()}"})
+            self._call_ids.add(call.id)
+            calls.append(call)
+        return msg.model_copy(update={"tool_calls": calls})
+
+    async def start_batch(
+        self, msg: AssistantMessage, *, owner: Owner | None = None, check: LocalCheck | None = None
+    ) -> None:
+        """Run tools in order. Consecutive readers may run together between two changes."""
+        held: dict[str, str] = {}
+        targets: dict[str, Path] = {}
+        if owner is None:
+            for call in msg.tool_calls:
+                if why := validate_call(call, self.specs or []):
+                    held[call.id] = why
+                elif call.name in ("write", "edit"):
+                    try:
+                        targets[call.id] = self.toolbox.path(call.arguments["path"]).resolve()
+                    except (ValueError, RuntimeError, OSError):
+                        held[call.id] = "The destination path could not be resolved. No action taken."
+            self.look.screen(msg, held)
         await self.guard.screen(msg, held)
-        previous: Job | None = None
+        previous: tuple[Job, ...] = ()
+        readers: list[Job] = []
         for call in msg.tool_calls:
             if call.id in held:
-                job = Job(call=call, number=0)
+                job = Job(call=call, number=0, owner=owner)
                 job.finish(
                     "refused",
                     ToolResult(
@@ -945,15 +1164,20 @@ class Runtime:
                     ),
                 )
             else:
-                job = self.toolbox.start(call, None if call.name in READ_ONLY else previous, self._job_done)
-                if call.name not in READ_ONLY:
-                    previous = job
+                read = call.name in READ_ONLY
+                dependencies = previous if read or not readers else tuple(readers)
+                job = self.toolbox.start(call, dependencies, self._job_done, owner=owner, check=check)
+                if read:
+                    readers.append(job)
+                else:
+                    readers.clear()
+                    previous = (job,)
+                job.target = targets.get(call.id)
                 if call.name == "bash":
                     self.watch.after(job, self.settings.first_watch_s)
             self.jobs[call.id] = job
             self.batch.append(job)
-            who = " (System 1's own check)" if call.id in self.check.own else ""
-            who = " (System 1's own search)" if call.id in self.search.own | self.web.own else who
+            who = " (System 1's own check)" if owner == "check" else " (System 1's own search)" if owner else ""
             self.timeline.add(
                 "call", summary(call), f"#{job.number} {call.name}{who}" if job.number else f"held {call.name}"
             )
@@ -965,7 +1189,7 @@ class Runtime:
                     "name": call.name,
                     "summary": summary(call),
                     "held": call.id in held,
-                    **({"own": True} if call.id in self.check.own | self.search.own | self.web.own else {}),
+                    **({"own": True, "owner": owner} if owner else {}),
                 }
             )
             if call.id in held:
@@ -981,6 +1205,9 @@ class Runtime:
         if r is None or job.call.id in self._reported:
             return
         self._reported.add(job.call.id)
+        if job.changed:
+            self.wrote = True
+            self.check.rechecked = False
         self.emit(
             {
                 "type": "tool_done",
@@ -990,11 +1217,17 @@ class Runtime:
                 "elapsed": round(job.elapsed, 2),
                 "content": r.content[-4000:],
                 "attached": job.attached,
+                **({"change": asdict(job.change)} if job.change else {}),
             }
         )
         verb = {"done": "ended", "killed": "was stopped", "refused": "was held"}[job.status]
+        evidence = r.content
+        # A successful edit reports that bytes changed. The controller also needs to
+        # see what changed before choosing another edit, a check or a receipt.
+        if job.change and job.change.preview:
+            evidence += "\nPatch excerpt:\n" + job.change.preview
         self.timeline.add(
-            "result", r.content, f"#{job.number} {verb} ({r.status}) after {ago(job.elapsed)}, {len(r.content):,} chars"
+            "result", evidence, f"#{job.number} {verb} ({r.status}) after {ago(job.elapsed)}, {len(r.content):,} chars"
         )
 
     async def _on_tool_done(self, job: Job) -> None:
@@ -1021,17 +1254,8 @@ class Runtime:
         for job in self.batch:
             if job.attached:
                 self.tool_done_event(job)  # its own event may still be queued; System 1 must see the result now
-            if (
-                job.call.id in self.check.own
-            ):  # System 1's own call is not in System 2's thread: a note, when it is asked
-                self.inbox.append(self.check.note(job))
-                continue
-            if job.call.id in self.web.own:
-                if note := self.web.note(job):
-                    self.inbox.append(note)
-                continue
-            if job.call.id in self.search.own:
-                if note := self.search.note(job):
+            if job.owner:  # Controller jobs have no corresponding call in the provider thread.
+                if note := getattr(self, job.owner).note(job):
                     self.inbox.append(note)
                 continue
             if job.attached and job.result is not None:
@@ -1044,12 +1268,20 @@ class Runtime:
                     content=prompts.DETACHED_RESULT.format(number=job.number),
                 )
             self.thread.append(ToolResultMessage(result=result))
-        if not all(j.call.id in self.search.own | self.web.own for j in self.batch):  # a search of System 1's own checks nothing
-            self.check.settled(self.batch)
+        if not all(j.owner in ("search", "web") for j in self.batch):
+            await self.check.settled(self.batch)
             self.guard.settled(self.batch)
             self.search.settled(self.batch)
-        self.batch = []
+        completed, self.batch = self.batch, []
         if step:
+            if await self.guard.stalled(completed):
+                self.limit_reached = True
+                text = "Stopped after repeated tool calls without progress."
+                self.emit({"type": "limit", "text": text})
+                self.inbox.append(f"[callosum] {text} State what remains incomplete and why.")
+                self.launch("done")
+                return
+            await self.look.recover(completed)
             await self.forget.run()
             await self.step("its tool calls have returned")
 
@@ -1061,28 +1293,33 @@ class Runtime:
             self.gen[2].cancel()
             self.emit({"type": "s2_cancelled", "id": self.gen[0]})
             self.gen = None
-        for job in list(self.jobs.values()):
-            if job.status == "running" and (job.attached or everything):
-                await job.kill(why)
-                if job.attached:
-                    self.tool_done_event(job)
-                else:
-                    self.emit(
-                        {
-                            "type": "tool_done",
-                            "id": job.call.id,
-                            "status": "killed",
-                            "ok": False,
-                            "elapsed": round(job.elapsed, 2),
-                            "content": why,
-                            "attached": False,
-                        }
-                    )
+        stopping = [j for j in self.jobs.values() if j.status == "running" and (j.attached or everything)]
+        # Stop dependencies and dependents together. Killing one job must never release a queued write.
+        await asyncio.gather(*(job.kill(why) for job in stopping))
+        for job in stopping:
+            self.tool_done_event(job)
         if everything:
             self.floor.cancel()
         await self.flush(step=False)
+        # Stop can interrupt the guard after the assistant proposed calls, before any job exists.
+        # Answer every outstanding ID exactly once so a resumed session is valid for every provider.
+        answered: set[str] = set()
+        for message in reversed(self.thread):
+            if isinstance(message, ToolResultMessage):
+                answered.add(message.result.call_id)
+                continue
+            if isinstance(message, AssistantMessage):
+                for call in message.tool_calls:
+                    if call.id not in answered:
+                        result = ToolResult(
+                            call_id=call.id, tool_name=call.name, status="refused", content=f"Not run: {why}."
+                        )
+                        self.thread.append(ToolResultMessage(result=result))
+            break
 
     def finish_work(self, stopped: bool = False) -> None:
+        self._pending_focus.clear()
+        self._steered = False
         if stopped and self.inbox:
             # Record the stop in the ended turn, not as a live instruction in the next request's cue.
             self.thread.append(UserMessage(content="\n\n".join(self.inbox)))
@@ -1092,12 +1329,13 @@ class Runtime:
         self.text_only, self.text_only_streak = None, 0
         stats, before = self.stats(), self.spent_at
         # the stats are the session's; a second request's finish read "S2 11 calls $0.1361" for its 1 call
-        this = {k: round(stats[k] - before.get(k, 0), 6) for k in ("s2_calls", "s2_cost_usd", "s1_asks", "s1_ms")}
+        this = {k: round(v - before.get(k, 0), 9) for k, v in stats.items() if isinstance(v, (int, float))}
         moves = {k: n - before.get("moves", {}).get(k, 0) for k, n in stats["moves"].items()}
         self.emit(
             {
                 "type": "finished",
                 "stopped": stopped,
+                "limit_reached": self.limit_reached,
                 "steps": self.steps,
                 "elapsed": round(time.monotonic() - self.request_at, 2),
                 **({"fingerprint": self.finish.fingerprint()} if self.settings.end == "s2" else {}),

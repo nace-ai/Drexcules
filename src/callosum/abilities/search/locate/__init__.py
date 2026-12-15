@@ -6,7 +6,8 @@ This is intern's `locate` package, the engine of its `decision_code` tool, copie
 that the search is the same one: the tree, the cards, the questions' order, the budgets and the survivor rule are
 untouched. What differs from intern's files, so a later copy can be checked against this list:
 
-    cards, grouping, lexical, processors, symbols, tree    identical, but for the package's name in imports
+    cards, grouping, lexical, processors, tree    identical, but for the package's name in imports
+    symbols     exposes the parser to the fast keyword search and direct lookups
     index       the project folder is `.callosum_code` (`callosum.names`), and SKIP_DIRS is defined here
     search      System 1's question and answer types come from `callosum.system1.protocol`, its client from
                 `abilities/search/client.py`

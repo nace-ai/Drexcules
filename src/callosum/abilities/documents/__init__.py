@@ -5,7 +5,7 @@ searches them, as a move of its own (`documents`, beside `search` for the code i
 the folder the request is about holds documents or data files, and chosen by System 1 with the whole state in view,
 not by a rule. The first time it is chosen the folder is indexed by a process of its own (`callosum.workspace`), which
 System 1 watches, and the search runs on what is read so far; as more is read, the move is offered again. What it
-finds goes into System 2's next request, with how to read the rest (`read`, `sql`, the text for grep).
+finds goes into System 2's next request, with how to read the rest (`read`, `sql`, `look` with `docs:`).
 
 Until 21 Nov 2026 a rule decided instead: a working directory whose files were half documents was a folder of
 documents, so its index was built at the first request and every request was searched, whatever it asked. A repository
@@ -60,6 +60,8 @@ class Documents(Ability):
 
     async def aim(self, folder: Path | None) -> None:
         """A new request: the folder it is about is where the move searches, if it holds documents."""
+        if folder is not None:
+            self.held.pop(folder, None)  # a later request can introduce new tables
         self.folder = folder if await self.holds(folder) else None
 
     @property
@@ -153,7 +155,7 @@ class Documents(Ability):
             self.emit({"type": "index_start", "folder": str(job.root)})
         if line.startswith("glimpsed"):
             job.glimpsed = True
-            self.rt.queue.put_nowait(IndexMore(job, "the first page of every PDF is read"))
+            self.rt.queue.put_nowait(IndexMore(job, "the first pages are available"))
         if line.startswith(("listed", "glimpsed", "done")) or time.monotonic() - getattr(job, "_shown", 0.0) > 0.5:
             job._shown = time.monotonic()  # type: ignore[attr-defined]
             self.emit({"type": "index", "line": line[:200]})
@@ -164,7 +166,8 @@ class Documents(Ability):
             self.emit(
                 {"type": "index_done", "seconds": round(job.elapsed, 2), "killed": job.killed, "line": line[:200]}
             )
-        self.rt.queue.put_nowait(IndexMore(job, "the index stopped" if job.killed else "every document is read"))
+        interrupted = job.killed or (job.proc is not None and job.proc.returncode)
+        self.rt.queue.put_nowait(IndexMore(job, "the index stopped" if interrupted else "the index build finished"))
 
     async def more(self, job: IndexJob, why: str) -> None:
         """More of the folder is read while a request it was searched for is in progress: the move is offered again,
@@ -218,6 +221,8 @@ class Documents(Ability):
                 "waited": round(found.waited, 2),
                 "judged": found.judged,
                 "read": found.read,
+                "failed": found.failed,
+                "limits": found.limits,
                 "listed": found.listed,
                 "done": found.done,
                 "s1_failed": found.s1_failed,

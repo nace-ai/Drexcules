@@ -1,0 +1,206 @@
+"""Default code search should scale with a shortlist, not the size of the repository."""
+
+import asyncio
+from pathlib import Path
+
+from callosum.abilities.look.outline import Allowance
+from callosum.abilities.look.scout import scout
+from callosum.settings import Settings
+from callosum.system1.client import System1
+from callosum.system1.protocol import Answers, ChoiceAnswer, NoulAnswer
+from conftest import say
+
+
+class Picks:
+    def __init__(self):
+        self.states = []
+
+    async def decide(self, state, questions):
+        self.states.append((state, questions))
+        assert 1 <= len(questions) <= 16
+        answers = {}
+        for k, q in questions.items():
+            if q.type == "noul":
+                answers[k] = NoulAnswer(noul=0.98 if f"[{k}] rates.py:" in state else 0.1)
+            else:
+                key = next(i for i, label in q.criteria.items() if label.endswith("promotional_price"))
+                answers[k] = ChoiceAnswer(choice=key, probabilities={key: 0.99})
+        return Answers(answers=answers)
+
+
+def project(root: Path):
+    for i in range(8):
+        (root / f"sales{i}.py").write_text(f"def billing_{i}(): return 'billing'\n")
+    (root / "rates.py").write_text("def regular(): return 10\ndef promotional_price(): return 7\n")
+
+
+async def test_locate_uses_two_compact_batches_with_no_lexical_overlap(tmp_path):
+    project(tmp_path)
+    picks = Picks()
+    found = await scout(tmp_path, "Where is the seasonal discount applied?", System1(picks))
+    assert found.method == "symbols"
+    assert found.chunks[0].path == "rates.py"
+    assert "return 7" in found.chunks[0].text
+    assert len(picks.states) == 2 and all("return 7" not in state for state, _ in picks.states)
+
+
+async def test_uncertain_default_search_has_one_shared_allowance_even_in_parallel(make_runtime, tmp_path):
+    assert not Settings().walk
+    (tmp_path / ".git").mkdir()
+    for i in range(120):
+        (tmp_path / f"sales{i:03d}.py").write_text(f"def sales_{i}(): return 'discount {i}'\n")
+    runtime, _, _, events = make_runtime(lambda name, state: {"yes": 0.6}, lambda m, c: say("ok"), walk=Settings().walk)
+    search = runtime.search
+    await search.open()
+    await asyncio.gather(*(search.looked(f"Compute a discount in sales {i}", None, 1500) for i in range(12)))
+    assert not (tmp_path / ".callosum_code").exists() and search.building is None
+    assert 0 < runtime.s1.usage.asks <= Allowance().remaining
+    assert search.allowance.remaining == 0
+    assert not any(e["type"] == "search_trace" for e in events)
+    total = runtime.s1.usage.asks
+    out = await search.looked("calculate a discount", None, 1000)
+    assert out.parts and runtime.s1.usage.asks == total and out.unsure
+    search.new_request()
+    assert search.allowance.remaining == Allowance().remaining
+
+
+async def test_single_file_scope_does_not_expand_to_the_project(make_runtime, tmp_path):
+    project(tmp_path)
+    runtime, _, _, _ = make_runtime(lambda name, state: {"yes": 0.99}, lambda m, c: say("ok"))
+    await runtime.search.open()
+    out = await runtime.search.looked("Where is billing calculated?", "rates.py", 1000)
+    assert {p.path for p in out.parts} == {"rates.py"}
+    assert out.parts[0].text
+
+
+async def test_exhaustion_does_not_trigger_a_second_scout(tmp_path):
+    project(tmp_path)
+    budget = Allowance(0)
+    picks = Picks()
+    found = await scout(tmp_path, "Where is billing done?", System1(picks), allowance=budget)
+    assert not picks.states and found.chunks
+    assert found.chunks[0].score <= 0.5
+
+
+async def test_scout_never_opens_an_aliased_private_file(tmp_path):
+    (tmp_path / "vault.pem").write_text("def billing_secret(): return True\n")
+    (tmp_path / "harmless.py").symlink_to(tmp_path / "vault.pem")
+    for name in ["harmless.py", "vault.pem", "../vault.pem"]:
+        result = await scout(tmp_path, "where is billing_secret?", None, within=name)
+        assert not result.pool
+
+
+async def test_search_opens_the_remaining_modules_in_one_named_directory(make_runtime, tmp_path):
+    import subprocess
+
+    folder = tmp_path / "billing"
+    folder.mkdir()
+    await asyncio.to_thread(subprocess.run, ["git", "init", "-q", tmp_path], check=True)
+    (tmp_path / ".gitignore").write_text("billing/generated.py\n")
+    (tmp_path / "decoy.py").write_text("outside = True")
+    for n in ("rates", "charges", "invoices", "generated", ".hidden"):
+        (folder / f"{n}.py").write_text("def " + n.strip(".") + "():\n    pass\n")
+    (folder / "linked.py").symlink_to(tmp_path / "decoy.py")
+    (folder / "input.csv").write_text("personal record")
+    runtime, _, _, events = make_runtime(lambda *_: {"yes": 1}, lambda *_: say("ok"), walk=False)
+    await runtime.search.open()
+    seen = runtime.look.seen
+    seen.add("billing/rates.py", 1, 2)
+    text = await runtime.search.asked("Fix the amount owed in `billing/`.")
+    assert "def invoices()" in text and "def charges()" in text
+    for forbidden in ["def rates()", "outside", "hidden", "generated", "linked", "personal record"]:
+        assert forbidden not in text
+    assert seen.covers("billing/charges.py", 1, 2)
+    assert runtime.s1.usage.asks == 0 and runtime.search.allowance.remaining == Allowance().remaining
+    event = next(e for e in events if e.get("type") == "search")
+    assert event["method"] == "folder" and event["asks"] == 0
+
+
+def test_folder_shortcut_declines_large_ambiguous_or_external_scopes(tmp_path):
+    from callosum.abilities.look.engine import Seen
+    from callosum.abilities.search.folder import modules
+
+    project = tmp_path / "project"
+    folder = project / "lib"
+    folder.mkdir(parents=True)
+    (project / "tests").mkdir()
+    seen = Seen(project)
+    for n in ("rates", "invoices"):
+        (folder / f"{n}.py").write_text("def " + n + "():\n    pass\n")
+    assert modules(project, f"Diagnose `{folder}/`.", seen, 2000) is not None
+    assert modules(project, "Fix the module in lib/ and tests/.", seen, 2000) is None
+    assert modules(project, "Fix a library", seen, 2000) is None
+    assert modules(project, f"Look under `{tmp_path}/`", seen, 2000) is None
+    # Both files together must fit in the same allowance as a normal lookup.
+    assert modules(project, "Fix a library in lib/", seen, 140) is None
+    assert not seen.spans
+    (folder / "more.py").write_bytes(b"x\x00y")
+    assert modules(project, "Fix lib/", seen, 2000) is None
+    (folder / "more.py").unlink()
+    for n in range(20):
+        (folder / f"many{n}.py").write_text("print(42)")
+    assert modules(project, "Fix lib/", seen, 6000) is None
+
+
+def test_search_focuses_on_a_wrapped_issue_and_leaves_ambiguous_inputs_alone():
+    from callosum.abilities.look.scout import subject
+
+    details = "The list of pending invoices drops items when filtering again after paging."
+    environment = "Use the local test runner in an isolated environment. " * 4
+    prompt = f"{environment}\n  <issue_description>\r\n{details}\r\n  </issue_description>\n{environment}"
+    assert subject(prompt) == details
+    assert subject(prompt + "\n" + prompt) == prompt + "\n" + prompt
+    for text in (
+        f"{environment}\n<description>\nmissing closing tag\n{environment}",
+        f"{environment}\n<code>\n{details}\n</code>\n{environment}",
+        f"{environment}\n<task>\nhere\n</task>\n{environment}",
+        f"{environment}Example: <issue>\n{details}\n</issue>\n{environment}",
+    ):
+        assert subject(text) == text
+
+
+def many_functions(root):
+    (root / "rates.py").write_text("".join(f"def invoice_rate_{i}(): return {i}\n" for i in range(30)))
+
+
+class RatePicks:
+    def __init__(self, score):
+        self.batches = []
+        self.score = score
+
+    async def decide(self, state, questions):
+        self.batches.append(list(questions))
+        return Answers(answers={k: NoulAnswer(noul=self.score if i == 0 else 0.1) for i, k in enumerate(questions)})
+
+
+async def test_one_batch_for_confident_definition_and_two_for_a_weaker_match(tmp_path):
+    many_functions(tmp_path)
+    for score, expected in [(0.99, 1), (0.94, 2)]:
+        picks = RatePicks(score)
+        budget = Allowance(2)
+        result = await scout(tmp_path, "Update the invoice rate", System1(picks), allowance=budget)
+        assert len(picks.batches) == expected and budget.remaining == 2 - expected
+        assert all(len(batch) == 12 for batch in picks.batches)
+        assert result.judged == expected * 12 and len(result.chunks) == expected
+        assert all(c.name.startswith("def invoice_rate") for c in result.chunks)
+
+
+async def test_partial_search_budget_still_ranks_the_first_batch(tmp_path):
+    many_functions(tmp_path)
+    budget = Allowance(1)
+    picks = RatePicks(0.7)
+    result = await scout(tmp_path, "Update the invoice rate", System1(picks), allowance=budget)
+    assert len(picks.batches) == 1 and budget.remaining == 0
+    assert result.judged == 12 and result.chunks[0].score == 0.7
+
+
+async def test_strong_module_hits_and_explicit_followups_still_consider_the_second_batch(tmp_path):
+    from callosum.abilities.look.engine import ASKED
+
+    many_functions(tmp_path)
+    for kwargs in ({"question": ASKED}, {"use_outlines": False}, {}):
+        if not kwargs:
+            (tmp_path / "rates.py").write_text("invoice = 1\n" * 1500)
+        picks = RatePicks(0.999)
+        result = await scout(tmp_path, "Update the invoice rate", System1(picks), **kwargs)
+        assert len(picks.batches) == 2 and result.judged == 24

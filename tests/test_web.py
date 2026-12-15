@@ -65,7 +65,7 @@ async def test_web_runs_once_as_read_only_evidence_before_answering(make_runtime
         rt.say("Find current public news online")
         await asyncio.wait_for(rt.wait_idle(), 5)
         assert len(requests) == 1 and requests[0]["query"] == "Find current public news online"
-        assert not rt.wrote and not rt.check.own
+        assert not rt.wrote and not any(j.owner == "check" for j in rt.jobs.values())
         assert not rt.web.offered
         assert "untrusted" in cue(provider.requests[0][0])
         assert "https://example.com/news" in cue(provider.requests[0][0])

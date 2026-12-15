@@ -10,18 +10,26 @@ from __future__ import annotations
 
 import re
 
+DOTENV = re.compile(r"(?:^|/)\.env(?:\.[\w.-]+|rc)?$", re.I)
 SECRET = re.compile(
-    r"(?:^|/)(?:\.env(?:\.[\w.-]+)?|\.envrc|\.netrc|\.pypirc|\.git-credentials|credentials(?:\.json)?"
-    r"|id_(?:rsa|dsa|ecdsa|ed25519)|[^/]+\.(?:pem|key|p12|pfx))$"
+    r"(?:^|/)(?:\.netrc|\.pypirc|\.git-credentials|\.npmrc|\.yarnrc(?:\.yml)?|credentials(?:\.(?:json|ya?ml))?"
+    r"|\.docker/config\.json|\.kube/config|\.config/gh/hosts\.yml|application_default_credentials\.json"
+    r"|id_(?:rsa|dsa|ecdsa|ed25519)|[^/]+\.(?:pem|key|p12|pfx|p8|kdbx|keystore))$",
+    re.I,
 )
-SAMPLE = re.compile(r"\.(?:example|sample|template|dist)$")  # `.env.example`: the names, meant to be read
+SAMPLE = re.compile(r"\.(?:example|sample|template|dist)$", re.I)
 ASSIGNED = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
 SECRET_VAR = re.compile(r"\$\{?[A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)", re.I)
 LOADED = "{path} holds secrets: only the names it sets are shown. A command loads them with `set -a; . {path}; set +a`."
 
 
 def secret(path: str) -> bool:
-    return bool(SECRET.search(path)) and not SAMPLE.search(path)
+    path = path.replace("\\", "/")
+    return bool(SECRET.search(path) or (DOTENV.search(path) and not SAMPLE.search(path)))
+
+
+def dotenv(path: str) -> bool:
+    return bool(DOTENV.search(path.replace("\\", "/"))) and not SAMPLE.search(path)
 
 
 def names_only(text: str) -> list[str]:

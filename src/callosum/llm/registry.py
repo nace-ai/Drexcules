@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, SecretStr
 
@@ -106,13 +107,26 @@ class Endpoint(BaseModel):
         return f"{self.provider}/{self.model}"
 
 
+def checked_url(value: str, setting: str) -> str:
+    """A configuration error identifies the setting without printing a potentially sensitive URL."""
+    url = value.strip().rstrip("/")
+    try:
+        parts = urlsplit(url)
+        if parts.scheme not in {"http", "https"} or not parts.hostname or any(c.isspace() for c in url):
+            raise ValueError
+        _ = parts.port
+    except ValueError:
+        raise ConfigError(f"Set {setting} to a valid HTTP or HTTPS base URL.") from None
+    return url
+
+
 def resolve_endpoint(
     ref: str, env: Mapping[str, str], extra_providers: Mapping[str, ProviderSpec] | None = None
 ) -> Endpoint:
     """Turn `provider/model` into an endpoint, reading the key and any base-URL override from `env`."""
     providers = {**PROVIDERS, **(extra_providers or {})}
     provider, sep, model = ref.partition("/")
-    if not sep or not model:
+    if not sep or not model.strip():
         raise ConfigError(f"model {ref!r} must be written as provider/model, e.g. openrouter/qwen/qwen3.8-27b")
     spec = providers.get(provider)
     if spec is None:
@@ -121,12 +135,12 @@ def resolve_endpoint(
 
     base_url = (env.get(spec.base_url_env) if spec.base_url_env else None) or spec.base_url
     key = env.get(spec.api_key_env) if spec.api_key_env else None
-    if spec.api_key_env and not key:
+    if spec.api_key_env and not (key or "").strip():
         raise ConfigError(f"{provider} needs an API key in ${spec.api_key_env}")
     return Endpoint(
         provider=provider,
         model=model,
-        base_url=base_url.rstrip("/"),
+        base_url=checked_url(base_url, spec.base_url_env or "base URL"),
         api_key=SecretStr(key) if key else None,
         api=spec.api,
         reasoning_field=spec.reasoning_field,

@@ -9,27 +9,113 @@ a command that only searches or prints files is not System 2's to run.
 
 from __future__ import annotations
 
+import asyncio
+import re
 from typing import TYPE_CHECKING
 
 from callosum import prompts
 from callosum.abilities import Ability
+from callosum.abilities.guard.progress import missing_output
 from callosum.abilities.guard.shell import plainly_safe
 from callosum.decisions import Decision, question
 from callosum.llm.messages import AssistantMessage
 from callosum.state import BRIEF
+from callosum.system1.protocol import ChoiceAnswer
 from callosum.tools import READ_ONLY, Job, signature, summary
 
 if TYPE_CHECKING:
     from callosum.runtime import Runtime
 
 
+REPETITION_REQUESTED = re.compile(
+    r"\b(?:until|repeat(?:edly)?|retry|poll|monitor|keep (?:running|checking|trying)|\w+ times)\b", re.I
+)
+STALLED = (
+    "[callosum] The same actions and results are repeating with no observed change to the project. "
+    "Use a different approach or explain what is blocking the task."
+)
+
+
 class Guard(Ability):
     def __init__(self, rt: Runtime) -> None:
         super().__init__(rt)
+        self.recent: list[int] = []
+        self.last_input = 0
+        self.redirected = 0
+        self.previous: dict[str, str] | None = None
+        self.unchanged = 0
         self.failed_calls: dict[str, str] = {}  # the previous step's failed calls, nothing changed since: why each
 
     def user_wrote(self) -> None:
+        self.reset_progress()
         self.failed_calls = {}  # "I started the database, try again": the same call is worth making
+
+        self.last_input = self.rt.steps if self.rt.phase != "idle" else 0
+        self.redirected = 0
+
+    async def redirect(self, moment: str) -> bool:
+        """Even distinct, successful commands can consume the budget without producing the requested file.
+
+        Redirect an existing generation slot at most twice. Preserve the full
+        budget for investigation and verification, and never synthesize a file.
+        """
+        elapsed = self.rt.steps - self.last_input
+        if elapsed not in (6, 18) or self.redirected == self.rt.steps or not self.settings.repeat_block:
+            return False
+        if REPETITION_REQUESTED.search(self.rt.request) or any(j.status == "running" for j in self.rt.jobs.values()):
+            return False
+        recent = [j for j in self.rt.jobs.values() if j.started >= self.rt.request_at and not j.owner]
+        if sum(j.call.name in ("bash", "py") and j.status == "done" for j in recent[-6:]) < 4:
+            return False
+        if not (path := await asyncio.to_thread(missing_output, self.cwd, self.rt.request)):
+            return False
+        self.redirected = self.rt.steps
+        note = f"The requested output {path} is still absent after {elapsed} steps."
+        self.timeline.add("note", note)
+        self.emit(Decision("progress", moment, "edit", extra={"missing": path}).event())
+        self.inbox.append(
+            f"[callosum] {note} Turn the evidence into a working implementation there now. "
+            "Consolidate the experiments into reusable code that can be tested and improved. "
+            "If blocked, identify the specific missing information."
+        )
+        self.rt.launch("edit")
+        return True
+
+    def reset_progress(self) -> None:
+        self.recent.clear()
+        self.previous = None
+        self.unchanged = 0
+
+    async def stalled(self, batch: list[Job]) -> bool:
+        """Warn both systems before stopping a repeating sequence of up to three steps.
+
+        Compare file contents only on an exact repeat. A successful tool can write the
+        same bytes over and over with different timestamps. A quiet command can also
+        make real progress on every invocation.
+        """
+        if (
+            not self.settings.repeat_block
+            or self.rt.unseen
+            or any(j.owner or not j.attached for j in batch)
+            or any(j.status == "running" for j in self.rt.jobs.values())
+            or REPETITION_REQUESTED.search(self.rt.request)
+        ):
+            self.reset_progress()
+            return False
+        calls = tuple((signature(j.call), j.result.status, j.result.content) for j in batch if j.result)
+        self.recent = [*self.recent[-5:], hash(calls)]
+        if not any(self.recent[-n:] == self.recent[-2 * n : -n] for n in range(1, 4) if len(self.recent) >= 2 * n):
+            self.previous, self.unchanged = None, 0
+            return False
+        changed = await self.rt.finish.changed()
+        current = await asyncio.to_thread(lambda: {p: self.rt.finish.content(p) for p in changed})
+        self.unchanged = self.unchanged + 1 if self.previous == current else 1
+        self.previous = current
+        if self.unchanged == 2:
+            self.timeline.add("note", STALLED)
+            self.inbox.append(STALLED)
+            self.emit(Decision("repeat", f"step {self.rt.steps}", "reconsider").event())
+        return self.unchanged >= 4
 
     async def screen(self, msg: AssistantMessage, held: dict[str, str]) -> None:
         """Before a step's calls run: those System 1 finds risky, and those that would only fail again, are added to
@@ -45,18 +131,21 @@ class Guard(Ability):
                 answer = asked.answers.get(f"call_{i}")
                 probs = dict(getattr(answer, "probabilities", {}) or {})
                 p = probs.get("risky", 0.0)
-                hold = p >= self.settings.guard_threshold
+                # A partial or missing verdict cannot grant permission. A sparse distribution is
+                # sufficient only when it accounts for the entire mass (e.g. routine=1).
+                complete = isinstance(answer, ChoiceAnswer) and abs(sum(probs.values()) - 1) <= 1e-5
+                hold = not complete or p >= self.settings.guard_threshold
                 if hold:
-                    held[c.id] = prompts.REFUSED_RESULT.format(p=p)
+                    held[c.id] = prompts.REFUSED_RESULT.format(p=p) if complete else prompts.GUARD_UNAVAILABLE
                 d = Decision(
                     "guard",
                     f"{c.name}: {summary(c)[:60]}",
                     "hold" if hold else "run",
                     choice=getattr(answer, "choice", None),
                     probabilities={k: round(v, 4) for k, v in probs.items()},
-                    fallback=answer is None,
+                    fallback=not complete,
                     latency_ms=round(asked.latency_ms),
-                    error=asked.error,
+                    error=asked.error if complete else (asked.error or "incomplete guard decision"),
                     subject=c.id,
                 )
                 self.rt.decisions.append(d)
@@ -70,11 +159,12 @@ class Guard(Ability):
             r = job.result
             # only calls the guard runs unasked (a check, a read, an edit): a failed one changed nothing, so the same
             # call fails the same way. An install or a script may have changed things before failing, or met a network.
-            plain = not self.needs(job.call)
-            if plain and job.attached and job.status == "done" and r is not None and r.status == "error":
+            if r is None or r.status == "refused":
+                continue
+            if job.attached and job.status == "done" and r.status == "error" and not self.needs(job.call):
                 lines = [x.strip() for x in r.content.splitlines() if x.strip()]
                 self.failed_calls[signature(job.call)] = " / ".join(lines[-2:])[-240:] or "no output"
-            elif job.call.name not in READ_ONLY and r is not None and r.status != "refused":
+            elif job.call.name not in READ_ONLY:
                 self.failed_calls = {}  # it ran after those failures and may have changed what they depend on
 
     def needs(self, job_call) -> bool:
@@ -85,8 +175,11 @@ class Guard(Ability):
         if job_call.name == "py":
             return True  # a program can do anything: System 1 reads it
         if job_call.name in ("write", "edit"):
-            path = self.rt.toolbox.path(job_call.arguments.get("path", "")).resolve()
-            return not path.is_relative_to(self.cwd.resolve())
+            try:
+                path = self.rt.toolbox.path(str(job_call.arguments.get("path", ""))).resolve()
+                return not path.is_relative_to(self.cwd.resolve())
+            except (OSError, ValueError, RuntimeError):
+                return True
         return False
 
     def hold_repeats(self, msg: AssistantMessage, held: dict[str, str]) -> None:

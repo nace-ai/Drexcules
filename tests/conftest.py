@@ -93,11 +93,13 @@ class FakeProvider:
         self.script = script
         self.delay = delay
         self.requests: list[tuple[list[Message], str]] = []
+        self.started = asyncio.Event()
 
     async def stream(self, request: ProviderRequest):
         choice = request.compat.extra_body["tool_choice"]
         choice = choice["type"] if isinstance(choice, dict) else choice
         self.requests.append((request.messages, choice))
+        self.started.set()
         await asyncio.sleep(self.delay)
         yield Completed(message=self.script(request.messages, choice))
 

@@ -58,6 +58,8 @@ class System2:
     calls: int = 0
     thought_out: int = 0  # replies in a row that thought to the output limit and showed nothing
     session_id: str = field(default_factory=new_id)  # prompt-cache affinity where a provider routes on it (Fireworks)
+    incomplete: int = 0  # a stream ended early, or no price was available
+    unbilled: bool = False  # a known free backend
 
     def _extra(self, tool_choice: str) -> dict:
         extra: dict = {"tool_choice": _tool_choice(self.api, tool_choice)}
@@ -106,17 +108,23 @@ class System2:
         except asyncio.CancelledError:  # a stopped step: its input is billed all the same
             self.usage = self.usage + billed
             self.cancelled = self.cancelled + billed
+            self.incomplete += 1
             raise
         except ProviderError as e:
             if e.retryable and retries:
                 # A stream that broke mid-reply (Fireworks, 14 Nov 2026: "peer closed connection" 154 s into a step, and
                 # the run ended): nothing of it reached the thread, so the same request goes again.
                 self.usage = self.usage + billed
+                self.incomplete += 1
                 await asyncio.sleep(RETRY_PAUSE_S)
                 return await self.generate(messages, tools, tool_choice, on_text, on_reasoning, retries - 1)
-            message = AssistantMessage(stop="error", error=str(e), model=self.ref)
-        message = message or AssistantMessage(stop="error", error="the stream ended without a reply", model=self.ref)
+            message = AssistantMessage(stop="error", error=str(e), model=self.ref, usage=billed)
+        message = message or AssistantMessage(
+            stop="error", error="the stream ended without a reply", model=self.ref, usage=billed
+        )
         self.usage = self.usage + message.usage
+        if message.stop == "error" or (not message.usage.cost_usd and not self.unbilled):
+            self.incomplete += 1
         shown = message.tool_calls or message.invalid_tool_calls or message.text.strip()
         self.thought_out = self.thought_out + 1 if message.stop == "length" and not shown else 0
         if (

@@ -16,6 +16,9 @@ import tomllib
 import warnings
 from pathlib import Path
 
+from callosum.environment import git_executable, process_env
+from callosum.secret_files import secret
+
 SUFFIXES = {".py", ".json", ".toml"}
 MAX_BYTES = 2_000_000  # a data file this big is not hand-written: not worth parsing at every end
 STRING = r'"(?:\\.|[^"\\])*"'  # matched first, so a // or a comma inside a string stays
@@ -41,25 +44,30 @@ def problem(text: str, suffix: str) -> str | None:
     return None
 
 
-def broken(cwd: Path, paths: list[str]) -> list[str]:
-    """`path: why` for each changed file that no longer parses. In a git work tree the paths are git's (from the top
-    of the tree) and HEAD holds each file as it was; off git they are the folder's, with no before to compare."""
+def broken(cwd: Path, paths: list[str], kept: dict[str, str] | None = None) -> list[str]:
+    """Check only paths changed under the working directory, including in nested checkouts."""
     root, git = _top(cwd)
     out = []
     for rel in paths:
-        rel = rel.split(" -> ")[-1].strip('"')  # a rename, as git status shows it
-        path = root / rel
-        if path.suffix not in SUFFIXES:
-            continue
+        path = cwd / rel
         try:
+            if path.suffix not in SUFFIXES or secret(rel) or path.is_symlink():
+                continue
+            resolved = path.resolve()
+            if not resolved.is_relative_to(cwd.resolve()) or secret(resolved.as_posix()):
+                continue
             if not path.is_file() or path.stat().st_size > MAX_BYTES:
                 continue
             text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+        except (OSError, ValueError, RuntimeError):
             continue
         if (why := problem(text, path.suffix)) is None:
             continue
-        if git and (before := _at_head(root, rel)) is not None and problem(before, path.suffix) is not None:
+        # The user's uncommitted work takes precedence over HEAD in either direction.
+        before = kept.get(rel) if kept else None
+        if before is None and git and resolved.is_relative_to(root.resolve()):
+            before = _at_head(root, resolved.relative_to(root.resolve()).as_posix())
+        if before is not None and problem(before, path.suffix) is not None:
             continue
         if path.suffix == ".py" and _parses_with(_python(root, cwd), path):
             continue
@@ -101,7 +109,12 @@ def _parses_with(python: str | None, path: Path) -> bool:
         return False
     code = "import ast, sys; compile(open(sys.argv[1], 'rb').read(), sys.argv[1], 'exec', ast.PyCF_ONLY_AST, 1)"
     try:
-        return subprocess.run([python, "-c", code, str(path)], capture_output=True, timeout=10).returncode == 0
+        return (
+            subprocess.run(
+                [python, "-c", code, str(path)], env=process_env(), capture_output=True, timeout=10
+            ).returncode
+            == 0
+        )
     except (OSError, subprocess.TimeoutExpired):
         return False
 
@@ -109,7 +122,12 @@ def _parses_with(python: str | None, path: Path) -> bool:
 def _top(cwd: Path) -> tuple[Path, bool]:
     try:
         run = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True, timeout=5
+            [git_executable(), "rev-parse", "--show-toplevel"],
+            env=process_env(),
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=5,
         )
     except (OSError, subprocess.TimeoutExpired):
         return cwd, False
@@ -118,7 +136,15 @@ def _top(cwd: Path) -> tuple[Path, bool]:
 
 def _at_head(root: Path, rel: str) -> str | None:
     try:
-        run = subprocess.run(["git", "show", f"HEAD:{rel}"], cwd=root, capture_output=True, text=True, timeout=5)
+        run = subprocess.run(
+            [git_executable(), "show", f"HEAD:{rel}"],
+            env=process_env(),
+            cwd=root,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=5,
+        )
     except (OSError, subprocess.TimeoutExpired):
         return None
     return run.stdout if run.returncode == 0 else None

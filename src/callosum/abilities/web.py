@@ -18,7 +18,6 @@ from callosum.tools import Job
 class Web(Ability):
     def __init__(self, rt) -> None:
         super().__init__(rt)
-        self.own: set[str] = set()
         self.searched = False
 
     def new_request(self) -> None:
@@ -34,11 +33,10 @@ class Web(Ability):
         return self.available and not self.searched
 
     async def run(self) -> None:
-        call = ToolCall(id=new_id(), name="web_search", arguments={"question": self.rt.request})
-        self.own.add(call.id)
+        call = ToolCall(id=new_id(), name="web_search", arguments={"question": self.rt.latest_input})
         self.searched = True
         self.counts["web"] = self.counts.get("web", 0) + 1
-        await self.rt.start_batch(AssistantMessage(tool_calls=[call]))
+        await self.rt.start_batch(AssistantMessage(tool_calls=[call]), owner="web")
 
     async def asked(self, question: str) -> str:
         if not self.available:

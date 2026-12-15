@@ -126,12 +126,11 @@ async def test_threshold_takes_a_share_or_a_percentage_and_nothing_out_of_range(
 
 
 async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_path: Path):
-    """Code search, the walk of the project's tree, is a capability, on until switched off: `/s1_caps` alone lists
-    the capabilities, each with whether it is on, and Enter on one switches it."""
+    """The optional full tree walk is independent of the default bounded code search."""
     app = app_on(tmp_path, lambda m, c: say("ok"))
     runtime = app.rt
     async with app.run_test(size=(180, 50)) as pilot:
-        assert runtime.settings.walk is True
+        assert runtime.settings.walk is False
 
         async def switched() -> str:
             app.command("/s1_caps", "")
@@ -143,8 +142,10 @@ async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_
             await pilot.pause(0.1)
             return shown
 
-        assert "code search  on" in await switched() and runtime.settings.walk is False
-        assert "code search  off" in await switched() and runtime.settings.walk is True
+        assert "tree walk  off" in await switched() and runtime.settings.walk is True
+        assert "tree walk  on" in await switched() and runtime.settings.walk is False
+        app.command("/s1_caps", "tree walk on")
+        assert runtime.settings.walk is True
         app.command("/s1_caps", "code search off")
         assert runtime.settings.walk is False
         app.command("/s1_caps", "code search")  # no on or off: flipped
@@ -160,7 +161,7 @@ async def test_web_capability_switches_independently_and_explains_a_missing_key(
     app = app_on(tmp_path, lambda m, c: say("ok"))
     async with app.run_test(size=(180, 50)) as pilot:
         app.command("/s1_caps", "web search off")
-        assert not app.rt.settings.web_search and app.rt.settings.walk
+        assert not app.rt.settings.web_search and not app.rt.settings.walk
         app.command("/s1_caps", "web search on")
         assert app.rt.settings.web_search and not app.rt.web.available
         await pilot.pause(0.1)
@@ -207,7 +208,7 @@ async def test_a_search_the_keywords_answered_says_why_no_walk_followed(tmp_path
         await pilot.pause(0.1)
         lines = [str(w.render()) for w in app.query_one("#decisions").query(".decision")]
         assert "no walk" in lines[-2] and "was sure" in lines[-2]
-        assert "no walk" in lines[-1] and "code search is off" in lines[-1]
+        assert "no walk" in lines[-1] and "keyword and exact search available" in lines[-1]
 
 
 async def test_the_pickers_list_what_the_providers_serve_grouped_by_provider(tmp_path: Path, monkeypatch):
@@ -374,7 +375,7 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
             "effort": None,
             "system1": None,
             "threshold": 0.5,
-            "walk": True,
+            "walk": False,
             "web_search": True,
             "theme": "callosum-dark",
         }
@@ -454,6 +455,8 @@ async def test_a_decision_puts_its_runners_up_beside_it_where_there_is_room_and_
     for columns, rows in ((220, 1), (110, 2)):
         app = app_on(tmp_path, lambda m, c: say("ok"))
         async with app.run_test(size=(columns, 40)) as pilot:
+            app.runtime_event({"type": "user", "text": "edit the file", "t": 0.0})
+            app.select_trace("system1")
             app.runtime_event(e)
             await pilot.pause(0.2)
             view = app.query_one(DecisionView)
@@ -570,3 +573,193 @@ async def test_quitting_says_what_it_stopped_in_the_background(tmp_path: Path):
         app.rt.say("start the server and leave it running")
         await run(app, pilot)
     assert app.left == ["#1 sleep 30"]
+
+
+async def test_demo_cannot_switch_to_live_providers_or_open_a_journal():
+    from callosum import demo
+
+    async def forbidden():
+        pytest.fail("the offline demo must not list models")
+
+    with demo.project() as folder:
+        runtime = demo.build(folder, None, interactive=False)
+        app = CallosumApp(argparse.Namespace(prompt=demo.TASK, demo=True), runtime, lister=forbidden)
+        async with app.run_test(size=(90, 28)) as pilot:
+            await asyncio.wait_for(runtime.wait_idle(), 5)
+            app.command("/system2", "openai/test")
+            app.command("/system1", "drex-latest")
+            app.command("/reload", "")
+            app.command("/s1_caps", "web search")
+            await pilot.pause()
+            assert app.listing is None and app.reloading is None
+            assert runtime.journal_path is None and not runtime.settings.web_search
+            assert runtime.s2.calls == 1 and runtime.s2.ref == "demo/scripted"
+            assert "subtotal >= FREE_SHIPPING" in (folder / "shipping.py").read_text()
+            assert (folder / "test_checkout.py").read_text() == demo.FILES["test_checkout.py"]
+            app.command("/clear", "")
+            assert app.replay_demo
+    assert not folder.exists()
+
+
+@pytest.mark.parametrize("columns, rows", [(44, 14), (80, 24), (124, 38)])
+async def test_welcome_and_starters_fill_the_draft_without_acting(tmp_path: Path, columns: int, rows: int):
+    from callosum.tui.overview import STARTERS
+
+    app = app_on(tmp_path, lambda m, c: pytest.fail("a starter should not run"))
+    async with app.run_test(size=(columns, rows)) as pilot:
+        await pilot.pause(0.2)
+        assert app.landing and not app.query_one("#side").display
+        prompt = app.query_one("#prompt", Prompt)
+        assert prompt.region.bottom < rows
+        await pilot.click("#starter-0")
+        await pilot.pause()
+        assert prompt.text == STARTERS["Explore"] and prompt.has_focus
+        assert await pilot.click("#starter-2")
+        assert prompt.text == STARTERS["Explore"]
+        assert app.rt.s1.usage.asks == app.rt.s2.calls == 0
+
+
+async def test_trace_follows_the_window_then_respects_the_explicit_choice(tmp_path: Path):
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(130, 40)) as pilot:
+        await pilot.press(*"say hi", "enter")
+        await run(app, pilot)
+        side, left = app.query_one("#side"), app.query_one("#left")
+        assert app.trace_view == "overview" and side.display and left.display
+        await pilot.resize_terminal(80, 24)
+        await pilot.pause(0.2)
+        assert not side.display and left.display
+        await pilot.press("f2")
+        assert side.display and not left.display and app.trace_view == "overview"
+        await pilot.press("f2")
+        assert app.trace_view == "system1" and app.query_one("#decisions").size.width >= 70
+        await pilot.click("#tab-system2")
+        assert app.trace_view == "system2" and app.query_one("#work").display
+        await pilot.press("ctrl+b")
+        assert not side.display and left.display
+        await pilot.press("ctrl+b")
+        assert app.trace_view == "system2" and not left.display
+        await pilot.resize_terminal(140, 38)
+        await pilot.pause(0.2)
+        assert app.trace_view == "system2" and side.display and left.display
+        await pilot.press("f2")
+        assert not side.display
+        app.command("/trace", "s1")
+        assert app.trace_view == "system1" and left.display
+        await pilot.press("escape")
+        assert not side.display
+        assert app.query_one("#prompt", Prompt).has_focus
+
+
+async def test_a_small_command_list_keeps_the_last_selection_in_view(tmp_path: Path):
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(56, 14)) as pilot:
+        await pilot.press("/", "up")
+        menu = app.query_one("#command-menu")
+        assert "› /quit" in menu.render().plain
+        assert len(menu.render().plain.splitlines()) <= 4
+        assert menu.region.bottom <= app.query_one("#prompt-box").region.y
+        await pilot.press("tab")
+        assert app.query_one("#prompt", Prompt).text == "/quit"
+
+
+async def test_live_demo_shows_the_change_and_both_check_outcomes(tmp_path: Path):
+    from callosum import demo
+    from callosum.tui.overview import Overview
+    from callosum.tui.progress import Operation, Reading, ReceiptView
+
+    with demo.project() as folder:
+        runtime = demo.build(folder, None, interactive=False)
+        app = CallosumApp(argparse.Namespace(prompt=demo.TASK, demo=True), runtime)
+        async with app.run_test(size=(126, 38)) as pilot:
+            await run(app, pilot)
+            assert runtime.display_error is None
+            reads = list(app.query(Reading))
+            assert len(reads) == 2
+            assert list(reads[0].paths) == ["checkout.py", "shipping.py"]
+            assert list(reads[1].paths) == ["test_checkout.py"]
+            failed, edit, passed = [op.render().plain for op in app.query(Operation)]
+            assert "S1" in failed and "✗ Failed" in failed and "AssertionError" in failed
+            assert "S2" in edit and "shipping.py" in edit and ">= FREE_SHIPPING" in edit and "+1" in edit
+            assert "S1" in passed and "✓ Passed" in passed and "Ran 3 tests" in passed
+            receipt = app.query_one(ReceiptView)
+            assert "1 check passed" in receipt.render().plain
+            await pilot.click(ReceiptView)
+            assert "Checks after the last change" in receipt.render().plain
+            overview = app.query_one(Overview).render().plain
+            assert "Ask System 2" in overview and "1 edit" in overview
+            assert "100%" not in overview  # scripted moves are not confidence estimates
+
+
+def test_receipts_never_collapse_a_failed_check_or_drop_a_note():
+    from callosum.tui.progress import ReceiptView
+
+    failed = "Changed file.\n\nChecks after the last change\n- ✗ 1 failed"
+    assert "1 failed" in ReceiptView(failed).render().plain
+    note = "Changed file.\n\nChecks after the last change\n- ✓ passed\n\nReview the result."
+    assert "Review the result." in ReceiptView(note).render().plain
+
+
+def test_diff_preview_tracks_line_numbers_and_respects_terminal_width():
+    from callosum.tui.progress import patch_lines
+
+    rows = patch_lines(
+        "@@ -8,3 +8,2 @@\n-old\n-wrong\n+new\n still here\n@@ -77 +76 @@\n-old\n+long line🎨" + "x" * 40, 28
+    )
+    assert [line.plain.split()[:2] for line in rows] == [
+        ["8", "-"],
+        ["9", "-"],
+        ["8", "+"],
+        ["9", "still"],
+        ["⋮"],
+        ["77", "-"],
+        ["76", "+"],
+    ]
+    assert all(line.cell_length <= 28 for line in rows)
+
+
+async def test_older_trace_pages_are_available_from_the_keyboard(tmp_path: Path, monkeypatch):
+    from callosum.tui.app import TraceFeed
+
+    monkeypatch.setattr(TraceFeed, "PAGE", 12)
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(130, 28)) as pilot:
+        app.runtime_event({"type": "user", "text": "task"})
+        for i in range(60):
+            app.runtime_event({"type": "s1_entry", "kind": "user", "label": "", "text": f"turn {i}", "t": i})
+        app.select_trace("system1")
+        await pilot.pause(0.2)
+        feed = app.query_one("#decisions", TraceFeed)
+        assert feed.hidden == 3
+        assert len(feed.query(EntryView)) == 60 and not feed.pages[0].display
+        assert feed.scroll_y > 0
+        await pilot.press("ctrl+pageup", "ctrl+pageup", "ctrl+pageup")
+        await pilot.pause(0.1)
+        assert feed.hidden < 3
+        assert feed.pages[feed.hidden].display
+        assert app.query_one("#prompt", Prompt).has_focus
+        app.command("/clear", "")
+        await app.workers.wait_for_complete()
+        assert not feed.pages and not feed.hidden
+
+
+async def test_scroll_a_long_conversation_without_defocusing_or_losing_the_prompt(tmp_path: Path):
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(85, 26)) as pilot:
+        for i in range(40):
+            app.runtime_event({"type": "user", "text": f"message {i}"})
+        await pilot.press(*"draft")
+        feed = app.query_one("#conversation")
+        await pilot.pause(0.2)
+        end = feed.scroll_y
+        await pilot.press("alt+up")
+        await pilot.pause(0.1)
+        assert 0 < feed.scroll_y < end
+        away = feed.scroll_y
+        app.runtime_event({"type": "user", "text": "new"})
+        await pilot.pause(0.2)
+        assert feed.scroll_y == away
+        await pilot.press("alt+down", "alt+down")
+        await pilot.pause(0.1)
+        assert feed.scroll_y == feed.max_scroll_y > end
+        assert app.query_one("#prompt", Prompt).text == "draft"

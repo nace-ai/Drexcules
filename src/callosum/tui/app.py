@@ -1,18 +1,7 @@
-"""The terminal UI, on a near-black page with a colour for each system: cyan for System 1, violet for System 2
-(`theme.py`).
+"""The conversation and an optional live trace of the same runtime events.
 
-    masthead       the mark (a link of a chain for each system, one through the other), the name, and a row for each:
-                   model, setting, spend; at the right the session's phase, clock, folder and journal
-    conversation   left: you and the agent, and a prompt that never locks: write at any time. The prompt's frame
-                   says what is happening now and whose turn it is; a command being typed lists the ones it could be
-    System 2       right, above: its thread as it grows: what entered it (System 1's cue, your words, the notes),
-                   what System 2 wrote, its tool calls running live
-    System 1       right, below: the same session as System 1 reads it (its timeline), with its decisions and its
-                   walks of the code (`search_view.py`) where they happened, in one stream
-    footer         the keys
-
-A panel's frame lights up in its system's colour while that system is at work. Everything on screen is drawn from the
-runtime's events; the runtime runs in the app's own event loop.
+The prompt always stays available. The trace can follow the controller's moves, show the
+evidence and decisions behind them or inspect the generator's inputs and output.
 """
 
 from __future__ import annotations
@@ -56,8 +45,11 @@ from callosum.runtime import Runtime
 from callosum.state import clock
 from callosum.system1.client import DEFAULT_MODEL as SYSTEM1_DEFAULT
 from callosum.system1.client import System1Usage
+from callosum.terminal import change_size, count, plain, price_label
 from callosum.tools import summary
-from callosum.tui.masthead import GLINT_STEPS, Masthead, chip, phase_row, pips, row
+from callosum.tui.masthead import GLINT_STEPS, Masthead
+from callosum.tui.overview import STARTERS, TABS, Overview, aligned, hints, identity
+from callosum.tui.progress import Operation, Reading, ReceiptView, action, search_line
 from callosum.tui.prompt import Prompt
 from callosum.tui.search_view import SearchPanel, SearchState
 from callosum.tui.theme import (
@@ -75,7 +67,6 @@ from callosum.tui.theme import (
     S2,
     S_BRAND_BOLD,
     S_HEAD,
-    S_KEY,
     S_MUTED_ITALIC,
     S_S1,
     S_S2,
@@ -83,11 +74,15 @@ from callosum.tui.theme import (
 )
 
 KIND_LABEL = {
-    "receipt": "done · its receipt",
-    "status": "status",
-    "last": "anything left?",
+    "status": "Progress",
+    "answer": "Answer",
+    "last": "Review",
+    "speak": "Progress",
+    "ask": "Question",
+    "reply": "Reply",
+    "done": "Summary",
 }
-BY_SYSTEM1 = ("receipt", "status")  # what System 1 writes to you itself, with no System 2 round
+BY_SYSTEM1 = ("status",)  # what System 1 writes to you itself, with no System 2 round
 WRITING = {
     "edit": "a change",
     "run": "a command",
@@ -117,49 +112,44 @@ LATENCIES = 24
 FLASH_S = 0.5
 """How long System 1's frame stays lit after a decision."""
 TICK_S = 0.125
-PHASES = {
-    "idle": ("idle", MUTED),
-    "working": ("working", GREEN),
-    "waiting": ("waiting on a job", AMBER),
-    "asking": ("waiting for you", BRAND),
-}
 COMMANDS = {
-    "/system2": "pick System 2, the model that writes; /system2 <provider/model> sets it directly",
-    "/system1": "pick System 1, the model that decides; /system1 <model> sets it directly",
-    "/thinking": "System 2's thinking level; /thinking <level> sets it (also Shift+Tab)",
-    "/threshold": "how sure System 1 must be to decide: /threshold 0.7 or 70% (also Ctrl+T)",
-    "/s1_caps": "what System 1 can do beyond its core: Enter on one switches it on or off",
-    "/dark": "the dark look (the default)",
-    "/light": "the light look",
-    "/clear": "start over: the screen cleared, a new session on a fresh journal; the models and settings stay",
-    "/reload": "restart on the code as it is now and resume this session, with the models and settings kept",
-    "/help": "this list",
-    "/quit": "close the session and exit (also Ctrl+Q)",
+    "/system2": "Choose the model that writes code and answers",
+    "/system1": "Choose the model that owns the loop",
+    "/thinking": "Set System 2 effort (Shift+Tab)",
+    "/threshold": "Set System 1 confidence, e.g. /threshold 70%",
+    "/s1_caps": "Toggle project and web search",
+    "/trace": "Inspect the loop, decisions or generation (F2)",
+    "/dark": "Use dark colours",
+    "/light": "Use light colours",
+    "/clear": "Start a fresh session with the same settings",
+    "/reload": "Reload Callosum and resume this session",
+    "/help": "Show commands and keyboard shortcuts",
+    "/quit": "Exit Callosum (Ctrl+Q)",
 }
 # System 1's capabilities (/s1_caps): setting name and description, each independently on or off.
 S1_CAPS = {
-    "code search": ("walk", "walks the project as a tree where its keyword search is not sure (60-280 asks a walk)"),
+    "tree walk": ("walk", "extends bounded code search with a full index and up to hundreds of extra decisions"),
     "web search": ("web_search", "searches the public web with Tavily; needs TAVILY_API_KEY; one search per request"),
 }
-EMPTY_2 = "System 2's thread starts with your first message: what enters it, and what System 2 writes."
-EMPTY_1 = "What System 1 reads of the session, each decision it makes and each walk of the code, as they come."
-COMMAND = re.compile(r"/[a-z0-9]+")
+EMPTY_2 = "System 2’s instructions, generated text and tool calls appear here."
+EMPTY_1 = "System 1’s context, decisions, searches and checks appear here."
+COMMAND = re.compile(r"/[a-z0-9_]+")
 KEYS = {
-    "Esc": "stop the work",
-    "Enter": "send; Shift+Enter or Ctrl+J a new line",
-    "Ctrl+C": "copy what is selected in the prompt, or clear it",
-    "Ctrl+Z / Ctrl+Y": "undo and redo in the prompt; F7 selects all, Ctrl+X cuts",
-    "Shift+Tab": "cycle System 2's thinking level",
-    "Ctrl+T": "cycle System 1's threshold",
+    "Enter": "Send a message or steer work in progress",
+    "Shift+Enter": "Start a new line (also Ctrl+J)",
+    "Esc": "Stop the current task or close the trace",
+    "F2": "Cycle through Loop, Decisions, Generation and off",
+    "Ctrl+B": "Show or hide the trace",
+    "Alt+↑ / ↓": "Scroll the conversation",
+    "Ctrl+PgUp/Dn": "Scroll Decisions or Generation",
+    "Ctrl+C": "Copy selection or clear input",
+    "Ctrl+Z / Ctrl+Y": "Undo and redo in the prompt",
+    "Shift+Tab": "Cycle System 2 effort",
+    "Ctrl+T": "Cycle System 1 confidence threshold",
 }
-HINTS = (
-    ("esc", "stop"),
-    ("shift+tab", "thinking"),
-    ("ctrl+t", "sure at"),
-    ("/", "commands"),
-    ("ctrl+q", "quit"),
-)
-"""The footer: the keys worth knowing at a glance; /help has them all."""
+WIDE = 105
+ASK = "Ask about the code or describe a change…"
+
 
 Part = tuple[str, str]
 
@@ -250,27 +240,22 @@ def listing(rows: Sequence[tuple[Content, Content]], width: int = 0) -> list[Wid
 
 
 def welcome() -> Vertical:
-    """The conversation's first lines: who is who on the screen, in the colours they keep, and where to start."""
-    who = [
-        (("◆ System 1", S_S1), "decides every move, searches the code and watches what runs: below, on the right"),
-        (("◆ System 2", S_S2), "writes the work, one step at a time: its thread grows above that"),
-        (("› You", S_HEAD), "write here at any time, even mid-work: System 1 decides what your message means"),
-    ]
-    start = Content.assemble(
-        ("/system2", S_HEAD),
-        (" ", MUTED),
-        ("/system1", S_HEAD),
-        (" pick the models · ", MUTED),
-        ("/", S_HEAD),
-        (" the commands · ", MUTED),
-        ("/help", S_HEAD),
-        (" the keys", MUTED),
-    )
+    """Click a suggestion to put a working example into the prompt for editing."""
     return Vertical(
-        Static(Content.styled("Two systems, one session.", S_HEAD), classes="welcome-title"),
-        *listing([(Content.assemble(name), Content.styled(does, MUTED)) for name, does in who]),
-        Static(start, classes="welcome-start"),
-        classes="welcome",
+        Masthead(id="status"),
+        Static(
+            Content.assemble(
+                ("System 1", S_S1),
+                (" runs the loop.  ", INK_SOFT),
+                ("System 2", S_S2),
+                (" writes code and answers.", INK_SOFT),
+            ),
+            id="tagline",
+        ),
+        Horizontal(
+            *(Static(name, id=f"starter-{i}", classes="starter") for i, name in enumerate(STARTERS)), id="starters"
+        ),
+        id="landing-card",
     )
 
 
@@ -322,6 +307,60 @@ class Following(VerticalScroll, can_focus=False):
             self.anchor()
 
 
+class TraceFeed(Following):
+    """Lay out the last few pages first. Older events stay mounted and can be revealed in place."""
+
+    PAGE = 80
+
+    def __init__(self, *, id: str) -> None:
+        super().__init__(id=id)
+        self.pages: list[Vertical] = []
+        self.older: Static | None = None
+        self.hidden = 0
+
+    def add(self, widget: Widget) -> None:
+        if not self.pages:
+            self.older = Static("↑ Show earlier entries", classes="earlier")
+            self.older.display = False
+            self.mount(self.older)
+        if not self.pages or len(self.pages[-1].children) >= self.PAGE:
+            page = Vertical(classes="trace-page")
+            self.mount(page)
+            self.pages.append(page)
+            self.fold()
+        self.pages[-1].mount(widget)
+
+    def fold(self) -> None:
+        # Never take material away from somebody reading an earlier page.
+        if not self.older or self.scroll_y < self.max_scroll_y:
+            return
+        while self.hidden + 2 < len(self.pages):
+            self.pages[self.hidden].display = False
+            self.hidden += 1
+            self.older.display = True
+
+    def reveal(self) -> None:
+        if not self.older or not self.hidden:
+            return
+        self.release_anchor()
+        first = self.pages[self.hidden]
+        self.hidden -= 1
+        self.pages[self.hidden].display = True
+        self.older.display = bool(self.hidden)
+        self.call_after_refresh(
+            lambda: self.scroll_to(y=max(0, first.virtual_region.y - self.size.height // 2), animate=False)
+        )
+
+    @on(events.Click, ".earlier")
+    def clicked(self) -> None:
+        self.reveal()
+
+    def reset(self) -> None:
+        self.pages.clear()
+        self.older = None
+        self.hidden = 0
+
+
 # -- the conversation ---------------------------------------------------------------------------------------------
 
 
@@ -331,8 +370,7 @@ class UserMessage(Static):
 
 
 class AgentMessage(Vertical):
-    """One message to you, under who wrote it: System 2, or System 1 where it answered itself (a status, the
-    receipt). System 2's stream in as it writes them."""
+    """A streamed System 2 reply or a short status from System 1."""
 
     def __init__(self, kind: str, text: str = "", at: float | None = None) -> None:
         super().__init__(classes="agent")
@@ -345,9 +383,9 @@ class AgentMessage(Vertical):
         elif self.kind in BY_SYSTEM1:
             parts = [("◆ ", S1), ("System 1", S_S1), (f" · {label}", MUTED)]
         else:
-            parts = [("◆ ", S2), ("System 2", S_S2), (f" · {label}", MUTED)]
+            parts = [("◇ ", S2), ("System 2", S_S2), (f" · {label}", MUTED)]
         if self.at is not None:
-            parts.append((f"  {clock(self.at)}", FAINT))
+            parts.append((f"  {clock(self.at)}", MUTED))
         yield Static(Content.assemble(*parts), classes="head")
         yield Markdown(self.body or "…")
 
@@ -379,7 +417,7 @@ class CueView(Static):
     def redraw(self) -> None:
         shown, hidden = lines(self.cue, 10_000 if self.open else CUE_LINES)
         parts: list[Part] = [("▸ ", S_S1), (KIND_LABEL.get(self.kind, self.kind), S_S1)]
-        parts.append(("  into the thread", MUTED))
+        parts.append(("  ·  Context for System 2", MUTED))
         for line in shown:
             parts.append(("\n" + line, MUTED))
         if hidden:
@@ -439,11 +477,16 @@ class ToolView(Static):
         self.started = time.monotonic()
         self.status, self.ok, self.elapsed, self.detached = "running", True, 0.0, False
         self.output = ""
+        self.expanded = False
         if event.get("held"):
             self.status = "refused"
         self.redraw()
 
     def on_resize(self) -> None:
+        self.redraw()
+
+    def on_click(self) -> None:
+        self.expanded = not self.expanded
         self.redraw()
 
     def redraw(self) -> None:
@@ -460,7 +503,7 @@ class ToolView(Static):
         name = "$" if self.tool_name == "bash" else self.tool_name
         tags: list[Part] = []
         if self.own:
-            tags.append(("System 1's own", S_S1))
+            tags.append(("System 1", S_S1))
         if self.detached:
             tags.append(("↷ in the background", AMBER))
         if self.status == "killed":
@@ -478,20 +521,26 @@ class ToolView(Static):
         parts.append((" " * max(0, width - used - right), ""))
         for text, style in tags:
             parts += [("  ", ""), (text, style)]
-        tail, _ = lines(self.output, OUTPUT_LINES, tail=True)
+        tail, hidden = lines(plain(self.output), 4_000 if self.expanded else OUTPUT_LINES, tail=True)
+        if hidden:
+            parts.append((f"\n  ▸ {count(hidden, 'earlier line')} (click)", S_MUTED_ITALIC))
         for line in tail:
-            parts.append(("\n  " + clip(line, max(12, width - 2)), MUTED))
+            parts.append(("\n  " + (line if self.expanded else clip(line, max(12, width - 2))), MUTED))
         self.update(Content.assemble(*parts))
 
 
 def finished_view(e: dict) -> Static:
     """A request's end, a rule across System 2's thread: how it ended, its steps and time, and what it cost."""
     done = (RED, "■ stopped") if e["stopped"] else (GREEN, "✓ finished")
-    r = e.get("this_request", e)  # the masthead has the session's
+    r = e.get("this_request", e)
     note = Static(classes="finished")
+    spend = r["s2_cost_usd"] + r.get("s1_cost_usd", 0)
+    label = price_label(spend, r.get("cost_incomplete", 0))
+    price = f" · {label}" if label else ""
+    steps = count(e["steps"], "step")
     note.border_title = Content.assemble(
         (f" {done[1]}", f"bold {done[0]}"),
-        (f" · {e['steps']} steps · {e['elapsed']:.0f}s · ${r['s2_cost_usd']:.4f} · {r['s1_asks']} asks ", MUTED),
+        (f" · {steps} · {e['elapsed']:.1f}s{price} ", MUTED),
     )
     return note
 
@@ -579,7 +628,7 @@ class DecisionView(Static):
         used = sum(len(text) for text, _ in parts)
         notes: list[Part] = []  # the runners-up, then what else was asked
         if probs:
-            top = sorted(probs.items(), key=lambda kv: -kv[1])
+            top = sorted(((k, p) for k, p in probs.items() if p or k == action), key=lambda kv: -kv[1]) or [(action, 0)]
             bar = min(METER, width - used - 2 - 5 - end)  # shorter in a narrow panel, and none in a very narrow one
             if bar >= 4:
                 parts += [("  ", ""), *meter(top[0][1], MUTED if fallback else S1, bar)]
@@ -805,11 +854,15 @@ def system1_rows(listed: Listed, current: str) -> list[Row]:
 class CallosumApp(App):
     CSS_PATH = "styles.tcss"
     TITLE = "callosum"
-    HORIZONTAL_BREAKPOINTS = [(0, "-slim"), (96, "-narrow"), (120, "-wide")]
-    """Under 120 columns the masthead leaves out the phase and the folder beside the name, and under 96 the mark."""
-    VERTICAL_BREAKPOINTS = [(0, "-short"), (34, "-tall")]
-    """Under 34 rows the masthead is three lines: the name in type with the phase, and the systems' rows."""
+    HORIZONTAL_BREAKPOINTS = [(0, "-tiny"), (60, "-slim"), (85, "-regular"), (WIDE, "-wide")]
+    VERTICAL_BREAKPOINTS = [(0, "-short"), (19, "-medium"), (27, "-tall")]
     BINDINGS = [
+        Binding("alt+up", "read_page(True, False)", "Earlier messages", show=False),
+        Binding("alt+down", "read_page(False, False)", "Later messages", show=False),
+        Binding("ctrl+pageup", "read_page(True, True)", "Earlier trace", show=False),
+        Binding("ctrl+pagedown", "read_page(False, True)", "Later trace", show=False),
+        Binding("f2", "trace", "Cycle trace", show=False),
+        Binding("ctrl+b", "toggle_trace", "Show or hide trace", priority=True, show=False),
         Binding("escape", "stop", "stop the work", show=False),
         Binding("shift+tab", "cycle_thinking", "thinking", show=False, priority=True),
         Binding("ctrl+t", "threshold", "System 1's threshold", show=False),
@@ -825,10 +878,15 @@ class CallosumApp(App):
     ) -> None:
         super().__init__()
         self.args = args
+        self.demo = getattr(args, "demo", False)
+        self.replay_demo = False
+        self.landing = True
+        self.trace_choice: str | None = None  # None follows window size. An empty string hides the trace.
+        self.last_trace = "overview"
         self.runtime = runtime
         self.resumed = resumed  # the session the runtime goes on with: its conversation is shown first
         self.lister = lister
-        self.listing: asyncio.Task | None = None  # what the providers list, asked for when the app opens
+        self.listing: asyncio.Task | None = None  # requested lazily by the picker
         self.system1_pick: str | None = None  # the model /system1 last set, as written (`decisions:...`)
         self.reloading: dict | None = None
         """Set by /reload: the picks the restarted process opens on. `cli.main` restarts it once the app has exited."""
@@ -837,6 +895,8 @@ class CallosumApp(App):
         self.steps: dict[str, StepView] = {}
         self.messages: dict[str, AgentMessage] = {}
         self.tools: dict[str, ToolView] = {}
+        self.operations: dict[str, Operation] = {}
+        self.reading: Reading | None = None
         self.searches: dict[str, SearchPanel] = {}
         self.decided: dict[str, int] = {}
         self.latencies: deque[float] = deque(maxlen=LATENCIES)  # of System 1's latest decisions, for its readout
@@ -849,33 +909,34 @@ class CallosumApp(App):
         self.theme = DARK_THEME.name
 
     def compose(self) -> ComposeResult:
-        yield Masthead(id="status")
+        yield Static(id="top")
         with Horizontal(id="body"):
             with Vertical(id="left"):
+                with Vertical(id="landing"):
+                    yield welcome()
                 yield Following(id="conversation")
-                yield Static(id="command-menu")
-                with Horizontal(id="prompt-box"):
-                    yield Static("›", id="prompt-mark")
-                    yield Prompt(placeholder="Write to the agent, at any time", id="prompt", commands=COMMANDS)
             with Vertical(id="side"):
-                with Vertical(id="system2"), Following(id="work"):
-                    yield empty(EMPTY_2)
+                with Horizontal(id="tabs"):
+                    for key, title in TABS.items():
+                        yield Static(title, id=f"tab-{key}", classes="trace-tab")
+                    yield Static("×", id="tab-close", classes="trace-tab")
+                yield Overview(demo=self.demo)
                 with Vertical(id="system1"):
                     yield Static(id="s1-usage")
-                    with Following(id="decisions"):
+                    with TraceFeed(id="decisions"):
                         yield empty(EMPTY_1)
+                with Vertical(id="system2"), TraceFeed(id="work"):
+                    yield empty(EMPTY_2)
+        yield Static(id="command-menu")
+        with Horizontal(id="prompt-box"):
+            yield Static("›", id="prompt-mark")
+            yield Prompt(placeholder=ASK, id="prompt", commands=COMMANDS)
         yield Static(id="hints")
 
     def on_mount(self) -> None:
-        self.query_one("#conversation").border_title = tab("Conversation", INK)
-        self.query_one("#system2").border_title = tab("System 2", S2)
-        self.query_one("#system1").border_title = tab("System 1", S1)
         self.query_one("#command-menu").border_title = Content.assemble(
-            (" commands ", f"bold {MUTED}"), ("↑↓ pick · Tab takes · Enter runs ", MUTED)
+            (" Commands ", S_HEAD), (" ↑↓ select   Tab fill   Enter run ", MUTED)
         )
-        keys = [part for key, does in HINTS for part in ((f" {key} ", S_KEY), (f" {does}   ", MUTED))]
-        self.query_one("#hints", Static).update(Content.assemble(*keys))
-        self.listing = asyncio.get_running_loop().create_task(self.lister())
         self.set_interval(TICK_S, self.tick)
         self.query_one("#prompt", Prompt).focus()
         if getattr(self.args, "resume", False):  # `--resume`: the sessions to pick from, first
@@ -891,10 +952,10 @@ class CallosumApp(App):
             self.runtime = build(self.args, self.runtime_event)
         else:
             self.runtime._emit = self.runtime_event
-        if self.resumed is not None:
+        if self.demo:
+            self.notice("Real edits and tests in a temporary project.", MUTED)
+        elif self.resumed is not None:
             self.replay(self.resumed)
-        else:
-            self.mount_in("#conversation", welcome())
         self.runtime.start()
         self.draw_status()
         if self.args.prompt:
@@ -952,6 +1013,10 @@ class CallosumApp(App):
             if view.status == "running":
                 view.status = "killed"
                 view.redraw()
+        self.tools.clear()
+        for operation in self.operations.values():
+            operation.finish({"status": "killed", "ok": False})
+        self.operations.clear()
         self.writing.clear()
         self.decided_at = 0.0
         waits = " The agent's question waits for your answer." if self.rt.phase == "asking" else ""
@@ -979,10 +1044,20 @@ class CallosumApp(App):
         elif COMMAND.fullmatch(name) and (not arg or difflib.get_close_matches(name, COMMANDS, n=1, cutoff=0.75)):
             # `/exit` and `/sytem2 x` are commands mistyped; `/tmp is full` and `/usr/bin/x fails` are messages
             self.notice(f"No command {name}: /help lists them.", AMBER)
+        elif self.demo:
+            self.notice("This example is scripted. Quit with Ctrl+Q, then run callosum --doctor to get started.", MUTED)
         else:
             self.rt.say(text)
 
     def command(self, name: str, arg: str) -> None:
+        if self.demo and name == "/clear":
+            if not self.working("replaying"):
+                self.replay_demo = True
+                self.exit()
+            return
+        if self.demo and name not in {"/help", "/quit", "/light", "/dark", "/trace"}:
+            self.notice("The offline demo has fixed models and a temporary session.", MUTED)
+            return
         match name:
             case "/system2":
                 if arg:
@@ -1003,6 +1078,14 @@ class CallosumApp(App):
                     self.set_threshold(sure_at(arg))
                 except (ValueError, argparse.ArgumentTypeError):
                     self.notice("usage: /threshold 0.7 (or 70%), from 0 to 1", AMBER)
+            case "/trace":
+                view = {"s1": "system1", "s2": "system2", "loop": "overview", "off": ""}.get(arg, arg)
+                if not arg:
+                    self.action_trace()
+                elif not view or view in TABS:
+                    self.select_trace(view)
+                else:
+                    self.notice("Use /trace loop, /trace s1, /trace s2 or /trace off.", AMBER)
             case "/s1_caps":
                 self.s1_caps(arg)
             case "/dark" | "/light":
@@ -1036,15 +1119,20 @@ class CallosumApp(App):
         await old.close()
         s1, s2 = old.s1, old.s2
         s2.usage, s2.cancelled, s2.calls, s2.session_id = Usage(), Usage(), 0, new_id()
+        s2.incomplete = 0
         s1.usage = System1Usage()
         for name, placeholder in (("#conversation", None), ("#work", EMPTY_2), ("#decisions", EMPTY_1)):
             feed = self.query_one(name, Following)
             await feed.remove_children()
+            if isinstance(feed, TraceFeed):
+                feed.reset()
             if placeholder:
                 await feed.mount(empty(placeholder))
         self.steps.clear()
         self.messages.clear()
         self.tools.clear()
+        self.operations.clear()
+        self.reading = None
         self.searches.clear()
         self.decided.clear()
         self.latencies.clear()
@@ -1053,8 +1141,10 @@ class CallosumApp(App):
         journal = journal_path() if journaled else None
         self.runtime = Runtime(s1, s2, old.cwd, old.settings, emit=self.runtime_event, journal=journal)
         self.runtime.start()
-        self.mount_in("#conversation", welcome())
-        self.notice("Session cleared." + (f" A new journal: {journal}" if journal else ""), GREEN)
+        self.landing = True
+        self.trace_choice = None
+        self.query_one(Overview).reset()
+        self.notify("Session cleared", timeout=2)
         self.draw_status()
 
     def reload(self) -> None:
@@ -1081,6 +1171,7 @@ class CallosumApp(App):
         the one Tab takes marked; once its argument is being typed, the command's own line stays."""
         prompt, menu = event.prompt, self.query_one("#command-menu", Static)
         menu.display = bool(prompt.matches)
+        self.query_one("#landing").set_class(menu.display, "-completing")
         if not prompt.matches:
             return
         width = max(len(name) for name in prompt.matches) + 2
@@ -1094,7 +1185,9 @@ class CallosumApp(App):
                     (COMMANDS[name], INK_SOFT if picked else MUTED),
                 )
             )
-        menu.update(Content("\n").join(rows))
+        limit = min(12, max(1, self.size.height - 10))
+        start = min(max(0, prompt.picked - limit // 2), max(0, len(rows) - limit))
+        menu.update(Content("\n").join(rows[start : start + limit]))
 
     def on_text_selected(self, event: events.TextSelected) -> None:
         """A drag that selected text in a panel has ended: it is copied there and then, as a terminal's own
@@ -1111,9 +1204,11 @@ class CallosumApp(App):
         self.query_one("#prompt", Prompt).take_paste(event.text)
 
     async def pick(self, role: str) -> None:
-        """The picker on what the providers list (asked for when the app opened; seconds at most, then whatever came
-        in), with the models callosum knows where a listing is missing."""
-        assert self.listing is not None
+        """Fetch the catalogue only when requested. A new session need not contact other providers."""
+        if self.demo:
+            return
+        if self.listing is None:
+            self.listing = asyncio.create_task(self.lister())
         if not self.listing.done():
             self.notice("Asking the providers for their models…", MUTED)
         try:
@@ -1146,6 +1241,7 @@ class CallosumApp(App):
         new.effort = old.effort if old.effort in self.levels(new) else None
         # The session's spend and prompt-cache affinity go on with the new model.
         new.usage, new.cancelled, new.calls, new.session_id = old.usage, old.cancelled, old.calls, old.session_id
+        new.incomplete = old.incomplete
         self.rt.s2 = new
         self.notice(f"System 2 is {new.ref} from its next generation.", GREEN)
         self.draw_status()
@@ -1156,13 +1252,11 @@ class CallosumApp(App):
         old = self.rt.s1
         try:
             new = from_env(model)
-        except SystemExit as e:  # no key for it
+        except ConfigError as e:  # no key for it
             self.notice(f"System 1 stays {old.name}: {e}", RED)
             return
-        new.usage = old.usage
-        self.rt.s1 = new
+        self.rt.set_system1(new)
         self.system1_pick = model
-        self.rt.search.client = None  # the walk's client holds the old backend
         self.notice(f"System 1 is {new.name} from its next ask.", GREEN)
         self.draw_status()
 
@@ -1182,16 +1276,82 @@ class CallosumApp(App):
         self.draw_status()
 
     def action_cycle_thinking(self) -> None:
-        if isinstance(self.screen, ModalScreen):
+        if self.demo or isinstance(self.screen, ModalScreen):
             return
         self.set_thinking(None)
 
+    @property
+    def trace_view(self) -> str:
+        if self.trace_choice is not None:
+            return self.trace_choice
+        return "overview" if self.size.width >= WIDE and not self.landing else ""
+
+    def select_trace(self, view: str) -> None:
+        self.trace_choice = view
+        if view:
+            self.last_trace = view
+        self.draw_status()
+
+    def action_read_page(self, earlier: bool, detail: bool) -> None:
+        if isinstance(self.screen, ModalScreen):
+            return
+        side = {"system1": "#decisions", "system2": "#work"}.get(self.trace_view)
+        if detail or not self.query_one("#left").display:
+            if not side:
+                return
+            target = side
+        else:
+            target = "#conversation"
+        feed = self.query_one(target, Following)
+        if earlier and isinstance(feed, TraceFeed) and feed.scroll_y <= 0 and feed.hidden:
+            feed.reveal()
+        elif earlier:
+            feed.release_anchor()
+            feed.scroll_page_up(animate=False)
+        elif feed.scroll_y + feed.scrollable_content_region.height >= feed.max_scroll_y:
+            feed.anchor()
+            feed.scroll_end(animate=False)
+        else:
+            feed.scroll_page_down(animate=False)
+
+    def action_trace(self) -> None:
+        if isinstance(self.screen, ModalScreen):
+            return
+        options = ("", *TABS)
+        self.select_trace(options[(options.index(self.trace_view) + 1) % len(options)])
+
+    def action_toggle_trace(self) -> None:
+        if not isinstance(self.screen, ModalScreen):
+            self.select_trace("" if self.trace_view else self.last_trace)
+
+    @on(events.Click, ".trace-tab")
+    def select_tab(self, event: events.Click) -> None:
+        key = event.widget.id.removeprefix("tab-")
+        self.select_trace(key if key in TABS else "")
+
+    @on(events.Click, ".starter")
+    def start_example(self, event: events.Click) -> None:
+        index = int(event.widget.id.removeprefix("starter-"))
+        prompt = self.query_one("#prompt", Prompt)
+        prompt.focus()
+        if not prompt.text:
+            prompt.take_paste(list(STARTERS.values())[index])
+        else:
+            self.notify("Clear the draft with Ctrl+C to try an example.", timeout=3)
+
     def action_stop(self) -> None:
-        if self.runtime:
+        prompt = self.query_one("#prompt", Prompt)
+        if self.runtime and self.rt.phase == "idle" and prompt.matches:
+            prompt.clear()
+        elif self.runtime and self.rt.phase == "idle" and self.trace_view:
+            self.select_trace("")
+        elif self.runtime:
             self.stopping = self.runtime.phase != "idle"
             self.runtime.interrupt()
 
     def action_threshold(self) -> None:
+        if self.demo:
+            return
         now = self.rt.settings.threshold
         self.set_threshold(next((t for t in THRESHOLDS if t > now + 1e-9), THRESHOLDS[0]))
 
@@ -1220,6 +1380,8 @@ class CallosumApp(App):
         words = arg.lower().split()
         to = words.pop() if words and words[-1] in ("on", "off") else None
         name = " ".join(words)
+        if name == "code search":  # original command name
+            name = "tree walk"
         if name not in S1_CAPS:
             self.notice(f"No capability called {name!r}: /s1_caps lists them.", AMBER)
             return
@@ -1292,56 +1454,97 @@ class CallosumApp(App):
             panel.border_subtitle = line(said[f"system{n}"])
             panel.set_class(bool(said[f"live{n}"]), "-live")
 
+    def arrange_panels(self) -> None:
+        """Keep the prompt usable when the trace takes over a small terminal."""
+        view = self.trace_view
+        solo = bool(view) and (self.size.width < WIDE or self.landing)
+        key = (self.landing, view, solo)
+        if self.framed.get("layout") == key:
+            return
+        self.framed["layout"] = key
+        self.query_one("#left").display = not solo
+        self.query_one("#landing").display = self.landing
+        self.query_one("#conversation").display = not self.landing
+        side = self.query_one("#side")
+        side.display = bool(view)
+        side.set_class(solo, "-solo")
+        side.set_class(view == "overview", "-overview")
+        for tab in TABS:
+            self.query_one(f"#{tab}").display = view == tab
+            self.query_one(f"#tab-{tab}").set_class(view == tab, "-selected")
+
+    def draw_chrome(self, seconds: float) -> None:
+        width = max(1, self.size.width - 4)
+        rt = self.rt
+        running = rt.phase in ("working", "waiting")
+        placeholder = (
+            "Type /clear to replay or /help for commands"
+            if self.demo
+            else "Add a detail or redirect the task…"
+            if running
+            else "Reply to continue…"
+            if rt.phase == "asking"
+            else ASK
+        )
+        if self.framed.get("placeholder") != placeholder:
+            self.framed["placeholder"] = placeholder
+            self.query_one("#prompt", Prompt).placeholder = placeholder
+        header = (
+            width,
+            rt.phase,
+            int(seconds) if not self.landing else 0,
+            self.landing,
+            rt.s1.usage.cost_usd,
+            rt.s2.usage.cost_usd,
+            rt.s1.usage.unreported,
+            rt.s2.incomplete,
+        )
+        if self.framed.get("top") != header:
+            self.framed["top"] = header
+            self.query_one("#top", Static).update(
+                identity(rt, width, demo=self.demo, phase=rt.phase, duration=int(seconds), active=not self.landing)
+            )
+        footer = (width, self.trace_view, running, self.landing)
+        if self.framed.get("hints") != footer:
+            self.framed["hints"] = footer
+            self.query_one("#hints", Static).update(
+                hints(width, running=running, view=self.trace_view, demo=self.demo, landing=self.landing)
+            )
+
     def draw_status(self) -> None:
         masthead = next(iter(self.query(Masthead)), None)  # none while the app closes, as a tick may still come
         if self.runtime is None or masthead is None:
             return
         rt = self.runtime
         s2, s1 = rt.s2, rt.s1
-        level = s2.effort or "default"
-        levels = pips(s2.effort, self.levels(s2))
-        sure = f"{rt.settings.threshold:.0%}"
-        boxed = max(len("thinking") + len(level) + len(levels), len("sure at") + len(sure)) + 5
-        stats = rt.stats()
-        each = f" · {stats['s1_ms'] / stats['s1_asks'] / 1000:.1f}s each" if stats["s1_asks"] else ""
-        room = self.query_one("#mast-table", Static).size.width or 200
-        model = s2.ref.rpartition("/")[2]
-        rows: list[list[Part]] = []
-        for writes, spent in ((s2.ref, True), (model, True), (model, False)):
-            width = max(len(writes), len(s1.name)) + 3
-            spend1 = [("   ", ""), (f"${s1.usage.cost_usd:.4f}", INK), (f" · {s1.usage.asks} asks{each}", MUTED)]
-            spend2 = [("   ", ""), (f"${s2.usage.cost_usd:.4f}", INK), (f" · {s2.calls} calls", MUTED)]
-            rows = [
-                row("SYSTEM 1", S_S1, (s1.name.ljust(width), INK), *chip("sure at", sure, "", boxed), *spend1 * spent),
-                row(
-                    "SYSTEM 2",
-                    S_S2,
-                    (writes.ljust(width), INK),
-                    *chip("thinking", level, levels, boxed),
-                    *spend2 * spent,
-                ),
-            ]
-            if max(sum(len(text) for text, _ in r) for r in rows) <= room:
-                break  # in a narrow terminal the model goes without its provider, then the rows without the spend
         seconds = time.monotonic() - self.started
-        home, folder = str(Path.home()), str(rt.cwd)
-        folder = "~" + folder[len(home) :] if folder == home or folder.startswith(home + os.sep) else folder
-        journal = f"session {rt.journal_path.stem.rpartition('-')[2]}" if rt.journal_path else "no journal"
-        side = [
-            phase_row(PHASES.get(rt.phase, (rt.phase, MUTED)), clock(seconds)),
-            [(folder if len(folder) <= 44 else "…" + folder[-43:], INK_SOFT)],
-            [(journal, MUTED)],
-        ]
         now = self.activity()
-        who = now.who if now else ""
-        step = int(seconds / TICK_S)
-        masthead.show(
-            rows,
-            side,
-            step=step,
-            working=("1" if rt.phase == "working" else "") + ("2" if who == "s2" else ""),
-            glint=step % GLINT_STEPS if now and who != "you" else -1,
-        )
+        self.arrange_panels()
+        if self.landing:
+            width = self.query_one("#mast-table").content_size.width or 55
+            rows = []
+            for label, colour, model, setting in (
+                ("◆ System 1", S_S1, s1.name, f"threshold {rt.settings.threshold:.0%}"),
+                (
+                    "◇ System 2",
+                    S_S2,
+                    s2.ref.split("/")[-1],
+                    "effort " + (s2.effort or ("default" if s2.thinking else "off")),
+                ),
+            ):
+                left = Content.assemble((label + "  ", colour), (model, INK))
+                right = Content.styled(setting if width >= 45 else "", MUTED)
+                rows.append(aligned(left, right, width))
+            step = int(seconds / TICK_S)
+            masthead.show(
+                rows,
+                step=step,
+                working=("1" if rt.phase == "working" else "") + ("2" if self.writing else ""),
+                glint=step % GLINT_STEPS if now and now.who != "you" else -1,
+            )
+        self.draw_chrome(seconds)
+        self.query_one(Overview).synchronize(rt)
+        stats = rt.stats()
         self.draw_frames(now)
         panel = self.query_one("#s1-usage", Static)
         each_s = stats["s1_ms"] / stats["s1_asks"] / 1000 if stats["s1_asks"] else None
@@ -1353,24 +1556,43 @@ class CallosumApp(App):
 
     def tick(self) -> None:
         for view in self.tools.values():
-            if view.status == "running":
+            if view.status == "running" and self.trace_view == ("system1" if view.own else "system2"):
                 view.redraw()
-        for step in self.steps.values():
+        for ident, step in list(self.steps.items()):
             if step.dirty or not (step.done or step.cancelled or step.body or step.reasoning):
                 step.redraw()
-        for message in self.messages.values():
+            if step.done or step.cancelled:
+                del self.steps[ident]
+        for ident, message in list(self.messages.items()):
             message.flush()
+            if ident not in self.writing and not message.dirty:
+                del self.messages[ident]
         with contextlib.suppress(NoMatches):  # a tick that comes while the app closes: its panels are going
             self.draw_status()
 
     def mount_in(self, pane: str, widget: Widget) -> None:
+        if pane == "#conversation":
+            if self.landing:
+                self.landing = False
+                self.arrange_panels()
+            self.reading = widget if isinstance(widget, Reading) else None
         feed = self.query_one(pane, Following)
-        feed.query(".empty").remove()
-        feed.mount(widget)
+        if feed.children and feed.children[0].has_class("empty"):
+            feed.children[0].remove()
+        if isinstance(feed, TraceFeed):
+            feed.add(widget)
+        else:
+            feed.mount(widget)
 
     # ------------------------------------------------------------------ events
     def runtime_event(self, e: dict) -> None:
         t = e["type"]
+        self.query_one(Overview).add(e)
+        if t in ("look", "scout", "doc_scout") and e.get("shown"):
+            if self.reading is None:
+                self.mount_in("#conversation", Reading())
+            assert self.reading is not None
+            self.reading.add([item["path"] for item in e["shown"]])
         if t == "user":
             self.mount_in("#conversation", UserMessage(e["text"]))
         elif t == "s1_entry":
@@ -1385,6 +1607,13 @@ class CallosumApp(App):
             self.search_traced(SearchTrace.model_validate(e["trace"]))
         elif t == "search":
             self.search_ended(e)
+            self.mount_in("#conversation", search_line(e))
+        elif t == "git":
+            detail = f"{e['scope']} · {count(len(e['paths']), 'path')} shown"
+            self.mount_in(
+                "#conversation",
+                Static(action("Git", system1=True) + Content.styled(detail, INK_SOFT), classes="reading"),
+            )
         elif t == "scout":
             self.mount_in("#decisions", scout_view(e))
         elif t == "look":
@@ -1431,13 +1660,16 @@ class CallosumApp(App):
                 message.add(" *(cancelled)*")
         elif t == "agent":
             if e.get("receipt"):  # System 1 ended the work itself: no System 2 stream carried it
-                self.mount_in("#conversation", AgentMessage("receipt", e["text"], e.get("t")))
+                self.mount_in("#conversation", ReceiptView(e["text"]))
             elif e.get("status"):  # System 1 told you where the work stands: no System 2 stream either
                 self.mount_in("#conversation", AgentMessage("status", e["text"], e.get("t")))
             elif e["kind"] in (*WORK_KINDS, "error"):  # a work step that only wrote: its answer to you
                 kind = "error" if e["kind"] == "error" else "answer"
                 self.mount_in("#conversation", AgentMessage(kind, e["text"], e.get("t")))
         elif t == "tool_start":
+            if e["name"] in {"bash", "edit", "write", "py"}:
+                self.operations[e["id"]] = operation = Operation(e)
+                self.mount_in("#conversation", operation)
             self.tools[e["id"]] = view = ToolView(e)
             # A call of System 1's own (a check, a walk) is in no thread of System 2's: its result reaches it as a note.
             self.mount_in("#decisions" if e.get("own") else "#work", view)
@@ -1445,20 +1677,29 @@ class CallosumApp(App):
             if (view := self.tools.get(e["id"])) is not None:
                 view.output = (view.output + e["text"])[-4000:]
         elif t == "tool_done":
-            if (view := self.tools.get(e["id"])) is not None:
+            if (operation := self.operations.pop(e["id"], None)) is not None:
+                operation.finish(e)
+            if (view := self.tools.pop(e["id"], None)) is not None:
                 view.status, view.ok, view.elapsed = e["status"], e["ok"], e["elapsed"]
-                view.output = e["content"]
+                view.output = change_size(e["change"]) if e.get("change") else e["content"]
                 view.redraw()
         elif t == "tool_detached":
+            if (operation := self.operations.get(e["id"])) is not None:
+                operation.detached = True
+                operation.redraw()
             if (view := self.tools.get(e["id"])) is not None:
                 view.detached = True
                 view.redraw()
         elif t == "finished":
             self.writing.clear()
             self.mount_in("#work", finished_view(e))
+            if self.demo:
+                self.notice("To connect your own models, run callosum --doctor.", MUTED)
             if e["stopped"] and self.stopping:  # only System 2's panel said so, and the conversation just went quiet
                 self.notice("Stopped. Write to go on, or what to do instead.", MUTED)
             self.stopping = False
+        elif t == "limit":
+            self.notice(e["text"], AMBER)
         elif t in ("error", "s1_error"):
             self.mount_in("#conversation", AgentMessage("error", e["text"], e.get("t")))
 
@@ -1482,7 +1723,7 @@ class CallosumApp(App):
             why = (
                 "System 1 was sure of what the keyword search found"
                 if e.get("sure")
-                else "code search is off, so the agent searches for itself (/s1_caps switches it on)"
+                else "tree walk off · keyword and exact search available (/s1_caps)"
             )
             self.mount_in("#decisions", places(e, "no walk", why, []))
         elif e.get("error"):
@@ -1491,6 +1732,7 @@ class CallosumApp(App):
     async def on_unmount(self) -> None:
         if self.listing is not None:
             self.listing.cancel()
+            await asyncio.gather(self.listing, return_exceptions=True)
         if self.runtime:
             self.runtime._emit = None  # what closing reports has no screen left to go to
             running = [j for j in self.runtime.jobs.values() if j.status == "running" and not j.attached]

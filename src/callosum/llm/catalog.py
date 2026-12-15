@@ -20,6 +20,7 @@ from typing import Any
 import httpx
 
 from callosum.llm.registry import PROVIDERS, ConfigError, Endpoint, resolve_endpoint
+from callosum.names import USER_AGENT
 from callosum.system1.client import console_url
 
 TIMEOUT_S = 5.0
@@ -28,7 +29,7 @@ DECISIONS = "decisions:"
 ANTHROPIC_VERSION = "2023-06-01"
 
 Listed = list[tuple[str, str]]  # (model, note)
-_cache: dict[str, tuple[float, Listed]] = {}
+_cache: dict[tuple[str, int], tuple[float, Listed]] = {}
 
 # Intern's filter (`models/catalog.py`): listing types and id words of models that do not chat.
 NON_LANGUAGE_TYPES = frozenset({"embedding", "image", "video", "audio", "tts", "transcribe", "moderation", "rerank"})
@@ -101,7 +102,10 @@ def _decisions(body: Any) -> Listed:
 async def _get(
     url: str, headers: Mapping[str, str], params: Mapping[str, str], parse: Callable[[Any], Listed]
 ) -> Listed:
-    if (kept := _cache.get(url)) is not None and time.monotonic() - kept[0] < CACHE_TTL_S:
+    # OpenRouter lists decisions and chat models at the same URL. Avoid mixing those responses
+    # (or two accounts), without retaining the access key in the cache.
+    key = (url, hash((tuple(sorted(params.items())), tuple(sorted(headers.items())))))
+    if (kept := _cache.get(key)) is not None and time.monotonic() - kept[0] < CACHE_TTL_S:
         return kept[1]
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT_S, headers=dict(headers)) as client:
@@ -110,7 +114,7 @@ async def _get(
             listed = parse(response.json())
     except (httpx.HTTPError, ValueError):  # down, refused, not running (a local server): nothing from it
         return []
-    _cache[url] = (time.monotonic(), listed)
+    _cache[key] = (time.monotonic(), listed)
     return listed
 
 
@@ -138,7 +142,12 @@ async def system1_models(env: Mapping[str, str]) -> Listed:
     console_key = env.get("DREX_API_KEY") or env.get("NACE_API_KEY")
     router_key = env.get("OPENROUTER_API_KEY")
     console, decisions = await asyncio.gather(
-        _get(f"{console_url(env)}/models", {"Authorization": f"Bearer {console_key}"}, {}, _console)
+        _get(
+            f"{console_url(env)}/models",
+            {"Authorization": f"Bearer {console_key}", "User-Agent": USER_AGENT, "X-Nace-Client": USER_AGENT},
+            {},
+            _console,
+        )
         if console_key
         else none(),
         _get(

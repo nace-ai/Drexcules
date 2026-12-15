@@ -20,7 +20,7 @@ def moves(**probs):
 
 
 async def test_system1_ends_a_run_that_system2_would_keep_verifying(make_runtime):
-    """A System 2 that re-runs its check forever: System 1's done stops it; without System 1 it runs out of steps."""
+    """A System 2 that re-runs its check forever: System 1's done stops it; without System 1 it hits the repetition limit."""
 
     def verifier(messages, choice):
         return say("All good: the tests pass.") if choice == "none" else bash("echo checking again")
@@ -43,10 +43,12 @@ async def test_system1_ends_a_run_that_system2_would_keep_verifying(make_runtime
     assert ["[callosum · run]" in cue(m) for m, _ in provider.requests[:2]] == [True, True]
     assert [e["text"] for e in events if e["type"] == "agent"] == ["All good: the tests pass."]
 
-    alone, alone_provider, _, _ = make_runtime(lambda name, state: None, verifier, max_steps=6)
+    alone, alone_provider, _, alone_events = make_runtime(lambda name, state: None, verifier, max_steps=6)
     alone.say("check the tests")
     await asyncio.wait_for(alone.wait_idle(), 10)
-    assert len(alone_provider.requests) == 7  # six checks, then the step budget forces an answer
+    assert len(alone_provider.requests) == 6  # five repeated checks, then a forced summary
+    assert "without progress" in cue(alone_provider.requests[-1][0])
+    assert alone_events[-1]["stopped"]
 
 
 async def test_fallback_when_system1_is_down(make_runtime):
@@ -80,6 +82,13 @@ async def test_a_requests_finish_says_what_that_request_took(make_runtime):
     assert second["s2_calls"] == 2 and second["this_request"]["s2_calls"] == 1  # the session's, then the request's
     assert second["this_request"]["s1_asks"] == second["s1_asks"] - first["s1_asks"] > 0
     assert second["this_request"]["moves"] == {"answer": 1}
+    for stats in (first, second, second["this_request"]):
+        assert stats["model_requests"] == stats["s1_requests"] + stats["s2_calls"]
+        assert stats["s1_requests"] == stats["s1_asks"]
+        assert stats["s1_questions"] >= stats["s1_requests"]
+        assert stats["cost_usd"] == pytest.approx(stats["s1_cost_usd"] + stats["s2_cost_usd"], abs=2e-9)
+        assert stats["s1_rate_limited"] == 0
+        assert stats["s2_cache_write_tokens"] == stats["s2_reasoning_tokens"] == 0
 
 
 async def test_steer_stops_a_running_command_and_keeps_the_thread_valid(make_runtime):
@@ -911,7 +920,9 @@ async def test_headless_system1_ends_the_work_only_past_a_next_step_that_finds_n
         if choice == "none":
             return say("Done: fixed, and a fuzz run found nothing.")
         results = sum(isinstance(m, ToolResultMessage) for m in messages)
-        return [bash("echo fixed > fix.txt"), bash("echo fuzz ok"), bash("echo fixed > fix.txt")][min(results, 2)]
+        return [bash("echo fixed > fix.txt"), bash("test -s fix.txt && echo fuzz ok"), bash("echo fixed > fix.txt")][
+            min(results, 2)
+        ]
 
     def rule(name, state):
         if name == "more":
@@ -922,7 +933,7 @@ async def test_headless_system1_ends_the_work_only_past_a_next_step_that_finds_n
     runtime.say("fix it")
     await asyncio.wait_for(runtime.wait_idle(), 10)
     ran = [e["summary"] for e in events if e["type"] == "tool_start"]
-    assert ran == ["echo fixed > fix.txt", "echo fuzz ok"]
+    assert ran == ["echo fixed > fix.txt", "test -s fix.txt && echo fuzz ok"]
     assert "[callosum · last]" in cue(provider.requests[2][0])  # asked outright, not started on a guess
     assert [e["text"] for e in events if e["type"] == "agent"][-1] == "Done: fixed, and a fuzz run found nothing."
 

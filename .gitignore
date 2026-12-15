@@ -5,3 +5,10 @@ __pycache__/
 .ruff_cache/
 dist/
 dev/
+.env
+.env.*
+!.env.example
+.callosum/
+.callosum_code/
+.callosum_workspace/
+.DS_Store

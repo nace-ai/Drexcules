@@ -38,16 +38,10 @@ class Settings:
     # Code search (abilities/search): one of System 1's moves, and what a `look` in words runs. Off: `search` is no
     # move, and code is found by the request's words before System 1's first move, as before 18 Nov 2026.
     search: bool = True
-    # The walk of the project's tree (intern's decision_code) is a capability, on unless switched off (`--no-walk`,
-    # or `/s1_caps` in the terminal UI; off by default from 18 to 21 Nov 2026, for the cost below). On, it is the search's second tier: it runs where System 1 is not sure of what
-    # the keyword search found, and its index is built (`.callosum_code/`). Off, the second tier is System 2's own
-    # search commands. (SWE-bench Verified against pi, 18 Nov 2026, build 2bfc114, walks on: a walk of Django or
-    # sympy was 150-280 asks, $0.015 and 20-60 s, as much as pi's whole run on the task. Runs with a walk cost 108%
-    # (Sonnet 5.5) and 119% (DeepSeek V4.1 Flash) more than pi's; runs without one 16% and 45% less. On small
-    # projects a walk is 60 asks, $0.003 and 6 s, and it found the right definition for 32 of 32 questions in
-    # plain words where the keyword search found 25.)
+    # Search stays with System 1. A full indexed walk is opt-in because one uncertain query can
+    # otherwise cost hundreds of decisions in a large repository.
     web_search: bool = True  # available only with TAVILY_API_KEY; never saved with credentials
-    walk: bool = True
+    walk: bool = False
     # System 1's own search runs once its probability reaches this, though another step of the work be likelier: a
     # search costs seconds, a System 2 round that starts without the code costs the round. (Eleven first moves with
     # only the folder shown, 18 Nov 2026: search stood at 0.84-1.0 for a request about code that named no file, and
@@ -55,8 +49,8 @@ class Settings:
     # was not the place: 0.39 and 0.49.)
     search_bar: float = 0.35
     # A search in words is two tiers, System 1's own and a look's alike: the keyword and BM25 search first (two asks,
-    # about a second), and where System 1 gives the best part that showed less than this, the second: System 2's
-    # own search commands run (abilities/look, `free`), or with walks on, the walk. Above 1: with walks on, the
+    # about a second), then a walk when enabled and System 1 scores the best match below this threshold.
+    # Above 1: with walks on, the
     # walk always runs. A bar that is too high costs what a plain loop spends finding the code; one that is too
     # low leaves System 2 with code that is not the place. (18 Nov 2026, dev/scout_bench/tiers.py, on questions
     # that are no evaluation's. 32 in plain words over httpx, rich and harness_eval: at 0.9 the first tier stood
@@ -95,17 +89,19 @@ class Settings:
     # 0.9 or more passed and 112 of the 171 under 0.85 (AUC 0.72); on 24 fresh tasks 58 of 67 and 74 of 82 (AUC 0.47).
     # Sending a doubted change back cost 8-27% more than pi and gained no pass (15 Nov 2026).
     review: str = "off"
-    # "s1": System 2 is not told to check its changes; System 1, reading each, has a check run when it is not sure.
+    # "s1": System 1 runs known checks and delegates writing custom commands to System 2.
+    # "s2": the generator is also asked to check its own changes.
     # "off": System 2 is not told to check, and a change with no check after it is not sent back for one: System 1 is
     # asked whether the work is over as after any step.
-    checks: str = "s2"
+    checks: str = "s1"
     review_hi: float = 0.9
     review_lo: float = 0.85
     big_steps: bool = False  # System 2 is told to make each step as large as it can
     py: bool = False  # System 2 has the `py` tool (code mode) and is told to use it for whole pieces of work
     # Rules in code, where the answer is a fact (off for ablations): a change that leaves a file unparsable does not
     # end the work (abilities/finish/gate.py); after calls that failed, the work goes on (System 1 is asked only how); and a call that
-    # failed in the step before, repeated with nothing changed since, is not run again.
+    # failed in the step before is held once. Repeating actions with no new evidence or project changes
+    # trigger a warning, then an incomplete result (abilities/guard).
     finish_gate: bool = True
     fail_rule: bool = True
     repeat_block: bool = True

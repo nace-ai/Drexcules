@@ -39,7 +39,7 @@ dependencies = [
 # Folders of documents and data: PDFs, Word, workbooks, CSV and Parquet (see src/callosum/workspace/).
 # PyMuPDF is AGPL-3.0: installing this extra brings that licence's terms with it.
 workspace = [
-    "duckdb>=1.1",
+    "duckdb>=1.2.2",
     "openpyxl>=3.1",
     "pymupdf>=1.24",
     "python-docx>=1.1",

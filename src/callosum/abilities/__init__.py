@@ -5,6 +5,7 @@ by a fixed rule (a timeout, a permission prompt). Here each is System 1's, and e
 (`runtime.py`) decides which comes next and holds what they share: the thread, the jobs, the timeline.
 
     look       finding and opening code: for a new request, on System 2's `look`, where a failure points
+    related    following calls and opening related definitions, uses and tests
     documents  the same for a folder of documents: the index and System 1's searches of it
     check      running the check again after a change
     finish     ending the work: the receipt, and what holds an ending back

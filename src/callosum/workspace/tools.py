@@ -6,9 +6,12 @@ from __future__ import annotations
 
 import os
 import re
+import threading
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from callosum.workspace import cache
 from callosum.workspace.extract import (
     DOCUMENTS,
     INSTALL,
@@ -18,8 +21,10 @@ from callosum.workspace.extract import (
     Table,
     connect,
     extract,
+    file_name,
     missing,
-    table_file,
+    table_name,
+    view,
 )
 from callosum.workspace.index import HOME, Index, find_home, walk
 
@@ -29,11 +34,15 @@ TABLE_SCAN_FILES = 5000
 ALLOWED = frozenset({"SELECT", "EXPLAIN", "CREATE", "DROP", "INSERT", "UPDATE", "DELETE"})  # the in-memory db only
 _SECRET = re.compile(r"^\s*create\s+(?:or\s+replace\s+)?(?:persistent\s+|temporary\s+|temp\s+)?secret\b", re.I)
 _RANGE = re.compile(r"^\s*(\d+)\s*(?:-\s*(\d+))?\s*$")
-_CACHE: dict[tuple[str, int, int], Doc] = {}
 
 
 def is_document(path: Path) -> bool:
     return path.suffix.lower() in DOCUMENTS
+
+
+@lru_cache(maxsize=8)
+def _extract(path: Path, root: Path, size: int, mtime: int) -> Doc:
+    return extract(path, root, root / HOME)
 
 
 def _doc(path: Path, cwd: Path) -> tuple[Doc, str]:
@@ -43,18 +52,18 @@ def _doc(path: Path, cwd: Path) -> tuple[Doc, str]:
     if entry := Index(root).entry(rel):
         return Doc(entry["pages"], entry["titles"], entry["tables"], entry["note"]), "index"
     st = path.stat()
-    key = (str(path), st.st_size, st.st_mtime_ns)
-    if key not in _CACHE:
-        _CACHE[key] = extract(path, root, root / HOME)
-    return _CACHE[key], "read now"
+    return _extract(path, root, st.st_size, st.st_mtime_ns), "read now"
 
 
 def _pages(spec: str, count: int) -> list[int]:
     out: list[int] = []
     for part in str(spec).split(","):
         if m := _RANGE.match(part):
-            a, b = int(m.group(1)), int(m.group(2) or m.group(1))
-            out.extend(n for n in range(a, b + 1) if 1 <= n <= count)
+            try:
+                a, b = int(m.group(1)), int(m.group(2) or m.group(1))
+            except ValueError:
+                continue
+            out.extend(range(max(1, a), min(b, count) + 1))
     return out
 
 
@@ -91,52 +100,101 @@ def read_document(path: Path, cwd: Path, pages: object = None, tab: object = Non
     return True, "\n\n".join(out)
 
 
+def _sheets(root: Path, rel: str, st: os.stat_result, cached: list[Table]) -> list[tuple[str, Path]]:
+    """Pair tab names with verified local CSVs. Never use SQL from an index."""
+
+    def sheets(tables: list[Table]) -> list[tuple[str, Path]]:
+        out = []
+        for table in tables:
+            if (
+                not isinstance(table.sheet, int)
+                or table.sheet <= 0
+                or not isinstance(table.source, str)
+                or not table.source.startswith(rel + "#")
+            ):
+                return []
+            path = cache.file(root / HOME, f"tables/{rel}.{table.sheet}.csv")
+            if not path.is_file():
+                return []
+            name = table_name(rel, table.source[len(rel) + 1 :])
+            out.append((name, path))
+        return out
+
+    if found := sheets(cached):
+        return found
+    doc = _extract(root / rel, root, st.st_size, st.st_mtime_ns)
+    if found := sheets(doc.tables):
+        return found
+    if not doc.tables:
+        return []
+    # A user may delete the cache without changing the workbook.
+    return sheets(extract(root / rel, root, root / HOME).tables)
+
+
 class SqlSession:
-    """One in-memory DuckDB a session keeps: a view for every table under the folder (CSV, TSV and Parquet files
-    read in place, workbook tabs staged as CSV), refreshed before each query; what a query creates stays for the
-    next ones."""
+    """Views over currently visible data files. Keep scratch tables while the file set is unchanged."""
 
     def __init__(self, root: Path) -> None:
-        self.root = root
+        self.root = root.resolve()
         self.con: Any = None
-        self.views: dict[str, str] = {}  # name -> select
+        self.lock = threading.Lock()
+        self.views: dict[str, tuple[Path, bool]] = {}
 
-    def _tables(self) -> list[Table]:
-        index = Index(self.root)
-        known = {t.source.split("#")[0]: t for t in index.tables()}
-        tables: list[Table] = []
-        for n, (rel, _st) in enumerate(walk(self.root)):
+    def _tables(self) -> dict[str, tuple[Path, bool]]:
+        tables = {}
+
+        def add(name: str, path: Path, sheet: bool) -> None:
+            suffix = 2
+            key = name
+            while key in tables:
+                key = f"{name}_{suffix}"
+                suffix += 1
+            tables[key] = (path, sheet)
+
+        cached = None
+        for n, (rel, st) in enumerate(walk(self.root)):
             if n >= TABLE_SCAN_FILES:
                 break
-            suffix = Path(rel).suffix.lower()
-            if suffix not in TABLE_FILES | WORKBOOKS:
-                continue
+            path = self.root / rel
+            suffix = path.suffix.lower()
             if suffix in WORKBOOKS:
-                if rel in known and index.entry(rel):
-                    tables += [t for t in index.tables() if t.source.split("#")[0] == rel]
-                else:
-                    doc, _ = _doc(self.root / rel, self.root)
-                    tables += doc.tables
-            elif rel in known:
-                tables.append(known[rel])
-            else:
                 try:
-                    tables += table_file(self.root / rel, self.root).tables
-                except Exception:  # an unreadable file is left out, not the query
+                    if cached is None:
+                        cached = Index(self.root).table_files()
+                    for name, staged in _sheets(self.root, rel, st, cached.get(rel, [])):
+                        add(name, staged, True)
+                except Exception:  # an unreadable sheet need not block queries of the others
                     continue
+            elif suffix in TABLE_FILES:
+                add(file_name(path, self.root), path, False)
         return tables
 
     def run(self, query: str, limit: int = SQL_ROWS) -> tuple[bool, str]:
         if need := missing():
             return False, f"sql needs {', '.join(need)}: {INSTALL}"
+        # Concurrent read-only calls can share this session, never a cursor.
+        with self.lock:
+            return self._run(query, limit)
+
+    def _run(self, query: str, limit: int) -> tuple[bool, str]:
         import duckdb
 
-        if self.con is None:
-            self.con = connect(self.root)
-        for t in self._tables():
-            if self.views.get(t.name) != t.select:
-                self.con.execute(f'CREATE OR REPLACE VIEW "{t.name}" AS {t.select}')
-                self.views[t.name] = t.select
+        tables = self._tables()
+        if self.con is None or tables != self.views:
+            # DuckDB freezes allowed_paths once external access is disabled.
+            # Recreate the connection on additions and removals so a removed
+            # file (or a new symlink in its place) is no longer accessible.
+            if self.con is not None:
+                self.con.close()
+                self.con = None
+            self.con = connect(self.root, [path for path, _ in tables.values()])
+            self.views = {}
+            for name, (path, sheet) in tables.items():
+                try:
+                    view(self.con, name, path, sheet=sheet)
+                    self.views[name] = path, sheet
+                except duckdb.Error:
+                    continue
         try:
             statements = self.con.extract_statements(query)
         except duckdb.Error as e:
