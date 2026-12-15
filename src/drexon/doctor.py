@@ -9,6 +9,7 @@ import textwrap
 from pathlib import Path
 
 from drexon import __version__
+from drexon.environment import git_executable
 from drexon.llm.registry import PROVIDERS, ConfigError, resolve_endpoint
 from drexon.names import setting
 from drexon.system1.client import DEFAULT_MODEL as DEFAULT_DECISION
@@ -56,7 +57,9 @@ def inspect(cwd: Path, system1: str | None, model: str | None, web_search: bool,
         add("Shell", "Install bash to run commands.", "error")
     if not shutil.which("rg"):
         add("Search", "Using the Python fallback. Install ripgrep for faster exact searches.", "info")
-    if not shutil.which("git"):
+    try:
+        git_executable()
+    except FileNotFoundError:
         add("Changes", "Git is unavailable. Change tracking will use a folder snapshot where possible.", "info")
     from drexon.abilities.search import walk_issue
     from drexon.workspace.extract import missing, ocr_available

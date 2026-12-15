@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from drexon.environment import process_env
+from drexon.environment import git_executable, process_env
 from drexon.secret_files import secret
 
 if TYPE_CHECKING:
@@ -30,6 +30,8 @@ MAX_PAIRS = 100_000
 async def output(*argv: str, cwd: Path) -> bytes:
     """Keep subprocess output bounded, including when a task is cancelled."""
     try:
+        if argv[0] == "git":
+            argv = (git_executable(), *argv[1:])
         proc = await asyncio.create_subprocess_exec(
             *argv,
             env=process_env(),

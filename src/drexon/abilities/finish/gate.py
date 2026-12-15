@@ -14,7 +14,7 @@ import subprocess
 import tomllib
 from pathlib import Path
 
-from drexon.environment import process_env
+from drexon.environment import git_executable, process_env
 from drexon.python_source import parse_source
 from drexon.secret_files import secret
 
@@ -121,7 +121,7 @@ def _parses_with(python: str | None, path: Path) -> bool:
 def _top(cwd: Path) -> tuple[Path, bool]:
     try:
         run = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
+            [git_executable(), "rev-parse", "--show-toplevel"],
             env=process_env(),
             cwd=cwd,
             capture_output=True,
@@ -136,7 +136,7 @@ def _top(cwd: Path) -> tuple[Path, bool]:
 def _at_head(root: Path, rel: str) -> str | None:
     try:
         run = subprocess.run(
-            ["git", "show", f"HEAD:{rel}"],
+            [git_executable(), "show", f"HEAD:{rel}"],
             env=process_env(),
             cwd=root,
             capture_output=True,

@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from drexon.environment import process_env
+from drexon.environment import git_executable, process_env
 from drexon.secret_files import secret
 from drexon.workspace import cache
 from drexon.workspace.extract import DOCUMENTS, INDEXED, Table, extract, retry_ocr
@@ -65,7 +65,9 @@ def ignored(root: Path) -> frozenset[str]:
 
     def git(*args: str) -> subprocess.CompletedProcess | None:
         try:
-            return subprocess.run(["git", "-C", str(root), *args], env=process_env(), capture_output=True, timeout=30)
+            return subprocess.run(
+                [git_executable(), "-C", str(root), *args], env=process_env(), capture_output=True, timeout=30
+            )
         except (OSError, subprocess.TimeoutExpired):
             return None
 

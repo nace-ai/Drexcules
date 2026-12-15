@@ -14,10 +14,10 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from drexon.environment import process_env
+from drexon.environment import git_executable, process_env
 from drexon.secret_files import secret
 
-GIT = ("git", "--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false")
+GIT_OPTIONS = ("--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false")
 SCOPE = re.compile(r"git:\s*(changes|staged|unstaged|untracked|status)(?:\s+(.+))?", re.I)
 REQUEST = re.compile(
     r"\b(?:uncommitted|unstaged|staged|untracked)\b.{0,45}\b(?:files?|changes?|work|edits?|patch(?:es)?|diffs?|code)\b"
@@ -74,7 +74,14 @@ def status(root: Path) -> dict[str, str]:
     """Raw XY codes for literal paths relative to the session folder, without rename pairs."""
 
     def query(*args: str) -> str:
-        result = subprocess.run([*GIT, *args], env=process_env(), cwd=root, capture_output=True, check=True, timeout=5)
+        result = subprocess.run(
+            [git_executable(), *GIT_OPTIONS, *args],
+            env=process_env(),
+            cwd=root,
+            capture_output=True,
+            check=True,
+            timeout=5,
+        )
         return result.stdout.decode("utf-8", errors="replace")
 
     raw = query("status", "--porcelain=v1", "-z", "--no-renames", "-uall", "--", ".")
@@ -120,7 +127,8 @@ class Inspection:
 async def patch(root: Path, paths: list[str], *, staged: bool, limit: int) -> str:
     """Bound the output even for a large deletion. Never invoke an external diff or text converter."""
     proc = await asyncio.create_subprocess_exec(
-        *GIT,
+        git_executable(),
+        *GIT_OPTIONS,
         "diff",
         "--no-ext-diff",
         "--no-textconv",
