@@ -523,6 +523,30 @@ upper bound, sum all matching durations and cap at the attempt’s wall time. Th
 values agree when calls run in sequence. The CSV retains the uncapped sum for audit.
 The resolution is one millisecond for pi and a hundredth of a second for Drexon.
 
+### Repeating the stopping comparison
+
+Use the [replication order](stopping.md) and the same `measured-revised` binary for both
+arms of `finish` in [experiments.toml](experiments.toml). Run the default worker command
+for `revised`. Insert `--done-sure 0.5` immediately after the agent executable for `early`.
+For each attempt save the event log and the paths in the submitted patch. Pass the ordered
+events and those paths to [`continuation`](stopping.py) after grading. It records the
+first rejection, the time remaining in the trace and subsequent generations and edits.
+The earlier `light` comparison uses `measured-current` and DeepSeek only. Export the
+[request columns](routing.md#reading-the-file) for both experiments in plan order as
+[stopping-requests.csv.gz](stopping-requests.csv.gz). Match each generation start to its
+completion and check the tokens and cost against the corresponding gateway row. The
+[spending analysis](stopping.md#spending-after-a-rejected-stop) needs sequential
+generations with one successful HTTP request per start. Check this condition on new runs
+before using the same calculation.
+
+### Repeating the diff review
+
+Follow the [issue and setting order](review.md) for `diff_review`. Run the same
+`measured-revised` binary in both conditions, adding `--review back` only for `review`.
+Use [`summarize`](patch_review.py) on the ordered events to capture completed `review`
+decisions and what followed a low score. [The ledger](review.csv) stores scores in order,
+separated by spaces. An empty field means there was no completed review.
+
 ### Comparing initial reads after grading
 
 The [lookup diagnostic](verified.md#did-the-first-lookup-reach-the-reference-change) uses an

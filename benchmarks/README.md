@@ -158,6 +158,13 @@ build and workload. The [latest comparison](comparison.md) uses fresh Drexon att
   raised passes with no recognized test changes from 7 to 11 in 12 attempts. Mean cost rose from
   $0.04414 to $0.05005. The official grader can accept test changes even when the user forbids
   them. We kept the rules and report [both counts](verified.md#did-the-patch-respect-the-request-to-leave-tests-alone).
+* **Keep the early stop conservative.** Lowering the threshold saved 25.0% of model spend
+  with DeepSeek and 0.8% with Sonnet in a [fresh comparison](stopping.md#results). Total
+  passes tied with both models. Each setting lost a case the other solved on each generator.
+  With DeepSeek, calls after a rejected stop could account for at most half the cost gap.
+* **Leave extra diff review optional.** In [four selected issues](review.md), an extra
+  review with Sonnet yielded 13 passes in 16 attempts versus 11 without it. Passes per dollar fell from
+  25.96 to 19.84. We leave `--review back` available for users who want that check.
 * **Keep exact identifiers and named calls.** On seven [harder searches with DeepSeek](ablations.md#recognize-named-calls-in-7-harder-search-issues--deepseek),
   opening excerpts covered a reference line in 7 of 14 attempts, up from 2. Only one more attempt
   passed. On the same issues Sonnet had 10 passes in 14 attempts at both settings. The
@@ -209,7 +216,10 @@ The [supplementary plan](experiments.toml) isolates the following decisions.
 * Enable the full tree walk after uncertain searches on the original 36 issues. Each setting gets one
   fresh attempt per issue. The previous build differs in several ways and cannot by itself isolate the walk.
 * On the 13 Verified search cases, change the confidence required to end ongoing work from 0.90 to
-  0.50. On four Terminal-Bench tasks the earlier candidate also ran with 1.01, which disables early
+  0.50. We first tried DeepSeek on the frozen build. The [replication](stopping.md) runs both
+  settings again with each generator on the same build as the primary results. Its 104 attempts
+  use fresh sessions and stay separate from the first experiment and the primary comparison.
+* On four Terminal-Bench tasks the earlier candidate also ran with 1.01, which disables early
   exit, and `--end next`, which requests one more generated step. Only the third repetition has
   separate controls across all four tasks. The corresponding release comparison did not run.
 * Test the original wording of 15 code location questions. The planned extra runs for two image
@@ -233,8 +243,11 @@ The [supplementary plan](experiments.toml) isolates the following decisions.
   changes together on previously inspected data. [First reads](openings.csv) track whether the
   excerpts changed across builds or between two attempts with the same build. We compare their
   paths and ranges with the reference patch after grading.
+* [Ask Drex to review the diff](review.md) when it would otherwise finish, on the two
+  original issues that lost passes relative to the previous harness and two comparison issues.
+  Use four fresh attempts per issue and setting, with Sonnet on the measured build.
 
-The supplementary analysis plans 1,034 separate attempts. We match on task, generator, agent and
+The supplementary analysis covers 1,170 separate attempts. We match on task, generator, agent and
 repetition. No supplementary attempt enters a primary comparison. The [original supplementary plan](https://github.com/nace-ai/Drexon/blob/fbb9046/benchmarks/experiments.toml)
 also lists uncollected attempts.
 

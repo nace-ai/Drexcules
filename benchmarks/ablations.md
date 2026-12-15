@@ -1,6 +1,6 @@
 # Supplementary experiments
 
-The [plan](experiments.toml) covers 1034 [additional attempts](experiments.csv). None count in the primary report. Terminal-Bench [stopped early](terminal.md). The Terminal-Bench stopping comparison covers the earlier candidate only. Every ratio includes the cost of failures and timeouts.
+The [plan](experiments.toml) covers 1170 [additional attempts](experiments.csv). None count in the primary report. Terminal-Bench [stopped early](terminal.md). The Terminal-Bench stopping comparison covers the earlier candidate only. Every ratio includes the cost of failures and timeouts.
 
 Passes, walks and receipts are totals. Cost, requests and tokens are means per attempt. Test share averages reported verifier fractions and gives the sample count in parentheses. Requests count HTTP attempts. Input tokens include cache reads. The walk and stop conditions change only the indicated flags on the same build. Previous uses the earlier Drexon build with its own defaults. Frozen is the `e5003e8` build. pi uses the same generator with its own agent loop.
 
@@ -60,6 +60,10 @@ With walk uses `--walk`. Candidate with walk uses `--walk`.
 
 We observed 564 generation starts at 0.90 and 406 at 0.50 (+158). Total wall time differed by +601.6 seconds. At 0.90, the work after the first rejection totaled 65 starts and 272.1 seconds. The two settings use fresh model calls. Earlier steps can diverge too.
 
+Total model spend was $0.29774 at 0.90 and $0.18911 at 0.50. At 0.90, generations started after the first rejected stop cost $0.02810. Including Drex, the [request order](stopping.md#spending-after-a-rejected-stop) places that spend between $0.03768 and $0.04104. The lower setting can still require a final answer or more work.
+
+Matched by issue and repetition, 0 passed only at 0.90 and 3 only at 0.50. Of the 3 pairs with different outcomes, 1 recorded a rejected stop at 0.90.
+
 On the 0.90 setting, how much work followed the first [rejected stop](stopping.md)?
 These are [trace totals](stopping.csv). Starts count generations launched by the controller.
 The meter counts HTTP attempts, including retries. Later columns start at the first rejection.
@@ -75,6 +79,114 @@ The grade is for the final patch. Time after rejection includes tests and other 
 | Reference | Alternative | Pass Δ (points) | Passes/$ Δ | Cost Δ (%) | Time Δ (%) |
 | --- | --- | --- | --- | --- | --- |
 | Frozen | 0.5 | -11.5 [-23.1, +0.0] | -54.4 [-90.7, -28.8] | +57.4 [+15.5, +106.9] | +40.4 [+8.9, +81.3] |
+
+## Stopping confidence replication on 13 Verified issues · DeepSeek
+
+This [replication](stopping.md) uses two fresh attempts per setting and issue. Drexon uses the measured default of 0.90. Both settings use the same build. Only the confidence required to accept a stop changes. The first experiment with the frozen build used DeepSeek only.
+
+0.5 uses `--done-sure 0.5`.
+
+| Setting | Passed | Passes/$ | $ | Mean s | Median s | Drex $ | Walks | Receipts | Test share |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Drexon | 20/26 | 70.95 | 0.01084 | 72.7 | 66.0 | 0.00256 | 0 | 23 | — |
+| 0.5 | 20/26 | 94.66 | 0.00813 | 56.2 | 48.8 | 0.00243 | 0 | 25 | — |
+
+| Setting | S1 requests | S2 requests | S1 in | S1 out | S2 in | S2 out | Cached input | S2 $ |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Drexon | 21.5 | 17.1 | 64,089 | 6,571 | 296,934 | 11,387 | 263,537 | 0.00828 |
+| 0.5 | 20.7 | 16.3 | 60,833 | 5,966 | 288,489 | 7,414 | 260,145 | 0.00569 |
+
+We observed 445 generation starts at 0.90 and 425 at 0.50 (+20). Total wall time differed by +429.0 seconds. At 0.90, the work after the first rejection totaled 57 starts and 267.0 seconds. The two settings use fresh model calls. Earlier steps can diverge too.
+
+Total model spend was $0.28187 at 0.90 and $0.21129 at 0.50. At 0.90, generations started after the first rejected stop cost $0.02297. Including Drex, the [request order](stopping.md#spending-after-a-rejected-stop) places that spend between $0.03215 and $0.03527. The lower setting can still require a final answer or more work.
+
+Matched by issue and repetition, 1 passed only at 0.90 and 1 only at 0.50. Of the 2 pairs with different outcomes, 0 recorded a rejected stop at 0.90.
+
+On the 0.90 setting, how much work followed the first [rejected stop](stopping.md)?
+These are [trace totals](stopping.csv). Starts count generations launched by the controller.
+The meter counts HTTP attempts, including retries. Later columns start at the first rejection.
+Edits count attempts with a later successful direct edit or write to a submitted file outside
+recognized test paths. This can include scratch files and miss changes made in a shell.
+The grade is for the final patch. Time after rejection includes tests and other tools.
+
+| Rejected | Pass | Starts | Later starts | Later s | Later edits |
+| --- | --- | --- | --- | --- | --- |
+| Yes | 14/18 | 331 | 57 | 267.0 | 1 |
+| No | 6/8 | 114 | — | — | — |
+
+| Reference | Alternative | Pass Δ (points) | Passes/$ Δ | Cost Δ (%) | Time Δ (%) |
+| --- | --- | --- | --- | --- | --- |
+| Drexon | 0.5 | +0.0 [-11.5, +11.5] | -23.7 [-55.1, +2.2] | +33.4 [+1.5, +81.8] | +29.3 [+1.6, +70.5] |
+
+## Stopping confidence replication on 13 Verified issues · Sonnet
+
+This [replication](stopping.md) uses two fresh attempts per setting and issue. Drexon uses the measured default of 0.90. Both settings use the same build. Only the confidence required to accept a stop changes. The first experiment with the frozen build used DeepSeek only.
+
+0.5 uses `--done-sure 0.5`.
+
+| Setting | Passed | Passes/$ | $ | Mean s | Median s | Drex $ | Walks | Receipts | Test share |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Drexon | 21/26 | 25.67 | 0.03147 | 25.5 | 22.5 | 0.00111 | 0 | 19 | — |
+| 0.5 | 21/26 | 25.87 | 0.03122 | 20.6 | 18.2 | 0.00101 | 0 | 22 | — |
+
+| Setting | S1 requests | S2 requests | S1 in | S1 out | S2 in | S2 out | Cached input | S2 $ |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Drexon | 10.1 | 5.0 | 27,832 | 3,905 | 36,569 | 1,134 | 30,167 | 0.03036 |
+| 0.5 | 9.0 | 4.7 | 25,178 | 3,685 | 35,322 | 1,058 | 28,612 | 0.03021 |
+
+We observed 129 generation starts at 0.90 and 121 at 0.50 (+8). Total wall time differed by +126.7 seconds. At 0.90, the work after the first rejection totaled 15 starts and 76.7 seconds. The two settings use fresh model calls. Earlier steps can diverge too.
+
+Total model spend was $0.81823 at 0.90 and $0.81164 at 0.50. At 0.90, generations started after the first rejected stop cost $0.05157. Including Drex, the [request order](stopping.md#spending-after-a-rejected-stop) places that spend between $0.05383 and $0.05539. The lower setting can still require a final answer or more work.
+
+Matched by issue and repetition, 1 passed only at 0.90 and 1 only at 0.50. Of the 2 pairs with different outcomes, 1 recorded a rejected stop at 0.90.
+
+On the 0.90 setting, how much work followed the first [rejected stop](stopping.md)?
+These are [trace totals](stopping.csv). Starts count generations launched by the controller.
+The meter counts HTTP attempts, including retries. Later columns start at the first rejection.
+Edits count attempts with a later successful direct edit or write to a submitted file outside
+recognized test paths. This can include scratch files and miss changes made in a shell.
+The grade is for the final patch. Time after rejection includes tests and other tools.
+
+| Rejected | Pass | Starts | Later starts | Later s | Later edits |
+| --- | --- | --- | --- | --- | --- |
+| Yes | 7/11 | 57 | 15 | 76.7 | 1 |
+| No | 14/15 | 72 | — | — | — |
+
+| Reference | Alternative | Pass Δ (points) | Passes/$ Δ | Cost Δ (%) | Time Δ (%) |
+| --- | --- | --- | --- | --- | --- |
+| Drexon | 0.5 | +0.0 [-11.5, +11.5] | -0.2 [-6.6, +4.0] | +0.8 [-11.1, +15.0] | +23.7 [+1.8, +49.8] |
+
+## System 1 diff review on two regressions and two comparison issues · Sonnet
+
+Review uses `--review back`.
+
+| Setting | Passed | Passes/$ | $ | Mean s | Median s | Drex $ | Walks | Receipts | Test share |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Drexon | 11/16 | 25.96 | 0.02648 | 22.0 | 17.7 | 0.00089 | 0 | 15 | — |
+| Review | 13/16 | 19.84 | 0.04095 | 32.3 | 24.1 | 0.00121 | 0 | 12 | — |
+
+| Setting | S1 requests | S2 requests | S1 in | S1 out | S2 in | S2 out | Cached input | S2 $ |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Drexon | 8.2 | 4.1 | 22,205 | 3,098 | 28,992 | 1,018 | 23,774 | 0.02559 |
+| Review | 11.9 | 5.8 | 30,338 | 3,691 | 49,324 | 1,720 | 41,987 | 0.03974 |
+
+The [plan](review.md) selected two regressions and two comparison issues after seeing the primary
+grades. Each setting uses the same measured build and fresh attempts. The first two columns after
+the issue give passes. The remaining columns count [events](review.csv) with review enabled.
+Low means a score below 0.85. Later starts count generations launched after that score. Later edits
+count successful direct edits or writes after it. Shell changes are outside that count. Runs can
+diverge before the review, so a grade difference alone cannot establish that a review changed a fix.
+
+| Issue | Default | Review | Scores | Low | Later starts | Later edits |
+| --- | --- | --- | --- | --- | --- | --- |
+| `django__django-15916` | 0/4 | 2/4 | 4 | 3 | 12 | 3 |
+| `django__django-11749` | 4/4 | 4/4 | 4 | 0 | 0 | 0 |
+| `matplotlib__matplotlib-24177` | 3/4 | 3/4 | 4 | 1 | 3 | 0 |
+| `matplotlib__matplotlib-23314` | 4/4 | 4/4 | 4 | 0 | 0 | 0 |
+
+| Reference | Alternative | Pass Δ (points) | Passes/$ Δ | Cost Δ (%) | Time Δ (%) |
+| --- | --- | --- | --- | --- | --- |
+| Drexon | Review | -12.5 [-37.5, +0.0] | +6.1 [-2.3, +18.6] | -35.3 [-51.0, -19.7] | -31.9 [-48.5, -10.8] |
 
 ## Candidate stopping policies, first two repetitions · DeepSeek
 

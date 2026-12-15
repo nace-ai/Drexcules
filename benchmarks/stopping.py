@@ -2,8 +2,10 @@
 
 import csv
 import math
+from itertools import pairwise
 from typing import NamedTuple
 
+from accounting import Request
 from report import table
 from verified import test_path
 
@@ -80,7 +82,62 @@ def load(trials, path):
     return records
 
 
-def describe(ordered, records):
+class LaterCost(NamedTuple):
+    generator: float
+    decision_min: float
+    decision_max: float
+
+
+def later_cost(record: Continuation, requests: list[Request]) -> LaterCost:
+    """Bound spend on calls started after the rejection, using generation order as a common clock."""
+    generations = [r for r in requests if r.route != "drex"]
+    if len(generations) != record.starts or any(r.status != 200 for r in generations):
+        raise ValueError("Expected one successful request per generation start")
+    if any(a.start_us + a.duration_us > b.start_us for a, b in pairwise(generations)):
+        raise ValueError("Overlapping generations make the order ambiguous")
+    if not record.probability:
+        return LaterCost(0, 0, 0)
+    boundary = record.starts - record.later
+    # The previous generation had already started. The following one had not.
+    # Keep a request tied at microsecond precision on the uncertain side.
+    before = generations[boundary - 1].start_us if boundary else -1
+    after = generations[boundary].start_us if record.later else math.inf
+    decisions = [r for r in requests if r.route == "drex"]
+    return LaterCost(
+        math.fsum(r.usd for r in generations[boundary:]),
+        math.fsum(r.usd for r in decisions if r.start_us > after),
+        math.fsum(r.usd for r in decisions if r.start_us >= before),
+    )
+
+
+def spend(trials, alternative, records, requests):
+    bills = {t.key: later_cost(records[t.key], requests[t.key]) for t in (*trials, *alternative)}
+    later = [bills[t.key] for t in trials]
+    generator = math.fsum(b.generator for b in later)
+    lower = generator + math.fsum(b.decision_min for b in later)
+    upper = generator + math.fsum(b.decision_max for b in later)
+    default = math.fsum(t.usd for t in trials)
+    other = math.fsum(t.usd for t in alternative)
+    early = {(t.task, t.rep): t.passed for t in alternative}
+    changed = [t for t in trials if t.passed != early[t.task, t.rep]]
+    wins = sum(t.passed for t in changed)
+    yield (
+        f"Total model spend was ${default:.5f} at 0.90 and ${other:.5f} at 0.50. "
+        f"At 0.90, generations started after the first rejected stop cost ${generator:.5f}. "
+        f"Including Drex, the [request order](stopping.md#spending-after-a-rejected-stop) "
+        f"places that spend between ${lower:.5f} and ${upper:.5f}. "
+        "The lower setting can still require a final answer or more work."
+    )
+    yield ""
+    yield (
+        f"Matched by issue and repetition, {wins} passed only at 0.90 and {len(changed) - wins} only at 0.50. "
+        f"Of the {len(changed)} pairs with different outcomes, "
+        f"{sum(bool(records[t.key].probability) for t in changed)} recorded a rejected stop at 0.90."
+    )
+    yield ""
+
+
+def describe(ordered, records, requests=None):
     (_, trials), (_, alternative) = ordered
     data = [(t, records[t.key]) for t in trials]
     default_starts = sum(r.starts for _, r in data)
@@ -96,6 +153,8 @@ def describe(ordered, records):
         "The two settings use fresh model calls. Earlier steps can diverge too."
     )
     yield ""
+    if requests is not None:
+        yield from spend(trials, alternative, records, requests)
     yield "On the 0.90 setting, how much work followed the first [rejected stop](stopping.md)?"
     yield "These are [trace totals](stopping.csv). Starts count generations launched by the controller."
     yield "The meter counts HTTP attempts, including retries. Later columns start at the first rejection."

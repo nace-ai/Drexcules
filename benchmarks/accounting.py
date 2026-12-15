@@ -18,7 +18,7 @@ from usage import Receipt
 
 @dataclass(frozen=True, slots=True)
 class Request:
-    # 1-based index into results.measured_keys(). No provider IDs or absolute timestamps.
+    # 1-based index into the specified plan order. No provider IDs or absolute timestamps.
     attempt: int
     number: int
     body: int  # First request with this body, within this attempt only.
@@ -130,7 +130,7 @@ def reconcile(trial: Trial, rows: list[Request]) -> None:
             raise ValueError(f"Incorrect {name} on {trial.key}")
 
 
-def load(path: Path, trials: list[Trial]):
+def load(path: Path, trials: list[Trial], *, order=None):
     by = defaultdict(list)
     columns = fields(Request)
     with gzip.open(path, "rt", encoding="utf8", newline="") as stream:
@@ -140,7 +140,7 @@ def load(path: Path, trials: list[Trial]):
         for line in reader:
             r = Request(*(field.type(v) for field, v in zip(columns, line, strict=True)))
             by[r.attempt].append(r)
-    indices = {key: i for i, key in enumerate(measured_keys(), 1)}
+    indices = {key: i for i, key in enumerate(measured_keys() if order is None else order, 1)}
     result = {}
     for t in trials:
         rows = by.pop(indices[t.key], [])

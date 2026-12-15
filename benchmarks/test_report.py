@@ -256,7 +256,20 @@ class TestExperiments(unittest.TestCase):
 
         extras = self.records()
         plan = list(design())
-        self.assertEqual(len(plan), 1034)
+        self.assertEqual(len(plan), 1170)
+        self.assertEqual(sum(k[0] == "diff_review" for k in plan), 32)
+        self.assertIn(("diff_review", "matplotlib__matplotlib-24177", "sonnet", "review", 4), plan)
+        self.assertIn(("diff_review", "django__django-15916", "sonnet", "revised", 4), plan)
+        self.assertEqual(
+            {key for key in plan if key[0] == "finish"},
+            {
+                ("finish", task, model, setting, rep)
+                for task in PANELS["swe-light"]["tasks"]
+                for model in ("ds", "sonnet")
+                for setting in ("revised", "early")
+                for rep in (1, 2)
+            },
+        )
         self.assertEqual(sum(key[0] == "terms" for key in plan), 52)
         self.assertEqual(sum(key[0] == "terms_light" for key in plan), 56)
         self.assertTrue({key[1] for key in plan if key[0] == "terms_light"} <= set(PANELS["swe-light"]["tasks"]))
@@ -309,9 +322,12 @@ class TestExperiments(unittest.TestCase):
 
         with patch("experiments.paired", side_effect=lambda r, a, **kw: paired(r, a, draws=50, **kw)):
             text = "\n".join(render(assemble(self.records())))
-        self.assertEqual(text.count("## "), 18)
+        self.assertEqual(text.count("## "), 21)
+        self.assertEqual(text.count("| Drexon | Review |"), 1)
+        self.assertEqual(text.count("Stopping confidence replication"), 2)
+        self.assertEqual(text.count("| Drexon | 0.5 |"), 2)
         self.assertEqual(text.count("Check an adjacent case"), 2)
-        self.assertEqual(text.count("Passes/$ Δ"), 17)
+        self.assertEqual(text.count("Passes/$ Δ"), 20)
         self.assertIn("Two more attempts on the Matplotlib regression", text)
         self.assertIn("With walk", text)
         self.assertIn("`--done-sure 1.01`", text)

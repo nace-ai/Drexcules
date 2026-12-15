@@ -2,6 +2,8 @@
 # The Terminal-Bench sections describe only the groups completed at the cutoff.
 # Original design before stopping: fbb9046, benchmarks/experiments.toml.
 [variants]
+review = ["--review", "back"]
+revised = []
 substring = []
 callnames = []
 separate = []
@@ -33,6 +35,27 @@ panels = ["swe-light"]
 models = ["ds"]
 repetitions = 2
 arms = ["current", "early"]
+
+[experiments.finish]
+title = "Stopping confidence replication on 13 Verified issues"
+panels = ["swe-light"]
+models = ["ds", "sonnet"]
+repetitions = 2
+arms = ["revised", "early"]
+reference = "revised"
+
+[experiments.diff_review]
+title = "System 1 diff review on two regressions and two comparison issues"
+tasks = [
+    "django__django-15916",
+    "django__django-11749",
+    "matplotlib__matplotlib-24177",
+    "matplotlib__matplotlib-23314",
+]
+models = ["sonnet"]
+repetitions = 4
+arms = ["revised", "review"]
+reference = "revised"
 
 [experiments.stop]
 title = "Candidate stopping policies, first two repetitions"

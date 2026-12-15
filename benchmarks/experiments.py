@@ -7,6 +7,8 @@ from collections.abc import Iterable
 from statistics import mean
 from typing import NamedTuple
 
+import accounting
+import patch_review
 import relay
 import stopping
 from report import LEDGER_LABEL, avg, paired, score, table, total
@@ -29,6 +31,7 @@ NAMES = {
     "retain": "Keep full context",
     "walk": "With walk",
     "early": "0.5",
+    "review": "Review",
 }
 
 
@@ -180,7 +183,9 @@ def evidence(ordered, records):
     )
 
 
-def render(data: list[Trial], relay_counts=None, initial=None, continuations=None) -> Iterable[str]:
+def render(
+    data: list[Trial], relay_counts=None, initial=None, continuations=None, reviews=None, calls=None
+) -> Iterable[str]:
     yield "# Supplementary experiments"
     yield ""
     yield (
@@ -260,6 +265,14 @@ def render(data: list[Trial], relay_counts=None, initial=None, continuations=Non
                     "on this issue alone. We keep them separate from the ten-issue comparison. Repeats on one "
                     "case cannot estimate variation across issues."
                 )
+        if panel == "finish":
+            yield ""
+            yield (
+                "This [replication](stopping.md) uses two fresh attempts per setting and issue. "
+                "Drexon uses the measured default of 0.90. Both settings use the same build. "
+                "Only the confidence required to accept a stop changes. "
+                "The first experiment with the frozen build used DeepSeek only."
+            )
         if panel == "compaction":
             yield ""
             yield "We chose five tasks with a live DeepSeek compaction in both Previous and Candidate before the release runs. Three completed both settings before the cutoff. Both settings use fresh runs. The model can take a different path and never reach the threshold. All attempts count."
@@ -315,8 +328,10 @@ def render(data: list[Trial], relay_counts=None, initial=None, continuations=Non
                 for a, r in ordered
             ),
         )
+        if panel == "diff_review" and reviews is not None:
+            yield from patch_review.describe(rows, reviews)
         if panel in stopping.DEFAULTS and continuations is not None:
-            yield from stopping.describe(ordered, continuations)
+            yield from stopping.describe(ordered, continuations, calls)
         if panel.startswith("terms") and initial is not None:
             yield from evidence(ordered, initial)
         if panel.startswith("before") and relay_counts is not None:
@@ -353,12 +368,15 @@ def main():
     extra = read(HERE / "experiments.csv", check_plan=False)
     target = HERE / "ablations.md"
     data = assemble(extra)
+    stop_runs = [t for t in data if t.panel in stopping.DEFAULTS]
     rendered = "\n".join(
         render(
             data,
             relay.load(data, HERE / "relay.csv"),
             openings(data, HERE / "openings.csv"),
             stopping.load(data, HERE / "stopping.csv"),
+            patch_review.load(data, HERE / "review.csv"),
+            accounting.load(HERE / "stopping-requests.csv.gz", stop_runs, order=(t.key for t in stop_runs)),
         )
     )
     if args.check:

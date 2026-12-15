@@ -37,3 +37,57 @@ We fixed the following plan before starting the replication.
   only to the submitted patch. A continuation does not imply that all of its cost was avoidable.
 * Keep the two settings separate even if no such decision occurred. Include both
   repetitions in all totals. Do not select a setting by the best single run.
+
+## Results
+
+The earlier DeepSeek advantage of three additional passes at 0.50 did not repeat.
+Fresh attempts on the final build produced equal pass counts at both settings.
+
+| Generator | Confidence | Pass | Total model spend | Passes per dollar | Mean seconds |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [DeepSeek](ablations.md#stopping-confidence-replication-on-13-verified-issues--deepseek) | 0.90 | 20/26 | $0.28187 | 70.95 | 72.7 |
+| DeepSeek | 0.50 | 20/26 | $0.21129 | 94.66 | 56.2 |
+| [Sonnet](ablations.md#stopping-confidence-replication-on-13-verified-issues--sonnet) | 0.90 | 21/26 | $0.81823 | 25.67 | 25.5 |
+| Sonnet | 0.50 | 21/26 | $0.81164 | 25.87 | 20.6 |
+
+At 0.50 the runs cost 25.0% less with DeepSeek and 0.8% less with Sonnet. They finished
+sooner on average with both generators. Each generator had two pairs with different grades,
+one win for each setting. Of these four pairs only one recorded a rejected stop at 0.90.
+The 95% paired interval for the difference in pass rate spans −11.5 to +11.5 percentage
+points with each generator. Both intervals for the difference in passes per dollar include
+zero. The [attempts](experiments.csv) are fresh, so choices can differ before either
+setting comes into play.
+
+**Decision.** We kept 0.90 as the default. The time savings warrant a larger trial. These
+13 issues leave material uncertainty about lost fixes, and the controller sometimes
+changed submitted files after declining to finish. We have no early patch grade to tell
+whether those changes helped. The 24 reserved issues stay outside this comparison.
+
+## Spending after a rejected stop
+
+How much of the cost difference could come from continuing after a `done` score between
+0.50 and 0.90? We counted new requests after the first such rejection on each default
+attempt. This is observed spending. A lower threshold could still require work, including
+a final generation. A fresh run can also diverge much earlier.
+
+* **DeepSeek.** The default cost $0.07058 more overall. Its calls started after rejection
+  cost between $0.03215 and $0.03527. Even removing every one of those calls would explain
+  only about half the difference.
+* **Sonnet.** The default cost $0.00660 more overall. Its calls started after rejection cost
+  between $0.05383 and $0.05539. Other differences between the attempts offset most of it.
+
+The [gateway ledger](stopping-requests.csv.gz) covers 4,814 HTTP requests across the original
+52 attempts and the 104 new ones. It uses the [same columns](routing.md#reading-the-file)
+as the main ledger. Here `attempt` is the one-based position in [experiment order](experiments.toml)
+after selecting just `light` and `finish`. The [trace summary](stopping.csv) records how many
+generations started after rejection. We matched all 2,090 generation starts to their completed
+usage by event ID, then checked tokens, cache usage and cost against the ordered generator
+requests. Each start had one successful request and no generations overlapped in an attempt.
+
+[The calculation](stopping.py) takes the last `later` generator requests in each attempt.
+The gateway and controller use different time origins. We know that the previous generation
+started before the rejection and the next one started after it. For the lower bound, include
+Drex calls starting strictly after the next generator request began. For the upper bound,
+include Drex calls starting at or after the previous generator request began. Without a next
+generation no Drex call is certain to be later. Without a previous generation all are possible.
+Attempts without a rejection contribute zero later cost to both bounds.
