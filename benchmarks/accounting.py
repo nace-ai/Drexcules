@@ -9,6 +9,7 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, fields
 from pathlib import Path
+from statistics import fmean
 
 from report import LEDGER_LABEL, SUITES, by_model, score, table
 from results import ALL_ARMS, ARMS, COMPARATORS, DREX, FOLLOWUP, HERE, Trial, comparable, group, measured, measured_keys
@@ -148,6 +149,88 @@ def load(path: Path, trials: list[Trial]):
     if by:
         raise ValueError("Requests outside the measured attempts")
     return result
+
+
+@dataclass(frozen=True, slots=True)
+class Timing:
+    gateway: float
+    outside_min: float
+    overrun: bool
+
+
+def timing(trial, requests):
+    """One clock for the two routes. A cancelled call can outlive the client."""
+    seconds = active(requests)
+    span = max((r.start_us + r.duration_us for r in requests), default=0) / 1e6
+    return Timing(seconds, max(0.0, trial.seconds - seconds), span > trial.seconds + 0.01)
+
+
+def wall_time(trials, data):
+    primary = [t for t in trials if t.arm in COMPARATORS and t.panel not in FOLLOWUP["exclude"]]
+    if not primary:
+        return
+    yield "## Time outside model calls"
+    yield ""
+    yield "S1 and S2 are mean seconds with a gateway request in flight for that system. The gateway"
+    yield "column counts time with either system active, counting overlapping intervals just once."
+    yield "It includes network time and queuing on the shared account. These client measurements"
+    yield "cannot separate a provider’s execution time from the wait for a response."
+    yield ""
+    yield "For each attempt we subtract gateway time from wall time and clamp at zero. The last"
+    yield "column averages that **lower bound** on time outside requests. It includes startup,"
+    yield "local work, commands and retry delays. A test can run during generation, so some"
+    yield "tool time also falls inside the gateway interval. These durations cannot predict"
+    yield "what would happen if a model returned instantly."
+    yield ""
+    windows = {t.key: timing(t, data[t.key]) for t in trials}
+    late = [t for t in trials if windows[t.key].overrun]
+    if late:
+        yield (
+            f"In {len(late)} primary or follow-up attempts the span from the first request start "
+            "to the last response or timeout exceeded the agent’s wall time by more than 10 ms. "
+            "A request can continue after the agent stops waiting. We retain its full gateway "
+            "duration and any reported usage. Other attempts can also have a late response."
+        )
+        yield ""
+        yield from table(
+            ["Panel", "Task", "Rep", "Model", "Agent", "Wall s", "Gateway s"],
+            (
+                [
+                    t.panel,
+                    t.task,
+                    t.rep,
+                    LEDGER_LABEL[t.model],
+                    LEDGER_LABEL[t.arm],
+                    f"{t.seconds:.2f}",
+                    f"{windows[t.key].gateway:.2f}",
+                ]
+                for t in late
+            ),
+        )
+
+    def mean(values):
+        return f"{fmean(values):.2f}"
+
+    def times():
+        for title, model, rows in by_model(primary, SUITES):
+            for agent in COMPARATORS:
+                part = [t for t in rows if t.arm == agent]
+                if not part:
+                    continue
+
+                yield [
+                    title,
+                    model,
+                    LEDGER_LABEL[agent],
+                    len(part),
+                    *(mean(getattr(t, k) for t in part) for k in ("seconds", "s1_active_s", "s2_active_s")),
+                    mean(windows[t.key].gateway for t in part),
+                    mean(windows[t.key].outside_min for t in part),
+                ]
+
+    yield from table(
+        ["Workload", "Model", "Agent", "Attempts", "Wall s", "S1 s", "S2 s", "Gateway s", "Min outside s"], times()
+    )
 
 
 def rate_effects(trials, reference="current"):
@@ -375,6 +458,7 @@ def audit(trials, data, receipts=None):
                 ["Workload", "Generator", "Against", "Selection", "Tasks", "Pass", "Pass/$", "USD", "Wall s"],
                 rate_effects(comparable(trials), reference="revised"),
             )
+    yield from wall_time(trials, data)
     yield "## Reading the file"
     yield ""
     yield "`attempt` is the one-based position in `results.measured_keys()`, the primary positions followed by the follow-up positions in the ordered [plan](plan.toml). Within an attempt, `number` counts requests by start time. `body` identifies the first identical payload in that attempt. It does not distinguish a retry from an intentional repeat. Times are microseconds relative to the first gateway request. `status` 0 means no response. Active time counts overlapping intervals once per system and can extend beyond the client’s exit. It differs from task wall time."

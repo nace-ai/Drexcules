@@ -148,6 +148,10 @@
       <p>Totals include retries and failed attempts. One System 1 request can contain several questions.
       P90 is the time within which at least 90% of these attempts finished. Failed attempts include timeouts.
       Their time and cost already count toward the workload.</p>
+      <p>Active times are averages per attempt. Gateway time counts overlapping requests once and
+      includes network and shared account delays. A request can outlive the agent. Subtracting
+      gateway time from each attempt and stopping at zero gives a minimum time outside model
+      calls. It includes local work and retry delays. Tools can run during requests.</p>
     </section>
     <section id="differences" aria-label="Paired differences" hidden>
       <div id="estimates"></div>
@@ -162,7 +166,7 @@
     <div class="controls">
       <label>Find a task<input id="find" type="search" placeholder="Task ID"></label>
       <label>Pass count<select id="filter"><option value="all">Show all</option><option value="loss">Fewer passes</option><option value="gain">More passes</option><option value="same">Unchanged</option></select></label>
-      <label>Rank by gap<select id="metric"><option value="usd">Cost</option><option value="seconds">Wall time</option><option value="requests">Requests</option><option value="tokens">Tokens</option></select></label>
+      <label>Rank by gap<select id="metric"><option value="usd">Cost</option><option value="seconds">Wall time</option><option value="gateway_s">Gateway active</option><option value="outside_min_s">Min outside calls</option><option value="requests">Requests</option><option value="tokens">Tokens</option></select></label>
     </div>
   </div>
   <section class="sheet" aria-label="Task breakdown">
@@ -171,7 +175,7 @@
     </div>
     <div id="tasks"></div>
   </section>
-  <p class="reading">Pass counts appear for both agents. Each bar shows the mean per-attempt difference, Drexon minus the comparator. Open a row to compare attempts.</p>
+  <p class="reading">Pass counts appear for both agents. Each bar shows the mean per-attempt difference, Drexon minus the comparator. Open a row to compare attempts. See Usage and timing for how we count time outside model calls.</p>
   <footer><p><span id="version"></span> · pi 1.5.2</p><p>Claude Sonnet 5.5 at medium effort and DeepSeek V4.1 Flash at high effort. Both use OpenRouter. System 1 uses Drex on the Nace console.</p><br>All summaries include failures and timeouts. Filters affect only the task list. Cost includes both models and excludes local compute and grading. Input counts include cache reads and writes. The request totals include retries. Repeated attempts share tests. These task samples are small. See benchmarks/measurements.md for paired intervals and benchmarks/README.md for conditions.</footer>
 </main>
 <script type="application/json" id="data"><!-- MEASUREMENTS --></script>
@@ -186,12 +190,21 @@ const sum = (a, k) => a.reduce((n, r) => n + r[k], 0);
 const avg = (a, k) => sum(a, k) / a.length;
 const passes = (a) => sum(a, "passed") + " / " + a.length;
 const ticks = (n) => number(n, 1) + " s";
-const formats = { usd: money, seconds: ticks, requests: (n) => number(n, 1), tokens: number };
-const words = { usd: "Cost", seconds: "Time", requests: "Requests", tokens: "Tokens" };
+const formats = { usd: money, seconds: ticks, gateway_s: ticks, outside_min_s: ticks, requests: (n) => number(n, 1), tokens: number };
+const words = { usd: "Cost", seconds: "Time", gateway_s: "Active", outside_min_s: "Outside", requests: "Requests", tokens: "Tokens" };
+if (rows[0].gateway_s === null) {
+  for (const option of $("metric").options) {
+    if (["gateway_s", "outside_min_s"].includes(option.value)) option.disabled = true;
+  }
+}
 const metric = (r) => {
   switch ($("metric").value) {
     case "usd":
       return r[$("rates").value];
+    case "gateway_s":
+      return r.gateway_s;
+    case "outside_min_s":
+      return r.outside_min_s;
     case "requests":
       return r.s1_requests + r.s2_requests;
     case "tokens":
@@ -226,10 +239,18 @@ function breakdown(name, price, agent, control) {
         money(s1),
         number(sum(trials, "s2_requests")),
         money(sum(trials, price) - s1),
+        number(sum(trials, "s1_input")),
+        number(sum(trials, "s1_output")),
+        number(sum(trials, "s2_input")),
+        number(sum(trials, "s2_output")),
         number(sum(trials, "s1_input") + sum(trials, "s2_input")),
         number(sum(trials, "s1_output") + sum(trials, "s2_output")),
       ],
       [
+        ticks(avg(trials, "s1_active_s")),
+        ticks(avg(trials, "s2_active_s")),
+        trials[0].gateway_s === null ? "—" : ticks(avg(trials, "gateway_s")),
+        trials[0].outside_min_s === null ? "—" : ticks(avg(trials, "outside_min_s")),
         ticks(middle),
         ticks(times[Math.ceil(9 * n / 10) - 1]),
         ticks(times[n - 1]),
@@ -241,8 +262,8 @@ function breakdown(name, price, agent, control) {
     ];
   });
   const sections = [
-    ["Model totals", "S1 requests", "S1 questions", "S1 cost", "S2 requests", "S2 cost", "Input tokens", "Output tokens"],
-    ["Timing and failures", "Median", "P90", "Longest", "Failed attempts", "Timeouts", "Time on failures", "Cost of failures"],
+    ["Model totals", "S1 requests", "S1 questions", "S1 cost", "S2 requests", "S2 cost", "S1 input tokens", "S1 output tokens", "S2 input tokens", "S2 output tokens", "Input tokens", "Output tokens"],
+    ["Timing and failures", "S1 active", "S2 active", "Gateway active", "Min outside calls", "Median", "P90", "Longest", "Failed attempts", "Timeouts", "Time on failures", "Cost of failures"],
   ];
   $("breakdown").replaceChildren(...sections.map(([title, ...metrics], i) => {
     const table = node("table", "");
@@ -349,6 +370,10 @@ function attempts(list) {
       "Result",
       "Total USD",
       "Seconds",
+      "S1 active",
+      "S2 active",
+      "Gateway active",
+      "Min outside calls",
       "S1 calls",
       "S2 calls",
       "S1 USD",
@@ -389,6 +414,10 @@ function attempts(list) {
       outcome,
       money(total),
       ticks(t.seconds),
+      ticks(t.s1_active_s),
+      ticks(t.s2_active_s),
+      t.gateway_s === null ? "—" : ticks(t.gateway_s),
+      t.outside_min_s === null ? "—" : ticks(t.outside_min_s),
       number(t.s1_requests),
       number(t.s2_requests),
       money(first),

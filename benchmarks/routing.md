@@ -221,6 +221,67 @@ The same filters below use **Drexon vs the named comparator**. The later build h
 | Verified, additional 24 | Sonnet | Previous | All | 24 | 20/24 vs 22/24 | 27.62 vs 26.74 | 0.03017 vs 0.03428 | 30.6 vs 26.4 |
 | Verified, additional 24 | Sonnet | Previous | No 429 in pair | 16 | 14/16 vs 14/16 | 27.52 vs 30.41 | 0.03179 vs 0.02877 | 22.4 vs 18.3 |
 
+## Time outside model calls
+
+S1 and S2 are mean seconds with a gateway request in flight for that system. The gateway
+column counts time with either system active, counting overlapping intervals just once.
+It includes network time and queuing on the shared account. These client measurements
+cannot separate a provider’s execution time from the wait for a response.
+
+For each attempt we subtract gateway time from wall time and clamp at zero. The last
+column averages that **lower bound** on time outside requests. It includes startup,
+local work, commands and retry delays. A test can run during generation, so some
+tool time also falls inside the gateway interval. These durations cannot predict
+what would happen if a model returned instantly.
+
+In 4 primary or follow-up attempts the span from the first request start to the last response or timeout exceeded the agent’s wall time by more than 10 ms. A request can continue after the agent stops waiting. We retain its full gateway duration and any reported usage. Other attempts can also have a late response.
+
+| Panel | Task | Rep | Model | Agent | Wall s | Gateway s |
+| --- | --- | --- | --- | --- | --- | --- |
+| doc2 | doc2_cobalt_open | 1 | DeepSeek | Previous | 29.68 | 371.27 |
+| swe-light | sphinx-doc__sphinx-9591 | 2 | DeepSeek | Previous | 108.05 | 388.77 |
+| loc2 | loc2_q04 | 3 | DeepSeek | Drexon | 7.86 | 8.75 |
+| doc | doc_edit_notes | 2 | DeepSeek | Drexon | 6.26 | 7.75 |
+
+| Workload | Model | Agent | Attempts | Wall s | S1 s | S2 s | Gateway s | Min outside s |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Everyday coding | DeepSeek | Drexon | 42 | 12.71 | 2.57 | 3.18 | 5.76 | 6.95 |
+| Everyday coding | DeepSeek | pi | 42 | 33.15 | 0.00 | 7.34 | 7.34 | 25.82 |
+| Everyday coding | Sonnet | Drexon | 42 | 12.88 | 2.37 | 3.40 | 5.77 | 7.11 |
+| Everyday coding | Sonnet | pi | 42 | 24.88 | 0.00 | 7.36 | 7.36 | 17.53 |
+| Code location | DeepSeek | Drexon | 69 | 5.92 | 2.57 | 2.63 | 5.20 | 0.74 |
+| Code location | DeepSeek | pi | 69 | 8.19 | 0.00 | 7.58 | 7.58 | 0.61 |
+| Code location | Sonnet | Drexon | 69 | 6.20 | 2.30 | 3.28 | 5.58 | 0.62 |
+| Code location | Sonnet | pi | 69 | 8.12 | 0.00 | 7.78 | 7.78 | 0.34 |
+| Reworded prompts | DeepSeek | Drexon | 9 | 7.57 | 2.75 | 4.08 | 6.83 | 0.74 |
+| Reworded prompts | DeepSeek | pi | 9 | 7.87 | 0.00 | 7.28 | 7.28 | 0.58 |
+| Reworded prompts | Sonnet | Drexon | 9 | 6.48 | 2.07 | 3.86 | 5.93 | 0.55 |
+| Reworded prompts | Sonnet | pi | 9 | 7.15 | 0.00 | 6.79 | 6.79 | 0.35 |
+| Company drive | DeepSeek | Drexon | 81 | 8.40 | 2.76 | 3.89 | 6.65 | 1.76 |
+| Company drive | DeepSeek | pi | 81 | 11.93 | 0.00 | 10.14 | 10.14 | 1.79 |
+| Company drive | Sonnet | Drexon | 81 | 7.88 | 2.60 | 3.56 | 6.16 | 1.72 |
+| Company drive | Sonnet | pi | 81 | 11.81 | 0.00 | 9.86 | 9.86 | 1.95 |
+| Document edits | DeepSeek | Drexon | 57 | 6.95 | 2.47 | 3.07 | 5.54 | 1.40 |
+| Document edits | DeepSeek | pi | 57 | 9.37 | 0.00 | 8.52 | 8.52 | 0.85 |
+| Document edits | Sonnet | Drexon | 57 | 6.84 | 2.37 | 3.14 | 5.50 | 1.33 |
+| Document edits | Sonnet | pi | 57 | 9.38 | 0.00 | 8.92 | 8.92 | 0.46 |
+| Papers, cold | DeepSeek | Drexon | 16 | 6.58 | 2.55 | 1.87 | 4.21 | 2.37 |
+| Papers, cold | DeepSeek | pi | 16 | 92.28 | 0.00 | 7.85 | 7.85 | 84.44 |
+| Papers, cold | Sonnet | Drexon | 16 | 7.31 | 2.64 | 2.60 | 4.99 | 2.32 |
+| Papers, cold | Sonnet | pi | 16 | 33.88 | 0.00 | 6.74 | 6.74 | 27.14 |
+| Papers, preindexed | DeepSeek | Drexon | 16 | 3.73 | 1.61 | 1.16 | 2.78 | 0.95 |
+| Papers, preindexed | DeepSeek | pi | 16 | 70.99 | 0.00 | 7.57 | 7.57 | 63.43 |
+| Papers, preindexed | Sonnet | Drexon | 16 | 4.76 | 1.57 | 2.26 | 3.83 | 0.92 |
+| Papers, preindexed | Sonnet | pi | 16 | 33.26 | 0.00 | 6.31 | 6.31 | 26.94 |
+| Verified, original 36 | Sonnet | Drexon | 96 | 23.24 | 3.63 | 7.86 | 11.47 | 11.76 |
+| Verified, original 36 | Sonnet | pi | 96 | 19.51 | 0.00 | 12.61 | 12.61 | 6.90 |
+| Verified, 13 harder searches | DeepSeek | Drexon | 26 | 64.87 | 9.85 | 38.35 | 48.19 | 16.68 |
+| Verified, 13 harder searches | DeepSeek | pi | 26 | 172.88 | 0.00 | 106.69 | 106.69 | 66.19 |
+| Verified, 13 harder searches | Sonnet | Drexon | 26 | 23.05 | 4.44 | 9.46 | 13.90 | 9.15 |
+| Verified, 13 harder searches | Sonnet | pi | 26 | 22.45 | 0.00 | 13.35 | 13.35 | 9.11 |
+| Verified, additional 24 | Sonnet | Drexon | 24 | 30.64 | 3.72 | 9.66 | 13.37 | 17.27 |
+| Verified, additional 24 | Sonnet | pi | 24 | 16.82 | 0.00 | 13.28 | 13.28 | 3.54 |
+
 ## Reading the file
 
 `attempt` is the one-based position in `results.measured_keys()`, the primary positions followed by the follow-up positions in the ordered [plan](plan.toml). Within an attempt, `number` counts requests by start time. `body` identifies the first identical payload in that attempt. It does not distinguish a retry from an intentional repeat. Times are microseconds relative to the first gateway request. `status` 0 means no response. Active time counts overlapping intervals once per system and can extend beyond the client’s exit. It differs from task wall time.

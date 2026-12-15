@@ -63,6 +63,28 @@ class TestExplorer(unittest.TestCase):
         items = [dict(zip(data["columns"], row, strict=True)) for row in data["trials"]]
         self.assertEqual({(t["s1_requests"], t["s1_questions"]) for t in items}, {(2, 9), (0, 0)})
 
+    def test_activity_follows_the_original_request_ledger_when_labels_change(self):
+        from types import SimpleNamespace
+
+        rows = [trial(a) for a in (*ARMS, "revised")]
+        calls = {t.key: [SimpleNamespace(start_us=0, duration_us=(i + 1) * 100_000)] for i, t in enumerate(rows)}
+        for archive in (True, False):
+            html = page(rows, archive=archive, requests=calls)
+            payload = json.loads(html.partition('id="data">')[2].partition("</script>")[0])
+            by_arm = {
+                t["arm"]: t for t in (dict(zip(payload["columns"], row, strict=True)) for row in payload["trials"])
+            }
+            self.assertEqual(by_arm["current"]["gateway_s"], 0.5)
+            self.assertEqual(by_arm["current"]["outside_min_s"], 1.5)
+            self.assertEqual(by_arm["pi"]["gateway_s"], 0.3)
+            if archive:
+                self.assertEqual(by_arm["frozen"]["gateway_s"], 0.1)
+            else:
+                self.assertNotIn("frozen", by_arm)
+        del calls[rows[-1].key]
+        with self.assertRaises(KeyError):
+            page(rows, requests=calls)
+
     def test_repricing_changes_the_efficiency_interval_but_preserves_passes_and_time(self):
         from explore import intervals
 

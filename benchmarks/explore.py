@@ -5,6 +5,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+from accounting import load, timing
 from report import DRAWS, LABEL, SUITES, paired
 from results import ALL_ARMS, ARMS, FOLLOWUP, HERE, comparable, group, headline, measured
 
@@ -23,6 +24,8 @@ COLUMNS = (
     "legacy_usd",
     "s1_usd",
     "s2_usd",
+    "s1_active_s",
+    "s2_active_s",
     "s1_questions",
     "s1_requests",
     "s2_requests",
@@ -38,7 +41,7 @@ COLUMNS = (
 )
 
 
-def display(trials):
+def archive_pairs(trials):
     """Show the frozen build as an extra comparator only where a later trial exists."""
     revised = any(t.arm == "revised" for t in trials)
     for key, same in group(trials, "panel", "task", "model", "rep").items():
@@ -48,9 +51,13 @@ def display(trials):
             raise ValueError(f"Incomplete comparison for {key}")
         for t in same:
             if has_new and t.arm in {"revised", "current"}:
-                yield replace(t, arm="current" if t.arm == "revised" else "frozen")
+                yield t, replace(t, arm="current" if t.arm == "revised" else "frozen")
             else:
-                yield t
+                yield t, t
+
+
+def display(trials):
+    return (view for _, view in archive_pairs(trials))
 
 
 def intervals(trials):
@@ -67,18 +74,28 @@ def intervals(trials):
     return output
 
 
-def page(trials, *, archive=False) -> str:
+def page(trials, *, archive=False, requests=None) -> str:
     template = (HERE / "explorer.html.in").read_text(encoding="utf-8")
     if not trials:
         raise ValueError("No trials")
     if archive:
-        trials = list(display(trials))
-        revised = any(t.arm == "frozen" for t in trials)
+        pairs = list(archive_pairs(trials))
+        revised = any(t.arm == "frozen" for _, t in pairs)
         arms = [*ARMS, "frozen"] if revised else ARMS
     else:
-        trials = [replace(t, arm="current") if t.arm == FOLLOWUP["arm"] else t for t in headline(trials)]
+        pairs = [(t, replace(t, arm="current") if t.arm == FOLLOWUP["arm"] else t) for t in headline(trials)]
         revised = True
         arms = ("current", "pi")
+
+    # Request IDs use the original ledger build, even when the display label changes.
+    def row(raw, view):
+        result = [getattr(view, k) for k in COLUMNS]
+        if requests is None:
+            return [*result, None, None]
+        clock = timing(raw, requests[raw.key])
+        return [*result, clock.gateway, clock.outside_min]
+
+    trials = [view for _, view in pairs]
     panels = {t.panel for t in trials}
     labels = {**LABEL, "frozen": "Frozen"}
     suites = {name: group for name, group in SUITES.items() if panels.intersection(group)}
@@ -98,10 +115,10 @@ def page(trials, *, archive=False) -> str:
         "labels": {k: labels[k] for k in (*arms, "ds", "sonnet")},
         "arms": arms,
         "version": FOLLOWUP["revision"][:7] if revised else "e5003e8",
-        "columns": COLUMNS,
+        "columns": (*COLUMNS, "gateway_s", "outside_min_s"),
         "draws": DRAWS,
         "intervals": {} if archive else intervals(trials),
-        "trials": [[getattr(t, k) for k in COLUMNS] for t in trials],
+        "trials": [row(raw, view) for raw, view in pairs],
     }
     data = json.dumps(payload, separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
     marker = "<!-- MEASUREMENTS -->"
@@ -118,7 +135,8 @@ def main():
     args = p.parse_args()
     if args.destination.suffix != ".html" or args.destination.exists():
         p.error("Choose a new path ending in .html")
-    html = page(comparable(measured()), archive=args.archive)
+    data = measured()
+    html = page(comparable(data), archive=args.archive, requests=load(HERE / "requests.csv.gz", data))
     with args.destination.open("x", encoding="utf-8") as out:
         out.write(html)
     print(f"Open {args.destination.resolve().as_uri()} in a browser.")

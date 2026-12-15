@@ -80,8 +80,10 @@ already covered a line from the reference patch. File discovery alone cannot exp
   medians were 18.6 and 14.5 seconds. Drexon used the [test bridge](verified.md#time-spent-in-test-environments)
   on 24 issues and pi on 12. Mean time [in those calls](verified.md#how-much-wall-time-included-a-bridge-call)
   was 14.29 seconds versus 2.83. Outside them, the means were 16.35 and 13.99 seconds.
-  None of Drexon’s 40 calls was marked as an automatic project check. The calls include
-  commands written by System 2. One ran the gradient boosting test module on
+  The [gateway](routing.md#time-outside-model-calls) had a request in flight for
+  13.37 seconds per Drexon attempt and 13.28 for pi, counting overlapping requests once.
+  These times can overlap with test runs. None of Drexon’s 40 bridge calls was marked
+  as an automatic project check. The calls include commands written by System 2. One ran the gradient boosting test module on
   `scikit-learn__scikit-learn-14710` for 203.64 seconds. The issue passed. Leaving out
   [each issue in turn](comparison.md#could-a-single-task-change-the-conclusion) still left
   Drexon 5.2 to 14.7 seconds slower on average. The headline includes all 24.
@@ -459,13 +461,15 @@ Add `--archive` to include earlier builds and stopped panels with complete compa
 embeds selected numerical columns, IDs and labels. It needs no server, network, credentials or
 JavaScript packages. Select a workload and a generator. The summaries cover all attempts in that
 selection. The report opens on the 24 reserved issues. **Usage and timing** gives each system’s
-spending, request counts, token totals across systems, the longest waits and spending on failures.
+spending, request counts and token totals. It also shows the longest waits, spending on failures
+and [time outside model calls](routing.md#time-outside-model-calls).
 In the two-agent view, open **Paired differences** to see success, passes per dollar,
 cost and wall time with intervals. The [bootstrap](measurements.md#paired-differences) keeps
 all attempts on one task together. Changing prices also refreshes the cost and efficiency intervals.
 
 Filter the task list for fewer passes, more passes or a tie, then sort by the largest absolute change in mean cost,
-time, total requests or total tokens. Negative differences mean Drexon used less. Open any row to
+wall time, gateway time, minimum time outside calls, total requests or total tokens. Negative
+differences mean Drexon used less. Open any row to
 see individual attempts. Scroll the table horizontally for the two systems’ costs, request and token
 counts, rate limits, walks and compactions. The price menu holds usage fixed and changes only the
 rates described [above](#measurement).

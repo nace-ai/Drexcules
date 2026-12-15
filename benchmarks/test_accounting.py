@@ -7,7 +7,7 @@ import unittest
 from dataclasses import astuple, fields, replace
 from pathlib import Path
 
-from accounting import Request, active, audit, load, rate_effects, reconcile, verify_receipts
+from accounting import Request, active, audit, load, rate_effects, reconcile, timing, verify_receipts
 from results import expected
 from test_report import trial
 from usage import Receipt, observed
@@ -48,6 +48,23 @@ class TestLedger(unittest.TestCase):
         report = "\n".join(audit([self.t], {self.t.key: self.rows}))
         self.assertIn("$0.0000400", report)
         self.assertIn("4 gateway POSTs", report)
+
+    def test_outside_time_uses_union_and_keeps_late_requests(self):
+        clock = timing(self.t, self.rows)
+        self.assertEqual(clock.gateway, 0.75)
+        self.assertEqual(clock.outside_min, 1.25)
+        self.assertFalse(clock.overrun)
+        late = timing(replace(self.t, seconds=0.3), self.rows)
+        self.assertTrue(late.overrun)
+        self.assertEqual(late.gateway, 0.75)
+        self.assertEqual(late.outside_min, 0)
+        self.assertEqual(timing(self.t, []).outside_min, self.t.seconds)
+        # Clock resolution can account for a few milliseconds of excess span.
+        self.assertFalse(timing(replace(self.t, seconds=0.745), self.rows).overrun)
+        idle = [self.first, replace(self.first, start_us=2_000_000)]
+        split = timing(self.t, idle)
+        self.assertTrue(split.overrun)
+        self.assertEqual(split.outside_min, 1.4)
 
     def test_limits_remove_pairs_without_leaking_between_agents_or_tasks(self):
         rows = [
