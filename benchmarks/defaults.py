@@ -86,7 +86,7 @@ def settings(package: Path, work: Path) -> dict:
             raise RuntimeError("Run this check in a fresh interpreter")
         job = {"prompt": "Read the project", "say": []}
         runs = {"default": ["-p", job["prompt"]]}
-        runs.update({model: command("callosum", model, job)[1:] for model in MODELS})
+        runs.update({model: command(package.name, model, job)[1:] for model in MODELS})
         results = {}
         for key, flags in runs.items():
             args = cli.parser().parse_args(["--no-session", "--cwd", str(work), *flags])

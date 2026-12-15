@@ -16,6 +16,30 @@ MODELS = {
     "ds": ("openrouter/deepseek/deepseek-v4.1-flash-1017", "high"),
     "sonnet": ("anthropic/claude-sonnet-5-5", "medium"),
 }
+AGENTS = ("drexon", "callosum", "pi")
+# The host holds the real provider credentials. Only the worker paths, locale,
+# toolchain and test relay belong in the metered subprocess.
+WORKER_SETTINGS = (
+    "PATH",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TZ",
+    "SHELL",
+    "TERM",
+    "USER",
+    "LOGNAME",
+    "PYTHONUTF8",
+    "PYTHONDONTWRITEBYTECODE",
+    "PIP_NO_INDEX",
+    "UV_CACHE_DIR",
+    "UV_LINK_MODE",
+    "UV_OFFLINE",
+    "UV_PYTHON",
+    "UV_PYTHON_DOWNLOADS",
+    "UV_PYTHON_INSTALL_DIR",
+    "SWE_EXEC_URL",
+)
 PI_ISOLATION = (
     "--no-context-files",
     "--no-skills",
@@ -27,6 +51,8 @@ PI_ISOLATION = (
 
 
 def command(agent: str, model: str, job: dict, binary: str | None = None) -> list[str]:
+    if agent not in AGENTS:
+        raise ValueError("Unknown agent")
     name, effort = MODELS[model]
     if agent == "pi":
         flags = [*PI_ISOLATION, "--model", name, "--thinking", effort]
@@ -35,7 +61,7 @@ def command(agent: str, model: str, job: dict, binary: str | None = None) -> lis
                 raise ValueError("Cannot deliver follow-ups in one-shot mode")
             return [binary or "pi", "-p", "--no-session", "--mode", "json", *flags, "--", job["prompt"]]
         return [binary or "pi", "--mode", "rpc", "--no-session", *flags]
-    args = [binary or "callosum", "--json", "-m", name, "--effort", effort, "-p", job["prompt"]]
+    args = [binary or agent, "--json", "-m", name, "--effort", effort, "-p", job["prompt"]]
     for when, text in job["say"]:
         args += ["--say", f"{when}:{text}"]
     return args
@@ -113,18 +139,19 @@ async def rpc(proc, job):
 
 def gateway_environment(config: dict, agent: str, model: str, home: Path) -> dict[str, str]:
     """Use the disposable worker token for all three routes, keeping host credentials out of the worker."""
-    if (config["agent"], config["model"]) != (agent, model):
+    if agent not in AGENTS or (config["agent"], config["model"]) != (agent, model):
         raise ValueError("Worker agent or generator does not match the metered attempt")
     token, port = config["token"], int(config["port"])
     if not re.fullmatch(r"[0-9a-f]{48}", token) or not 1 <= port <= 65535:
         raise ValueError("Invalid worker configuration")
     url = f"http://127.0.0.1:{port}"
     env = {
-        **os.environ,
+        **{k: os.environ[k] for k in WORKER_SETTINGS if k in os.environ},
+        "HOME": str(home),
+        "TMPDIR": str(home),
+        "PYTHONNOUSERSITE": "1",
         "ANTHROPIC_BASE_URL": url + "/v1",
         "OPENROUTER_BASE_URL": url + "/v1",
-        "DREX_BASE_URL": url,
-        "DREX_API_KEY": token,
         "OPENROUTER_API_KEY": token,
         "ANTHROPIC_API_KEY": token,
         "NO_COLOR": "1",
@@ -134,7 +161,11 @@ def gateway_environment(config: dict, agent: str, model: str, home: Path) -> dic
         (home / "models.json").write_text(json.dumps({"providers": providers}))
         env.update(PI_CODING_AGENT_DIR=str(home), PI_SKIP_VERSION_CHECK="1")
     else:
-        env["CALLOSUM_HOME"] = str(home)
+        env.update(DREX_BASE_URL=url, DREX_API_KEY=token)
+        env[f"{agent.upper()}_HOME"] = str(home)
+        allow = f"{agent.upper()}_ALLOW"
+        if os.environ.get(allow) == "swe-exec":
+            env[allow] = "swe-exec"
     return env
 
 
@@ -167,7 +198,7 @@ async def run(args, job, env=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("agent", choices=("callosum", "pi"), help="Use --binary to choose the build")
+    parser.add_argument("agent", choices=AGENTS, help="Use --binary to choose the build")
     parser.add_argument("model", choices=MODELS)
     parser.add_argument("work", type=Path)
     parser.add_argument("--binary", help="Absolute path to the installed agent")

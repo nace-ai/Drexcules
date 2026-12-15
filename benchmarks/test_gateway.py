@@ -23,6 +23,44 @@ EXTRAS = all(importlib.util.find_spec(p) for p in ("aiohttp", "httpx"))
 
 
 class Worker(unittest.TestCase):
+    def test_metered_agents_start_fresh_with_a_temporary_home(self):
+        config = dict(agent="drexon", model="ds", token="1" * 48, port=8123)
+        inherited = {
+            "PATH": "/tools",
+            "OPENROUTER_API_KEY": "private",
+            "OTHER_TOKEN": "private",
+            "NACE_API_KEY": "private",
+            "HTTPS_PROXY": "private",
+            "HOME": "/old",
+            "PYTHONPATH": "/other",
+            "DREXON_HOME": "/old",
+            "CALLOSUM_HOME": "/old",
+            "DREXON_PASS_ENV": "OTHER_TOKEN",
+            "DREXON_ALLOW": "swe-exec",
+            "CALLOSUM_ALLOW": "other",
+            "SWE_EXEC_URL": "http://127.0.0.1:8125",
+        }
+        with tempfile.TemporaryDirectory() as path, patch.dict(os.environ, inherited, clear=True):
+            home = Path(path)
+            for agent in ("drexon", "callosum", "pi"):
+                env = gateway_environment(config | {"agent": agent}, agent, "ds", home)
+                self.assertEqual(env["HOME"], path)
+                self.assertEqual(env["TMPDIR"], path)
+                self.assertEqual(env["PATH"], "/tools")
+                self.assertEqual(env["SWE_EXEC_URL"], inherited["SWE_EXEC_URL"])
+                self.assertEqual(env["OPENROUTER_API_KEY"], config["token"])
+                self.assertNotIn("private", env.values())
+                self.assertNotIn("/old", env.values())
+                self.assertFalse(env.keys() & {"DREXON_PASS_ENV", "CALLOSUM_ALLOW", "PYTHONPATH"})
+                if agent == "drexon":
+                    self.assertEqual(env["DREXON_HOME"], path)
+                    self.assertEqual(env["DREXON_ALLOW"], "swe-exec")
+                    self.assertNotIn("CALLOSUM_HOME", env)
+                if agent == "pi":
+                    self.assertNotIn("DREX_API_KEY", env)
+            with self.assertRaises(ValueError):
+                gateway_environment(config, "callosum", "ds", home)
+
     def test_disposable_token_and_pi_endpoints(self):
         config = dict(agent="pi", model="ds", token="1" * 48, port=8123)
         with tempfile.TemporaryDirectory() as path:
@@ -51,7 +89,7 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
         self.sent = []
 
     @asynccontextmanager
-    async def server(self, respond, *, model="sonnet", arm="revised", limit=None):
+    async def server(self, respond, *, model="sonnet", arm="revised", limit=None, checkout=False):
         import httpx
         from aiohttp.test_utils import TestClient, TestServer
         from gateway import Meter, application
@@ -61,7 +99,7 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
             return await respond(request)
 
         i = next(i for i, k in enumerate(measured_keys(), 1) if k[2:4] == (model, arm))
-        self.meter = meter = Meter(i, self.folder, limit=limit)
+        self.meter = meter = Meter(i, self.folder, limit=limit, checkout=checkout)
         self.auth = {"Authorization": f"Bearer {meter.secret}"}
         async with (
             httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client,
@@ -109,10 +147,13 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
                 ),
             )
 
-        async with self.server(respond) as client:
+        async with self.server(respond, checkout=True) as client:
+            self.assertEqual(self.meter.agent, "drexon")
             url = "/v1/systemone"
             self.assertEqual((await client.post(url, json=payload)).status, 401)
             self.assertEqual((await client.post(url, json=payload, headers=self.auth)).status, 400)
+            old_headers = {**self.auth, "User-Agent": "callosum/0.1.0", "X-Nace-Client": "callosum/0.1.0"}
+            self.assertEqual((await client.post(url, json=payload, headers=old_headers)).status, 400)
             headers = {**self.auth, "User-Agent": source, "X-Nace-Client": source}
             self.assertEqual((await client.post(url, json=payload, headers=headers)).status, 200)
             auth = {"X-Api-Key": self.meter.secret}
@@ -189,11 +230,19 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
 
         payload = {"model": "drex-latest", "questions": {"a": {}}}
         async with self.server(respond) as client:
+            self.assertEqual(self.meter.agent, "callosum")
             for ua, status in ((CLIENT, 400), ("callosum/0.1.0", 200)):
                 headers = {**self.auth, "X-Nace-Client": "callosum/0.1.0", "User-Agent": ua}
                 result = await client.post("/v1/systemone", headers=headers, json=payload)
                 self.assertEqual(result.status, status)
         self.assertEqual(len(self.sent), 1)
+
+    async def test_cannot_select_the_checkout_for_pi(self):
+        from gateway import Meter
+
+        i = next(i for i, k in enumerate(measured_keys(), 1) if k[3] == "pi")
+        with self.assertRaisesRegex(ValueError, "--checkout"):
+            Meter(i, self.folder, checkout=True)
 
     async def test_disconnect_does_not_erase_a_decision_charge(self):
         import httpx
@@ -206,7 +255,7 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
             await finish.wait()
             return httpx.Response(200, json={"usage": {"input_tokens": 420, "output_tokens": 5}})
 
-        async with self.server(respond) as client:
+        async with self.server(respond, checkout=True) as client:
 
             async def send():
                 return await client.post(

@@ -221,6 +221,10 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
             ],
         )
         self.assertEqual(current[1:], command("callosum", "sonnet", job, "/older")[1:])
+        self.assertEqual(command("drexon", "sonnet", job), ["drexon", *current[1:]])
+        self.assertEqual(command("drexon", "ds", job, "/new"), ["/new", *command("callosum", "ds", job)[1:]])
+        with self.assertRaises(ValueError):
+            command("unknown", "ds", job)
         pi = command("pi", "ds", job)
         self.assertIn("--no-extensions", pi)
         self.assertEqual(pi[-2:], ["--thinking", "high"])

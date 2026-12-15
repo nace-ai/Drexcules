@@ -105,11 +105,14 @@ class Response:
 
 
 class Meter:
-    def __init__(self, attempt, folder, *, limit=None):
+    def __init__(self, attempt, folder, *, limit=None, checkout=False):
         keys = list(measured_keys())
         if not 1 <= attempt <= len(keys):
             raise ValueError(f"Expected an attempt in 1..{len(keys)}")
         self.key = keys[attempt - 1]
+        if checkout and self.key[3] == "pi":
+            raise ValueError("--checkout requires a Drexon attempt")
+        self.agent = "pi" if self.key[3] == "pi" else "drexon" if checkout else "callosum"
         self.attempt = attempt
         self.secret = secrets.token_hex(24)
         self.directory = folder
@@ -131,7 +134,8 @@ class Meter:
             if pi or not data.get("questions"):
                 raise web.HTTPBadRequest(text="Unexpected decision request")
             source = request.headers.get("X-Nace-Client")
-            if source not in (CLIENT, MEASURED_CLIENT) or request.headers.get("User-Agent") != source:
+            expected = CLIENT if self.agent == "drexon" else MEASURED_CLIENT
+            if source != expected or request.headers.get("User-Agent") != source:
                 raise web.HTTPBadRequest(text="Check the harness source headers")
             headers["X-Nace-Client"] = headers["User-Agent"] = source
             target = "https://console.nace.ai/v1/systemone"
@@ -258,12 +262,12 @@ async def serve(meter):
         await runner.setup()
         try:
             await web.TCPSite(runner, "127.0.0.1", 0).start()
-            _, _, model, arm, _ = meter.key
-            config = dict(
-                port=runner.addresses[0][1], token=meter.secret, model=model, agent="pi" if arm == "pi" else "callosum"
-            )
+            config = dict(port=runner.addresses[0][1], token=meter.secret, model=meter.key[2], agent=meter.agent)
             token.write_text(json.dumps(config))
-            print(f"{meter.key} ready. Supply {token} only to its worker. Stop with Ctrl+C after it exits.", flush=True)
+            print(
+                f"{meter.agent} {meter.key} ready. Supply {token} only to its worker. Stop with Ctrl+C after it exits.",
+                flush=True,
+            )
             await stop.wait()
         finally:
             token.unlink(missing_ok=True)
@@ -277,9 +281,12 @@ if __name__ == "__main__":
     parser.add_argument("attempt", type=int, help="One-based position in results.measured_keys()")
     parser.add_argument("directory", type=Path, help="New private output directory on the host")
     parser.add_argument("--max-requests", type=int, help="Refuse extra requests and mark the attempt incomplete")
+    parser.add_argument(
+        "--checkout", action="store_true", help="Use the drexon package from this checkout for a new measurement"
+    )
     args = parser.parse_args()
     try:
-        study = Meter(args.attempt, args.directory, limit=args.max_requests)
+        study = Meter(args.attempt, args.directory, limit=args.max_requests, checkout=args.checkout)
     except ValueError as exc:
         parser.error(str(exc))
     if args.max_requests is not None and args.max_requests < 1:

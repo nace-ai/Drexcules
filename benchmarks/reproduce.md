@@ -14,7 +14,8 @@ Those wheels install `callosum`. Run the commands below with the indicated inter
 including `CALLOSUM_*` settings, old paths and the `callosum` worker ID. The
 [package hashes](plan.toml) identify the measured source. The meter checks and relays
 the identity of the installed wheel. Use the [quick start](../README.md#quick-start)
-for the current `drexon` command.
+for the current `drexon` command. To test a change in this checkout, see
+[measuring a new build](#measuring-a-new-build).
 
 The remaining 25 questions use a private codebase. Their task IDs, individual results and costs are
 included. The source, prompts and answer keys are unavailable. Treat those scores as internal evidence.
@@ -140,6 +141,37 @@ records only routing, usage and timing metadata. It keeps no prompts, answers or
 IDs. It refuses to finalize an empty run, a successful response with incomplete usage, or a run
 that hit its optional `--max-requests` limit. The study runner kept private provider IDs to reconcile
 interruptions. If you use your own gateway, follow the receipt procedure below.
+
+### Measuring a new build
+
+To compare a newly installed `drexon` with the recorded data, use a **new** directory
+and a fresh copy of the same task. Keep these measurements separate from the published
+ledgers. As above, the gateway makes **paid** requests. For the same `calc_bug` example,
+start it on the trusted host with the identity from this checkout’s `pyproject.toml`.
+
+```sh
+meter=$(mktemp -d)
+uv run benchmarks/gateway.py 3107 "$meter/drexon" --checkout
+```
+
+Pass the new token file and loopback port to the isolated worker and use the matching CLI.
+
+```sh
+python /runner/worker.py drexon ds /work --binary /agent/bin/drexon \
+    --gateway /worker.json < /request.json > /results/events.jsonl
+```
+
+Use `--checkout` only for the new harness. A pi attempt still uses its own number and the
+`pi` worker. For the archived measurements omit `--checkout` and use the `callosum`
+worker. The meter checks both Drex source headers against the selected package. A plan
+position sets the model and agent family. Record the actual Git revision you installed.
+
+With `--gateway`, [the adapter](worker.py) creates a temporary home and passes through
+a short list of worker paths, locale, toolchain and test bridge settings. It replaces
+provider credentials with the temporary token. For Verified the only command trust
+override it forwards is `swe-exec` when explicitly set for the chosen agent.
+Without `--gateway`, subprocesses inherit the worker environment. In **both** modes use
+a disposable worker with no access to host files, credentials or service sockets.
 
 ### Reconcile costs at the gateway
 
@@ -445,8 +477,8 @@ separately.
   Allow 3,600 seconds for the agent. Preserve directory traversal for the verifier user. Record full
   reward and the reported fraction of tests passed separately. A high fraction can still be a failure.
 
-On Verified set `CALLOSUM_ALLOW=swe-exec` for all Drexon builds only inside the sandbox with the
-dedicated test bridge. This allows the harness to trust that executable. Keep all credentials,
+On Verified set `CALLOSUM_ALLOW=swe-exec` for the measured builds or `DREXON_ALLOW=swe-exec`
+for a new checkout only inside the sandbox with the dedicated test bridge. This allows the harness to trust that executable. Keep all credentials,
 unrelated local services, test answers and container management sockets outside both the agent
 and the test environment. The worker provides no access controls of its own.
 
