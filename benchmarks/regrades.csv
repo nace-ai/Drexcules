@@ -1,0 +1,10 @@
+source,panel,task,model,arm,rep,passed,bytes,patch_sha256
+experiments,walk,matplotlib__matplotlib-25287,sonnet,candidate,1,1,1123,3d8594e1cb0a5405a083e7c57ac20f8608b6b6a4a518457104ef61b0b68b9382
+pilots,exact,sphinx-doc__sphinx-7462,sonnet,v3,1,0,640,a6bd2601fbf72389f4c8f7f613319595755dc109dc89b4c9a6f20b67dec5012a
+pilots,heldds,scikit-learn__scikit-learn-14629,ds,held,2,1,1602,e31a8c734c95de45af2203414e380595b414b94042f35ae2c9a0de39623ed2af
+trials,swe-24,django__django-13128,sonnet,baseline,1,1,1560,ac748a9499155113613b5604083bacd20a49559f0c522d2c6c790dcff521a259
+trials,swe-24,sphinx-doc__sphinx-8265,sonnet,pi,1,0,560,8a55ac53e093e070a218c6fbd238da003dbcb0083336c4c47a17da8d716d75ce
+trials,swe-light,django__django-14771,ds,baseline,1,1,768,419ff4ff70a6fa131a017f434e0a77a0ffc647393894c7c8ad5e0c45907822dc
+trials,swe-light,django__django-14771,ds,pi,1,1,939,5f5b533c5f34a2fb1f1214151acb083a69bf0db53e5b538494d549db55f62a7e
+trials,swe-light,matplotlib__matplotlib-24149,ds,candidate,1,1,1897,9b7907342c07d3e4f2c9ffbf5cf0c8379807a5ab8f76451c83e413dc353df7d2
+trials,swe-light,sympy__sympy-13551,ds,baseline,2,1,1446,acdd46667da8e93d1f84f848018af3bfabb4df1cda36c8f4a79f938b0b572e2b

@@ -34,6 +34,35 @@ Every Drexon build uses its default workflow with the guard enabled. On Verified
 We set the same generator, initial reasoning effort and OpenRouter API route within each comparison.
 The [gateway audit](routing.md) records the upstream providers and effort actually used.
 
+### How much of the coding result came from interruptions?
+
+Four tasks include a follow-up message or a process that hangs. The agent can spend much of
+the attempt waiting. On Sonnet, the median time to answer a progress question during a test
+was 0.50 seconds with Drexon and 26.67 with pi. This measures what the user waited for after
+the question. It does not measure how long the test took.
+
+On the [other ten tasks](measurements.md#everyday-coding-without-interruptions-or-a-hang),
+both agents passed all 30 attempts per generator. Drexon spent 28.7% less with Sonnet and
+33.0% less with DeepSeek. Its mean wall time was 30.9% lower with Sonnet and 26.8% lower
+with DeepSeek. The paired interval for the Sonnet time difference includes zero. The four
+interactive tasks contribute to the larger time differences on the full set.
+
+### Document and location checks
+
+With Sonnet, Drexon passed 81/81 company drive attempts and 57/57 edits. Pi passed 78 and 56.
+With DeepSeek both passed all edits, and Drexon missed one drive attempt in a
+[stream error](#run-integrity). The drive is a generated fixture. The [paper folder](reproduce.md#papers)
+uses the same eight questions with and without a prebuilt index. Both agents passed all of those
+attempts with both generators. Warm timings exclude building the index. Cold trials can finish
+before an index has covered every PDF.
+
+The private code location checker requires particular names in the final answer.
+A mention can pass even with a poor explanation. With DeepSeek, Drexon passed 68/69
+attempts versus 69/69 for pi. On repetition two of `locr_q11` the answer omitted both
+required names. The displayed file excerpts lacked the required filename. With Sonnet
+the corresponding panel gave 69/69 versus 61/69. The [standalone search](locations.md)
+uses source ranges and includes public projects.
+
 ### What the 24 reserved issues showed
 
 With Sonnet, Drexon and pi both passed 20 issues and both missed three. pi also passed

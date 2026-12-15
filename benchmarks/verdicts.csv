@@ -1,0 +1,861 @@
+panel,task,model,arm,rep,changed,opened,applied,fail_to_pass_failed,pass_to_pass_failed,test_files,reference,hit,bridge_calls,longest_bridge_s,bridge_checks,disjoint_bridge_s,sum_bridge_s
+swe-24,django__django-11740,sonnet,current,1,p1,p3 p4 p5 p6,1,0,0,,p1,0,1,4.04,0,4.04,4.04
+swe-24,django__django-11740,sonnet,baseline,1,p1,p1 p2,1,0,0,,p1,0,3,5.34,0,10.55,10.55
+swe-24,django__django-11740,sonnet,pi,1,,,0,0,0,,p1,0,1,4.165,0,4.165,4.165
+swe-24,django__django-11740,sonnet,candidate,1,p1,p3 p4 p5 p6,1,0,0,,p1,0,1,3.66,0,3.66,3.66
+swe-24,django__django-11740,sonnet,current,2,p1,p3 p4 p5 p6,1,0,0,,p1,0,1,3.48,0,3.48,3.48
+swe-24,django__django-11740,sonnet,baseline,2,p1,p1 p2,1,0,0,,p1,0,1,4.17,0,4.17,4.17
+swe-24,django__django-11740,sonnet,pi,2,p1,,1,0,0,,p1,0,1,6.126,0,6.126,6.126
+swe-24,django__django-11740,sonnet,candidate,2,p1,p3 p4 p5 p6,1,0,0,,p1,0,1,3.92,0,3.92,3.92
+swe-24,sphinx-doc__sphinx-7462,sonnet,current,1,p2 p3,p2 p4,1,0,0,,p2 p3,1,1,3.18,0,3.18,3.18
+swe-24,sphinx-doc__sphinx-7462,sonnet,baseline,1,p2,p2 p4,1,1,0,,p2 p3,1,1,2.67,0,2.67,2.67
+swe-24,sphinx-doc__sphinx-7462,sonnet,pi,1,p2,,1,1,0,,p2 p3,0,2,2.583,0,4.802,4.802
+swe-24,sphinx-doc__sphinx-7462,sonnet,candidate,1,p2,p1 p2 p4,1,1,0,,p2 p3,1,1,1.92,0,1.92,1.92
+swe-24,sphinx-doc__sphinx-7462,sonnet,current,2,p2,p2 p4,1,1,0,,p2 p3,1,2,2.48,0,4.08,4.08
+swe-24,sphinx-doc__sphinx-7462,sonnet,baseline,2,p2,p2,1,1,0,,p2 p3,1,2,2.68,0,3.76,3.76
+swe-24,sphinx-doc__sphinx-7462,sonnet,pi,2,p2,,1,1,0,,p2 p3,0,0,0.0,0,0.0,0.0
+swe-24,sphinx-doc__sphinx-7462,sonnet,candidate,2,p2 p3,p1 p2 p4,1,0,0,,p2 p3,1,2,2.14,0,3.87,3.87
+swe-24,pytest-dev__pytest-5262,sonnet,current,1,p2,p2,1,0,0,,p2,1,1,8.58,0,8.58,8.58
+swe-24,pytest-dev__pytest-5262,sonnet,baseline,1,p2,p1 p2,1,0,0,,p2,1,1,8.71,0,8.71,8.71
+swe-24,pytest-dev__pytest-5262,sonnet,pi,1,p2,,1,0,0,,p2,0,0,0.0,0,0.0,0.0
+swe-24,pytest-dev__pytest-5262,sonnet,candidate,1,p2,p2,1,0,0,,p2,1,1,8.3,0,8.3,8.3
+swe-24,pytest-dev__pytest-5262,sonnet,current,2,p2,p2,1,0,0,,p2,1,1,8.69,0,8.69,8.69
+swe-24,pytest-dev__pytest-5262,sonnet,baseline,2,p2,p2,1,0,0,,p2,1,1,8.53,0,8.53,8.53
+swe-24,pytest-dev__pytest-5262,sonnet,pi,2,p2,,1,0,0,,p2,0,0,0.0,0,0.0,0.0
+swe-24,pytest-dev__pytest-5262,sonnet,candidate,2,p2,p2,1,0,0,,p2,1,1,8.42,0,8.42,8.42
+swe-24,scikit-learn__scikit-learn-11578,sonnet,current,1,p1,p1,1,0,0,,p1,0,1,5.82,0,5.82,5.82
+swe-24,scikit-learn__scikit-learn-11578,sonnet,baseline,1,p1,p1,1,0,0,,p1,1,1,5.71,0,5.71,5.71
+swe-24,scikit-learn__scikit-learn-11578,sonnet,pi,1,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-24,scikit-learn__scikit-learn-11578,sonnet,candidate,1,p1,p1,1,0,0,,p1,0,1,5.39,0,5.39,5.39
+swe-24,scikit-learn__scikit-learn-11578,sonnet,current,2,p1,p1,1,0,0,,p1,0,1,5.69,0,5.69,5.69
+swe-24,scikit-learn__scikit-learn-11578,sonnet,baseline,2,p1,p1,1,0,0,,p1,1,1,5.89,0,5.89,5.89
+swe-24,scikit-learn__scikit-learn-11578,sonnet,pi,2,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-24,scikit-learn__scikit-learn-11578,sonnet,candidate,2,p1,p1,1,0,0,,p1,1,1,5.5,0,5.5,5.5
+swe-24,django__django-11999,sonnet,current,1,p2,p1 p2 p3,1,0,0,,p2,1,2,4.67,0,6.28,6.28
+swe-24,django__django-11999,sonnet,baseline,1,p2,p2,1,0,0,,p2,1,1,5.72,0,5.72,5.72
+swe-24,django__django-11999,sonnet,pi,1,p2,,1,0,0,,p2,0,1,5.199,0,5.199,5.199
+swe-24,django__django-11999,sonnet,candidate,1,p2,p1 p2,1,0,0,,p2,1,2,3.97,0,5.59,5.59
+swe-24,django__django-11999,sonnet,current,2,p2,p1 p2 p3,1,0,0,,p2,1,1,3.6,0,3.6,3.6
+swe-24,django__django-11999,sonnet,baseline,2,p2,p2,1,0,0,,p2,1,2,4.04,0,5.72,5.72
+swe-24,django__django-11999,sonnet,pi,2,p2,,1,0,0,,p2,0,0,0.0,0,0.0,0.0
+swe-24,django__django-11999,sonnet,candidate,2,p2,p1 p2 p3,1,0,0,,p2,1,2,3.91,0,5.6,5.6
+swe-24,sympy__sympy-13615,sonnet,current,1,p1,p1,1,0,0,,p1,0,5,6.38,0,11.69,11.69
+swe-24,sympy__sympy-13615,sonnet,baseline,1,p1,p1,1,0,0,,p1,0,2,6.62,0,8.71,8.71
+swe-24,sympy__sympy-13615,sonnet,pi,1,p1,,1,0,0,,p1,0,2,5.011,0,7.193,7.193
+swe-24,sympy__sympy-13615,sonnet,candidate,1,p1,p1,1,0,0,,p1,0,2,5.42,0,7.41,7.41
+swe-24,sympy__sympy-13615,sonnet,current,2,p1,p1 p2,1,0,0,,p1,0,3,4.38,0,7.5,7.5
+swe-24,sympy__sympy-13615,sonnet,baseline,2,p1,p1,1,0,0,,p1,0,3,4.51,0,7.71,7.71
+swe-24,sympy__sympy-13615,sonnet,pi,2,p1,,1,0,0,,p1,0,4,4.686,0,9.129,9.129
+swe-24,sympy__sympy-13615,sonnet,candidate,2,p1,p1 p2,1,0,0,,p1,1,2,6.27,0,8.36,8.36
+swe-24,django__django-12713,sonnet,current,1,p1,p1 p2,1,0,0,,p1,1,2,5.15,0,7.34,7.34
+swe-24,django__django-12713,sonnet,baseline,1,p1,p1,1,0,0,,p1,1,2,6.65,0,8.24,8.24
+swe-24,django__django-12713,sonnet,pi,1,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-24,django__django-12713,sonnet,candidate,1,p1,p1 p2,1,0,0,,p1,1,2,6.54,0,8.19,8.19
+swe-24,django__django-12713,sonnet,current,2,p1,p1 p2,1,0,0,,p1,1,2,5.17,0,7.36,7.36
+swe-24,django__django-12713,sonnet,baseline,2,p1,p1,1,0,0,,p1,1,2,3.87,0,5.61,5.61
+swe-24,django__django-12713,sonnet,pi,2,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-24,django__django-12713,sonnet,candidate,2,p1,p1 p2,1,0,0,,p1,1,2,3.29,0,4.9,4.9
+swe-24,sphinx-doc__sphinx-7910,sonnet,current,1,p2,p2 p3,1,0,0,,p2,0,1,1.87,0,1.87,1.87
+swe-24,sphinx-doc__sphinx-7910,sonnet,baseline,1,p2,p2,1,0,0,,p2,1,1,1.82,0,1.82,1.82
+swe-24,sphinx-doc__sphinx-7910,sonnet,pi,1,p2,,1,0,0,,p2,0,2,2.171,0,3.597,3.597
+swe-24,sphinx-doc__sphinx-7910,sonnet,candidate,1,p2,p1 p2 p3,1,0,0,,p2,0,1,2.17,0,2.17,2.17
+swe-24,sphinx-doc__sphinx-7910,sonnet,current,2,p2,p2 p3,1,0,0,,p2,0,1,1.85,0,1.85,1.85
+swe-24,sphinx-doc__sphinx-7910,sonnet,baseline,2,p2,p2,1,0,0,,p2,1,1,2.05,0,2.05,2.05
+swe-24,sphinx-doc__sphinx-7910,sonnet,pi,2,p2,,1,0,0,,p2,0,0,0.0,0,0.0,0.0
+swe-24,sphinx-doc__sphinx-7910,sonnet,candidate,2,p2,p1 p2 p3,1,0,0,,p2,0,1,2.65,0,2.65,2.65
+swe-24,django__django-12774,sonnet,current,1,p2,p1 p2,1,0,0,,p2,1,2,4.38,0,6.1,6.1
+swe-24,django__django-12774,sonnet,baseline,1,p2,p2,1,0,0,,p2,1,2,4.65,0,6.31,6.31
+swe-24,django__django-12774,sonnet,pi,1,p2,,1,0,0,,p2,0,0,0.0,0,0.0,0.0
+swe-24,django__django-12774,sonnet,candidate,1,p2,p1 p2,1,0,0,,p2,1,1,8.33,0,8.33,8.33
+swe-24,django__django-12774,sonnet,current,2,p2,p2,1,0,0,,p2,1,1,4.07,0,4.07,4.07
+swe-24,django__django-12774,sonnet,baseline,2,p2,p2,1,0,0,,p2,1,1,3.61,0,3.61,3.61
+swe-24,django__django-12774,sonnet,pi,2,p2,,1,0,0,,p2,0,0,0.0,0,0.0,0.0
+swe-24,django__django-12774,sonnet,candidate,2,p2,p1 p2,1,0,0,,p2,1,1,4.44,0,4.44,4.44
+swe-24,pydata__xarray-6938,sonnet,current,1,p2,p1 p2,1,1,0,,p2 p3,1,1,6.81,0,6.81,6.81
+swe-24,pydata__xarray-6938,sonnet,baseline,1,p2,p1 p2,1,1,0,,p2 p3,1,2,6.98,0,9.81,9.81
+swe-24,pydata__xarray-6938,sonnet,pi,1,p2,,1,1,0,,p2 p3,0,2,5.269,0,9.149,9.149
+swe-24,pydata__xarray-6938,sonnet,candidate,1,p2,p1 p2,1,1,0,,p2 p3,1,2,4.88,0,6.19,6.19
+swe-24,pydata__xarray-6938,sonnet,current,2,p2,p1 p2,1,1,0,,p2 p3,1,1,3.43,0,3.43,3.43
+swe-24,pydata__xarray-6938,sonnet,baseline,2,p2,p1 p2,1,1,0,,p2 p3,1,3,5.86,0,8.67,9.85
+swe-24,pydata__xarray-6938,sonnet,pi,2,p2,,1,1,0,,p2 p3,0,2,5.339,0,10.011,10.011
+swe-24,pydata__xarray-6938,sonnet,candidate,2,p2,p1 p2,1,1,0,,p2 p3,1,2,4.95,0,7.75,7.75
+swe-24,django__django-13128,sonnet,current,1,p1,p1,1,0,0,,p1,1,1,6.51,0,6.51,6.51
+swe-24,django__django-13128,sonnet,baseline,1,p1,p1 p2,1,0,0,,p1,1,10,3.66,0,17.16,17.16
+swe-24,django__django-13128,sonnet,pi,1,p1,,1,0,0,,p1,0,2,3.759,0,6.326,6.326
+swe-24,django__django-13128,sonnet,candidate,1,p1,p1 p2,1,0,0,,p1,1,1,4.57,0,4.57,4.57
+swe-24,django__django-13128,sonnet,current,2,p1,p1,1,0,0,,p1,1,1,5.75,0,5.75,5.75
+swe-24,django__django-13128,sonnet,baseline,2,p1,p1 p2,1,0,0,,p1,1,1,3.9,0,3.9,3.9
+swe-24,django__django-13128,sonnet,pi,2,,,0,0,0,,p1,0,1,3.882,0,3.882,3.882
+swe-24,django__django-13128,sonnet,candidate,2,p1,p1 p2,1,0,0,,p1,1,1,3.34,0,3.34,3.34
+swe-24,scikit-learn__scikit-learn-13142,sonnet,current,1,p1,p1 p3 p4,1,0,0,,p1,0,1,6.27,0,6.27,6.27
+swe-24,scikit-learn__scikit-learn-13142,sonnet,baseline,1,p1,p1 p2,1,0,0,,p1,1,1,5.76,0,5.76,5.76
+swe-24,scikit-learn__scikit-learn-13142,sonnet,pi,1,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-24,scikit-learn__scikit-learn-13142,sonnet,candidate,1,p1,p1 p3 p4,1,0,0,,p1,1,1,6.39,0,6.39,6.39
+swe-24,scikit-learn__scikit-learn-13142,sonnet,current,2,p1,p1 p3 p4,1,0,0,,p1,1,1,7.58,0,7.58,7.58
+swe-24,scikit-learn__scikit-learn-13142,sonnet,baseline,2,p1,p1 p2,1,0,0,,p1,1,1,5.57,0,5.57,5.57
+swe-24,scikit-learn__scikit-learn-13142,sonnet,pi,2,p1,,1,0,0,,p1,0,2,6.244,0,11.587,11.587
+swe-24,scikit-learn__scikit-learn-13142,sonnet,candidate,2,p1,p1 p2 p4,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-24,django__django-13925,sonnet,current,1,p2,p1 p2 p3 p5,1,0,0,,p2,1,2,4.81,0,6.35,6.35
+swe-24,django__django-13925,sonnet,baseline,1,p2,p1 p2,1,0,0,,p2,1,2,4.25,0,5.92,5.92
+swe-24,django__django-13925,sonnet,pi,1,p2,,1,0,0,,p2,0,2,3.575,0,5.154,5.154
+swe-24,django__django-13925,sonnet,candidate,1,p2,p1 p2 p3 p4,1,0,0,,p2,1,2,3.43,0,5.48,5.48
+swe-24,django__django-13925,sonnet,current,2,p2,p1 p2 p3 p5,1,0,0,,p2,1,1,4.85,0,4.85,4.85
+swe-24,django__django-13925,sonnet,baseline,2,p2,p1 p2,1,0,0,,p2,1,2,4.15,0,5.9,5.9
+swe-24,django__django-13925,sonnet,pi,2,p2,,1,0,0,,p2,0,2,4.135,0,5.779,5.779
+swe-24,django__django-13925,sonnet,candidate,2,p2,p1 p2 p3 p4 p5,1,0,0,,p2,1,2,3.74,0,5.56,5.56
+swe-24,sympy__sympy-17630,sonnet,current,1,p1,p1,1,1,0,,p2,0,2,2.13,0,3.4,3.4
+swe-24,sympy__sympy-17630,sonnet,baseline,1,p1,p1,1,1,0,,p2,0,3,2.62,0,6.87,6.87
+swe-24,sympy__sympy-17630,sonnet,pi,1,p1,,1,1,0,,p2,0,5,1.905,0,6.482,6.482
+swe-24,sympy__sympy-17630,sonnet,candidate,1,p1,p1,1,1,0,,p2,0,3,3.44,0,6.99,6.99
+swe-24,sympy__sympy-17630,sonnet,current,2,p1,p1,1,1,0,,p2,0,4,2.17,0,5.84,5.84
+swe-24,sympy__sympy-17630,sonnet,baseline,2,p1,p1,1,1,0,,p2,0,3,2.48,0,6.79,6.79
+swe-24,sympy__sympy-17630,sonnet,pi,2,p1,,1,1,0,,p2,0,2,2.137,0,3.3,3.3
+swe-24,sympy__sympy-17630,sonnet,candidate,2,p1,p1,1,1,0,,p2,0,4,2.08,0,5.8,5.8
+swe-24,django__django-14017,sonnet,current,1,p2,p1 p2,1,0,0,,p2,1,2,3.99,0,6.22,6.22
+swe-24,django__django-14017,sonnet,baseline,1,p2,p1 p2,1,0,0,,p2,1,1,6.93,0,6.93,6.93
+swe-24,django__django-14017,sonnet,pi,1,p2,,1,0,0,,p2,0,2,5.001,0,6.411,6.411
+swe-24,django__django-14017,sonnet,candidate,1,p2,p1 p2,1,0,0,,p2,1,2,4.76,0,6.27,6.27
+swe-24,django__django-14017,sonnet,current,2,p2,p1 p2 p3,1,0,0,,p2,1,3,4.38,0,8.56,8.56
+swe-24,django__django-14017,sonnet,baseline,2,p2,p1 p2,1,0,0,,p2,1,1,4.28,0,4.28,4.28
+swe-24,django__django-14017,sonnet,pi,2,p2,,1,0,0,,p2,0,3,5.822,0,8.775,8.775
+swe-24,django__django-14017,sonnet,candidate,2,p2,p1 p2,1,0,0,,p2,1,2,4.85,0,6.16,6.16
+swe-24,astropy__astropy-14995,sonnet,current,1,p2,p2,1,0,0,,p2,1,2,2.74,0,4.9,4.9
+swe-24,astropy__astropy-14995,sonnet,baseline,1,p2,p2,1,0,0,,p2,1,1,2.54,0,2.54,2.54
+swe-24,astropy__astropy-14995,sonnet,pi,1,p2,,1,0,0,,p2,0,0,0.0,0,0.0,0.0
+swe-24,astropy__astropy-14995,sonnet,candidate,1,p2,p2,1,0,0,,p2,1,1,5.31,0,5.31,5.31
+swe-24,astropy__astropy-14995,sonnet,current,2,p2,p2,1,0,0,,p2,1,1,4.06,0,4.06,4.06
+swe-24,astropy__astropy-14995,sonnet,baseline,2,p2,p2,1,0,0,,p2,1,1,5.24,0,5.24,5.24
+swe-24,astropy__astropy-14995,sonnet,pi,2,p2,,1,0,0,,p2,0,2,6.112,0,7.97,7.97
+swe-24,astropy__astropy-14995,sonnet,candidate,2,p2,p2,1,0,0,,p2,1,2,3.59,0,5.08,5.08
+swe-24,django__django-15104,sonnet,current,1,p3,p1,1,0,0,,p3,0,1,4.17,0,4.17,4.17
+swe-24,django__django-15104,sonnet,baseline,1,p3,p1 p2 p3,1,0,0,,p3,1,1,3.41,0,3.41,3.41
+swe-24,django__django-15104,sonnet,pi,1,p3,,1,0,0,,p3,0,0,0.0,0,0.0,0.0
+swe-24,django__django-15104,sonnet,candidate,1,p3,p1,1,0,0,,p3,0,1,3.83,0,3.83,3.83
+swe-24,django__django-15104,sonnet,current,2,p3,p1,1,0,0,,p3,0,1,4.41,0,4.41,4.41
+swe-24,django__django-15104,sonnet,baseline,2,p3,p1 p2 p3,1,0,0,,p3,1,1,3.22,0,3.22,3.22
+swe-24,django__django-15104,sonnet,pi,2,p3,,1,0,0,,p3,0,0,0.0,0,0.0,0.0
+swe-24,django__django-15104,sonnet,candidate,2,p3,p1,1,0,0,,p3,0,1,2.79,0,2.79,2.79
+swe-24,sphinx-doc__sphinx-8265,sonnet,current,1,p3 p5,,1,0,0,p5,p3,0,3,3.01,0,6.37,6.37
+swe-24,sphinx-doc__sphinx-8265,sonnet,baseline,1,p3 p5,p2 p3 p4,1,0,0,p5,p3,1,5,5.2,0,17.64,17.64
+swe-24,sphinx-doc__sphinx-8265,sonnet,pi,1,p3,,1,0,1,,p3,0,0,0.0,0,0.0,0.0
+swe-24,sphinx-doc__sphinx-8265,sonnet,candidate,1,p3 p5,p1,1,0,0,p5,p3,0,3,3.06,0,5.66,5.66
+swe-24,sphinx-doc__sphinx-8265,sonnet,current,2,p3,,1,0,0,,p3,0,1,2.77,0,2.77,2.77
+swe-24,sphinx-doc__sphinx-8265,sonnet,baseline,2,p3 p5,p2 p3 p4,1,0,0,p5,p3,1,4,4.94,0,13.11,13.11
+swe-24,sphinx-doc__sphinx-8265,sonnet,pi,2,p3,,1,0,0,,p3,0,4,4.79,0,16.953,16.953
+swe-24,sphinx-doc__sphinx-8265,sonnet,candidate,2,p3 p5,p1,1,0,0,p5,p3,0,4,4.23,0,12.26,12.26
+swe-24,django__django-15277,sonnet,current,1,p3,p1 p2 p4,1,0,0,,p3,0,1,5.66,0,5.66,5.66
+swe-24,django__django-15277,sonnet,baseline,1,p3,p2 p3 p4,1,0,0,,p3,1,1,5.17,0,5.17,5.17
+swe-24,django__django-15277,sonnet,pi,1,p3,,1,0,0,,p3,0,0,0.0,0,0.0,0.0
+swe-24,django__django-15277,sonnet,candidate,1,p3,p1 p2 p4,1,0,0,,p3,0,1,5.21,0,5.21,5.21
+swe-24,django__django-15277,sonnet,current,2,p3,p1 p2 p4,1,0,0,,p3,0,1,4.71,0,4.71,4.71
+swe-24,django__django-15277,sonnet,baseline,2,p3,p2 p3 p4,1,0,0,,p3,1,1,3.68,0,3.68,3.68
+swe-24,django__django-15277,sonnet,pi,2,p3,,1,0,0,,p3,0,0,0.0,0,0.0,0.0
+swe-24,django__django-15277,sonnet,candidate,2,p3,p1 p2 p4,1,0,0,,p3,0,1,4.26,0,4.26,4.26
+swe-24,pytest-dev__pytest-7324,sonnet,current,1,p2,p2 p3,1,0,0,,p2,1,1,1.88,0,1.88,1.88
+swe-24,pytest-dev__pytest-7324,sonnet,baseline,1,p2,p1 p2,1,0,0,,p2,0,2,1.34,0,2.45,2.45
+swe-24,pytest-dev__pytest-7324,sonnet,pi,1,p2,,1,0,0,,p2,0,2,1.421,0,2.375,2.375
+swe-24,pytest-dev__pytest-7324,sonnet,candidate,1,p2,p2 p3,1,0,0,,p2,1,1,1.69,0,1.69,1.69
+swe-24,pytest-dev__pytest-7324,sonnet,current,2,p2,p2 p3,1,0,0,,p2,1,1,1.35,0,1.35,1.35
+swe-24,pytest-dev__pytest-7324,sonnet,baseline,2,p2,p1 p2,1,0,0,,p2,0,1,1.49,0,1.49,1.49
+swe-24,pytest-dev__pytest-7324,sonnet,pi,2,p2,,1,0,0,,p2,0,2,1.576,0,2.618,2.618
+swe-24,pytest-dev__pytest-7324,sonnet,candidate,2,p2,p2 p3,1,0,0,,p2,1,1,1.8,0,1.8,1.8
+swe-24,django__django-15380,sonnet,current,1,p3,p1 p3,1,0,0,,p3,1,1,5.11,0,5.11,5.11
+swe-24,django__django-15380,sonnet,baseline,1,p3,p1 p2 p3,1,0,0,,p3,1,1,7.23,0,7.23,7.23
+swe-24,django__django-15380,sonnet,pi,1,p3,,1,0,0,,p3,0,0,0.0,0,0.0,0.0
+swe-24,django__django-15380,sonnet,candidate,1,p3,p1 p3,1,0,0,,p3,1,1,11.62,0,11.62,11.62
+swe-24,django__django-15380,sonnet,current,2,p3,p1 p3,1,0,0,,p3,1,1,4.84,0,4.84,4.84
+swe-24,django__django-15380,sonnet,baseline,2,p3,p1 p2 p3,1,0,0,,p3,1,1,5.74,0,5.74,5.74
+swe-24,django__django-15380,sonnet,pi,2,p3,,1,0,0,,p3,0,0,0.0,0,0.0,0.0
+swe-24,django__django-15380,sonnet,candidate,2,p3,p1 p3,1,0,0,,p3,1,1,5.85,0,5.85,5.85
+swe-24,sympy__sympy-22714,sonnet,current,1,p3,p3,1,0,0,,p3,1,1,2.33,0,2.33,2.33
+swe-24,sympy__sympy-22714,sonnet,baseline,1,p3,p2 p3,1,0,0,,p3,1,3,2.77,0,4.04,4.04
+swe-24,sympy__sympy-22714,sonnet,pi,1,p3,,1,0,0,,p3,0,2,2.333,0,3.624,3.624
+swe-24,sympy__sympy-22714,sonnet,candidate,1,p3,p3,1,0,0,,p3,1,1,2.56,0,2.56,2.56
+swe-24,sympy__sympy-22714,sonnet,current,2,p3,p3,1,0,0,,p3,1,2,2.96,0,5.38,5.38
+swe-24,sympy__sympy-22714,sonnet,baseline,2,p3,p1 p3 p4,1,0,0,,p3,1,2,2.75,0,5.08,5.08
+swe-24,sympy__sympy-22714,sonnet,pi,2,p3,,1,0,0,,p3,0,2,2.252,0,3.682,3.682
+swe-24,sympy__sympy-22714,sonnet,candidate,2,p3,p3,1,0,0,,p3,1,1,2.53,0,2.53,2.53
+swe-24,django__django-15499,sonnet,current,1,p1,p1 p2,1,0,0,,p1,1,1,8.4,0,8.4,8.4
+swe-24,django__django-15499,sonnet,baseline,1,p1,p1,1,0,0,,p1,1,1,4.61,0,4.61,4.61
+swe-24,django__django-15499,sonnet,pi,1,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-24,django__django-15499,sonnet,candidate,1,p1,p1 p2,1,0,0,,p1,1,1,6.97,0,6.97,6.97
+swe-24,django__django-15499,sonnet,current,2,p1,p1 p2,1,0,0,,p1,1,1,8.76,0,8.76,8.76
+swe-24,django__django-15499,sonnet,baseline,2,p1,p1,1,0,0,,p1,1,1,5.17,0,5.17,5.17
+swe-24,django__django-15499,sonnet,pi,2,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-24,django__django-15499,sonnet,candidate,2,p1,p1 p2,1,0,0,,p1,1,1,7.55,0,7.55,7.55
+swe-24,matplotlib__matplotlib-25287,sonnet,current,1,p1,p1,1,0,0,,p1,1,1,4.08,0,4.08,4.08
+swe-24,matplotlib__matplotlib-25287,sonnet,baseline,1,p1,p1 p2,1,0,0,,p1,1,1,3.99,0,3.99,3.99
+swe-24,matplotlib__matplotlib-25287,sonnet,pi,1,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-24,matplotlib__matplotlib-25287,sonnet,candidate,1,p1,p1,1,0,0,,p1,1,2,7.87,0,7.88,7.88
+swe-24,matplotlib__matplotlib-25287,sonnet,current,2,p1,p1,1,0,0,,p1,1,1,4.62,0,4.62,4.62
+swe-24,matplotlib__matplotlib-25287,sonnet,baseline,2,p1,p1 p2,1,0,0,,p1,1,1,4.12,0,4.12,4.12
+swe-24,matplotlib__matplotlib-25287,sonnet,pi,2,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-24,matplotlib__matplotlib-25287,sonnet,candidate,2,p1,p1,1,0,0,,p1,1,2,3.42,0,5.04,5.04
+swe-12,django__django-15732,sonnet,current,1,p2,p2 p3,1,1,0,,p2,1,1,6.13,0,6.13,6.13
+swe-12,django__django-15732,sonnet,baseline,1,p2,p1 p2,1,1,0,,p2,1,2,5.82,0,8.15,8.15
+swe-12,django__django-15732,sonnet,pi,1,p2,,1,1,0,,p2,0,0,0.0,0,0.0,0.0
+swe-12,django__django-15732,sonnet,candidate,1,p2,p2 p3,1,1,0,,p2,1,1,5.37,0,5.37,5.37
+swe-12,django__django-15732,sonnet,current,2,p2,p2 p3,1,1,0,,p2,1,4,5.86,0,10.12,10.12
+swe-12,django__django-15732,sonnet,baseline,2,p2,p1 p2,1,1,0,,p2,1,1,16.35,0,16.35,16.35
+swe-12,django__django-15732,sonnet,pi,2,p2,,1,1,0,,p2,0,0,0.0,0,0.0,0.0
+swe-12,django__django-15732,sonnet,candidate,2,p2,p2 p3,1,1,0,,p2,1,1,5.32,0,5.32,5.32
+swe-12,django__django-15732,sonnet,current,3,p2,p2 p3,1,1,0,,p2,1,1,5.32,0,5.32,5.32
+swe-12,django__django-15732,sonnet,baseline,3,p2,p1 p2,1,1,0,,p2,1,1,7.07,0,7.07,7.07
+swe-12,django__django-15732,sonnet,pi,3,p2,,1,1,0,,p2,0,2,17.801,0,29.222,29.222
+swe-12,django__django-15732,sonnet,candidate,3,p2,p2 p3,1,1,0,,p2,1,1,7.01,0,7.01,7.01
+swe-12,django__django-15732,sonnet,current,4,p2,p2 p3,1,1,0,,p2,1,1,4.91,0,4.91,4.91
+swe-12,django__django-15732,sonnet,baseline,4,p2,p1 p2,1,1,0,,p2,1,1,5.41,0,5.41,5.41
+swe-12,django__django-15732,sonnet,pi,4,p2,,1,1,0,,p2,0,0,0.0,0,0.0,0.0
+swe-12,django__django-15732,sonnet,candidate,4,p2,p2 p3,1,1,0,,p2,1,1,6.97,0,6.97,6.97
+swe-12,pydata__xarray-7233,sonnet,current,1,p2,p1 p2,1,0,0,,p2,1,2,6.5,0,8.78,8.78
+swe-12,pydata__xarray-7233,sonnet,baseline,1,p2,p1 p2,1,0,0,,p2,1,2,1.69,0,3.2,3.2
+swe-12,pydata__xarray-7233,sonnet,pi,1,p2,,1,0,0,,p2,0,2,2.776,0,4.357,4.357
+swe-12,pydata__xarray-7233,sonnet,candidate,1,p2,p1 p2,1,0,0,,p2,1,1,6.92,0,6.92,6.92
+swe-12,pydata__xarray-7233,sonnet,current,2,p2,p1 p2 p3,1,0,0,,p2,1,1,8.49,0,8.49,8.49
+swe-12,pydata__xarray-7233,sonnet,baseline,2,p2,p1 p2,1,0,0,,p2,1,2,1.79,0,2.94,2.94
+swe-12,pydata__xarray-7233,sonnet,pi,2,p2,,1,0,0,,p2,0,2,2.319,0,3.779,3.779
+swe-12,pydata__xarray-7233,sonnet,candidate,2,p2,p1 p2 p3,1,0,0,,p2,1,1,6.26,0,6.26,6.26
+swe-12,pydata__xarray-7233,sonnet,current,3,p2,p1 p2,1,0,0,,p2,1,1,7.62,0,7.62,7.62
+swe-12,pydata__xarray-7233,sonnet,baseline,3,p2,p1 p2,1,0,0,,p2,1,1,7.04,0,7.04,7.04
+swe-12,pydata__xarray-7233,sonnet,pi,3,p2,,1,0,0,,p2,0,2,2.578,0,4.43,4.43
+swe-12,pydata__xarray-7233,sonnet,candidate,3,p2,p1 p2 p3,1,0,0,,p2,1,1,7.12,0,7.12,7.12
+swe-12,pydata__xarray-7233,sonnet,current,4,p2,p1 p2,1,0,0,,p2,1,1,7.59,0,7.59,7.59
+swe-12,pydata__xarray-7233,sonnet,baseline,4,p2,p1 p2,1,0,0,,p2,1,2,6.59,0,8.15,8.15
+swe-12,pydata__xarray-7233,sonnet,pi,4,p2,,1,0,0,,p2,0,2,2.123,0,3.549,3.549
+swe-12,pydata__xarray-7233,sonnet,candidate,4,p2,p1 p2,1,0,0,,p2,1,1,2.01,0,2.01,2.01
+swe-12,scikit-learn__scikit-learn-14087,sonnet,current,1,p1,,1,0,0,,p1,0,4,14.95,0,32.67,32.67
+swe-12,scikit-learn__scikit-learn-14087,sonnet,baseline,1,p1,p1,1,0,0,,p1,1,5,13.33,0,28.31,28.31
+swe-12,scikit-learn__scikit-learn-14087,sonnet,pi,1,p1,,1,0,0,,p1,0,5,2.13,0,8.4,8.4
+swe-12,scikit-learn__scikit-learn-14087,sonnet,candidate,1,p1,p1,1,3,0,,p1,1,2,2.98,0,4.63,4.63
+swe-12,scikit-learn__scikit-learn-14087,sonnet,current,2,p1,,1,0,0,,p1,0,5,15.84,0,34.89,34.89
+swe-12,scikit-learn__scikit-learn-14087,sonnet,baseline,2,p1,p1,1,0,0,,p1,1,4,11.14,0,25.07,25.07
+swe-12,scikit-learn__scikit-learn-14087,sonnet,pi,2,p1,,1,0,0,,p1,0,5,11.541,0,27.14,27.14
+swe-12,scikit-learn__scikit-learn-14087,sonnet,candidate,2,p1,p1,1,3,0,,p1,1,1,2.78,0,2.78,2.78
+swe-12,scikit-learn__scikit-learn-14087,sonnet,current,3,p1,p1,1,0,0,,p1,1,3,12.98,0,26.68,26.68
+swe-12,scikit-learn__scikit-learn-14087,sonnet,baseline,3,p1,p1,1,0,0,,p1,1,5,10.78,0,25.67,25.67
+swe-12,scikit-learn__scikit-learn-14087,sonnet,pi,3,p1,,1,0,0,,p1,0,5,11.949,0,29.291,29.291
+swe-12,scikit-learn__scikit-learn-14087,sonnet,candidate,3,p1,p1,1,3,0,,p1,1,1,2.68,0,2.68,2.68
+swe-12,scikit-learn__scikit-learn-14087,sonnet,current,4,p1,p1,1,0,0,,p1,1,5,13.88,0,31.81,31.81
+swe-12,scikit-learn__scikit-learn-14087,sonnet,baseline,4,p1,p1,1,0,0,,p1,1,5,11.49,0,27.74,27.74
+swe-12,scikit-learn__scikit-learn-14087,sonnet,pi,4,p1,,1,0,0,,p1,0,5,11.126,0,35.948,35.948
+swe-12,scikit-learn__scikit-learn-14087,sonnet,candidate,4,p1,p1,1,0,0,,p1,1,4,11.66,0,27.08,27.08
+swe-12,django__django-15916,sonnet,current,1,p2,p2,1,0,0,,p2,0,2,6.15,0,8.66,8.66
+swe-12,django__django-15916,sonnet,baseline,1,p2,p2,1,0,0,,p2,1,4,7.55,0,16.74,16.74
+swe-12,django__django-15916,sonnet,pi,1,p2,,1,1,0,,p2,0,0,0.0,0,0.0,0.0
+swe-12,django__django-15916,sonnet,candidate,1,p2,p2 p3,1,0,0,,p2,1,2,17.29,0,21.06,21.06
+swe-12,django__django-15916,sonnet,current,2,p2,p2,1,0,0,,p2,1,5,8.09,0,21.54,21.54
+swe-12,django__django-15916,sonnet,baseline,2,p2,p2,1,1,0,,p2,1,2,5.9,0,8.04,8.04
+swe-12,django__django-15916,sonnet,pi,2,p2,,1,1,0,,p2,0,3,5.688,0,10.206,10.206
+swe-12,django__django-15916,sonnet,candidate,2,p2,p2,1,1,0,,p2,1,2,6.47,0,8.87,8.87
+swe-12,django__django-15916,sonnet,current,3,p2,p1 p2,1,0,0,,p2,0,4,11.81,0,24.95,24.95
+swe-12,django__django-15916,sonnet,baseline,3,p2,p2,1,0,0,,p2,1,6,11.6,0,37.19,37.19
+swe-12,django__django-15916,sonnet,pi,3,p2,,1,1,0,,p2,0,2,8.021,0,10.235,10.235
+swe-12,django__django-15916,sonnet,candidate,3,p2,p2,1,0,0,,p2,0,4,5.96,0,13.25,13.25
+swe-12,django__django-15916,sonnet,current,4,p2,p2,1,1,0,,p2,1,2,4.59,0,7.33,7.33
+swe-12,django__django-15916,sonnet,baseline,4,p2,p2,1,0,0,,p2,1,4,17.76,0,36.17,36.17
+swe-12,django__django-15916,sonnet,pi,4,p2,,1,0,0,,p2,0,6,5.197,0,15.266,15.266
+swe-12,django__django-15916,sonnet,candidate,4,p2,p2,1,1,0,,p2,1,2,16.32,0,19.78,19.78
+swe-12,matplotlib__matplotlib-25960,sonnet,current,1,p1,p1,1,0,0,,p1,1,3,12.73,0,21.71,21.71
+swe-12,matplotlib__matplotlib-25960,sonnet,baseline,1,p1,p1,1,0,0,,p1,1,6,12.17,0,47.18,47.18
+swe-12,matplotlib__matplotlib-25960,sonnet,pi,1,p1,,1,0,0,,p1,0,5,20.171,0,70.531,70.531
+swe-12,matplotlib__matplotlib-25960,sonnet,candidate,1,p1,p1,1,0,0,,p1,1,6,24.63,0,92.89,92.89
+swe-12,matplotlib__matplotlib-25960,sonnet,current,2,p1,p1,1,0,0,,p1,1,7,15.19,0,84.73,84.73
+swe-12,matplotlib__matplotlib-25960,sonnet,baseline,2,p1,p1,1,0,0,,p1,1,7,22.96,0,65.42,65.42
+swe-12,matplotlib__matplotlib-25960,sonnet,pi,2,p1,,1,0,0,,p1,0,2,17.614,0,22.129,22.129
+swe-12,matplotlib__matplotlib-25960,sonnet,candidate,2,p1,p1,1,0,0,,p1,1,7,27.5,0,90.58,90.58
+swe-12,matplotlib__matplotlib-25960,sonnet,current,3,p1,p1,1,0,0,,p1,1,4,20.7,0,51.31,51.31
+swe-12,matplotlib__matplotlib-25960,sonnet,baseline,3,p1 p2,p1,1,0,0,,p1,1,4,20.0,0,53.76,53.76
+swe-12,matplotlib__matplotlib-25960,sonnet,pi,3,,,0,0,0,,p1,0,1,16.694,0,16.694,16.694
+swe-12,matplotlib__matplotlib-25960,sonnet,candidate,3,p1,p1 p2,1,0,0,,p1,1,5,20.24,0,66.25,66.25
+swe-12,matplotlib__matplotlib-25960,sonnet,current,4,p1,p1 p2,1,0,0,,p1,1,8,20.3,0,74.25,74.25
+swe-12,matplotlib__matplotlib-25960,sonnet,baseline,4,p1 p3,p1,1,0,0,,p1,1,5,19.98,0,79.51,79.51
+swe-12,matplotlib__matplotlib-25960,sonnet,pi,4,p1,,1,0,0,,p1,0,6,19.821,0,54.332,54.332
+swe-12,matplotlib__matplotlib-25960,sonnet,candidate,4,p1,p1 p2,1,0,0,,p1,1,4,33.68,0,73.09,73.09
+swe-12,django__django-16502,sonnet,current,1,p3,p1 p2 p3 p4 p5 p7,1,1,0,,p3,1,2,5.08,0,7.93,7.93
+swe-12,django__django-16502,sonnet,baseline,1,p3,p3,1,1,0,,p3,1,2,5.74,0,8.75,8.75
+swe-12,django__django-16502,sonnet,pi,1,p3,,1,1,0,,p3,0,4,9.492,0,18.058,18.058
+swe-12,django__django-16502,sonnet,candidate,1,p3,p1 p3 p4 p5 p6 p7,1,1,0,,p3,1,2,10.86,0,13.95,13.95
+swe-12,django__django-16502,sonnet,current,2,p3,p1 p3 p4 p5 p7,1,1,0,,p3,1,2,5.24,0,8.13,8.13
+swe-12,django__django-16502,sonnet,baseline,2,p3,p3,1,1,0,,p3,1,1,6.49,0,6.49,6.49
+swe-12,django__django-16502,sonnet,pi,2,p3,,1,1,0,,p3,0,2,6.426,0,9.453,9.453
+swe-12,django__django-16502,sonnet,candidate,2,p3,p1 p3 p4 p5 p6 p7,1,1,0,,p3,1,2,6.72,0,9.86,9.86
+swe-12,django__django-16502,sonnet,current,3,p3,p1 p3 p4 p5 p7,1,1,0,,p3,1,2,5.52,0,8.52,8.52
+swe-12,django__django-16502,sonnet,baseline,3,p3,p3,1,1,0,,p3,1,2,5.97,0,8.85,8.85
+swe-12,django__django-16502,sonnet,pi,3,p3,,1,1,0,,p3,0,3,11.089,0,17.494,17.494
+swe-12,django__django-16502,sonnet,candidate,3,p3,p1 p3 p4 p5 p6 p7,1,1,0,,p3,1,2,8.55,0,11.71,11.71
+swe-12,django__django-16502,sonnet,current,4,p3,p1 p3 p4 p5 p7,1,1,0,,p3,1,1,5.7,0,5.7,5.7
+swe-12,django__django-16502,sonnet,baseline,4,p3,p3,1,1,0,,p3,1,2,5.49,0,8.29,8.29
+swe-12,django__django-16502,sonnet,pi,4,p3,,1,1,0,,p3,0,2,6.782,0,9.84,9.84
+swe-12,django__django-16502,sonnet,candidate,4,p3,p1 p3 p4 p5 p6 p7,1,1,0,,p3,1,2,6.51,0,9.36,9.36
+swe-12,sympy__sympy-23950,sonnet,current,1,p3,p1 p2 p3,1,0,0,,p3,1,1,2.14,0,2.14,2.14
+swe-12,sympy__sympy-23950,sonnet,baseline,1,p3,p1 p3,1,0,0,,p3,1,1,2.94,0,2.94,2.94
+swe-12,sympy__sympy-23950,sonnet,pi,1,p3,,1,0,0,,p3,0,2,2.582,0,3.729,3.729
+swe-12,sympy__sympy-23950,sonnet,candidate,1,p3,p1 p2,1,0,0,,p3,0,1,3.37,0,3.37,3.37
+swe-12,sympy__sympy-23950,sonnet,current,2,p3,p1 p2,1,0,0,,p3,0,1,2.01,0,2.01,2.01
+swe-12,sympy__sympy-23950,sonnet,baseline,2,p3,p1 p3,1,0,0,,p3,1,1,3.7,0,3.7,3.7
+swe-12,sympy__sympy-23950,sonnet,pi,2,p3,,1,0,0,,p3,0,2,2.535,0,4.689,4.689
+swe-12,sympy__sympy-23950,sonnet,candidate,2,p3,p1 p2 p3,1,0,0,,p3,1,1,2.61,0,2.61,2.61
+swe-12,sympy__sympy-23950,sonnet,current,3,p3,p1 p2,1,0,0,,p3,0,1,2.09,0,2.09,2.09
+swe-12,sympy__sympy-23950,sonnet,baseline,3,p3,p1 p2,1,0,0,,p3,0,1,2.61,0,2.61,2.61
+swe-12,sympy__sympy-23950,sonnet,pi,3,p3,,1,0,0,,p3,0,2,3.45,0,3.46,3.46
+swe-12,sympy__sympy-23950,sonnet,candidate,3,p3,p1 p2,1,0,0,,p3,0,1,3.29,0,3.29,3.29
+swe-12,sympy__sympy-23950,sonnet,current,4,p3,p1 p2 p3,1,0,0,,p3,1,1,2.28,0,2.28,2.28
+swe-12,sympy__sympy-23950,sonnet,baseline,4,p3,p1 p3,1,0,0,,p3,1,1,2.5,0,2.5,2.5
+swe-12,sympy__sympy-23950,sonnet,pi,4,p3,,1,0,0,,p3,0,2,3.352,0,3.378,3.378
+swe-12,sympy__sympy-23950,sonnet,candidate,4,p3,p1 p2,1,0,0,,p3,0,1,2.53,0,2.53,2.53
+swe-12,django__django-16569,sonnet,current,1,p1,p1,1,0,0,,p1,1,1,3.94,0,3.94,3.94
+swe-12,django__django-16569,sonnet,baseline,1,p1,,1,0,0,,p1,0,2,7.68,0,9.44,9.44
+swe-12,django__django-16569,sonnet,pi,1,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-12,django__django-16569,sonnet,candidate,1,p1,p1 p2,1,0,0,,p1,0,1,7.24,0,7.24,7.24
+swe-12,django__django-16569,sonnet,current,2,p1,p1,1,0,0,,p1,1,2,3.99,0,5.73,5.73
+swe-12,django__django-16569,sonnet,baseline,2,p1,,1,0,0,,p1,0,1,9.72,0,9.72,9.72
+swe-12,django__django-16569,sonnet,pi,2,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-12,django__django-16569,sonnet,candidate,2,p1,p1 p2,1,0,0,,p1,0,1,6.37,0,6.37,6.37
+swe-12,django__django-16569,sonnet,current,3,p1,p1 p2,1,0,0,,p1,0,1,2.97,0,2.97,2.97
+swe-12,django__django-16569,sonnet,baseline,3,p1,,1,0,0,,p1,0,2,8.37,0,10.25,10.25
+swe-12,django__django-16569,sonnet,pi,3,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-12,django__django-16569,sonnet,candidate,3,p1,p1 p2,1,0,0,,p1,0,1,8.78,0,8.78,8.78
+swe-12,django__django-16569,sonnet,current,4,p1,p1 p2,1,0,0,,p1,0,1,3.52,0,3.52,3.52
+swe-12,django__django-16569,sonnet,baseline,4,p1,,1,0,0,,p1,0,2,9.22,0,11.07,11.07
+swe-12,django__django-16569,sonnet,pi,4,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-12,django__django-16569,sonnet,candidate,4,p1,p1 p2,1,0,0,,p1,0,1,6.89,0,6.89,6.89
+swe-12,django__django-16642,sonnet,current,1,p1,p1 p2 p3,1,0,0,,p1,1,1,4.09,0,4.09,4.09
+swe-12,django__django-16642,sonnet,baseline,1,p1,p1,1,0,0,,p1,1,1,5.13,0,5.13,5.13
+swe-12,django__django-16642,sonnet,pi,1,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-12,django__django-16642,sonnet,candidate,1,p1,p1 p2 p3,1,0,0,,p1,1,1,7.68,0,7.68,7.68
+swe-12,django__django-16642,sonnet,current,2,p1,p1 p2 p3,1,0,0,,p1,1,1,3.43,0,3.43,3.43
+swe-12,django__django-16642,sonnet,baseline,2,p1,p1,1,0,0,,p1,1,1,5.08,0,5.08,5.08
+swe-12,django__django-16642,sonnet,pi,2,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-12,django__django-16642,sonnet,candidate,2,p1,p1 p2 p3,1,0,0,,p1,1,3,5.37,0,6.85,6.85
+swe-12,django__django-16642,sonnet,current,3,p1,p1 p2 p3,1,0,0,,p1,1,1,2.71,0,2.71,2.71
+swe-12,django__django-16642,sonnet,baseline,3,p1,p1,1,0,0,,p1,1,1,4.81,0,4.81,4.81
+swe-12,django__django-16642,sonnet,pi,3,p1,,1,0,0,,p1,0,1,6.948,0,6.948,6.948
+swe-12,django__django-16642,sonnet,candidate,3,p1,p1 p2 p3,1,0,0,,p1,1,2,6.91,0,8.03,8.03
+swe-12,django__django-16642,sonnet,current,4,p1,p1 p2 p3,1,0,0,,p1,1,1,2.64,0,2.64,2.64
+swe-12,django__django-16642,sonnet,baseline,4,p1,p1,1,0,0,,p1,1,1,5.33,0,5.33,5.33
+swe-12,django__django-16642,sonnet,pi,4,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-12,django__django-16642,sonnet,candidate,4,p1,p1 p2 p3,1,0,0,,p1,1,1,5.44,0,5.44,5.44
+swe-12,matplotlib__matplotlib-23314,sonnet,current,1,p1,,1,0,0,,p1,0,1,4.14,0,4.14,4.14
+swe-12,matplotlib__matplotlib-23314,sonnet,baseline,1,p1,p1 p2,1,0,0,,p1,1,1,4.75,0,4.75,4.75
+swe-12,matplotlib__matplotlib-23314,sonnet,pi,1,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-12,matplotlib__matplotlib-23314,sonnet,candidate,1,p1,,1,0,0,,p1,0,2,4.52,0,6.45,6.45
+swe-12,matplotlib__matplotlib-23314,sonnet,current,2,p1,,1,0,0,,p1,0,1,4.22,0,4.22,4.22
+swe-12,matplotlib__matplotlib-23314,sonnet,baseline,2,p1,p1 p2,1,0,0,,p1,1,2,14.85,0,14.87,14.87
+swe-12,matplotlib__matplotlib-23314,sonnet,pi,2,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-12,matplotlib__matplotlib-23314,sonnet,candidate,2,p1,,1,0,0,,p1,0,1,4.55,0,4.55,4.55
+swe-12,matplotlib__matplotlib-23314,sonnet,current,3,p1,,1,0,0,,p1,0,2,3.85,0,5.31,5.31
+swe-12,matplotlib__matplotlib-23314,sonnet,baseline,3,p1,p1 p2,1,0,0,,p1,1,1,4.26,0,4.26,4.26
+swe-12,matplotlib__matplotlib-23314,sonnet,pi,3,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-12,matplotlib__matplotlib-23314,sonnet,candidate,3,p1,,1,0,0,,p1,0,2,4.41,0,6.41,6.41
+swe-12,matplotlib__matplotlib-23314,sonnet,current,4,p1,,1,0,0,,p1,0,1,3.85,0,3.85,3.85
+swe-12,matplotlib__matplotlib-23314,sonnet,baseline,4,p1,p1 p2,1,0,0,,p1,1,1,5.26,0,5.26,5.26
+swe-12,matplotlib__matplotlib-23314,sonnet,pi,4,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-12,matplotlib__matplotlib-23314,sonnet,candidate,4,p1,,1,0,0,,p1,0,1,4.66,0,4.66,4.66
+swe-12,django__django-11749,sonnet,current,1,p1,p1 p3,1,0,0,,p1,1,1,4.7,0,4.7,4.7
+swe-12,django__django-11749,sonnet,baseline,1,p1,p1 p2,1,0,0,,p1,1,1,5.0,0,5.0,5.0
+swe-12,django__django-11749,sonnet,pi,1,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-12,django__django-11749,sonnet,candidate,1,p1,p1,1,0,0,,p1,1,1,4.65,0,4.65,4.65
+swe-12,django__django-11749,sonnet,current,2,p1,p1 p2,1,0,0,,p1,1,1,5.44,0,5.44,5.44
+swe-12,django__django-11749,sonnet,baseline,2,p1,p1 p2,1,0,0,,p1,1,1,4.55,0,4.55,4.55
+swe-12,django__django-11749,sonnet,pi,2,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-12,django__django-11749,sonnet,candidate,2,p1,p1 p2,1,0,0,,p1,1,1,4.36,0,4.36,4.36
+swe-12,django__django-11749,sonnet,current,3,p1,p1 p2,1,0,0,,p1,0,1,4.67,0,4.67,4.67
+swe-12,django__django-11749,sonnet,baseline,3,p1,p1 p2,1,0,0,,p1,1,1,4.38,0,4.38,4.38
+swe-12,django__django-11749,sonnet,pi,3,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-12,django__django-11749,sonnet,candidate,3,p1,p1 p2,1,0,0,,p1,1,1,5.87,0,5.87,5.87
+swe-12,django__django-11749,sonnet,current,4,p1,p1 p2,1,0,0,,p1,1,1,3.96,0,3.96,3.96
+swe-12,django__django-11749,sonnet,baseline,4,p1,p1 p2,1,0,0,,p1,1,1,5.81,0,5.81,5.81
+swe-12,django__django-11749,sonnet,pi,4,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-12,django__django-11749,sonnet,candidate,4,p1,p1,1,0,0,,p1,1,1,3.99,0,3.99,3.99
+swe-12,matplotlib__matplotlib-24177,sonnet,current,1,p1,p1,1,1,0,,p2,0,1,9.2,0,9.2,9.2
+swe-12,matplotlib__matplotlib-24177,sonnet,baseline,1,p2,p1,1,0,0,,p2,0,4,7.15,0,13.77,13.77
+swe-12,matplotlib__matplotlib-24177,sonnet,pi,1,p2,,1,0,0,,p2,0,4,3.873,0,6.984,6.984
+swe-12,matplotlib__matplotlib-24177,sonnet,candidate,1,p2,p1,1,0,0,,p2,0,3,3.57,0,6.71,6.71
+swe-12,matplotlib__matplotlib-24177,sonnet,current,2,p1,p1,1,1,0,,p2,0,1,8.71,0,8.71,8.71
+swe-12,matplotlib__matplotlib-24177,sonnet,baseline,2,p2,p1,1,0,0,,p2,0,4,3.9,0,8.08,8.08
+swe-12,matplotlib__matplotlib-24177,sonnet,pi,2,p2,,1,0,0,,p2,0,5,3.795,0,8.304,8.304
+swe-12,matplotlib__matplotlib-24177,sonnet,candidate,2,p2 p3,p1,1,0,0,,p2,0,2,3.72,0,5.03,5.03
+swe-12,matplotlib__matplotlib-24177,sonnet,current,3,p2 p3,p1,1,0,0,,p2,0,3,3.92,0,6.42,6.42
+swe-12,matplotlib__matplotlib-24177,sonnet,baseline,3,p2,p1,1,0,0,,p2,0,3,3.64,0,6.45,6.45
+swe-12,matplotlib__matplotlib-24177,sonnet,pi,3,p2,,1,0,0,,p2,0,5,4.148,0,8.487,8.487
+swe-12,matplotlib__matplotlib-24177,sonnet,candidate,3,p2,p1,1,0,0,,p2,0,4,5.75,0,11.48,11.48
+swe-12,matplotlib__matplotlib-24177,sonnet,current,4,p1,p1,1,1,0,,p2,0,1,8.48,0,8.48,8.48
+swe-12,matplotlib__matplotlib-24177,sonnet,baseline,4,p2,p1,1,0,0,,p2,0,4,4.96,0,9.94,9.94
+swe-12,matplotlib__matplotlib-24177,sonnet,pi,4,p2 p3,,1,0,0,,p2,0,4,3.606,0,6.679,6.679
+swe-12,matplotlib__matplotlib-24177,sonnet,candidate,4,p2,p1,1,0,0,,p2,0,5,10.3,0,19.94,19.94
+swe-light,sympy__sympy-13798,ds,current,1,p1 p3,p3,1,1,0,,p3,1,7,2.0,0,7.74,7.74
+swe-light,sympy__sympy-13798,ds,baseline,1,p2 p3,p3,1,0,0,,p3,0,8,4.52,0,14.06,14.06
+swe-light,sympy__sympy-13798,ds,pi,1,p3,,1,1,0,,p3,0,35,8.612,0,51.294,51.508
+swe-light,sympy__sympy-13798,ds,candidate,1,p1 p3,p3,1,1,0,,p3,1,5,2.74,0,8.72,8.72
+swe-light,sympy__sympy-13798,ds,current,2,p3,p3,1,1,0,,p3,1,9,2.0,0,13.04,13.04
+swe-light,sympy__sympy-13798,ds,baseline,2,p1 p3,p3,1,1,0,,p3,0,7,1.96,0,8.99,8.99
+swe-light,sympy__sympy-13798,ds,pi,2,p3,,1,0,0,,p3,0,32,8.796,0,52.909,53.416
+swe-light,sympy__sympy-13798,ds,candidate,2,p3,p3,1,1,0,,p3,1,3,2.04,0,5.01,5.01
+swe-light,sympy__sympy-13798,sonnet,current,1,p3,p3,1,0,0,,p3,1,1,2.37,0,2.37,2.37
+swe-light,sympy__sympy-13798,sonnet,baseline,1,p3,p3,1,1,0,,p3,0,1,1.98,0,1.98,1.98
+swe-light,sympy__sympy-13798,sonnet,pi,1,p3,,1,1,0,,p3,0,2,2.341,0,3.497,3.497
+swe-light,sympy__sympy-13798,sonnet,candidate,1,p3,p3 p4,1,0,0,,p3,1,1,2.01,0,2.01,2.01
+swe-light,sympy__sympy-13798,sonnet,current,2,p3,p3,1,0,0,,p3,1,1,1.95,0,1.95,1.95
+swe-light,sympy__sympy-13798,sonnet,baseline,2,p3,p3,1,0,0,,p3,0,1,1.96,0,1.96,1.96
+swe-light,sympy__sympy-13798,sonnet,pi,2,p3,,1,1,0,,p3,0,3,2.229,0,4.38,4.38
+swe-light,sympy__sympy-13798,sonnet,candidate,2,p3,p3 p4,1,0,0,,p3,1,1,2.04,0,2.04,2.04
+swe-light,matplotlib__matplotlib-24149,ds,current,1,p3,p3,1,0,0,,p2,0,2,5.54,0,10.61,10.61
+swe-light,matplotlib__matplotlib-24149,ds,baseline,1,p3 p6,p2 p3,1,0,0,,p2,1,4,3.75,0,9.2,9.2
+swe-light,matplotlib__matplotlib-24149,ds,pi,1,p3,,1,0,0,,p2,0,9,7.539,0,21.664,21.886
+swe-light,matplotlib__matplotlib-24149,ds,candidate,1,p3 p6,p3,1,0,0,,p2,0,3,7.18,0,12.67,12.67
+swe-light,matplotlib__matplotlib-24149,ds,current,2,p3,p3,1,0,0,,p2,0,2,4.32,0,7.22,7.22
+swe-light,matplotlib__matplotlib-24149,ds,baseline,2,p3 p6,p2 p3,1,0,0,,p2,1,4,3.61,0,9.78,9.78
+swe-light,matplotlib__matplotlib-24149,ds,pi,2,p2 p3,,1,0,0,,p2,0,25,18.836,0,65.29,65.501
+swe-light,matplotlib__matplotlib-24149,ds,candidate,2,p1 p3 p5,p3,1,0,0,,p2,0,7,12.66,0,24.76,24.76
+swe-light,matplotlib__matplotlib-24149,sonnet,current,1,p2,p3,1,0,0,,p2,0,3,5.31,0,8.37,8.37
+swe-light,matplotlib__matplotlib-24149,sonnet,baseline,1,p2,p2 p3,1,0,0,,p2,1,2,1.93,0,3.84,3.84
+swe-light,matplotlib__matplotlib-24149,sonnet,pi,1,p3,,1,0,0,,p2,0,1,3.758,0,3.758,3.758
+swe-light,matplotlib__matplotlib-24149,sonnet,candidate,1,p2,p3,1,0,0,,p2,0,1,4.29,0,4.29,4.29
+swe-light,matplotlib__matplotlib-24149,sonnet,current,2,p2 p4,p3,1,0,0,,p2,0,2,4.22,0,6.22,6.22
+swe-light,matplotlib__matplotlib-24149,sonnet,baseline,2,p3,p2 p3,1,0,0,,p2,1,1,3.76,0,3.76,3.76
+swe-light,matplotlib__matplotlib-24149,sonnet,pi,2,p2,,1,0,0,,p2,0,3,3.575,0,7.473,7.473
+swe-light,matplotlib__matplotlib-24149,sonnet,candidate,2,p2,p3,1,0,0,,p2,0,1,5.57,0,5.57,5.57
+swe-light,sympy__sympy-13551,ds,current,1,p5,p5 p7,1,0,0,,p5,0,4,2.18,0,6.53,6.53
+swe-light,sympy__sympy-13551,ds,baseline,1,p1 p2 p5,p4 p5 p6,1,0,0,,p5,1,11,4.54,0,16.43,16.43
+swe-light,sympy__sympy-13551,ds,pi,1,p5 p8 p9 p10 p11,,1,0,0,,p5,0,53,16.819,0,92.073,92.278
+swe-light,sympy__sympy-13551,ds,candidate,1,p3 p5,p5 p7,1,0,0,,p5,0,7,1.95,0,9.37,9.37
+swe-light,sympy__sympy-13551,ds,current,2,p5,p5 p7,1,0,0,,p5,0,7,25.13,0,34.17,34.17
+swe-light,sympy__sympy-13551,ds,baseline,2,p3 p5,p4 p5 p6,1,0,0,,p5,1,7,9.27,0,17.1,17.1
+swe-light,sympy__sympy-13551,ds,pi,2,p5,,1,0,0,,p5,0,17,23.513,0,48.487,48.705
+swe-light,sympy__sympy-13551,ds,candidate,2,p3 p5,p5 p7,1,0,0,,p5,0,8,9.11,0,19.83,19.83
+swe-light,sympy__sympy-13551,sonnet,current,1,p5,p5 p7,1,0,0,,p5,0,2,2.27,0,4.47,4.47
+swe-light,sympy__sympy-13551,sonnet,baseline,1,p5,p4 p5 p6,1,0,0,,p5,1,3,46.9,0,73.2,73.2
+swe-light,sympy__sympy-13551,sonnet,pi,1,p5,,1,0,0,,p5,0,4,25.299,0,52.436,52.436
+swe-light,sympy__sympy-13551,sonnet,candidate,1,p5,p5 p7,1,0,0,,p5,0,2,22.79,0,24.97,24.97
+swe-light,sympy__sympy-13551,sonnet,current,2,p5,p5 p7,1,0,0,,p5,0,2,2.13,0,4.17,4.17
+swe-light,sympy__sympy-13551,sonnet,baseline,2,p5,p4 p5 p6,1,0,0,,p5,1,2,2.59,0,4.79,4.79
+swe-light,sympy__sympy-13551,sonnet,pi,2,p5,,1,0,0,,p5,0,4,24.447,0,29.906,29.906
+swe-light,sympy__sympy-13551,sonnet,candidate,2,p5,,1,0,0,,p5,0,2,2.54,0,5.06,5.06
+swe-light,scikit-learn__scikit-learn-14629,ds,current,1,p3 p5,p4 p5,1,0,0,,p5,0,6,13.75,0,20.29,20.29
+swe-light,scikit-learn__scikit-learn-14629,ds,baseline,1,p5,p4 p5,1,0,0,,p5,1,5,8.64,0,18.28,19.8
+swe-light,scikit-learn__scikit-learn-14629,ds,pi,1,p4 p5,,1,0,0,,p5,0,14,12.371,0,34.571,34.801
+swe-light,scikit-learn__scikit-learn-14629,ds,candidate,1,p1 p5,p4 p5,1,0,0,,p5,0,4,11.29,0,16.38,16.38
+swe-light,scikit-learn__scikit-learn-14629,ds,current,2,p5,p4 p5,1,0,0,,p5,0,3,22.06,0,25.53,25.53
+swe-light,scikit-learn__scikit-learn-14629,ds,baseline,2,p2 p5,p4 p5,1,0,0,,p5,1,7,9.08,0,18.26,18.26
+swe-light,scikit-learn__scikit-learn-14629,ds,pi,2,p5,,1,0,0,,p5,0,13,8.949,0,28.324,28.527
+swe-light,scikit-learn__scikit-learn-14629,ds,candidate,2,p5,p4 p5,1,0,0,,p5,0,6,6.4,0,12.04,12.04
+swe-light,scikit-learn__scikit-learn-14629,sonnet,current,1,p4,p4 p5,1,1,0,,p5,0,2,1.61,0,2.93,2.93
+swe-light,scikit-learn__scikit-learn-14629,sonnet,baseline,1,p4,p4 p5,1,1,0,,p5,1,2,1.82,0,3.63,3.63
+swe-light,scikit-learn__scikit-learn-14629,sonnet,pi,1,p4,,1,1,0,,p5,0,2,2.175,0,3.593,3.593
+swe-light,scikit-learn__scikit-learn-14629,sonnet,candidate,1,p4,p4 p5,1,1,0,,p5,0,2,1.91,0,3.78,3.78
+swe-light,scikit-learn__scikit-learn-14629,sonnet,current,2,p4,p4 p5,1,1,0,,p5,0,2,1.55,0,2.83,2.83
+swe-light,scikit-learn__scikit-learn-14629,sonnet,baseline,2,p4,p4 p5,1,1,0,,p5,1,1,1.76,0,1.76,1.76
+swe-light,scikit-learn__scikit-learn-14629,sonnet,pi,2,p4,,1,1,0,,p5,0,2,1.709,0,3.007,3.007
+swe-light,scikit-learn__scikit-learn-14629,sonnet,candidate,2,p4,p4 p5,1,1,0,,p5,0,2,1.6,0,2.75,2.75
+swe-light,sympy__sympy-20428,ds,current,1,p9 p14,p1 p12 p14 p16 p18 p19 p20 p21,1,1,0,,p15,0,21,10.0,0,33.22,38.79
+swe-light,sympy__sympy-20428,ds,baseline,1,p6 p9 p14,p13 p17 p18 p20,1,1,4,,p15,0,6,8.74,0,28.87,28.87
+swe-light,sympy__sympy-20428,ds,pi,1,p18,,1,1,0,,p15,0,18,39.37,0,107.988,107.988
+swe-light,sympy__sympy-20428,ds,candidate,1,p2 p5 p14,p1 p12 p14 p16 p18 p19 p20 p21,1,1,0,,p15,0,7,8.27,0,29.37,29.37
+swe-light,sympy__sympy-20428,ds,current,2,p14,p1 p12 p14 p16 p18 p19 p20 p21,1,1,0,,p15,0,6,4.7,0,15.05,15.05
+swe-light,sympy__sympy-20428,ds,baseline,2,p6 p7 p8 p11 p14,p13 p17 p18 p20,1,1,0,,p15,0,17,10.12,0,70.07,70.07
+swe-light,sympy__sympy-20428,ds,pi,2,p18,,1,1,0,,p15,0,12,32.013,0,60.417,60.417
+swe-light,sympy__sympy-20428,ds,candidate,2,p3 p11 p14,p1 p12 p14 p16 p18 p19 p20 p21,1,1,0,,p15,0,8,4.89,0,18.63,18.63
+swe-light,sympy__sympy-20428,sonnet,current,1,p14,p1 p12 p14 p16 p18 p19 p20 p21,1,1,0,,p15,0,2,1.87,0,3.51,3.51
+swe-light,sympy__sympy-20428,sonnet,baseline,1,p14,p13 p17 p18 p20,1,1,0,,p15,0,2,2.93,0,4.36,4.36
+swe-light,sympy__sympy-20428,sonnet,pi,1,p12,,1,1,0,,p15,0,3,33.746,0,41.452,41.452
+swe-light,sympy__sympy-20428,sonnet,candidate,1,p12,p1 p12 p14 p16 p18 p19 p20 p21,1,1,0,,p15,0,2,4.7,0,7.03,7.03
+swe-light,sympy__sympy-20428,sonnet,current,2,p14,p1 p12 p14 p16 p18 p19 p20 p21,1,1,0,,p15,0,2,3.99,0,6.22,6.22
+swe-light,sympy__sympy-20428,sonnet,baseline,2,p4 p14,p13 p17 p18 p20,1,1,0,,p15,0,4,8.42,0,20.75,20.75
+swe-light,sympy__sympy-20428,sonnet,pi,2,p12,,1,1,0,,p15,0,6,5.047,0,15.462,15.462
+swe-light,sympy__sympy-20428,sonnet,candidate,2,p12 p14,p1 p12 p14 p16 p18 p19 p20 p21,1,1,0,,p15,0,8,4.17,0,18.56,18.56
+swe-light,django__django-11211,ds,current,1,p1 p10 p11,p1 p2 p13 p15,1,0,0,,p2,1,5,2.86,0,7.7,7.7
+swe-light,django__django-11211,ds,baseline,1,p1 p4 p5 p6,p1 p2 p3,1,0,0,,p2,1,5,4.27,0,11.28,11.28
+swe-light,django__django-11211,ds,pi,1,p2,,1,0,0,,p2,0,15,8.801,0,29.768,30.123
+swe-light,django__django-11211,ds,candidate,1,p2 p6,p1 p2 p13 p15,1,0,0,,p2,1,6,9.72,0,16.95,16.95
+swe-light,django__django-11211,ds,current,2,p1,p1 p2 p13 p15,1,0,0,,p2,1,6,3.07,0,9.56,9.56
+swe-light,django__django-11211,ds,baseline,2,p1 p7 p8 p9,p1 p2 p3,1,0,0,,p2,1,5,5.42,0,11.37,11.37
+swe-light,django__django-11211,ds,pi,2,p2,,1,0,0,,p2,0,28,92.462,0,208.928,209.524
+swe-light,django__django-11211,ds,candidate,2,p1 p14,p1 p13 p15,1,0,0,p14,p2,0,10,36.36,0,51.28,51.28
+swe-light,django__django-11211,sonnet,current,1,p1,p1 p2 p13 p15,1,0,0,,p2,1,2,3.56,0,5.35,5.35
+swe-light,django__django-11211,sonnet,baseline,1,p1,p1 p2 p3,1,0,0,,p2,1,2,5.93,0,8.12,8.12
+swe-light,django__django-11211,sonnet,pi,1,p1,,1,0,0,,p2,0,0,0.0,0,0.0,0.0
+swe-light,django__django-11211,sonnet,candidate,1,p1,p1 p13 p15,1,0,0,,p2,0,2,7.81,0,9.97,9.97
+swe-light,django__django-11211,sonnet,current,2,p1,p1 p2 p12 p13 p15,1,0,0,,p2,1,2,3.52,0,5.32,5.32
+swe-light,django__django-11211,sonnet,baseline,2,p1,p1 p2 p3,1,0,0,,p2,1,2,4.08,0,6.13,6.13
+swe-light,django__django-11211,sonnet,pi,2,p1,,1,0,0,,p2,0,0,0.0,0,0.0,0.0
+swe-light,django__django-11211,sonnet,candidate,2,p1,p1 p2 p12 p13 p15,1,0,0,,p2,1,2,6.67,0,8.98,8.98
+swe-light,sympy__sympy-21379,ds,current,1,p7 p9,p8 p10,1,0,0,,p9,0,10,14.1,0,26.57,26.57
+swe-light,sympy__sympy-21379,ds,baseline,1,p9,,1,0,0,,p9,0,16,4.04,0,26.98,27.79
+swe-light,sympy__sympy-21379,ds,pi,1,p9,,1,0,0,,p9,0,15,30.588,0,62.56,62.822
+swe-light,sympy__sympy-21379,ds,candidate,1,p5 p9,p8 p10,1,0,0,,p9,0,9,5.37,0,19.3,19.3
+swe-light,sympy__sympy-21379,ds,current,2,p9,p8 p10,1,0,0,,p9,0,8,2.63,0,11.82,11.82
+swe-light,sympy__sympy-21379,ds,baseline,2,p9,,1,0,0,,p9,0,18,9.58,0,36.01,36.01
+swe-light,sympy__sympy-21379,ds,pi,2,p10,,1,0,0,,p9,0,29,8.901,0,58.959,59.206
+swe-light,sympy__sympy-21379,ds,candidate,2,p1 p2 p3 p4 p5 p6 p9,p8 p10,1,0,0,,p9,0,11,2.34,0,15.74,15.74
+swe-light,sympy__sympy-21379,sonnet,current,1,p9,p8 p10,1,0,0,,p9,0,4,2.51,0,6.2,6.2
+swe-light,sympy__sympy-21379,sonnet,baseline,1,p9,,1,0,0,,p9,0,3,2.9,0,4.46,4.46
+swe-light,sympy__sympy-21379,sonnet,pi,1,p9,,1,0,0,,p9,0,4,2.221,0,6.236,6.236
+swe-light,sympy__sympy-21379,sonnet,candidate,1,p9,p8 p10,1,0,0,,p9,0,2,2.88,0,4.87,4.87
+swe-light,sympy__sympy-21379,sonnet,current,2,p9,p8 p10,1,0,0,,p9,0,4,3.19,0,8.4,8.4
+swe-light,sympy__sympy-21379,sonnet,baseline,2,p9,,1,0,0,,p9,0,4,3.1,0,7.42,7.42
+swe-light,sympy__sympy-21379,sonnet,pi,2,p9,,1,0,0,,p9,0,4,2.406,0,6.574,6.574
+swe-light,sympy__sympy-21379,sonnet,candidate,2,p9,p8 p10,1,0,0,,p9,0,5,4.19,0,10.77,10.77
+swe-light,sphinx-doc__sphinx-9591,ds,current,1,p3,,1,0,0,,p3,0,7,2.0,0,10.21,10.21
+swe-light,sphinx-doc__sphinx-9591,ds,baseline,1,p3,p3 p4 p5,1,0,0,,p3,1,7,4.76,0,11.36,15.83
+swe-light,sphinx-doc__sphinx-9591,ds,pi,1,p3,,1,0,0,,p3,0,20,6.289,0,30.22,30.847
+swe-light,sphinx-doc__sphinx-9591,ds,candidate,1,p3,p2,1,0,0,,p3,0,3,5.24,0,10.01,10.01
+swe-light,sphinx-doc__sphinx-9591,ds,current,2,p3,,1,0,0,,p3,0,9,3.05,0,13.22,13.22
+swe-light,sphinx-doc__sphinx-9591,ds,baseline,2,p3,p3 p4 p5,1,0,0,,p3,1,5,7.64,0,14.59,14.59
+swe-light,sphinx-doc__sphinx-9591,ds,pi,2,p3,,1,0,0,,p3,0,10,6.235,0,19.756,19.978
+swe-light,sphinx-doc__sphinx-9591,ds,candidate,2,p3,p2,1,0,0,,p3,0,8,6.37,0,18.79,18.79
+swe-light,sphinx-doc__sphinx-9591,sonnet,current,1,p3,,1,0,0,,p3,0,3,3.84,0,6.48,6.48
+swe-light,sphinx-doc__sphinx-9591,sonnet,baseline,1,p3 p6,p3 p4 p5,1,0,0,p6,p3,1,3,5.19,0,10.55,10.55
+swe-light,sphinx-doc__sphinx-9591,sonnet,pi,1,p3,,1,0,0,,p3,0,0,0.0,0,0.0,0.0
+swe-light,sphinx-doc__sphinx-9591,sonnet,candidate,1,p3 p6,p2,1,0,0,p6,p3,0,4,5.34,0,15.07,15.07
+swe-light,sphinx-doc__sphinx-9591,sonnet,current,2,p3,,1,0,0,,p3,0,2,3.85,0,5.39,5.39
+swe-light,sphinx-doc__sphinx-9591,sonnet,baseline,2,p3 p6,p3 p4 p5,1,0,0,p6,p3,1,3,4.71,0,9.12,9.12
+swe-light,sphinx-doc__sphinx-9591,sonnet,pi,2,p3,,1,0,0,,p3,0,0,0.0,0,0.0,0.0
+swe-light,sphinx-doc__sphinx-9591,sonnet,candidate,2,p1 p3,p2,1,0,0,,p3,0,3,4.42,0,7.13,7.13
+swe-light,django__django-11477,ds,current,1,p1,p1 p4,1,2,0,,p2,0,4,3.75,0,7.73,7.73
+swe-light,django__django-11477,ds,baseline,1,p1,p1 p2,1,2,0,,p2,0,12,5.53,0,20.8,20.8
+swe-light,django__django-11477,ds,pi,1,p1 p2,,1,0,0,,p2,0,14,15.459,0,47.279,47.279
+swe-light,django__django-11477,ds,candidate,1,p1,p1 p4,1,2,0,,p2,0,8,5.58,0,16.03,16.03
+swe-light,django__django-11477,ds,current,2,p1,p1 p4,1,2,0,,p2,0,14,3.84,0,19.7,19.7
+swe-light,django__django-11477,ds,baseline,2,p1,p1 p2,1,2,0,,p2,0,6,5.92,0,12.71,12.71
+swe-light,django__django-11477,ds,pi,2,p1,,1,2,0,,p2,0,4,4.776,0,8.21,8.21
+swe-light,django__django-11477,ds,candidate,2,p1 p3,p1 p4,1,2,0,,p2,0,5,3.25,0,9.02,9.02
+swe-light,django__django-11477,sonnet,current,1,p2,p1 p4,1,0,0,,p2,0,2,4.26,0,6.18,6.18
+swe-light,django__django-11477,sonnet,baseline,1,p2,p1 p2,1,0,0,,p2,0,2,5.26,0,7.25,7.25
+swe-light,django__django-11477,sonnet,pi,1,p2,,1,0,0,,p2,0,1,5.321,0,5.321,5.321
+swe-light,django__django-11477,sonnet,candidate,1,p2,p1 p4,1,0,0,,p2,0,2,6.47,0,8.64,8.64
+swe-light,django__django-11477,sonnet,current,2,p2,p1 p4,1,0,0,,p2,0,2,5.17,0,7.26,7.26
+swe-light,django__django-11477,sonnet,baseline,2,p2,p1 p2,1,0,0,,p2,0,2,6.35,0,8.45,8.45
+swe-light,django__django-11477,sonnet,pi,2,p2,,1,0,0,,p2,0,0,0.0,0,0.0,0.0
+swe-light,django__django-11477,sonnet,candidate,2,p2,p1 p4,1,0,0,,p2,0,2,8.79,0,10.76,10.76
+swe-light,django__django-14771,ds,current,1,p2,p2 p4,1,1,8,,p2,1,6,3.39,0,8.87,8.87
+swe-light,django__django-14771,ds,baseline,1,p2,p1,1,0,0,,p2,0,14,13.1,0,36.31,36.31
+swe-light,django__django-14771,ds,pi,1,p2,,1,0,0,,p2,0,18,5.322,0,28.752,30.73
+swe-light,django__django-14771,ds,candidate,1,p2 p3,p2 p4,1,0,0,,p2,1,2,9.04,0,14.0,14.0
+swe-light,django__django-14771,ds,current,2,p2,p2 p4,1,0,0,,p2,1,5,3.48,0,7.94,7.94
+swe-light,django__django-14771,ds,baseline,2,p2 p3,p1,1,0,0,,p2,0,1,11.26,0,11.26,11.26
+swe-light,django__django-14771,ds,pi,2,p2,,1,1,0,,p2,0,25,9.418,0,48.632,51.225
+swe-light,django__django-14771,ds,candidate,2,p2,p2,1,0,0,,p2,1,3,5.69,0,8.46,8.46
+swe-light,django__django-14771,sonnet,current,1,p2,p2,1,0,0,,p2,1,1,4.26,0,4.26,4.26
+swe-light,django__django-14771,sonnet,baseline,1,p2,p1,1,0,0,,p2,0,1,6.49,0,6.49,6.49
+swe-light,django__django-14771,sonnet,pi,1,p2,,1,0,0,,p2,0,0,0.0,0,0.0,0.0
+swe-light,django__django-14771,sonnet,candidate,1,p2,p2 p4,1,0,0,,p2,1,2,5.32,0,6.39,6.39
+swe-light,django__django-14771,sonnet,current,2,p2,p2 p4,1,0,0,,p2,1,2,4.19,0,5.75,5.75
+swe-light,django__django-14771,sonnet,baseline,2,p2,p1,1,0,0,,p2,0,1,8.79,0,8.79,8.79
+swe-light,django__django-14771,sonnet,pi,2,p2,,1,0,0,,p2,0,0,0.0,0,0.0,0.0
+swe-light,django__django-14771,sonnet,candidate,2,p2,p2 p4,1,0,0,,p2,1,2,6.02,0,7.33,7.33
+swe-light,astropy__astropy-14539,ds,current,1,p1,p1,1,0,0,,p1,0,9,2.3,0,11.8,11.8
+swe-light,astropy__astropy-14539,ds,baseline,1,p1,p1,1,0,0,,p1,1,6,2.65,0,10.58,10.58
+swe-light,astropy__astropy-14539,ds,pi,1,p1,,1,0,0,,p1,0,10,9.13,0,27.724,28.05
+swe-light,astropy__astropy-14539,ds,candidate,1,p1 p6,p1,1,0,0,,p1,0,5,2.54,0,9.57,9.57
+swe-light,astropy__astropy-14539,ds,current,2,p1 p3 p4,p1,1,0,0,,p1,0,9,2.7,0,12.15,12.15
+swe-light,astropy__astropy-14539,ds,baseline,2,p1 p4,p1,1,0,0,,p1,1,7,3.31,0,13.07,13.07
+swe-light,astropy__astropy-14539,ds,pi,2,p1,,1,0,0,,p1,0,13,8.611,0,23.797,24.026
+swe-light,astropy__astropy-14539,ds,candidate,2,p1 p5,p1,1,0,0,,p1,0,2,2.9,0,4.84,4.84
+swe-light,astropy__astropy-14539,sonnet,current,1,p1,p1,1,0,0,,p1,0,2,1.77,0,3.49,3.49
+swe-light,astropy__astropy-14539,sonnet,baseline,1,p1,p1,1,0,0,,p1,1,1,2.73,0,2.73,2.73
+swe-light,astropy__astropy-14539,sonnet,pi,1,p1,,1,0,0,,p1,0,2,2.72,0,4.249,4.249
+swe-light,astropy__astropy-14539,sonnet,candidate,1,p1,p1,1,0,0,,p1,0,1,2.84,0,2.84,2.84
+swe-light,astropy__astropy-14539,sonnet,current,2,p1,p1,1,0,0,,p1,0,1,2.22,0,2.22,2.22
+swe-light,astropy__astropy-14539,sonnet,baseline,2,p1,p1,1,0,0,,p1,1,2,1.99,0,3.95,3.95
+swe-light,astropy__astropy-14539,sonnet,pi,2,p1,,1,0,0,,p1,0,2,2.837,0,4.243,4.243
+swe-light,astropy__astropy-14539,sonnet,candidate,2,p1,p1,1,0,0,,p1,0,2,1.74,0,3.04,3.04
+swe-light,django__django-15973,ds,current,1,p2,,1,0,0,,p2,0,2,3.75,0,5.39,5.39
+swe-light,django__django-15973,ds,baseline,1,p2 p5,p1 p2 p3 p4,1,0,0,,p2,1,4,5.87,0,12.15,12.15
+swe-light,django__django-15973,ds,pi,1,p2,,1,0,0,,p2,0,17,10.173,0,40.284,40.611
+swe-light,django__django-15973,ds,candidate,1,p2,,1,0,0,,p2,0,5,3.87,0,11.6,11.6
+swe-light,django__django-15973,ds,current,2,p2,,1,0,0,,p2,0,4,3.73,0,8.15,8.15
+swe-light,django__django-15973,ds,baseline,2,p2 p5 p6,p1 p2 p3 p4,1,0,0,,p2,1,8,11.34,0,29.21,29.21
+swe-light,django__django-15973,ds,pi,2,p2,,1,0,0,,p2,0,10,10.357,0,22.318,22.318
+swe-light,django__django-15973,ds,candidate,2,p2,,1,0,0,,p2,0,7,11.98,0,32.34,32.34
+swe-light,django__django-15973,sonnet,current,1,p2,,1,0,0,,p2,0,1,4.63,0,4.63,4.63
+swe-light,django__django-15973,sonnet,baseline,1,p2,p1 p2 p3 p4,1,0,0,,p2,1,1,3.96,0,3.96,3.96
+swe-light,django__django-15973,sonnet,pi,1,p2,,1,0,0,,p2,0,0,0.0,0,0.0,0.0
+swe-light,django__django-15973,sonnet,candidate,1,p2,,1,0,0,,p2,0,1,4.23,0,4.23,4.23
+swe-light,django__django-15973,sonnet,current,2,p2,,1,0,0,,p2,0,1,3.8,0,3.8,3.8
+swe-light,django__django-15973,sonnet,baseline,2,p2,p1 p2 p3 p4,1,0,0,,p2,1,1,4.08,0,4.08,4.08
+swe-light,django__django-15973,sonnet,pi,2,p2,,1,0,0,,p2,0,3,12.352,0,28.788,28.788
+swe-light,django__django-15973,sonnet,candidate,2,p2,,1,0,0,,p2,0,1,4.36,0,4.36,4.36
+swe-light,django__django-11815,ds,current,1,p1,,1,0,0,,p1,0,4,3.61,0,7.34,7.34
+swe-light,django__django-11815,ds,baseline,1,p1,p1,1,0,0,,p1,1,7,3.59,0,11.43,11.43
+swe-light,django__django-11815,ds,pi,1,p1,,1,1,0,,p1,0,17,8.849,0,27.346,27.346
+swe-light,django__django-11815,ds,candidate,1,p1,,1,0,0,,p1,0,2,4.01,0,5.34,5.34
+swe-light,django__django-11815,ds,current,2,p1,,1,0,0,,p1,0,4,3.86,0,7.28,7.28
+swe-light,django__django-11815,ds,baseline,2,p1,p1,1,0,0,,p1,1,5,3.17,0,7.93,7.93
+swe-light,django__django-11815,ds,pi,2,p1,,1,0,0,,p1,0,12,8.796,0,23.099,23.841
+swe-light,django__django-11815,ds,candidate,2,p1,,1,0,0,,p1,0,2,4.35,0,5.45,5.45
+swe-light,django__django-11815,sonnet,current,1,p1,,1,0,0,,p1,0,4,4.67,0,9.69,9.69
+swe-light,django__django-11815,sonnet,baseline,1,p1,p1,1,0,0,,p1,1,3,3.9,0,6.76,6.76
+swe-light,django__django-11815,sonnet,pi,1,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-light,django__django-11815,sonnet,candidate,1,p1 p2,,1,0,0,p2,p1,0,5,3.43,0,11.86,11.86
+swe-light,django__django-11815,sonnet,current,2,p1 p2,,1,0,0,p2,p1,0,3,3.88,0,6.77,6.77
+swe-light,django__django-11815,sonnet,baseline,2,p1,p1,1,0,0,,p1,1,2,3.79,0,5.17,5.17
+swe-light,django__django-11815,sonnet,pi,2,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-light,django__django-11815,sonnet,candidate,2,p1,,1,0,0,,p1,0,4,3.68,0,8.53,8.53
+swe-extra,django__django-16315,sonnet,current,1,p1 p2 p3 p4,p2 p3 p5,1,0,0,,p4 p5,1,1,4.57,0,4.57,4.57
+swe-extra,django__django-16315,sonnet,baseline,1,p5,p4 p5,1,0,0,,p4 p5,1,1,4.5,0,4.5,4.5
+swe-extra,django__django-16315,sonnet,pi,1,p5,,1,0,0,,p4 p5,0,1,4.126,0,4.126,4.126
+swe-extra,django__django-16315,sonnet,candidate,1,p1 p2 p3 p4,p2 p3 p5,1,0,0,,p4 p5,1,1,5.09,0,5.09,5.09
+swe-extra,pydata__xarray-3151,sonnet,current,1,p1,p1,1,0,0,,p1,1,1,5.34,0,5.34,5.34
+swe-extra,pydata__xarray-3151,sonnet,baseline,1,p1,p1,1,0,0,,p1,1,1,6.47,0,6.47,6.47
+swe-extra,pydata__xarray-3151,sonnet,pi,1,p1,,1,0,0,,p1,0,1,5.276,0,5.276,5.276
+swe-extra,pydata__xarray-3151,sonnet,candidate,1,p1,p1,1,0,0,,p1,1,1,5.16,0,5.16,5.16
+swe-extra,scikit-learn__scikit-learn-13328,sonnet,current,1,p2,p2,1,0,0,,p2,1,2,2.39,0,4.04,4.04
+swe-extra,scikit-learn__scikit-learn-13328,sonnet,baseline,1,p2,p1 p2,1,0,0,,p2,1,2,1.96,0,1.99,1.99
+swe-extra,scikit-learn__scikit-learn-13328,sonnet,pi,1,p2,,1,0,0,,p2,0,0,0.0,0,0.0,0.0
+swe-extra,scikit-learn__scikit-learn-13328,sonnet,candidate,1,p2,p2,1,0,0,,p2,1,1,2.18,0,2.18,2.18
+swe-extra,astropy__astropy-14309,sonnet,current,1,p2,p1 p2 p3,1,0,0,,p2,1,1,2.8,0,2.8,2.8
+swe-extra,astropy__astropy-14309,sonnet,baseline,1,p2,p1 p2,1,0,0,,p2,1,1,2.39,0,2.39,2.39
+swe-extra,astropy__astropy-14309,sonnet,pi,1,p2,,1,0,0,,p2,0,0,0.0,0,0.0,0.0
+swe-extra,astropy__astropy-14309,sonnet,candidate,1,p2,p1 p2 p3,1,0,0,,p2,1,1,2.22,0,2.22,2.22
+swe-extra,django__django-15851,sonnet,current,1,p1,p2,1,0,0,,p1,0,2,3.66,0,5.07,5.07
+swe-extra,django__django-15851,sonnet,baseline,1,p1,p1,1,0,0,,p1,1,2,3.52,0,4.86,4.86
+swe-extra,django__django-15851,sonnet,pi,1,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-extra,django__django-15851,sonnet,candidate,1,p1,p2,1,0,0,,p1,0,2,4.06,0,5.39,5.39
+swe-extra,sympy__sympy-20801,sonnet,current,1,p2,,1,0,0,,p2,0,1,2.12,0,2.12,2.12
+swe-extra,sympy__sympy-20801,sonnet,baseline,1,p2,p1 p2 p3,1,0,0,,p2,1,1,2.12,0,2.12,2.12
+swe-extra,sympy__sympy-20801,sonnet,pi,1,p2,,1,0,0,,p2,0,2,2.254,0,3.433,3.433
+swe-extra,sympy__sympy-20801,sonnet,candidate,1,p2,,1,0,0,,p2,0,1,2.28,0,2.28,2.28
+swe-extra,django__django-10973,sonnet,current,1,p1,,1,0,0,,p1,0,2,3.19,0,4.47,4.47
+swe-extra,django__django-10973,sonnet,baseline,1,p1,p1,1,0,0,,p1,1,2,3.45,0,4.74,4.74
+swe-extra,django__django-10973,sonnet,pi,1,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-extra,django__django-10973,sonnet,candidate,1,p1,,1,0,0,,p1,0,2,3.35,0,4.3,4.3
+swe-extra,astropy__astropy-14182,sonnet,current,1,p3,p2 p3,1,1,0,,p3,1,6,2.1,0,8.04,8.04
+swe-extra,astropy__astropy-14182,sonnet,baseline,1,p3,p1 p2 p3,1,0,0,,p3,1,2,2.98,0,5.41,5.41
+swe-extra,astropy__astropy-14182,sonnet,pi,1,p3,,1,1,0,,p3,0,2,3.305,0,5.187,5.187
+swe-extra,astropy__astropy-14182,sonnet,candidate,1,p3,p2 p3,1,1,0,,p3,1,1,3.21,0,3.21,3.21
+swe-extra,django__django-17029,sonnet,current,1,p1,p1,1,0,0,,p1,0,1,5.83,0,5.83,5.83
+swe-extra,django__django-17029,sonnet,baseline,1,p1,p1,1,0,0,,p1,1,1,6.04,0,6.04,6.04
+swe-extra,django__django-17029,sonnet,pi,1,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-extra,django__django-17029,sonnet,candidate,1,p1,p1,1,0,0,,p1,1,1,9.17,0,9.17,9.17
+swe-extra,django__django-10097,sonnet,current,1,p1,p1 p2 p3 p4 p5 p6 p7 p8 p9 p11,1,7,0,,p1,1,2,4.36,0,5.89,5.89
+swe-extra,django__django-10097,sonnet,baseline,1,p1,p1 p10,1,7,0,,p1,1,1,4.06,0,4.06,4.06
+swe-extra,django__django-10097,sonnet,pi,1,p1,,1,7,0,,p1,0,3,4.387,0,8.782,8.782
+swe-extra,django__django-10097,sonnet,candidate,1,p1,p1 p2 p3 p4 p5 p6 p7 p8 p9 p11,1,7,0,,p1,1,2,4.72,0,6.36,6.36
+swe-extra,django__django-14315,sonnet,current,1,p1,p1 p2 p3 p5,1,2,0,,p1 p4,1,3,4.62,0,7.11,7.11
+swe-extra,django__django-14315,sonnet,baseline,1,p1 p4 p6,p1 p4,1,0,0,p6,p1 p4,1,5,3.85,0,8.98,8.98
+swe-extra,django__django-14315,sonnet,pi,1,p4,,1,2,0,,p1 p4,0,0,0.0,0,0.0,0.0
+swe-extra,django__django-14315,sonnet,candidate,1,p1 p4 p6,p1 p2 p3,1,0,0,p6,p1 p4,1,3,3.88,0,6.53,6.53
+swe-extra,sympy__sympy-13757,sonnet,current,1,p2,p2,1,0,0,,p2,1,1,1.99,0,1.99,1.99
+swe-extra,sympy__sympy-13757,sonnet,baseline,1,p2,p1 p2,1,0,0,,p2,1,1,1.99,0,1.99,1.99
+swe-extra,sympy__sympy-13757,sonnet,pi,1,p2,,1,0,0,,p2,0,2,2.216,0,3.364,3.364
+swe-extra,sympy__sympy-13757,sonnet,candidate,1,p2,p2,1,0,0,,p2,0,1,2.27,0,2.27,2.27
+swe-extra,scikit-learn__scikit-learn-14710,sonnet,current,1,p3,p1 p2 p3 p4,1,0,0,,p3,1,1,2.42,0,2.42,2.42
+swe-extra,scikit-learn__scikit-learn-14710,sonnet,baseline,1,p3,p3,1,0,0,,p3,1,1,1.91,0,1.91,1.91
+swe-extra,scikit-learn__scikit-learn-14710,sonnet,pi,1,p3,,1,0,0,,p3,0,2,1.995,0,3.963,3.963
+swe-extra,scikit-learn__scikit-learn-14710,sonnet,candidate,1,p3,p1 p2 p3 p4,1,0,0,,p3,1,2,10.48,0,12.35,12.35
+swe-extra,django__django-16899,sonnet,current,1,p1 p4,p1 p2 p4,1,0,0,p4,p1,1,2,4.0,0,5.41,5.41
+swe-extra,django__django-16899,sonnet,baseline,1,p1 p4,p1,1,0,0,p4,p1,1,3,3.83,0,6.78,6.78
+swe-extra,django__django-16899,sonnet,pi,1,p1 p3,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-extra,django__django-16899,sonnet,candidate,1,p1 p4,p1 p2 p4,1,0,0,p4,p1,1,2,4.42,0,5.91,5.91
+swe-extra,django__django-15128,sonnet,current,1,p1,p1,1,1,0,,p1,0,4,5.02,0,11.67,11.67
+swe-extra,django__django-15128,sonnet,baseline,1,p1,p1,1,1,0,,p1,1,2,4.29,0,6.39,6.39
+swe-extra,django__django-15128,sonnet,pi,1,p1,,1,0,0,,p1,0,6,3.879,0,10.395,10.395
+swe-extra,django__django-15128,sonnet,candidate,1,p1,p1,1,0,0,,p1,1,6,3.62,0,11.86,11.86
+swe-extra,django__django-13401,sonnet,current,1,p1,p1,1,0,0,,p1,0,1,5.12,0,5.12,5.12
+swe-extra,django__django-13401,sonnet,baseline,1,p1,p1,1,0,0,,p1,1,1,4.52,0,4.52,4.52
+swe-extra,django__django-13401,sonnet,pi,1,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-extra,django__django-13401,sonnet,candidate,1,p1,p1,1,0,0,,p1,0,1,6.62,0,6.62,6.62
+swe-extra,pydata__xarray-4629,sonnet,current,1,p2,p2,1,0,0,,p2,0,1,3.28,0,3.28,3.28
+swe-extra,pydata__xarray-4629,sonnet,baseline,1,p2,p1 p2,1,0,0,,p2,1,1,3.62,0,3.62,3.62
+swe-extra,pydata__xarray-4629,sonnet,pi,1,p2,,1,0,0,,p2,0,0,0.0,0,0.0,0.0
+swe-extra,pydata__xarray-4629,sonnet,candidate,1,p2,p2,1,0,0,,p2,1,1,2.95,0,2.95,2.95
+swe-extra,pytest-dev__pytest-5809,sonnet,current,1,p1 p2,p2 p3,1,0,0,,p2,1,1,1.53,0,1.53,1.53
+swe-extra,pytest-dev__pytest-5809,sonnet,baseline,1,p1 p2 p3,p2,1,0,0,p3,p2,1,2,1.47,0,2.54,2.54
+swe-extra,pytest-dev__pytest-5809,sonnet,pi,1,p2,,1,0,0,,p2,0,0,0.0,0,0.0,0.0
+swe-extra,pytest-dev__pytest-5809,sonnet,candidate,1,p2,p2 p3,1,0,0,,p2,1,2,1.73,0,2.6,2.6
+swe-extra,scikit-learn__scikit-learn-14894,sonnet,current,1,p1,p1,1,0,0,,p1,1,1,1.95,0,1.95,1.95
+swe-extra,scikit-learn__scikit-learn-14894,sonnet,baseline,1,p1,p1,1,0,0,,p1,1,2,1.73,0,1.75,1.75
+swe-extra,scikit-learn__scikit-learn-14894,sonnet,pi,1,p1,,1,0,0,,p1,0,2,1.768,0,3.115,3.115
+swe-extra,scikit-learn__scikit-learn-14894,sonnet,candidate,1,p1,p1,1,0,0,,p1,1,2,1.52,0,2.76,2.76
+swe-extra,sympy__sympy-24539,sonnet,current,1,p1,p1,1,0,0,,p1,1,1,2.27,0,2.27,2.27
+swe-extra,sympy__sympy-24539,sonnet,baseline,1,p1,p1,1,0,0,,p1,1,1,2.93,0,2.93,2.93
+swe-extra,sympy__sympy-24539,sonnet,pi,1,p1,,1,0,0,,p1,0,0,0.0,0,0.0,0.0
+swe-extra,sympy__sympy-24539,sonnet,candidate,1,p1,p1,1,0,0,,p1,1,1,2.48,0,2.48,2.48
+swe-extra,django__django-16877,sonnet,current,1,p1 p3,p1 p2 p3,1,0,0,,p1,0,2,3.07,0,4.54,4.54
+swe-extra,django__django-16877,sonnet,baseline,1,p1 p3 p4,p1 p3,1,0,0,,p1,1,3,4.23,0,7.1,7.1
+swe-extra,django__django-16877,sonnet,pi,1,p1 p3,,1,0,0,,p1,0,3,3.288,0,5.751,5.751
+swe-extra,django__django-16877,sonnet,candidate,1,p1 p3,p1 p3,1,0,0,,p1,0,1,4.01,0,4.01,4.01
+swe-extra,scikit-learn__scikit-learn-12682,sonnet,current,1,p2,p1 p2,1,0,0,,p1 p2,1,1,10.31,0,10.31,10.31
+swe-extra,scikit-learn__scikit-learn-12682,sonnet,baseline,1,p2,p1 p2,1,0,0,,p1 p2,1,1,10.6,0,10.6,10.6
+swe-extra,scikit-learn__scikit-learn-12682,sonnet,pi,1,p2,,1,0,0,,p1 p2,0,1,10.586,0,10.586,10.586
+swe-extra,scikit-learn__scikit-learn-12682,sonnet,candidate,1,p2,p1 p2,1,0,0,,p1 p2,1,1,9.42,0,9.42,9.42
+swe-extra,pydata__xarray-4695,sonnet,current,1,p1,p2,1,0,0,,p1,0,1,3.38,0,3.38,3.38
+swe-extra,pydata__xarray-4695,sonnet,baseline,1,p1,p1,1,0,0,,p1,0,1,3.13,0,3.13,3.13
+swe-extra,pydata__xarray-4695,sonnet,pi,1,p1,,1,0,0,,p1,0,1,3.928,0,3.928,3.928
+swe-extra,pydata__xarray-4695,sonnet,candidate,1,p1,p2,1,0,0,,p1,0,2,2.46,0,3.61,3.61
+swe-extra,pytest-dev__pytest-8399,sonnet,current,1,p3,p2 p3,1,0,0,,p2 p3,1,1,4.29,0,4.29,4.29
+swe-extra,pytest-dev__pytest-8399,sonnet,baseline,1,p3,p1 p3,1,0,0,,p2 p3,0,3,8.17,0,16.75,16.75
+swe-extra,pytest-dev__pytest-8399,sonnet,pi,1,p3,,1,0,0,,p2 p3,0,0,0.0,0,0.0,0.0
+swe-extra,pytest-dev__pytest-8399,sonnet,candidate,1,p3,p2 p3,1,0,0,,p2 p3,1,1,5.61,0,5.61,5.61
+swe-24,django__django-11740,sonnet,revised,1,p1,p3 p4 p5 p6,1,0,0,,p1,0,1,8.79,0,8.79,8.79
+swe-24,django__django-11740,sonnet,revised,2,p1,p3 p4 p5 p6,1,0,0,,p1,0,1,10.62,0,10.62,10.62
+swe-24,sphinx-doc__sphinx-7462,sonnet,revised,1,p2 p3,p2 p4,1,0,0,,p2 p3,1,1,2.64,0,2.64,2.64
+swe-24,sphinx-doc__sphinx-7462,sonnet,revised,2,p2,p2 p4,1,1,0,,p2 p3,1,1,1.69,0,1.69,1.69
+swe-24,pytest-dev__pytest-5262,sonnet,revised,1,p2,p2,1,0,0,,p2,1,1,8.55,0,8.55,8.55
+swe-24,pytest-dev__pytest-5262,sonnet,revised,2,p2,p2,1,0,0,,p2,1,1,8.49,0,8.49,8.49
+swe-24,scikit-learn__scikit-learn-11578,sonnet,revised,1,p1,p1,1,0,0,,p1,0,1,5.71,0,5.71,5.71
+swe-24,scikit-learn__scikit-learn-11578,sonnet,revised,2,p1,p1,1,0,0,,p1,0,1,5.49,0,5.49,5.49
+swe-24,django__django-11999,sonnet,revised,1,p2,p1 p2,1,0,0,,p2,1,1,3.66,0,3.66,3.66
+swe-24,django__django-11999,sonnet,revised,2,p2,p1 p2 p3,1,0,0,,p2,1,2,3.79,0,5.62,5.62
+swe-24,sympy__sympy-13615,sonnet,revised,1,p1,p1 p2,1,0,0,,p1,0,2,5.12,0,7.75,7.75
+swe-24,sympy__sympy-13615,sonnet,revised,2,p1,p1,1,0,0,,p1,0,2,6.77,0,9.38,9.38
+swe-24,django__django-12713,sonnet,revised,1,p1,p1 p2,1,0,0,,p1,1,2,4.77,0,6.37,6.37
+swe-24,django__django-12713,sonnet,revised,2,p1,p1 p2,1,0,0,,p1,1,2,4.52,0,6.27,6.27
+swe-24,sphinx-doc__sphinx-7910,sonnet,revised,1,p2,p2 p3,1,0,0,,p2,0,1,1.87,0,1.87,1.87
+swe-24,sphinx-doc__sphinx-7910,sonnet,revised,2,p2,p2 p3,1,0,0,,p2,0,1,1.97,0,1.97,1.97
+swe-24,django__django-12774,sonnet,revised,1,p2,p1 p2,1,0,0,,p2,1,2,3.86,0,5.59,5.59
+swe-24,django__django-12774,sonnet,revised,2,p2,p2,1,0,0,,p2,1,3,3.39,0,6.85,6.85
+swe-24,pydata__xarray-6938,sonnet,revised,1,p2,p1 p2,1,1,0,,p2 p3,1,1,7.13,0,7.13,7.13
+swe-24,pydata__xarray-6938,sonnet,revised,2,p2,p1 p2,1,1,0,,p2 p3,1,1,7.42,0,7.42,7.42
+swe-24,django__django-13128,sonnet,revised,1,p1,p1 p2,1,0,0,,p1,1,1,3.41,0,3.41,3.41
+swe-24,django__django-13128,sonnet,revised,2,p1,p1 p2,1,0,0,,p1,1,1,3.72,0,3.72,3.72
+swe-24,scikit-learn__scikit-learn-13142,sonnet,revised,1,p1,p1 p3 p4,1,0,0,,p1,1,1,7.09,0,7.09,7.09
+swe-24,scikit-learn__scikit-learn-13142,sonnet,revised,2,p1,p1 p3 p4,1,0,0,,p1,1,1,6.88,0,6.88,6.88
+swe-24,django__django-13925,sonnet,revised,1,p2,p1 p2 p3 p5,1,0,0,,p2,1,2,3.27,0,4.98,4.98
+swe-24,django__django-13925,sonnet,revised,2,p2,p1 p2 p3 p5,1,0,0,,p2,1,2,3.64,0,5.16,5.16
+swe-24,sympy__sympy-17630,sonnet,revised,1,p1,p1,1,1,0,,p2,0,5,2.09,0,7.48,7.48
+swe-24,sympy__sympy-17630,sonnet,revised,2,p1,p1,1,1,0,,p2,0,2,2.03,0,3.32,3.32
+swe-24,django__django-14017,sonnet,revised,1,p2,p1 p2 p3,1,0,0,,p2,1,3,5.8,0,8.01,8.01
+swe-24,django__django-14017,sonnet,revised,2,p2,p1 p2 p3,1,0,0,,p2,1,2,5.72,0,7.15,7.15
+swe-24,astropy__astropy-14995,sonnet,revised,1,p2,p1 p2,1,0,0,,p2,1,1,3.32,0,3.32,3.32
+swe-24,astropy__astropy-14995,sonnet,revised,2,p2,p1 p2,1,0,0,,p2,1,1,3.44,0,3.44,3.44
+swe-24,django__django-15104,sonnet,revised,1,p3,p1,1,0,0,,p3,0,1,5.81,0,5.81,5.81
+swe-24,django__django-15104,sonnet,revised,2,p3,p1,1,0,0,,p3,0,1,5.5,0,5.5,5.5
+swe-24,sphinx-doc__sphinx-8265,sonnet,revised,1,p3,,1,0,0,,p3,0,3,3.13,0,5.63,5.63
+swe-24,sphinx-doc__sphinx-8265,sonnet,revised,2,p3,,1,0,0,,p3,0,1,3.05,0,3.05,3.05
+swe-24,django__django-15277,sonnet,revised,1,p3,p1 p2 p4,1,0,0,,p3,0,1,5.44,0,5.44,5.44
+swe-24,django__django-15277,sonnet,revised,2,p3,p1 p2 p4,1,0,0,,p3,0,1,10.08,0,10.08,10.08
+swe-24,pytest-dev__pytest-7324,sonnet,revised,1,p2,p2 p3,1,0,0,,p2,1,1,1.61,0,1.61,1.61
+swe-24,pytest-dev__pytest-7324,sonnet,revised,2,p2,p2 p3,1,0,0,,p2,1,1,1.65,0,1.65,1.65
+swe-24,django__django-15380,sonnet,revised,1,p3,p1 p3,1,0,0,,p3,1,1,6.31,0,6.31,6.31
+swe-24,django__django-15380,sonnet,revised,2,p3,p1 p3,1,0,0,,p3,1,1,6.12,0,6.12,6.12
+swe-24,sympy__sympy-22714,sonnet,revised,1,p3,p3,1,0,0,,p3,1,1,2.29,0,2.29,2.29
+swe-24,sympy__sympy-22714,sonnet,revised,2,p3,p3,1,0,0,,p3,1,1,2.31,0,2.31,2.31
+swe-24,django__django-15499,sonnet,revised,1,p1,p1 p2,1,0,0,,p1,1,1,6.1,0,6.1,6.1
+swe-24,django__django-15499,sonnet,revised,2,p1,p1 p2,1,0,0,,p1,1,1,5.87,0,5.87,5.87
+swe-24,matplotlib__matplotlib-25287,sonnet,revised,1,p1,p1,1,0,0,,p1,1,1,3.72,0,3.72,3.72
+swe-24,matplotlib__matplotlib-25287,sonnet,revised,2,p1,p1,1,0,0,,p1,1,1,4.1,0,4.1,4.1
+swe-12,django__django-15732,sonnet,revised,1,p2,p2 p3,1,1,0,,p2,1,1,5.77,0,5.77,5.77
+swe-12,django__django-15732,sonnet,revised,2,p2,p2 p3,1,1,0,,p2,1,2,13.26,0,23.07,23.07
+swe-12,django__django-15732,sonnet,revised,3,p2,p2 p3,1,1,0,,p2,1,1,4.49,0,4.49,4.49
+swe-12,django__django-15732,sonnet,revised,4,p2,p2 p3,1,1,0,,p2,1,1,4.42,0,4.42,4.42
+swe-12,pydata__xarray-7233,sonnet,revised,1,p2,p1 p2,1,0,0,,p2,1,2,5.19,0,7.0,7.0
+swe-12,pydata__xarray-7233,sonnet,revised,2,p2,p1 p2,1,0,0,,p2,1,2,6.01,0,8.13,8.13
+swe-12,pydata__xarray-7233,sonnet,revised,3,p2,p1 p2,1,0,0,,p2,1,2,6.08,0,7.9,7.9
+swe-12,pydata__xarray-7233,sonnet,revised,4,p2,p1 p2,1,0,0,,p2,1,2,5.13,0,7.06,7.06
+swe-12,scikit-learn__scikit-learn-14087,sonnet,revised,1,p1,p1,1,0,0,,p1,1,3,10.99,0,22.83,22.83
+swe-12,scikit-learn__scikit-learn-14087,sonnet,revised,2,p1,p1,1,0,0,,p1,1,3,10.77,0,14.6,14.6
+swe-12,scikit-learn__scikit-learn-14087,sonnet,revised,3,p1,p1,1,0,0,,p1,1,4,4.32,0,9.73,9.73
+swe-12,scikit-learn__scikit-learn-14087,sonnet,revised,4,p1,p1,1,0,0,,p1,1,3,4.23,0,9.0,9.0
+swe-12,django__django-15916,sonnet,revised,1,p2,p2 p3,1,0,0,,p2,1,4,5.67,0,11.93,11.93
+swe-12,django__django-15916,sonnet,revised,2,p2,p1 p2,1,1,0,,p2,0,2,5.11,0,7.36,7.36
+swe-12,django__django-15916,sonnet,revised,3,p2,p2,1,1,0,,p2,1,4,12.28,0,20.38,20.38
+swe-12,django__django-15916,sonnet,revised,4,p2,p2,1,1,0,,p2,0,2,4.25,0,6.31,6.31
+swe-12,matplotlib__matplotlib-25960,sonnet,revised,1,p1,p1,1,0,0,,p1,1,6,16.26,0,57.0,57.0
+swe-12,matplotlib__matplotlib-25960,sonnet,revised,2,p1,p1,1,0,0,,p1,1,6,23.74,0,82.76,82.76
+swe-12,matplotlib__matplotlib-25960,sonnet,revised,3,p1,p1,1,0,0,,p1,1,4,4.08,0,15.14,15.14
+swe-12,matplotlib__matplotlib-25960,sonnet,revised,4,p1,p1 p2,1,0,0,,p1,1,4,16.5,0,45.9,45.9
+swe-12,django__django-16502,sonnet,revised,1,p3,p1 p3 p4 p5 p7,1,1,0,,p3,1,1,3.42,0,3.42,3.42
+swe-12,django__django-16502,sonnet,revised,2,p3,p1 p3 p4 p5 p7,1,1,0,,p3,1,2,5.68,0,6.82,6.82
+swe-12,django__django-16502,sonnet,revised,3,p3,p1 p3 p4 p5 p7,1,1,0,,p3,1,2,5.41,0,8.33,8.33
+swe-12,django__django-16502,sonnet,revised,4,p3,p1 p3 p4 p5 p7,1,1,0,,p3,1,2,7.81,0,10.6,10.6
+swe-12,sympy__sympy-23950,sonnet,revised,1,p3,p1 p2,1,0,0,,p3,0,1,2.24,0,2.24,2.24
+swe-12,sympy__sympy-23950,sonnet,revised,2,p3,p1 p2 p3,1,0,0,,p3,1,1,2.34,0,2.34,2.34
+swe-12,sympy__sympy-23950,sonnet,revised,3,p3,p1 p2,1,0,0,,p3,0,1,2.21,0,2.21,2.21
+swe-12,sympy__sympy-23950,sonnet,revised,4,p3,p1 p2 p3,1,0,0,,p3,1,1,2.3,0,2.3,2.3
+swe-12,django__django-16569,sonnet,revised,1,p1,p1,1,0,0,,p1,1,1,3.14,0,3.14,3.14
+swe-12,django__django-16569,sonnet,revised,2,p1,p1,1,0,0,,p1,1,1,3.54,0,3.54,3.54
+swe-12,django__django-16569,sonnet,revised,3,p1,p1,1,0,0,,p1,1,1,4.25,0,4.25,4.25
+swe-12,django__django-16569,sonnet,revised,4,p1,p1,1,0,0,,p1,1,1,4.25,0,4.25,4.25
+swe-12,django__django-16642,sonnet,revised,1,p1,p1 p2 p3,1,0,0,,p1,1,1,6.02,0,6.02,6.02
+swe-12,django__django-16642,sonnet,revised,2,p1,p1 p2 p3,1,0,0,,p1,1,1,5.73,0,5.73,5.73
+swe-12,django__django-16642,sonnet,revised,3,p1,p1 p2 p3,1,0,0,,p1,1,1,3.75,0,3.75,3.75
+swe-12,django__django-16642,sonnet,revised,4,p1,p1 p2 p3,1,0,0,,p1,1,1,3.97,0,3.97,3.97
+swe-12,matplotlib__matplotlib-23314,sonnet,revised,1,p1,,1,0,0,,p1,0,1,4.18,0,4.18,4.18
+swe-12,matplotlib__matplotlib-23314,sonnet,revised,2,p1,,1,0,0,,p1,0,1,4.56,0,4.56,4.56
+swe-12,matplotlib__matplotlib-23314,sonnet,revised,3,p1,,1,0,0,,p1,0,1,5.41,0,5.41,5.41
+swe-12,matplotlib__matplotlib-23314,sonnet,revised,4,p1,,1,0,0,,p1,0,1,5.32,0,5.32,5.32
+swe-12,django__django-11749,sonnet,revised,1,p1,p1 p2,1,0,0,,p1,1,1,12.22,0,12.22,12.22
+swe-12,django__django-11749,sonnet,revised,2,p1,p1 p2,1,0,0,,p1,1,1,12.72,0,12.72,12.72
+swe-12,django__django-11749,sonnet,revised,3,p1,p1,1,0,0,,p1,1,1,5.01,0,5.01,5.01
+swe-12,django__django-11749,sonnet,revised,4,p1,p1 p2,1,0,0,,p1,1,1,4.47,0,4.47,4.47
+swe-12,matplotlib__matplotlib-24177,sonnet,revised,1,p1 p4,p1,1,1,0,,p2,0,1,3.74,0,3.74,3.74
+swe-12,matplotlib__matplotlib-24177,sonnet,revised,2,p2,p1,1,0,0,,p2,0,3,4.59,0,7.82,7.82
+swe-12,matplotlib__matplotlib-24177,sonnet,revised,3,p2,p1,1,0,0,,p2,0,5,6.66,0,13.68,13.68
+swe-12,matplotlib__matplotlib-24177,sonnet,revised,4,p1,p1,1,1,0,,p2,0,2,7.12,0,10.89,10.89
+swe-light,sympy__sympy-13798,ds,revised,1,p2 p3,p3 p4,1,1,0,,p3,1,17,2.4,0,21.78,21.78
+swe-light,sympy__sympy-13798,ds,revised,2,p3,p3,1,1,0,,p3,1,4,2.12,0,6.47,6.47
+swe-light,sympy__sympy-13798,sonnet,revised,1,p3,p3,1,1,0,,p3,1,1,1.97,0,1.97,1.97
+swe-light,sympy__sympy-13798,sonnet,revised,2,p3,p3,1,0,0,,p3,1,1,2.1,0,2.1,2.1
+swe-light,matplotlib__matplotlib-24149,ds,revised,1,p3,p3,1,0,0,,p2,0,4,4.67,0,9.23,9.23
+swe-light,matplotlib__matplotlib-24149,ds,revised,2,p3,p3,1,0,0,,p2,0,2,3.65,0,5.09,5.09
+swe-light,matplotlib__matplotlib-24149,sonnet,revised,1,p2,p3,1,0,0,,p2,0,2,7.43,0,11.98,11.98
+swe-light,matplotlib__matplotlib-24149,sonnet,revised,2,p2,p3,1,0,0,,p2,0,3,7.14,0,14.64,14.64
+swe-light,sympy__sympy-13551,ds,revised,1,p5,p5 p7,1,0,0,,p5,0,6,1.95,0,8.55,8.55
+swe-light,sympy__sympy-13551,ds,revised,2,p5,p5 p7,1,0,0,,p5,0,4,1.98,0,5.89,5.89
+swe-light,sympy__sympy-13551,sonnet,revised,1,p5,p5 p7,1,0,0,,p5,0,3,23.08,0,26.41,26.41
+swe-light,sympy__sympy-13551,sonnet,revised,2,p5,p5 p7,1,0,0,,p5,0,2,2.27,0,4.19,4.19
+swe-light,scikit-learn__scikit-learn-14629,ds,revised,1,p5,p4 p5,1,0,0,,p5,1,4,2.49,0,6.14,7.36
+swe-light,scikit-learn__scikit-learn-14629,ds,revised,2,p3 p5,p4 p5,1,0,0,,p5,1,2,1.52,0,2.81,2.81
+swe-light,scikit-learn__scikit-learn-14629,sonnet,revised,1,p4,p4 p5,1,1,0,,p5,1,1,1.95,0,1.95,1.95
+swe-light,scikit-learn__scikit-learn-14629,sonnet,revised,2,p4,p4 p5,1,1,0,,p5,1,1,2.04,0,2.04,2.04
+swe-light,sympy__sympy-20428,ds,revised,1,p10 p14,p1 p12 p14 p16 p18 p19 p20 p21,1,1,0,,p15,0,1,0.02,0,0.02,0.02
+swe-light,sympy__sympy-20428,ds,revised,2,p14,p1 p12 p14 p16 p18 p19 p20 p21,1,1,0,,p15,0,9,7.14,0,25.83,29.27
+swe-light,sympy__sympy-20428,sonnet,revised,1,p18,p1 p12 p14 p16 p18 p19 p20 p21,1,1,4,,p15,0,1,2.41,0,2.41,2.41
+swe-light,sympy__sympy-20428,sonnet,revised,2,p12,p1 p12 p14 p16 p18 p19 p20 p21,1,1,0,,p15,0,1,2.29,0,2.29,2.29
+swe-light,django__django-11211,ds,revised,1,p1 p4 p5 p6,p1 p2 p13 p15,1,0,0,,p2,1,11,3.83,0,17.3,17.3
+swe-light,django__django-11211,ds,revised,2,p2,p1 p2 p13 p15,1,0,0,,p2,1,4,3.89,0,9.21,9.21
+swe-light,django__django-11211,sonnet,revised,1,p1,p1 p2 p13 p15,1,0,0,,p2,1,2,4.21,0,6.06,6.06
+swe-light,django__django-11211,sonnet,revised,2,p1,p1 p2 p13 p15,1,0,0,,p2,1,2,4.64,0,6.67,6.67
+swe-light,sympy__sympy-21379,ds,revised,1,p5 p9,p8,1,0,0,,p9,0,4,4.25,0,9.48,9.48
+swe-light,sympy__sympy-21379,ds,revised,2,p10,p8,1,0,0,,p9,0,7,9.64,0,17.53,17.53
+swe-light,sympy__sympy-21379,sonnet,revised,1,p9,p8,1,0,0,,p9,0,4,2.29,0,5.64,5.64
+swe-light,sympy__sympy-21379,sonnet,revised,2,p9,p8,1,0,0,,p9,0,4,2.56,0,6.02,6.02
+swe-light,sphinx-doc__sphinx-9591,ds,revised,1,p3,,1,0,0,,p3,0,5,3.97,0,9.9,9.9
+swe-light,sphinx-doc__sphinx-9591,ds,revised,2,p3,,1,0,0,,p3,0,3,2.6,0,5.18,5.18
+swe-light,sphinx-doc__sphinx-9591,sonnet,revised,1,p3,,1,0,0,,p3,0,6,3.82,0,10.14,10.14
+swe-light,sphinx-doc__sphinx-9591,sonnet,revised,2,p3,,1,0,0,,p3,0,2,6.44,0,8.91,8.91
+swe-light,django__django-11477,ds,revised,1,p1,p1 p4,1,2,0,,p2,0,6,8.71,0,16.84,16.84
+swe-light,django__django-11477,ds,revised,2,p1,p1 p4,1,2,0,,p2,0,5,2.77,0,7.76,7.76
+swe-light,django__django-11477,sonnet,revised,1,p2,p1 p4,1,0,0,,p2,0,2,4.16,0,5.9,5.9
+swe-light,django__django-11477,sonnet,revised,2,p2,p1 p4,1,0,0,,p2,0,2,4.06,0,5.92,5.92
+swe-light,django__django-14771,ds,revised,1,p2,p2 p4,1,0,0,,p2,1,1,3.44,0,3.44,3.44
+swe-light,django__django-14771,ds,revised,2,p2,p2 p4,1,1,0,,p2,1,1,4.2,0,4.2,4.2
+swe-light,django__django-14771,sonnet,revised,1,p2,p2 p4,1,0,0,,p2,1,0,0.0,0,0.0,0.0
+swe-light,django__django-14771,sonnet,revised,2,p2,p2 p4,1,0,0,,p2,1,0,0.0,0,0.0,0.0
+swe-light,astropy__astropy-14539,ds,revised,1,p1,p1,1,0,0,,p1,1,8,2.75,0,12.95,12.95
+swe-light,astropy__astropy-14539,ds,revised,2,p1,p1 p2,1,0,0,,p1,1,5,2.96,0,8.71,8.71
+swe-light,astropy__astropy-14539,sonnet,revised,1,p1,p1,1,0,0,,p1,1,1,2.68,0,2.68,2.68
+swe-light,astropy__astropy-14539,sonnet,revised,2,p1,p1 p2,1,0,0,,p1,0,1,2.08,0,2.08,2.08
+swe-light,django__django-15973,ds,revised,1,p2,,1,0,0,,p2,0,11,3.33,0,16.26,16.26
+swe-light,django__django-15973,ds,revised,2,p2,,1,0,0,,p2,0,4,3.29,0,8.06,8.06
+swe-light,django__django-15973,sonnet,revised,1,p2,,1,0,0,,p2,0,1,4.83,0,4.83,4.83
+swe-light,django__django-15973,sonnet,revised,2,p2,,1,0,0,,p2,0,1,4.13,0,4.13,4.13
+swe-light,django__django-11815,ds,revised,1,p1,,1,0,0,,p1,0,5,3.69,0,7.97,7.97
+swe-light,django__django-11815,ds,revised,2,p1,,1,0,0,,p1,0,3,3.39,0,5.55,5.55
+swe-light,django__django-11815,sonnet,revised,1,p1,,1,0,0,,p1,0,3,3.52,0,6.14,6.14
+swe-light,django__django-11815,sonnet,revised,2,p1,,1,0,0,,p1,0,5,3.93,0,9.0,9.0
+swe-extra,django__django-16315,sonnet,revised,1,p2 p3 p4,p2 p3 p5,1,0,0,,p4 p5,1,1,4.06,0,4.06,4.06
+swe-extra,pydata__xarray-3151,sonnet,revised,1,p1,p1,1,0,0,,p1,1,1,5.48,0,5.48,5.48
+swe-extra,scikit-learn__scikit-learn-13328,sonnet,revised,1,p2,p2,1,0,0,,p2,0,1,2.32,0,2.32,2.32
+swe-extra,astropy__astropy-14309,sonnet,revised,1,p2,p1 p2 p3,1,0,0,,p2,1,1,2.54,0,2.54,2.54
+swe-extra,django__django-15851,sonnet,revised,1,p1,p2,1,0,0,,p1,0,2,3.85,0,5.27,5.27
+swe-extra,sympy__sympy-20801,sonnet,revised,1,p2,,1,0,0,,p2,0,1,2.02,0,2.02,2.02
+swe-extra,django__django-10973,sonnet,revised,1,p1,,1,0,0,,p1,0,2,3.85,0,4.91,4.91
+swe-extra,astropy__astropy-14182,sonnet,revised,1,p3,p2 p3,1,1,0,,p3,1,2,2.22,0,4.37,4.37
+swe-extra,django__django-17029,sonnet,revised,1,p1,p1,1,0,0,,p1,0,2,5.28,0,7.48,7.48
+swe-extra,django__django-10097,sonnet,revised,1,p1,p1 p2 p3 p4 p5 p6 p7 p8 p9 p11,1,7,0,,p1,1,2,5.07,0,6.66,6.66
+swe-extra,django__django-14315,sonnet,revised,1,p4,p1 p2 p3 p4,1,2,0,,p1 p4,1,2,3.77,0,5.14,5.14
+swe-extra,sympy__sympy-13757,sonnet,revised,1,p2,p2,1,0,0,,p2,0,1,2.05,0,2.05,2.05
+swe-extra,scikit-learn__scikit-learn-14710,sonnet,revised,1,p3,p1 p2 p3 p4,1,0,0,,p3,1,2,203.64,0,216.4,216.4
+swe-extra,django__django-16899,sonnet,revised,1,p1 p3,p1 p2 p4,1,0,0,,p1,1,2,4.87,0,6.39,6.39
+swe-extra,django__django-15128,sonnet,revised,1,p1,p1,1,1,0,,p1,1,5,5.18,0,9.74,9.74
+swe-extra,django__django-13401,sonnet,revised,1,p1,p1,1,0,0,,p1,0,1,4.21,0,4.21,4.21
+swe-extra,pydata__xarray-4629,sonnet,revised,1,p2,p2,1,0,0,,p2,1,1,2.89,0,2.89,2.89
+swe-extra,pytest-dev__pytest-5809,sonnet,revised,1,p2,p2 p3,1,0,0,,p2,1,1,1.61,0,1.61,1.61
+swe-extra,scikit-learn__scikit-learn-14894,sonnet,revised,1,p1,p1,1,0,0,,p1,1,2,2.56,0,4.95,4.95
+swe-extra,sympy__sympy-24539,sonnet,revised,1,p1,p1,1,0,0,,p1,1,1,2.78,0,2.78,2.78
+swe-extra,django__django-16877,sonnet,revised,1,p1 p3,p1 p2 p3,1,0,0,,p1,0,1,3.26,0,3.26,3.26
+swe-extra,scikit-learn__scikit-learn-12682,sonnet,revised,1,p2,p1 p2,1,0,0,,p1 p2,1,1,10.62,0,10.62,10.62
+swe-extra,pydata__xarray-4695,sonnet,revised,1,p1,p2,1,0,0,,p1,0,2,4.8,0,7.69,7.69
+swe-extra,pytest-dev__pytest-8399,sonnet,revised,1,p2 p3,p2 p3,1,0,0,,p2 p3,1,3,10.87,0,20.04,20.04
