@@ -55,7 +55,7 @@ from callosum.abilities.search.locate.processors import (
 )
 from callosum.abilities.search.locate.symbols import CodeProcessor
 from callosum.abilities.search.locate.tree import Node
-from callosum.environment import process_env
+from callosum.environment import git_executable, process_env
 from callosum.secret_files import secret
 
 #: Folders no walk enters (intern's `tools.search.SKIP_DIRS`), with the homes of both harnesses' indexes: a copy of
@@ -219,7 +219,7 @@ def _git_files(root: Path) -> list[str] | None:
     outside a work tree. Empty when ``root`` itself is ignored, and the caller then walks it."""
     try:
         done = subprocess.run(
-            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            [git_executable(), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
             env=process_env(),
             cwd=root,
             capture_output=True,

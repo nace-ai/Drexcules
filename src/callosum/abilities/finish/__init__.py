@@ -24,7 +24,7 @@ from callosum.abilities import Ability
 from callosum.abilities.checks import check_command
 from callosum.abilities.finish import gate
 from callosum.decisions import MORE_WORK, REVIEW, UNFINISHED, Decision
-from callosum.environment import process_env
+from callosum.environment import git_executable, process_env
 from callosum.llm.messages import AssistantMessage
 from callosum.secret_files import secret
 from callosum.system1.protocol import NoulAnswer, NoulQuestion
@@ -80,7 +80,7 @@ class Finish(Ability):
 
         def git(*argv: str) -> str:
             result = subprocess.run(
-                ["git", *argv], env=process_env(), cwd=self.cwd, capture_output=True, check=True, timeout=5
+                [git_executable(), *argv], env=process_env(), cwd=self.cwd, capture_output=True, check=True, timeout=5
             )
             return result.stdout.decode("utf-8", errors="replace")
 
@@ -126,7 +126,7 @@ class Finish(Ability):
         """The change so far, as a hash: git's diff, or off git the changed files' sizes and times."""
         try:
             run = subprocess.run(
-                ["git", "diff", "--no-ext-diff", "--no-textconv", "HEAD", "--", "."],
+                [git_executable(), "diff", "--no-ext-diff", "--no-textconv", "HEAD", "--", "."],
                 env=process_env(),
                 cwd=self.cwd,
                 capture_output=True,
@@ -235,7 +235,7 @@ class Finish(Ability):
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 run = subprocess.run(
                     [
-                        "git",
+                        git_executable(),
                         "--literal-pathspecs",
                         "diff",
                         "--no-ext-diff",

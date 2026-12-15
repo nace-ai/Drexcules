@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from callosum.abilities.look import outline
-from callosum.environment import process_env
+from callosum.environment import git_executable, process_env
 from callosum.secret_files import secret
 from callosum.system1.client import System1
 from callosum.system1.protocol import NoulAnswer, NoulQuestion, Question
@@ -244,6 +244,8 @@ def terms(task: str, root: Path | None = None) -> list[Term]:
 
 async def _run(*argv: str, cwd: Path) -> str:
     try:
+        if argv[0] == "git":
+            argv = (git_executable(), *argv[1:])
         proc = await asyncio.create_subprocess_exec(
             *argv,
             env=process_env(),

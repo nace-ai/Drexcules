@@ -8,6 +8,7 @@ import shutil
 from pathlib import Path
 
 from callosum import __version__
+from callosum.environment import git_executable
 from callosum.llm.registry import PROVIDERS, ConfigError, resolve_endpoint
 from callosum.system1.client import DEFAULT_MODEL as DEFAULT_DECISION
 from callosum.system1.client import from_env
@@ -54,7 +55,9 @@ def inspect(cwd: Path, system1: str | None, model: str | None, web_search: bool)
         add("Shell", "Install bash to run commands.", "error")
     if not shutil.which("rg"):
         add("Search", "Using the Python fallback. Install ripgrep for faster exact searches.", "info")
-    if not shutil.which("git"):
+    try:
+        git_executable()
+    except FileNotFoundError:
         add("Changes", "Git is unavailable. Change tracking will use a folder snapshot where possible.", "info")
     add("Web search", "key set" if web_search and os.getenv("TAVILY_API_KEY") else "off", "info")
     return {
