@@ -11,15 +11,14 @@
 
 **Drex owns the loop. Your LLM writes on demand.**
 
-Drexon (pronounced “Drex on”) is a coding harness built around a decision model. **System 1** finds
-and opens files, chooses checks, monitors commands and decides when to stop. It calls **System 2**
-for an edit, a custom command or an answer. Both work from the same session.
+Drexon (pronounced “Drex on”) is a **full-duplex coding harness**. Ask for an update or change
+the task while a command is running. Drexon can answer you and keep working.
 
-The [animation](docs/assets/src/hero.html) illustrates the offline demo. In the
-[live terminal recording](docs/guide.md#in-the-terminal), a user asks for progress and adds a requirement
-while tests are running. System 1 answers from the running job. The next edit accounts for both requests.
+**System 1**, a decision model, finds and opens files, chooses checks, monitors commands and
+decides when to stop. It calls **System 2**, your LLM, for an edit, a custom command or an answer.
+Both work from the same session.
 
-[Quick start](#quick-start) · [Usage](docs/guide.md) · [How it works](docs/design.md) · [Results](#results) · [Reproduce](docs/guide.md#auditing-the-results)
+[Quick start](#quick-start) · [Watch the demo](#full-duplex-in-action) · [Usage](docs/guide.md) · [How it works](docs/design.md) · [Results](#results) · [Reproduce](docs/guide.md#auditing-the-results)
 
 ## Quick start
 
@@ -55,16 +54,20 @@ drexon --inspect -p "Where does Drexon decide whether to run a check? Cite the f
 and run code with your permissions. Use an isolated environment for unfamiliar projects.
 [Review what leaves your machine](docs/guide.md#what-can-leave-your-machine).
 
+## Full duplex in action
+
+While the tests run, the user asks for progress and adds a requirement. System 1 reports
+what’s running. System 2 updates the parser and its test in one generation. All seven tests pass.
+
+[![Drexon answers a progress question during a test run and handles a new requirement for negative prices.](assets/duplex.gif)](assets/duplex.gif)
+
+[Open the recording](assets/duplex.gif) · [How we recorded it with live models](docs/guide.md#in-the-terminal)
+
 ## Work with the agent
 
-Run `drexon` in a project. On the welcome screen, click a model to change it. With an empty prompt,
+Run `drexon` in a project. On the [welcome screen](docs/guide.md#in-the-terminal), click a model to change it. With an empty prompt,
 **F4** drafts a project tour, **F5** a review of your changes and **F6** a test repair. Edit the draft
 and press **Enter** to send it.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/welcome-dark.png">
-  <img src="docs/assets/welcome-light.png" alt="Drexon welcome screen. A periwinkle and white T. rex next to the selected decision and generation models, with shortcuts to explore, review or repair a project." width="100%">
-</picture>
 
 Press **F2** to see the loop, individual decisions and generated output. Press **F3** to review edits.
 Click the top bar or type `/usage` to check costs, requests and tokens for both systems. You can
@@ -124,6 +127,7 @@ effort and OpenRouter route within each comparison. Drexon generally ran later t
 The [measured defaults](https://github.com/nace-ai/Drexon/commit/97559787bce8dd7f9219a82ede2d73442a3b6901)
 predate the package rename. The [release check](https://github.com/nace-ai/Drexon/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/reproduce.md#checking-the-rename)
 compares the decision policy, prompts, settings and model inputs during an offline repair.
+The runs also predate a change that skips relative PATH entries when locating Git.
 
 **Passes per dollar** divides successes by the model cost of all attempts, including failures.
 Drexon’s cost includes both systems. Wall time includes startup, tools and retries, excluding

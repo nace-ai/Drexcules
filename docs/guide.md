@@ -26,19 +26,22 @@ Check the [provider registry](../src/drexon/llm/registry.py) for routes and URL 
 
 ## In the terminal
 
-Start `drexon` in a project, or use `drexon --cwd /path/to/project`. The [welcome screen](../README.md#work-with-the-agent) shows both models and their roles. The T. rex has two parts. Its periwinkle skull represents System 1, which runs the loop. Its jaw represents System 2, which writes on demand. Click a model or enter `/system1` or `/system2` to open its picker. Opening the picker can fetch the providers’ model lists. Cancelling preserves your draft.
+Start `drexon` in a project, or use `drexon --cwd /path/to/project`. The welcome screen shows both models and their roles. The T. rex has two parts. Its periwinkle skull represents System 1, which runs the loop. Its jaw represents System 2, which writes on demand. Click a model or enter `/system1` or `/system2` to open its picker. Opening the picker can fetch the providers’ model lists. Cancelling preserves your draft.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/welcome-dark.png">
+  <img src="assets/welcome-light.png" alt="Drexon welcome screen. A periwinkle and white T. rex next to the selected decision and generation models, with shortcuts to explore, review or repair a project." width="100%">
+</picture>
 
 Click a starter or use **F4** to explore the project, **F5** to review uncommitted changes or **F6** to repair a failing test. These fill an empty draft for you to edit. **Enter** sends it. Inspection mode leaves out Repair. On a small terminal, the artwork shrinks to leave room for your prompt. Set `TEXTUAL_ANIMATIONS=none` to skip the opening sweep.
 
 While a task is running, you can ask for progress or redirect the work. System 1 can answer a status question from its record of changed files and running commands. A request for an explanation may need System 2.
 
-![Drexon runs a test suite, answers a progress question and adds a test for negative prices while repairing a parser.](../assets/duplex.gif)
-
-In this [recorded session](../scripts/readme_assets/duplex_gif.py), scripted user messages go to live
+In this [recorded session](../assets/duplex.gif), scripted user messages go to live
 models in a temporary Python project. The test suite pauses for nine seconds to leave time for a
 follow-up. System 1 answers the progress question from the running command. System 2 sees both
 requirements and edits the parser and its test in one generation. System 1 runs the tests again.
-All seven pass. The recorder checks the original test bodies, reruns the tests and verifies the
+All seven pass. The [recording script](../scripts/readme_assets/duplex_gif.py) checks the original test bodies, reruns the tests and verifies the
 requested example in a fresh process.
 
 At the end of the recording, **F3** shows both edits and `/usage` shows 24 decision questions
