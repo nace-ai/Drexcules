@@ -123,7 +123,7 @@ session and workspace. Drexon and pi 1.5.2 used the same generator, initial reas
 effort and OpenRouter route within each comparison. Drexon generally ran later than pi.
 The [measured defaults](https://github.com/nace-ai/Drexon/commit/97559787bce8dd7f9219a82ede2d73442a3b6901)
 predate the package rename. The [release check](benchmarks/reproduce.md#checking-the-rename)
-compares the decision policy, prompts and settings.
+compares the decision policy, prompts, settings and model inputs during an offline repair.
 
 **Passes per dollar** divides successes by the model cost of all attempts, including failures.
 Drexon’s cost includes both systems. Wall time includes startup, tools and retries, excluding

@@ -50,8 +50,22 @@ renamed environment variables, so we exercise those by building both clients off
 with dummy credentials. All 40 headless settings matched, as did the default models and
 both [worker configurations](worker.py), including reasoning effort.
 
-This covers specific code paths. It excludes the UI, client identity, storage paths and
-other packaging changes. Timings and model responses can still vary between runs.
+To check the flow of evidence during a repair as well, run the following from the full checkout.
+
+```sh
+uv run --frozen python benchmarks/defaults.py --checkout --repair
+```
+
+Each build runs the shipping example with the normal headless settings of both benchmark generators.
+The check replaces the two model backends with scripted replies before starting the loop. It runs
+real tests in a temporary directory, checks that the failing assertion reaches the generator, verifies
+the edit and checks that System 1 sees the test result. Each configuration took four decision batches
+and one edit. The inputs to both model backends matched across builds after ignoring session IDs,
+timeline clocks and test durations.
+
+This covers specific code paths. It excludes the UI, HTTP transport, client identity, storage paths
+and other packaging changes. The repair checks the controller with fixed replies. It cannot establish
+how live models will perform.
 
 ### Installing the measured builds
 

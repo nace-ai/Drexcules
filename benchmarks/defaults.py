@@ -7,7 +7,11 @@ environment variables and user interfaces. Reproducing a score still requires th
 
 import argparse
 import ast
+import asyncio
+import json
 import os
+import re
+import shutil
 import sys
 import tempfile
 from dataclasses import asdict
@@ -106,10 +110,75 @@ def settings(package: Path, work: Path) -> dict:
         return results
 
 
+def repair(package: Path, work: Path, model: str) -> list[str]:
+    """Exercise the worker settings and compare inputs at the two model boundaries, before HTTP."""
+    cli = import_module(package.name + ".cli")
+    demo = import_module(package.name + ".demo")
+    if Path(demo.__file__).parent != package:
+        raise RuntimeError("Expected the demo from the selected source tree")
+    calls = []
+    events = []
+
+    class Recorded(demo.Script):
+        async def decide(self, state, questions):
+            calls.append(("decision", state, {k: q.model_dump() for k, q in questions.items()}))
+            return await super().decide(state, questions)
+
+        async def stream(self, request):
+            calls.append(("generation", request.model_dump(exclude={"session_id"})))
+            async for item in super().stream(request):
+                yield item
+
+    async def run():
+        flags = command(package.name, model, {"prompt": demo.TASK, "say": []})[1:]
+        args = cli.parser().parse_args(["--no-session", "--cwd", str(work), *flags])
+        rt = cli.build(args, events.append)
+        rt.s1.backend = rt.s2.provider = Recorded(delay=0)
+        rt.start()
+        try:
+            rt.say(args.headless)
+            async with asyncio.timeout(30):
+                await rt.wait_idle()
+        finally:
+            await rt.close()
+
+    work.mkdir()
+    try:
+        for name, source in demo.FILES.items():
+            (work / name).write_text(source, encoding="utf-8")
+        asyncio.run(run())
+        actions = [e["action"] for e in events if e["type"] == "decision"]
+        results = [e["ok"] for e in events if e["type"] == "tool_done"]
+        if actions != ["check", "edit", "check", "done"] or results != [False, True, True]:
+            raise ValueError(f"{package.name} repair failed: {actions} {results}")
+        expected = demo.FILES | {"shipping.py": demo.FILES["shipping.py"].replace(" > ", " >= ")}
+        if any((work / name).read_text(encoding="utf-8") != source for name, source in expected.items()):
+            raise ValueError(f"{package.name} edited the wrong code")
+        if [row[0] for row in calls] != ["decision", "decision", "generation", "decision", "decision"]:
+            raise ValueError(f"{package.name} took a different route")
+        last_check = [e["content"] for e in events if e["type"] == "tool_done"][-1]
+        if (
+            "55 != 50" not in str(calls[2][1]["messages"])
+            or "Ran 3 tests" not in last_check
+            or "OK" not in last_check
+            or any(line not in calls[-1][1] for line in last_check.splitlines() if line)
+            or "After the latest change, `python3 -m unittest -q` passed" not in calls[-1][1]
+        ):
+            raise ValueError("Missing evidence in the repair")
+        # Wall clocks and the elapsed times printed by unittest can differ on the same machine.
+        timing = re.compile(r"(?<=\[)\d+:\d{2}(?=\])|(?<=after )\d+s|(?<=over )\d+s|(?<=Ran 3 tests in )\d+\.\d+s")
+        return [timing.sub("<time>", json.dumps(row, sort_keys=True)) for row in calls]
+    finally:
+        shutil.rmtree(work)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--checkout", action="store_true", help="compare the current checkout instead of the pinned rename"
+    )
+    parser.add_argument(
+        "--repair", action="store_true", help="run real tests on a temporary project with scripted replies"
     )
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
@@ -141,6 +210,21 @@ def main():
             clear=True,
         ):
             previous, current = settings(before, work), settings(after, work)
+            if args.repair:
+                os.environ.update(
+                    PATH=os.pathsep.join((str(Path(sys.executable).parent), "/usr/bin", "/bin")),
+                    GIT_CEILING_DIRECTORIES=str(root),
+                    PYTHONNOUSERSITE="1",
+                    PYTHONDONTWRITEBYTECODE="1",
+                )
+                for model in MODELS:
+                    a, b = (repair(p, work / "checkout", model) for p in (before, after))
+                    if a != b:
+                        changed = [n for n, (x, y) in enumerate(zip(a, b, strict=True), 1) if x != y]
+                        raise ValueError(f"The {model} repair inputs differ on calls {changed}")
+                    print(
+                        f"Matched {model} repair with real tests, four scripted decision batches and one scripted edit"
+                    )
         if previous != current:
             raise ValueError("The active settings differ")
         defaults = current["default"]
