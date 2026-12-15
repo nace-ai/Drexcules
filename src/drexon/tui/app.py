@@ -48,7 +48,7 @@ from drexon.system1.client import System1Usage
 from drexon.terminal import change_size, count, plain, price_label
 from drexon.tools import summary
 from drexon.tui.masthead import Masthead
-from drexon.tui.overview import STARTERS, TABS, Overview, hints, identity
+from drexon.tui.overview import STARTERS, TABS, Overview, hints, identity, redirect_reason
 from drexon.tui.progress import EditReview, Operation, Reading, ReceiptView, action, search_line
 from drexon.tui.prompt import Prompt
 from drexon.tui.search_view import SearchPanel, SearchState
@@ -650,7 +650,11 @@ class DecisionView(Static):
         width = self.size.width or 100
         used = sum(len(text) for text, _ in parts)
         notes: list[Part] = []  # the runners-up, then what else was asked
-        if probs:
+        if e["name"] == "sure" and (rejected := redirect_reason(e)):
+            notes.append((rejected, INK_SOFT))
+        elif e["name"] == "review" and "resolves" in probs:
+            notes.append((f"resolves {probs['resolves']:.2f}", INK_SOFT))
+        elif probs:
             top = sorted(((k, p) for k, p in probs.items() if p or k == action), key=lambda kv: -kv[1]) or [(action, 0)]
             bar = min(METER, width - used - 2 - 5 - end)  # shorter in a narrow panel, and none in a very narrow one
             if bar >= 4:
@@ -1445,7 +1449,7 @@ class DrexonApp(App):
 
     def set_threshold(self, value: float) -> None:
         self.rt.settings.threshold = value
-        self.notify(f"System 1 decides when it is at least {value:.0%} sure")
+        self.notify(f"General System 1 threshold set to {value:.0%}")
         self.draw_status()
 
     def s1_caps(self, arg: str) -> None:

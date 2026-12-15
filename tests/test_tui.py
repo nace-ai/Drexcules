@@ -11,6 +11,7 @@ from textual import events
 from textual.widgets import Markdown, OptionList
 
 from conftest import FakeProvider, FakeS1, bash, say
+from drexon.decisions import Decision
 from drexon.runtime import Runtime, Settings
 from drexon.system1.client import System1
 from drexon.system2 import System2
@@ -26,6 +27,7 @@ from drexon.tui.app import (
     spark,
 )
 from drexon.tui.masthead import layout
+from drexon.tui.overview import Overview
 from drexon.tui.prompt import Prompt
 from drexon.tui.rex import STEPS, mark
 from drexon.tui.wordmark import LARGE, SMALL, wordmark
@@ -476,6 +478,60 @@ async def test_a_decision_puts_its_runners_up_beside_it_where_there_is_room_and_
             assert all(len(line) <= view.size.width for line in drawn)
 
 
+@pytest.mark.parametrize("columns", [110, 220])
+async def test_trace_shows_why_the_controller_kept_working(tmp_path: Path, columns):
+    app = app_on(tmp_path, lambda m, c: say("ok"))
+    async with app.run_test(size=(columns, 40)) as pilot:
+        app.runtime_event({"type": "user", "text": "edit the file", "t": 0.0})
+        for i, d in enumerate(
+            [
+                Decision("move", "before edit", "edit", probabilities={"edit": 0.95}),
+                Decision("move", "after edit", "done", probabilities={"done": 0.7, "run": 0.3}),
+                Decision("sure", "after edit", "run", probabilities={"done": 0.7, "bar": 0.9}),
+            ]
+        ):
+            app.runtime_event(d.event() | {"t": float(i)})
+        await pilot.pause(0.2)
+        overview = app.query_one(Overview).render().plain
+        assert "Edit" in overview and "Command" in overview and "Finish" not in overview
+        assert "done 0.70 < 0.90" in overview
+        app.select_trace("system1")
+        await pilot.pause(0.2)
+        _, proposal, chosen = app.query(DecisionView)
+        assert "move → done" in proposal.render().plain
+        lines = chosen.render().plain.splitlines()
+        assert "sure → run" in lines[0] and "done 0.70 < 0.90" in lines[-1]
+        assert all(len(line) <= chosen.size.width for line in lines)
+
+
+def test_loop_shows_a_redirect_without_replacing_an_earlier_step():
+    loop = Overview()
+    loop.add(Decision("move", "first", "check").event())
+    loop.add(Decision("unmade", "second", "edit").event())
+    loop.add(Decision("move", "third", "done").event())
+    loop.add(Decision("promise", "third", "run").event())
+    loop.add(Decision("unfinished", "fourth", "done").event())
+    loop.add(Decision("unfinished", "fifth", "answer").event())
+    loop.add(Decision("gate", "sixth", "edit").event())
+    assert [(item.action, item.reason) for item in loop.moves] == [
+        ("check", ""),
+        ("edit", "change missing"),
+        ("run", "more promised"),
+        ("answer", "answer incomplete"),
+        ("edit", "syntax check failed"),
+    ]
+
+
+def test_trace_labels_review_scores_and_keeps_near_cutoffs_distinct():
+    for name, action, scores, label in [
+        ("sure", "check", {"bar": 0.9, "done": 0.8999}, "done 0.8999 < 0.9"),
+        ("sure", "run", {"ask": 0.0, "bar": 0.5}, "ask 0.00 < 0.50"),
+        ("review", "read", {"resolves": 0.02, "not": 0.98}, "resolves 0.02"),
+    ]:
+        event = Decision(name, "after edit", action, probabilities=scores).event()
+        assert label in DecisionView(event | {"t": 2.0}).render().plain
+
+
 async def test_the_masthead_draws_only_what_changed(tmp_path: Path, monkeypatch):
     """The opening sweep settles. A busy loop changes only the artwork."""
     app = app_on(tmp_path, lambda m, c: say("ok"))
@@ -764,7 +820,6 @@ async def test_a_small_command_list_keeps_the_last_selection_in_view(tmp_path: P
 
 async def test_live_demo_shows_the_change_and_both_check_outcomes(tmp_path: Path):
     from drexon import demo
-    from drexon.tui.overview import Overview
     from drexon.tui.progress import Operation, Reading, ReceiptView
 
     with demo.project() as folder:

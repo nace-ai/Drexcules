@@ -70,6 +70,22 @@ F3 takes a snapshot of the conversation’s recorded edits. It works while the a
 
 On narrow screens, F2 brings the trace into view without squeezing the conversation into a second column. The offline demo supports a smaller command set. Use `/clear` there to run the repair again.
 
+### What does “threshold 50%” mean?
+
+The welcome screen shows the general confidence threshold for System 1. Change it with
+`/threshold 70%` or start a session with `--threshold 0.7`. Drex scores a choice among the
+available actions. A high score on `done` can still lead to a patch that fails a test.
+
+Some decisions have extra requirements. Suppose Drex gives `done` a score of 0.70 after an
+edit, before System 2 has answered. Under the default settings the controller requires
+0.90 to accept that early stop. It can keep working even though 0.70 clears the displayed
+threshold. **Loop** shows the resulting move alongside `done 0.70 < 0.90`.
+Open **Decisions** with `/trace s1` and look for `sure` to see when the controller
+changed course. [The stopping experiment](../benchmarks/stopping.md) compares the two cutoffs.
+
+Changing the general threshold leaves the command guard’s separate checks in place. To limit
+spending, use [request and cost limits](#limits-and-cost). A higher threshold can lead to more work.
+
 ## Headless runs
 
 `-p` accepts a task. The default prints a running transcript. Choose one of `-q` for the answer, `-v` for decision details or `--json` for a stream of JSON objects.

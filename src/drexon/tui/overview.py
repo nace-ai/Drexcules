@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter, deque
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from rich.cells import cell_len
 from textual.content import Content
@@ -97,13 +97,45 @@ def hints(width: int, *, running: bool, view: str, demo: bool, landing: bool, ed
     return Content("   ").join(visible)
 
 
+def redirect_reason(event: dict) -> str:
+    """Why the controller redirected a proposed step in the trace."""
+    name = event.get("name")
+    if name == "promise":
+        return "more promised"
+    if name == "unmade":
+        return "change missing"
+    if name == "unfinished" and event["action"] != "done":
+        return "answer incomplete"
+    if name == "gate":
+        return "syntax check failed"
+    # A sure event carries a proposed action and its cutoff.
+    probs = event.get("probabilities") or {}
+    if name != "sure" or "bar" not in probs or len(probs) != 2:
+        return ""
+    action = next(key for key in probs if key != "bar")
+    value, limit = probs[action], probs["bar"]
+    # Preserve small differences at the boundary instead of displaying 0.90 < 0.90.
+    if f"{value:.2f}" == f"{limit:.2f}":
+        return f"{action} {value} < {limit}"
+    return f"{action} {value:.2f} < {limit:.2f}"
+
+
+class Move(NamedTuple):
+    when: float
+    action: str
+    probability: float | None
+    fallback: bool
+    moment: str | None
+    reason: str = ""
+
+
 class Overview(Static):
     """Recent moves in chronological order. Raw probabilities and context live in the trace tabs."""
 
     def __init__(self, *, demo: bool = False) -> None:
         super().__init__(id="overview")
         self.demo = demo
-        self.moves: deque[tuple[float, str, float | None, bool]] = deque(maxlen=40)
+        self.moves: deque[Move] = deque(maxlen=40)
         self.generations: Counter[str] = Counter()
         self.rt: Runtime | None = None
         self.shown: tuple = ()
@@ -121,7 +153,15 @@ class Overview(Static):
         elif kind == "decision" and event["name"] == "move":
             move = event["action"]
             probability = (event.get("probabilities") or {}).get(move)
-            self.moves.append((event.get("t", 0.0), move, probability, bool(event.get("fallback"))))
+            self.moves.append(
+                Move(event.get("t", 0.0), move, probability, bool(event.get("fallback")), event.get("moment"))
+            )
+        elif kind == "decision" and (reason := redirect_reason(event)):
+            # Keep both events in Decisions. In Loop show what the controller actually chose.
+            moment = event.get("moment")
+            if self.moves and moment is not None and self.moves[-1].moment == moment:
+                self.moves.pop()
+            self.moves.append(Move(event.get("t", 0.0), event["action"], None, False, moment, reason))
         elif kind == "s2_start":
             self.generations[event["kind"]] += 1
         else:
@@ -215,13 +255,16 @@ class Overview(Static):
         available = max(1, height - len(lines))
         if not self.moves:
             lines.append(Content.styled("Waiting for a request", MUTED))
-        for when, move, probability, fallback in list(self.moves)[-available:]:
+        for item in list(self.moves)[-available:]:
+            move, probability = item.action, item.probability
             name = {"run": "Command", "ask": "Clarify", "done": "Finish"}.get(move, move.capitalize())
-            text = Content.assemble((clock(when) + "  ", MUTED), (name, INK))
+            text = Content.assemble((clock(item.when) + "  ", MUTED), (name, INK))
             if self.demo:
                 detail = {"open": "Read tests", "edit": "Ask System 2", "check": "Run tests", "done": "Report result"}
                 score = Content.styled(detail.get(move, ""), S2 if move == "edit" else S1)
-            elif fallback:
+            elif item.reason:
+                score = Content.styled(item.reason, INK_SOFT)
+            elif item.fallback:
                 score = Content.styled("fallback", AMBER)
             elif probability is None:
                 score = Content.styled("rule", MUTED)
