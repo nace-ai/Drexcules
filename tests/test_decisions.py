@@ -21,6 +21,12 @@ def test_tree_covers_every_move_once_and_prunes_unavailable_actions():
     assert set(questions["move_group"].criteria) == {"gather", "work"}
     assert set(questions["move_work"].criteria) == {"edit", "run"}
     assert "check" not in questions["move_group"].criteria["work"].split("available actions:")[1]
+    assert "public web" not in questions["move_group"].criteria["gather"]
+    assert "public facts" in questions["move_group"].criteria["work"]
+    web = move_questions(["web", "answer"])["move_group"].criteria["gather"]
+    assert "public web" in web and "local" not in web
+    documents = move_questions(["documents", "answer"])["move_group"].criteria["gather"]
+    assert "documents" in documents and "code" not in documents and "web" not in documents
 
 
 def test_conditional_confidence_does_not_bypass_stopping_gate():
@@ -88,6 +94,19 @@ async def test_runtime_batches_tree_and_extra_questions_and_records_path(make_ru
     assert rt.s1.usage.asks == 1
     assert events[-1]["extra"]["path"] == "work → edit"
     await rt.close()
+
+
+async def test_topic_switch_keeps_history_out_of_the_current_step(make_runtime):
+    from conftest import say
+
+    rt, _, s1, _ = make_runtime(lambda *_: {"answer": 1}, lambda *_: say("The plugin is in forecast.py."))
+    rt.say("Where is the local plugin?")
+    await rt.wait_idle()
+    rt.say("What is the current temperature in Toronto?")
+    await rt.wait_idle()
+    first = next(state for kind, state in s1.asked if kind == "move" and "Toronto" in state)
+    history, now = first.split("\nNOW\n")
+    assert "forecast.py" in history and "forecast.py" not in now
 
 
 async def test_early_moves_shorten_evidence_only_until_stopping_is_possible(make_runtime):

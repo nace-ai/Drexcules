@@ -51,6 +51,8 @@ class Status(Ability):
         return text
 
     def latest_text(self) -> str:
+        if not self.rt.steps:
+            return ""
         said = (m.text.strip() for m in reversed(self.rt.thread) if isinstance(m, AssistantMessage))
         return next((t for t in said if t.lower().strip(".!`* ") != "done"), "")  # not the bare word: what it last said
 
@@ -78,7 +80,6 @@ class Status(Ability):
             lines.append("- Changed so far: " + ", ".join(f"`{p}` ({v})" for p, v in sorted(changed.items())[:8]) + ".")
         if text := self.latest_text():
             lines.append(f"\nThe agent's latest note: {text[:300]}")
-        lines.append("\n(System 1 wrote this from what it sees; ask again for the agent's own words.)")
         return "\n".join(lines)
 
     def show(self, status: str, kind: str, text: str | None = None) -> None:
@@ -91,6 +92,10 @@ class Status(Ability):
             self.inbox.append(prompts.STATUS_NOTE.format(text=text, context=self.context()))
 
     def latest_output(self) -> str:
+        # Earlier answers remain in the shared timeline. They are not evidence
+        # produced in the current turn and needn't be repeated in NOW.
+        if not self.rt.steps:
+            return ""
         for m in reversed(self.rt.thread):
             if isinstance(m, AssistantMessage):
                 calls = "; ".join(f"{c.name}: {summary(c)[:160]}" for c in m.tool_calls)

@@ -71,12 +71,23 @@ MOVE_GROUPS = {
 def move_questions(allowed: list[str]) -> dict[str, ChoiceQuestion]:
     groups = {g: [m for m in moves if m in allowed] for g, moves in MOVE_GROUPS.items()}
     groups = {g: moves for g, moves in groups.items() if moves}
+    # A group with just one leaf is never asked a second question. Advertising
+    # the web when only "search" is offered sends public queries to local code.
+    sources = []
+    if "open" in allowed or "search" in allowed:
+        sources.append("local code")
+    if "documents" in allowed:
+        sources.append("local documents or data")
+    if "web" in allowed:
+        sources.append("the public web")
     purposes = {
-        "gather": "obtain missing evidence from local code, documents/data, or the public web before acting",
+        "gather": f"obtain missing evidence from {' or '.join(sources)} before acting",
         "work": "make progress by changing files, running a command, or checking a change",
         "communicate": "write the requested answer, report progress, or ask for information only the user has",
         "yield": "no action is needed now: wait for a background result, or finish because the request is met or blocked",
     }
+    if "run" in allowed and "web" not in allowed:
+        purposes["work"] += ", including a permitted read-only lookup for current public facts"
     questions = {}
     if len(groups) > 1:
         questions["move_group"] = ChoiceQuestion(
