@@ -843,7 +843,7 @@ async def test_the_welcome_fits_after_resizing_and_opening_a_menu(tmp_path: Path
             await pilot.pause(0.2)
             banner = app.query_one("#mast-banner")
             assert banner.region.y > app.query_one("#landing").region.y
-            assert ("D E C I S I O N" in str(banner.render())) == (height >= 26)
+            assert ("FULL-DUPLEX DECISION-NATIVE" in str(banner.render())) == (height >= 26)
         await pilot.press("slash")
         await pilot.pause(0.2)
         assert not app.query_one("#starters").display

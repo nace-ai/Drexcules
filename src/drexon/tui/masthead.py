@@ -189,11 +189,13 @@ class Masthead(Vertical):
             self.query_one("#mast-mark", Static).update(Content("\n").join(mark(*frame)))
         flash = phase if working and phase * 5 < design.title + 12 else -1
         title = (design.title, dark, flash, self.monochrome)
-        if self.shown.get("name") != (title, design.stacked, design.tagline):
-            self.shown["name"] = (title, design.stacked, design.tagline)
+        heading = (title, design.stacked, design.tagline, design.boxed)
+        if self.shown.get("name") != heading:
+            self.shown["name"] = heading
             banner = Content("\n").join(wordmark(*title))
             if design.tagline:
-                banner += Content.styled("\n\n" + " ".join("THE DECISION-NATIVE AGENT HARNESS"), S_S1)
+                tagline = "THE FULL-DUPLEX DECISION-NATIVE AGENT HARNESS"
+                banner += Content.styled("\n\n" + (" ".join(tagline) if design.boxed else tagline), S_S1)
             self.query_one("#mast-banner" if design.stacked else "#mast-name", Static).update(banner)
         settings = (
             design,
