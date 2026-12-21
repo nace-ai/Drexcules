@@ -1,56 +1,59 @@
 """Semantic colours shared by the conversation, trace and terminal artwork.
 
-Nemean gold identifies System 1 and neutral ink identifies System 2. The label or glyph also carries
-the meaning on terminals with limited colour support.
+Marble and gold: the light theme is white Carrara marble, the dark theme black Nero Marquina marble. Body
+text is soft black on the light stone and marble white on the dark; gold is kept for the highlights: System 1,
+the brand (the DREX of DREXCULES), the cursor and selections. System 2 keeps the marble's grey veining, so
+the two stay apart. The label or glyph also carries the meaning on terminals with limited colour support.
 """
 
 from __future__ import annotations
 
 from textual.theme import Theme
 
+# White Carrara: warm white stone, grey veins, soft black text, highlights in deep antique gold.
 LIGHT = {
-    "paper": "#faf9f6",
-    "card": "#f3f1eb",
-    "wash": "#ebe8df",
-    "rule": "#dfdbd0",
-    "faint": "#b4aea0",
-    "ink": "#1c1b19",
+    "paper": "#f7f5f0",
+    "card": "#efece5",
+    "wash": "#e6e2d9",
+    "rule": "#d6d1c6",
+    "faint": "#a9a397",
+    "ink": "#1f1e1c",
     "ink-soft": "#3a3834",
-    "muted": "#6e6a61",
+    "muted": "#5f5b53",
     "green": "#1d7a4b",
     "amber": "#b4540f",
     "red": "#b8323f",
-    "select": "#efe2c2",
-    "s1": "#8a5d00",
-    "s1-dim": "#d9c08a",
-    "gilt": "#b07d0a",
+    "select": "#efdfb4",
+    "s1": "#7f5a00",
+    "s1-dim": "#d8bf86",
+    "gilt": "#b8860b",
     "bronze": "#6e3b12",
-    "hero": "#1c1b19",
-    "s2": "#2e2c28",
-    "s2-dim": "#aaa497",
+    "hero": "#1f1e1c",
+    "s2": "#3b3a37",
+    "s2-dim": "#a7a297",
     "added": "#e2f1e6",
     "removed": "#fae5e2",
 }
-# Obsidian and stone, warm rather than blue, so nothing competes with the gold.
+# Black Nero Marquina: near-black stone with grey-white veins, marble-white text, highlights in leaf gold.
 DARK = {
-    "paper": "#121211",
-    "card": "#1a1a18",
-    "wash": "#22221f",
-    "rule": "#2f2e2a",
-    "faint": "#4e4b45",
-    "ink": "#eeece6",
+    "paper": "#111111",
+    "card": "#19191a",
+    "wash": "#222223",
+    "rule": "#34332f",
+    "faint": "#57544d",
+    "ink": "#ece9e2",
     "ink-soft": "#c9c5bc",
-    "muted": "#8d897f",
+    "muted": "#a29d93",
     "green": "#8fd19e",
     "amber": "#f0a35e",
     "red": "#f2867a",
-    "select": "#3a3226",
+    "select": "#3d3320",
     "s1": "#f5c35c",
     "s1-dim": "#6e5a2c",
     "gilt": "#ffdd73",
     "bronze": "#c7772e",
     "hero": "#f6efdf",
-    "s2": "#ece4d2",
+    "s2": "#e4e1da",
     "s2-dim": "#6b675e",
     "added": "#17271c",
     "removed": "#2e1a18",
