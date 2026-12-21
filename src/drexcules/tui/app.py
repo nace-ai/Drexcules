@@ -50,7 +50,7 @@ from drexcules.tools import summary
 from drexcules.tui.lion import STEPS
 from drexcules.tui.masthead import Masthead
 from drexcules.tui.overview import STARTERS, TABS, Overview, hints, identity, redirect_reason
-from drexcules.tui.progress import EditReview, Operation, Reading, ReceiptView, action, search_line
+from drexcules.tui.progress import Operation, Reading, ReceiptView, action, search_line
 from drexcules.tui.prompt import Prompt
 from drexcules.tui.search_view import SearchPanel, SearchState
 from drexcules.tui.theme import (
@@ -124,7 +124,6 @@ COMMANDS = {
     "/threshold": "Set System 1 confidence, e.g. /threshold 70%",
     "/s1_caps": "Toggle project and web search",
     "/trace": "Inspect the loop, decisions or generation (F2)",
-    "/edits": "Review recorded edits (F3)",
     "/usage": "Show session spend, model requests and tokens",
     "/dark": "Use dark colours",
     "/light": "Use light colours",
@@ -146,7 +145,6 @@ KEYS = {
     "Shift+Enter": "Start a new line (also Ctrl+J)",
     "Esc": "Stop the current task or close the trace",
     "F2": "Cycle through Loop, Decisions, Generation and off",
-    "F3": "Review edits with ← and →. Esc closes the preview",
     "F4–F6": "Draft a starter prompt on the welcome screen",
     "Ctrl+B": "Show or hide the trace",
     "Alt+↑ / ↓": "Scroll the conversation",
@@ -918,7 +916,6 @@ class DrexculesApp(App):
         Binding("ctrl+pageup", "read_page(True, True)", "Earlier trace", show=False),
         Binding("ctrl+pagedown", "read_page(False, True)", "Later trace", show=False),
         Binding("f2", "trace", "Cycle trace", show=False),
-        Binding("f3", "edits", "Review edits", show=False),
         *(Binding(f"f{i + 4}", f"example({i})", name, show=False, priority=True) for i, name in enumerate(STARTERS)),
         Binding("ctrl+b", "toggle_trace", "Show or hide trace", priority=True, show=False),
         Binding("escape", "stop", "stop the work", show=False),
@@ -955,7 +952,6 @@ class DrexculesApp(App):
         self.draft: AgentMessage | None = None
         self.tools: dict[str, ToolView] = {}
         self.operations: dict[str, Operation] = {}
-        self.edits: list[dict] = []
         self.reading: Reading | None = None
         self.searches: dict[str, SearchPanel] = {}
         self.decided: dict[str, int] = {}
@@ -1127,7 +1123,7 @@ class DrexculesApp(App):
                 self.replay_demo = True
                 self.exit()
             return
-        if self.demo and name not in {"/help", "/quit", "/light", "/dark", "/trace", "/edits", "/usage"}:
+        if self.demo and name not in {"/help", "/quit", "/light", "/dark", "/trace", "/usage"}:
             self.notice("The offline demo has fixed models and a temporary session.", MUTED)
             return
         match name:
@@ -1152,8 +1148,6 @@ class DrexculesApp(App):
                     self.notice("usage: /threshold 0.7 (or 70%), from 0 to 1", AMBER)
             case "/usage":
                 self.action_usage()
-            case "/edits":
-                self.action_edits()
             case "/trace":
                 view = {"s1": "system1", "s2": "system2", "loop": "overview", "off": ""}.get(arg, arg)
                 if not arg:
@@ -1209,7 +1203,6 @@ class DrexculesApp(App):
         self.draft = None
         self.tools.clear()
         self.operations.clear()
-        self.edits.clear()
         self.reading = None
         self.searches.clear()
         self.decided.clear()
@@ -1429,14 +1422,6 @@ class DrexculesApp(App):
         feed.release_anchor()
         self.call_after_refresh(feed.scroll_to_widget, requests[event.index], top=True, animate=False)
         self.query_one(Prompt).focus()
-
-    def action_edits(self) -> None:
-        if isinstance(self.screen, ModalScreen):
-            return
-        if self.edits:
-            self.push_screen(EditReview(self.edits.copy()))
-        else:
-            self.notify("No direct edits recorded in this conversation yet.", timeout=3)
 
     def action_trace(self) -> None:
         if isinstance(self.screen, ModalScreen):
@@ -1667,7 +1652,7 @@ class DrexculesApp(App):
                 rt, width, demo=self.demo, phase=rt.phase, duration=int(seconds), active=not self.landing, pulse=pulse
             )
             self.query_one("#top", Static).update(line)
-        footer = (width, self.trace_view, running, self.landing, bool(self.edits))
+        footer = (width, self.trace_view, running, self.landing)
         if self.framed.get("hints") != footer:
             self.framed["hints"] = footer
             self.query_one("#hints", Static).update(
@@ -1677,7 +1662,6 @@ class DrexculesApp(App):
                     view=self.trace_view,
                     demo=self.demo,
                     landing=self.landing,
-                    edits=bool(self.edits),
                 )
             )
 
@@ -1860,8 +1844,6 @@ class DrexculesApp(App):
             if (view := self.tools.get(e["id"])) is not None:
                 view.output = (view.output + e["text"])[-4000:]
         elif t == "tool_done":
-            if e["ok"] and (change := e.get("change")):
-                self.edits.append(change)
             if (operation := self.operations.pop(e["id"], None)) is not None:
                 operation.finish(e)
             if (view := self.tools.pop(e["id"], None)) is not None:
