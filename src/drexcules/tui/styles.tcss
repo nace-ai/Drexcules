@@ -63,9 +63,10 @@ Screen {
     text-wrap: nowrap;
 }
 
+/* A gilded double frame, like the moulding round a marble panel. */
 #status.-boxed #mast-content {
     padding: 1 2;
-    border: round $rule;
+    border: double $s1-dim;
     border-title-align: right;
 }
 
@@ -82,7 +83,7 @@ Screen {
 
 #starters {
     margin-top: 1;
-    border-top: solid $rule;
+    border-top: heavy $rule;
 }
 
 #status.-spaced #choose-1 {
@@ -123,7 +124,7 @@ Screen {
     width: 46%;
     height: 1fr;
     background: $background;
-    border-left: solid $rule;
+    border-left: wide $s1-dim;
     margin-right: 1;
     padding: 0 1 0 2;
 }
@@ -144,7 +145,7 @@ Screen {
 #tabs {
     height: 2;
     margin: 0 1;
-    border-bottom: solid $rule;
+    border-bottom: heavy $s1-dim;
 }
 
 .trace-tab {
@@ -212,7 +213,7 @@ Screen {
 #s1-usage {
     height: auto;
     padding: 0 1;
-    border-bottom: solid $rule;
+    border-bottom: heavy $rule;
 }
 
 /* The prompt: a band with what is happening now along its top, in the colour of whose turn it is. It grows with
@@ -223,6 +224,7 @@ what is written in it, up to a few lines, and scrolls past them. */
     padding: 0 1;
     background: $surface;
     border: blank $surface;
+    border-top: outer $s1-dim;
     border-subtitle-align: right;
 }
 
@@ -446,7 +448,7 @@ System 2 wrote, and its calls under a bar in the colour of how each stands. */
 .finished {
     height: 1;
     margin: 1 0 1 0;
-    border-top: solid $faint;
+    border-top: double $s1-dim;
 }
 
 /* System 1's view: the timeline it reads, its decisions and its walks, in the order they came. A decision is a line
