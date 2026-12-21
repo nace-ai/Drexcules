@@ -321,12 +321,23 @@ def _segment_safe(words: list[str], cwd: Path) -> bool:
             return bool(args) and args[0] in {"-v", "-V"}
         if prog == "tee":
             return all(_writable(a, cwd) for a in args if not a.startswith("-"))
+        if prog == "sort":  # -o writes a file; --compress-program runs one
+            return not any(
+                a.startswith(("--o", "--compress")) or (re.match(r"-[^-]*o", a) and not re.match(r"-[^-o]*[tkST]", a))
+                for a in args
+            )
+        if prog == "uniq":  # a second file operand is where it writes
+            return len([a for a in args if not a.startswith("-")]) <= 1
+        if prog == "date":  # an operand or -s sets the clock
+            return all(a.startswith("+") or (a.startswith("-") and a not in ("-s", "--set")) for a in args)
+        if prog == "hostname":  # an operand sets the name
+            return all(a.startswith("-") for a in args)
         return True
     if prog == "find":
         return not {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf"} & set(args)
     if prog == "sed":
         in_place = any(a.startswith("-i") or a == "--in-place" for a in args)
-        return not in_place or _sed_targets_inside(args, cwd)
+        return _sed_scripts_only_print(args) and (not in_place or _sed_targets_inside(args, cwd))
     if prog == "node":
         return args == ["--test"]
     if prog == "git":
@@ -370,6 +381,8 @@ def _segment_safe(words: list[str], cwd: Path) -> bool:
         urls = [a for a in args if "://" in a]
         local = all(re.match(r"https?://(localhost|127\.0\.0\.1|\[::1\])[:/]", u) for u in urls)
         sends = {"-X", "-d", "--data", "--data-raw", "--data-binary", "-T", "--upload-file", "-F", "--form"}
+        if any(a.startswith(("-K", "--config")) for a in args):  # a config file can set any URL, upload or output
+            return False
         writes = any(
             a in ("-o", "--output") and i + 1 < len(args) and not _writable(args[i + 1], cwd)
             for i, a in enumerate(args)
@@ -384,6 +397,26 @@ def _segment_safe(words: list[str], cwd: Path) -> bool:
         subs = TOOLS[prog]
         return subs is None or (bool(args) and args[0] in subs)
     return False
+
+
+def _sed_scripts_only_print(args: list[str]) -> bool:
+    """No sed script writes a file (`w`, `W`, the `s///w` flag) or runs a command (`e`). A script file is unread."""
+    scripts, skip, scripted = [], False, False
+    for i, a in enumerate(args):
+        if skip:
+            skip = False
+        elif a in ("-f", "--file") or a.startswith("--file="):
+            return False
+        elif a in ("-e", "--expression"):
+            scripted, skip = True, True
+            scripts += args[i + 1 : i + 2]
+        elif a.startswith("--expression="):
+            scripted = True
+            scripts.append(a.split("=", 1)[1])
+    if not scripted:
+        scripts = [a for a in args if a and not a.startswith("-")][:1]
+    # shortcut: may also flag a w or e inside a regex or replacement; those reach System 1, which is safe.
+    return not any(re.search(r"(^|[^A-Za-z_])[gpiImM0-9]*[wWe](\s|;|}|$)", s) for s in scripts)
 
 
 def _sed_targets_inside(args: list[str], cwd: Path) -> bool:
