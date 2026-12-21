@@ -29,3 +29,19 @@ class Compat(BaseModel):
 
 
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+
+MODEL_EFFORT_LEVELS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("claude-", EFFORT_LEVELS),
+    ("gpt-", ("low", "medium", "high", "xhigh")),
+)
+"""The effort levels of a model family, by a part of its id, whatever route serves it (OpenRouter, a gateway):
+`anthropic/claude-opus-5.5` on OpenRouter takes what `claude-opus-5-5` takes on Anthropic's own API."""
+
+
+def model_effort_levels(model: str) -> tuple[str, ...] | None:
+    """The effort levels `model` takes by its family, or None for a model of no known family."""
+    name = model.rsplit("/", 1)[-1].lower()
+    for part, levels in MODEL_EFFORT_LEVELS:
+        if part in name:
+            return levels
+    return None

@@ -1360,7 +1360,10 @@ class DrexculesApp(App):
 
     @staticmethod
     def levels(s2) -> tuple[str, ...]:
-        return tuple(getattr(s2.provider, "effort_levels", DEFAULT_LEVELS))
+        from drexcules.llm.profile import model_effort_levels
+
+        provider_levels = getattr(s2.provider, "effort_levels", None)
+        return tuple(provider_levels or model_effort_levels(s2.model) or DEFAULT_LEVELS)
 
     def set_thinking(self, level: str | None) -> None:
         s2 = self.rt.s2
