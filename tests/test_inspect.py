@@ -7,15 +7,15 @@ import openpyxl
 import pytest
 
 from conftest import FakeProvider, FakeS1, check_thread, cue, say
-from drexon import prompts, sessions
-from drexon.cli import parser, validate
-from drexon.llm.messages import AssistantMessage, ToolCall
-from drexon.llm.registry import ConfigError
-from drexon.runtime import Runtime, Settings
-from drexon.system1.client import System1
-from drexon.system2 import System2
-from drexon.workspace.index import HOME
-from drexon.workspace.tools import SqlSession, read_document
+from drexcules import prompts, sessions
+from drexcules.cli import parser, validate
+from drexcules.llm.messages import AssistantMessage, ToolCall
+from drexcules.llm.registry import ConfigError
+from drexcules.runtime import Runtime, Settings
+from drexcules.system1.client import System1
+from drexcules.system2 import System2
+from drexcules.workspace.index import HOME
+from drexcules.workspace.tools import SqlSession, read_document
 
 
 def pick(name, state):
@@ -81,7 +81,7 @@ async def test_inspection_still_runs_system_one_search(make_runtime, tmp_path):
     assert any(e["type"] == "look" and e.get("by") == "s1" and e["shown"] for e in events)
     assert "return 4" in cue(provider.requests[0][0])
     assert provider.requests[0][0][0].content == prompts.INSPECT
-    assert not (tmp_path / ".drexon_code").exists()
+    assert not (tmp_path / ".drexcules_code").exists()
 
 
 async def test_inspection_fallback_is_an_answer(make_runtime):

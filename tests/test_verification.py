@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from drexon.verification import outcome
+from drexcules.verification import outcome
 
 
 @pytest.mark.parametrize(
@@ -38,7 +38,7 @@ def test_runner_summary(output, failed, detail):
 
 
 def test_interpreter_hint_only_describes_the_local_path(tmp_path, monkeypatch):
-    from drexon import prompts
+    from drexcules import prompts
 
     monkeypatch.delenv("TMPDIR", raising=False)
     monkeypatch.setattr(prompts.shutil, "which", lambda name: name if name == "python3" else None)
@@ -52,7 +52,7 @@ def test_interpreter_hint_only_describes_the_local_path(tmp_path, monkeypatch):
 
 
 def test_local_private_tmp_hint_depends_on_actual_access(tmp_path, monkeypatch):
-    from drexon import environment, prompts
+    from drexcules import environment, prompts
 
     private = tmp_path / 'private "temp" $(ignore)'
     private.mkdir()
@@ -141,9 +141,9 @@ async def test_recover_from_an_unwritable_tmp_without_leaving_a_backup(
     ],
 )
 def test_nested_test_commands_are_distinct_from_log_output(command, expected, monkeypatch):
-    from drexon.verification import wrapped_runner
+    from drexcules.verification import wrapped_runner
 
-    monkeypatch.setenv("DREXON_ALLOW", "relay")
+    monkeypatch.setenv("DREXCULES_ALLOW", "relay")
     assert wrapped_runner(command) is expected
 
 

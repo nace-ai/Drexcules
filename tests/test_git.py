@@ -6,8 +6,8 @@ import subprocess
 import pytest
 
 from conftest import cue, say
-from drexon import worktree
-from drexon.abilities.look import engine
+from drexcules import worktree
+from drexcules.abilities.look import engine
 
 
 def git(root, *args):

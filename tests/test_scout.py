@@ -61,7 +61,7 @@ async def test_a_headless_run_searches_the_project_not_its_stdin(tmp_path):
     """Run with stdin on a pipe, as harness or CI runs are: the search must still read the project's files."""
     import os
 
-    from drexon.abilities.look.scout import scout
+    from drexcules.abilities.look.scout import scout
 
     repo(tmp_path)
     read, write = os.pipe()
@@ -81,7 +81,7 @@ async def test_without_ripgrep_or_git_the_scout_still_reads_the_project(tmp_path
     import os
     import shutil
 
-    import drexon.abilities.look.scout as scout_module
+    import drexcules.abilities.look.scout as scout_module
 
     repo(tmp_path)
     tools = tmp_path.parent / f"{tmp_path.name}-bin"
@@ -102,7 +102,7 @@ async def test_the_code_scout_is_off_unless_asked_for(make_runtime, tmp_path):
 
 
 def test_bm25_counts_the_words_names_are_made_of():
-    from drexon.abilities.look.scout import bm25, tokens
+    from drexcules.abilities.look.scout import bm25, tokens
 
     assert tokens("extract_text_tool_calls(ToolCall, HTTPServer)") == [
         "extract",
@@ -129,7 +129,7 @@ def test_bm25_counts_the_words_names_are_made_of():
 async def test_a_part_reaches_system1_by_the_words_in_its_names(tmp_path):
     """The request spells a name the part does not hold (`ToolCall`), so no keyword finds the part. The words the
     name is made of are in the part's own name, and BM25 ranks by those: it is among the parts System 1 gets."""
-    from drexon.abilities.look.scout import scout
+    from drexcules.abilities.look.scout import scout
 
     (tmp_path / "repair.py").write_text(
         "def build(raw):\n    return ToolCall(raw)\n\n\n"
@@ -142,7 +142,7 @@ async def test_a_part_reaches_system1_by_the_words_in_its_names(tmp_path):
 
 
 def test_ranking_uses_a_short_preview_with_matches_beyond_the_first_lines():
-    from drexon.abilities.look.scout import CARD_CHARS, Term, preview
+    from drexcules.abilities.look.scout import CARD_CHARS, Term, preview
 
     terms = [Term("reserve_credit", 2, True)]
     text = "def charge():\n" + "    calculate_fee()\n" * 90 + "    reserve_credit(cents)"
@@ -153,7 +153,7 @@ def test_ranking_uses_a_short_preview_with_matches_beyond_the_first_lines():
 
 
 async def test_compact_ranking_preserves_source_for_the_generation(tmp_path):
-    from drexon.abilities.look.scout import scout
+    from drexcules.abilities.look.scout import scout
 
     code = "def adjust_total():\n" + "    calculate_fee()\n" * 80 + "    return reserve_credit(cents)"
     (tmp_path / "sales.py").write_text(code)
@@ -165,7 +165,7 @@ def test_parallel_source_scans_do_not_print_compiler_warnings_or_change_warning_
     import warnings
     from concurrent.futures import ThreadPoolExecutor
 
-    from drexon.abilities.look.scout import chunks_of
+    from drexcules.abilities.look.scout import chunks_of
 
     source = 'def expression():\n    return "\\w+"\n'
     with warnings.catch_warnings(record=True) as emitted:
@@ -176,15 +176,15 @@ def test_parallel_source_scans_do_not_print_compiler_warnings_or_change_warning_
         assert all(c[0].name == "def expression" for c in scanned)
         assert not emitted
         assert warnings.filters == filters
-        warnings.warn("outside Drexon", SyntaxWarning, stacklevel=1)
+        warnings.warn("outside Drexcules", SyntaxWarning, stacklevel=1)
         assert len(emitted) == 1
 
 
 def test_strict_warning_mode_does_not_hide_valid_definitions():
     import warnings
 
-    from drexon.abilities.finish.gate import problem
-    from drexon.abilities.look.scout import chunks_of
+    from drexcules.abilities.finish.gate import problem
+    from drexcules.abilities.look.scout import chunks_of
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", SyntaxWarning)

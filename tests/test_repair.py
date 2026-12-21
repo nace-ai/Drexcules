@@ -4,11 +4,11 @@ import json
 
 import pytest
 
-from drexon.llm import repair
-from drexon.llm.base import ProviderRequest, ToolSpec
-from drexon.llm.openai_compat import OpenAICompatProvider, _Reply
-from drexon.llm.profile import Compat
-from drexon.llm.registry import resolve_endpoint
+from drexcules.llm import repair
+from drexcules.llm.base import ProviderRequest, ToolSpec
+from drexcules.llm.openai_compat import OpenAICompatProvider, _Reply
+from drexcules.llm.profile import Compat
+from drexcules.llm.registry import resolve_endpoint
 
 EXAMPLE = '<tool_call>{"name":"look","arguments":{"what":"hello"}}</tool_call>'
 XML = "<tool_call><function=look><parameter=what>one</parameter></function></tool_call>"

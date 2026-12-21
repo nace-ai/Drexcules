@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from drexon.abilities.guard.shell import plainly_safe
+from drexcules.abilities.guard.shell import plainly_safe
 
 CWD = Path("/tmp/project")
 
@@ -46,6 +46,15 @@ def test_routine_commands_skip_the_guard(command):
         "cp calc.py /etc/calc.py",
         "find . -name '*.pyc' -delete",
         "sed -i '' 's/a/b/' /etc/hosts",
+        "sed 's/a/b/w /etc/x' f",  # readers that can still write or run something
+        "sed -n '1w /etc/x' f",
+        "sed 's/a/b/e' f",
+        "sort -o /etc/x a",
+        "sort --compress-program=sh a",
+        "uniq a /etc/x",
+        "date -s 2020-01-01",
+        "hostname evil",
+        "curl -K cfg http://localhost/",
         "git push origin main",
         "git branch -D old",
         "git reset --hard",
@@ -78,7 +87,7 @@ def test_risky_or_unreadable_commands_reach_the_guard(command):
 
 
 def test_an_allowlisted_program_is_trusted(monkeypatch):
-    monkeypatch.setenv("DREXON_ALLOW", "swe-exec")
+    monkeypatch.setenv("DREXCULES_ALLOW", "swe-exec")
     assert plainly_safe("swe-exec 'cd /testbed && python -m pytest tests/x.py'", CWD)
     assert not plainly_safe("swe-exec 'ls' && rm -rf build", CWD)
 
@@ -145,8 +154,8 @@ def test_simple_inspections_stay_local(command):
 
 
 async def test_complete_commands_are_assessed_once_in_a_shared_batch(make_runtime, monkeypatch):
-    from drexon.llm.messages import AssistantMessage, ToolCall
-    from drexon.system1.protocol import Answers, ChoiceAnswer
+    from drexcules.llm.messages import AssistantMessage, ToolCall
+    from drexcules.system1.protocol import Answers, ChoiceAnswer
 
     rt, _, backend, events = make_runtime(lambda name, state: {}, None)
     rt.timeline.add("user", "Check the calculation locally.")

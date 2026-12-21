@@ -27,9 +27,9 @@ from xml.etree import ElementTree
 
 from PIL import Image
 
-from drexon.cli import parser
-from drexon.tui.app import DrexonApp
-from drexon.tui.prompt import Prompt
+from drexcules.cli import parser
+from drexcules.tui.app import DrexculesApp
+from drexcules.tui.prompt import Prompt
 
 OUT = Path(__file__).resolve().parents[2] / "assets" / "duplex.gif"
 SIZE = (120, 36)
@@ -89,11 +89,11 @@ HOW = "How is it going?"
 WISH = "Also parse negative amounts like -$1.50 and add a test."
 
 
-async def record(app: DrexonApp, frames: list[tuple[str, float]], stop: asyncio.Event) -> None:
+async def record(app: DrexculesApp, frames: list[tuple[str, float]], stop: asyncio.Event) -> None:
     """The screen every FRAME_S, each frame with how long it stayed; a screen that did not change is one frame."""
     last = time.monotonic()
     while not stop.is_set():
-        svg = app.export_screenshot(title="DREXON")
+        svg = app.export_screenshot(title="DREXCULES")
         now = time.monotonic()
         if frames:
             frames[-1] = (frames[-1][0], frames[-1][1] + now - last)
@@ -103,7 +103,7 @@ async def record(app: DrexonApp, frames: list[tuple[str, float]], stop: asyncio.
         await asyncio.sleep(FRAME_S)
 
 
-async def write(app: DrexonApp, pilot, text: str) -> None:
+async def write(app: DrexculesApp, pilot, text: str) -> None:
     box = app.query_one("#prompt", Prompt)
     for i in range(1, len(text) + 1):
         box.text = text[:i]
@@ -123,7 +123,7 @@ async def until(pilot, ready, limit_s: float) -> bool:
 
 
 async def session(model: str, work: Path) -> list[tuple[str, float]]:
-    app = DrexonApp(parser().parse_args(["--cwd", str(work), "-m", model, "--no-session"]))
+    app = DrexculesApp(parser().parse_args(["--cwd", str(work), "-m", model, "--no-session"]))
     frames: list[tuple[str, float]] = []
     async with app.run_test(size=SIZE) as pilot:
         stop = asyncio.Event()
@@ -261,7 +261,7 @@ async def main() -> None:
             ["-c", "user.name=demo", "-c", "user.email=d@e", "commit", "-qm", "money"],
         ):
             await asyncio.to_thread(subprocess.run, ["git", "-C", str(work), *command], check=True)
-        os.environ["DREXON_HOME"] = str(root / "home")  # the session's journal stays out of the user's
+        os.environ["DREXCULES_HOME"] = str(root / "home")  # the session's journal stays out of the user's
         frames = await session(args.model, work)
         await asyncio.to_thread(check, work)
         kept.parent.mkdir(parents=True, exist_ok=True)

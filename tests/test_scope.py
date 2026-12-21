@@ -6,7 +6,7 @@ import subprocess
 import pytest
 
 from conftest import say
-from drexon.abilities.finish import gate
+from drexcules.abilities.finish import gate
 
 
 def commit(root):
@@ -158,7 +158,7 @@ def test_gate_skips_unresolved_paths(tmp_path):
 
 
 async def test_non_git_receipt_tracks_hidden_files_without_indexing_them(make_runtime, tmp_path):
-    from drexon.workspace.index import walk
+    from drexcules.workspace.index import walk
 
     finish = finish_for(make_runtime)
     finish.rt.settings.workspace = True
@@ -184,8 +184,8 @@ async def test_non_git_receipt_tracks_hidden_files_without_indexing_them(make_ru
 
 
 async def test_pure_lookups_cannot_claim_a_concurrent_user_edit(make_runtime, tmp_path):
-    from drexon.llm.messages import ToolCall
-    from drexon.tools import Job
+    from drexcules.llm.messages import ToolCall
+    from drexcules.tools import Job
 
     source = tmp_path / "README.md"
     source.write_text("Original.")
@@ -207,7 +207,7 @@ async def test_pure_lookups_cannot_claim_a_concurrent_user_edit(make_runtime, tm
 async def test_gate_and_receipt_share_one_final_snapshot(make_runtime, tmp_path, monkeypatch):
     from unittest.mock import AsyncMock
 
-    from drexon.decisions import Decision
+    from drexcules.decisions import Decision
 
     source = tmp_path / "test.py"
     source.write_text("value = 1")

@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from conftest import bash, check_thread, say
-from drexon.llm.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
+from drexcules.llm.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from test_loop import call
 
 
@@ -102,7 +102,7 @@ async def test_reads_share_a_wave_but_cannot_race_a_change(make_runtime, tmp_pat
 async def test_controller_jobs_never_create_tool_results_in_a_side_reply(make_runtime, owner):
     rt, *_ = make_runtime(rule, lambda *_: say("Okay."))
     # A side reply happens on a fork while a controller action is still running.
-    from drexon.tools import Job
+    from drexcules.tools import Job
 
     job = Job(call=bash("echo ok").tool_calls[0], number=1, owner=owner)
     rt.batch = [job]
@@ -125,14 +125,14 @@ async def test_unresolvable_target_has_one_held_result_and_no_error(make_runtime
 
 
 async def test_project_processes_do_not_inherit_model_credentials_by_default(make_runtime, monkeypatch):
-    from drexon.llm.registry import PROVIDERS
+    from drexcules.llm.registry import PROVIDERS
 
     keys = {spec.api_key_env for spec in PROVIDERS.values() if spec.api_key_env}
     keys.update({"TAVILY_API_KEY", "DREX_API_KEY", "NACE_API_KEY"})
     for key in keys:
         monkeypatch.setenv(key, "private-value")
     monkeypatch.setenv("PROJECT_VALUE", "local-value")
-    monkeypatch.setenv("DREXON_PASS_ENV", "  OPENAI_API_KEY ,OTHER ")
+    monkeypatch.setenv("DREXCULES_PASS_ENV", "  OPENAI_API_KEY ,OTHER ")
     monkeypatch.setenv("OPENAI_API_KEY", "allowed-value")
     command = "printf '%s ' " + " ".join(f'"${key}"' for key in sorted(keys)) + ' "$PROJECT_VALUE"'
     steps = iter([bash(command), say("Finished.")])

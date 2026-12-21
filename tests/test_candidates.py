@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from drexon.abilities.look import lexical, scout
-from drexon.abilities.look.scout import Term
+from drexcules.abilities.look import lexical, scout
+from drexcules.abilities.look.scout import Term
 
 
 @pytest.mark.parametrize("backend", ["native", "rg"])

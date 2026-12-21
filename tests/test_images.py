@@ -7,9 +7,9 @@ import base64
 import time
 from pathlib import Path
 
-from drexon.images import MAX_SEND_BYTES, MAX_SIDE, image_part, images_in, unescape
-from drexon.llm.messages import ImagePart, ToolCall
-from drexon.tools import Toolbox
+from drexcules.images import MAX_SEND_BYTES, MAX_SIDE, image_part, images_in, unescape
+from drexcules.llm.messages import ImagePart, ToolCall
+from drexcules.tools import Toolbox
 
 # a 1x1 red PNG
 PNG = base64.b64decode(

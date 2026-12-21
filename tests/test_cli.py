@@ -1,4 +1,4 @@
-"""The command line: what `drexon -p` takes in besides its task."""
+"""The command line: what `drexcules -p` takes in besides its task."""
 
 from __future__ import annotations
 
@@ -6,12 +6,12 @@ import os
 
 import pytest
 
-from drexon.cli import with_piped
+from drexcules.cli import with_piped
 
 
 @pytest.mark.parametrize("given", ["piped", "held open", "partial", "terminal"])
 def test_what_is_piped_in_goes_with_the_task(given, capsys):
-    """`git diff | drexon -p "review this"` dropped the diff. Nothing is read from a terminal, nor waited on for good
+    """`git diff | drexcules -p "review this"` dropped the diff. Nothing is read from a terminal, nor waited on for good
     from a pipe a parent holds open and never writes to."""
     read, write = os.openpty() if given == "terminal" else os.pipe()
     if given in ("piped", "partial"):
@@ -33,7 +33,7 @@ def test_what_is_piped_in_goes_with_the_task(given, capsys):
 
 
 def test_piped_input_is_bounded_and_decodes_split_unicode(tmp_path, monkeypatch, capsys):
-    import drexon.cli as cli
+    import drexcules.cli as cli
 
     path = tmp_path / "input"
     content = "a" * 8191 + "€" + "b" * 100
@@ -50,12 +50,14 @@ def test_piped_input_is_bounded_and_decodes_split_unicode(tmp_path, monkeypatch,
 def invoke(monkeypatch, capsys, tmp_path):
     import sys
 
-    from drexon import cli
-    from drexon.environment import CREDENTIALS
+    from drexcules import cli
+    from drexcules.environment import CREDENTIALS
 
     monkeypatch.chdir(tmp_path)
     for key in (
         *CREDENTIALS,
+        "DREXCULES_SYSTEM1",
+        "DREXCULES_SYSTEM2",
         "DREXON_SYSTEM1",
         "DREXON_SYSTEM2",
         "CALLOSUM_SYSTEM1",
@@ -66,7 +68,7 @@ def invoke(monkeypatch, capsys, tmp_path):
         monkeypatch.delenv(key, raising=False)
 
     def run(*argv):
-        monkeypatch.setattr(sys, "argv", ["drexon", *argv])
+        monkeypatch.setattr(sys, "argv", ["drexcules", *argv])
         with pytest.raises(SystemExit) as exc:
             cli.main()
         out, err = capsys.readouterr()
@@ -78,7 +80,7 @@ def invoke(monkeypatch, capsys, tmp_path):
 def test_help_starts_with_an_offline_path_and_uses_valid_example_commands(invoke, tmp_path, monkeypatch):
     import shlex
 
-    from drexon.cli import parser, validate
+    from drexcules.cli import parser, validate
 
     monkeypatch.setenv("COLUMNS", "80")
     monkeypatch.setenv("NO_COLOR", "1")
@@ -92,7 +94,7 @@ def test_help_starts_with_an_offline_path_and_uses_valid_example_commands(invoke
     assert parser().parse_args(["--review", "back"]).review == "back"
     assert "hundreds of decisions" in " ".join(out.split())
     assert "Both models can see project content" in out
-    examples = [line for line in out.splitlines() if line.startswith("  drexon ")]
+    examples = [line for line in out.splitlines() if line.startswith("  drexcules ")]
     assert len(examples) >= 3
     for line in examples:
         validate(parser().parse_args(shlex.split(line)[1:]))
@@ -114,7 +116,7 @@ def test_doctor_json_honors_model_and_key_alias_without_showing_secrets(invoke, 
     import json
 
     monkeypatch.setenv("NACE_API_KEY", "fake-secret")
-    monkeypatch.setenv("DREXON_SYSTEM2", "openai/something")
+    monkeypatch.setenv("DREXCULES_SYSTEM2", "openai/something")
     monkeypatch.setenv("DREX_BASE_URL", "https://test.invalid/fake-secret")
     status, out, err = invoke("--doctor", "--json", "-m", "ollama/local-model")
     assert status == 0 and json.loads(out)["ok"]
@@ -122,7 +124,7 @@ def test_doctor_json_honors_model_and_key_alias_without_showing_secrets(invoke, 
     assert "ollama/local-model" in out and "drex-latest" in out
     monkeypatch.setenv("FIREWORKS_API_KEY", "fake-secret")
     status, out, _ = invoke("--doctor", "--system1", "decisions:test-model")
-    assert "fireworks" in out and "DREXON_SYSTEM2" in out and "fake-secret" not in out
+    assert "fireworks" in out and "DREXCULES_SYSTEM2" in out and "fake-secret" not in out
     assert status == 1 and "OPENAI_API_KEY" in out and "OPENROUTER_API_KEY" in out
 
 
@@ -202,7 +204,7 @@ def test_demo_is_an_offline_isolated_real_repair(invoke, tmp_path, monkeypatch):
     import json
     import socket
 
-    from drexon import demo
+    from drexcules import demo
 
     monkeypatch.setenv("DREX_API_KEY", "private-placeholder")
     monkeypatch.setattr(socket, "getaddrinfo", lambda *a: pytest.fail("demo must not connect"))
@@ -251,7 +253,7 @@ def test_demo_transcript_is_compact_and_decisions_can_be_expanded(invoke):
 
 
 def test_quiet_output_keeps_only_the_answer_and_strips_terminal_controls(capsys):
-    from drexon.terminal import AnswerOnly
+    from drexcules.terminal import AnswerOnly
 
     printer = AnswerOnly()
     printer({"type": "user", "text": "Question"})
@@ -269,16 +271,16 @@ def test_module_command_uses_the_installed_cli(tmp_path):
     import subprocess
     import sys
 
-    from drexon import __version__
+    from drexcules import __version__
 
     result = subprocess.run(
-        [sys.executable, "-m", "drexon", "--version"],
+        [sys.executable, "-m", "drexcules", "--version"],
         cwd=tmp_path,
         capture_output=True,
         text=True,
         check=True,
     )
-    assert result.stdout.strip() == f"drexon {__version__}"
+    assert result.stdout.strip() == f"drexcules {__version__}"
     assert not result.stderr
 
 
@@ -288,25 +290,25 @@ def test_information_needs_only_the_standard_library(option, tmp_path):
     import sys
     from pathlib import Path
 
-    import drexon
+    import drexcules
 
     # A fresh interpreter without site packages catches eager client, UI or runtime imports.
-    source = Path(drexon.__file__).resolve().parents[1]
+    source = Path(drexcules.__file__).resolve().parents[1]
     result = subprocess.run(
-        [sys.executable, "-S", "-m", "drexon", option],
+        [sys.executable, "-S", "-m", "drexcules", option],
         cwd=tmp_path,
         env={"PYTHONPATH": str(source), "PYTHONUTF8": "1"},
         capture_output=True,
         text=True,
         check=True,
     )
-    expected = f"drexon {drexon.__version__}" if option == "--version" else "drexon --demo"
+    expected = f"drexcules {drexcules.__version__}" if option == "--version" else "drexcules --demo"
     assert expected in result.stdout
     assert not result.stderr
 
 
 def test_prices_mark_unknown_or_incomplete_bills():
-    from drexon.terminal import price_label
+    from drexcules.terminal import price_label
 
     assert price_label(0, 0) == ""
     assert price_label(0, 1) == "cost unavailable"
@@ -319,11 +321,11 @@ def test_prices_mark_unknown_or_incomplete_bills():
 
 @pytest.mark.parametrize("value", ["bad-price", "nan", "-0.1", "inf"])
 def test_doctor_diagnoses_invalid_price_offline(invoke, monkeypatch, value):
-    monkeypatch.setenv("DREXON_S1_PRICE", value)
+    monkeypatch.setenv("DREXCULES_S1_PRICE", value)
     monkeypatch.setenv("DREX_API_KEY", "test")
     status, out, err = invoke("--doctor", "-m", "ollama/local-model")
     assert status == 1
-    assert "DREXON_S1_PRICE" in out and "Traceback" not in err
+    assert "DREXCULES_S1_PRICE" in out and "Traceback" not in err
 
 
 def test_demo_enforces_the_request_limit_and_reports_a_nonzero_exit(invoke):
@@ -340,7 +342,7 @@ def test_demo_enforces_the_request_limit_and_reports_a_nonzero_exit(invoke):
 def test_tree_walk_extra_is_needed_only_when_requested(invoke, monkeypatch):
     import json
 
-    from drexon.abilities import search
+    from drexcules.abilities import search
 
     original = search.importlib.util.find_spec
     monkeypatch.setattr(
@@ -352,13 +354,13 @@ def test_tree_walk_extra_is_needed_only_when_requested(invoke, monkeypatch):
         status, out, _ = invoke(*args, flag)
         assert status == code
         row = next(r for r in json.loads(out)["checks"] if r["name"] == "Tree walk")
-        assert row["state"] == state and "drexon[walk]" in row["detail"]
+        assert row["state"] == state and "drexcules[walk]" in row["detail"]
     status, out, err = invoke("--walk", "-p", "find a function")
-    assert status != 0 and "drexon[walk]" in err + out
+    assert status != 0 and "drexcules[walk]" in err + out
 
 
 def test_web_search_requires_opt_in_even_with_a_key(invoke, monkeypatch):
-    from drexon.cli import parser
+    from drexcules.cli import parser
 
     monkeypatch.setenv("TAVILY_API_KEY", "sensitive-value")
     assert not parser().parse_args([]).web_search
@@ -373,28 +375,36 @@ def test_web_search_requires_opt_in_even_with_a_key(invoke, monkeypatch):
     assert status and "Set TAVILY_API_KEY" in out
 
 
-def test_drexon_settings_override_legacy_model_selection(invoke, monkeypatch):
+def test_drexcules_settings_override_legacy_model_selection(invoke, monkeypatch):
     monkeypatch.setenv("DREX_API_KEY", "test")
     monkeypatch.setenv("CALLOSUM_SYSTEM1", "drex-older")
     monkeypatch.setenv("CALLOSUM_SYSTEM2", "ollama/old-model")
     status, out, _ = invoke("--doctor", "--json")
     assert status == 0 and "drex-older" in out and "ollama/old-model" in out
-    monkeypatch.setenv("DREXON_SYSTEM1", "drex-latest")
-    monkeypatch.setenv("DREXON_SYSTEM2", "ollama/new-model")
+    monkeypatch.setenv("DREXCULES_SYSTEM1", "drex-latest")
+    monkeypatch.setenv("DREXCULES_SYSTEM2", "ollama/new-model")
     status, out, _ = invoke("--doctor", "--json")
     assert status == 0 and "drex-latest" in out and "ollama/new-model" in out
     assert "drex-older" not in out and "old-model" not in out
 
 
-def test_empty_drexon_permissions_override_older_allow_lists(monkeypatch):
-    from drexon.commands import allowed_programs
-    from drexon.environment import process_env
+def test_drexon_settings_still_apply_and_override_callosum(invoke, monkeypatch):
+    monkeypatch.setenv("DREX_API_KEY", "test")
+    monkeypatch.setenv("CALLOSUM_SYSTEM2", "ollama/oldest-model")
+    monkeypatch.setenv("DREXON_SYSTEM2", "ollama/drexon-model")
+    status, out, _ = invoke("--doctor", "--json")
+    assert status == 0 and "ollama/drexon-model" in out and "oldest-model" not in out
+
+
+def test_empty_drexcules_permissions_override_older_allow_lists(monkeypatch):
+    from drexcules.commands import allowed_programs
+    from drexcules.environment import process_env
 
     monkeypatch.setenv("DREX_API_KEY", "fake")
     monkeypatch.setenv("CALLOSUM_ALLOW", "local-check")
     monkeypatch.setenv("CALLOSUM_PASS_ENV", "DREX_API_KEY")
-    monkeypatch.setenv("DREXON_ALLOW", "")
-    monkeypatch.setenv("DREXON_PASS_ENV", "")
+    monkeypatch.setenv("DREXCULES_ALLOW", "")
+    monkeypatch.setenv("DREXCULES_PASS_ENV", "")
     assert not allowed_programs()
     assert "DREX_API_KEY" not in process_env()
 
@@ -405,24 +415,24 @@ def test_setup_keeps_the_offline_commands_and_link_intact(invoke, monkeypatch, w
     status, _, err = invoke()
     assert status == 2
     assert "https://console.nace.ai/dashboard" in err and "API Keys" in err
-    assert all(f"drexon --{cmd}" in err for cmd in ("doctor", "demo"))
+    assert all(f"drexcules --{cmd}" in err for cmd in ("doctor", "demo"))
     assert max(map(len, err.splitlines())) <= width
 
 
 def test_doctor_needs_the_pdf_reader_even_when_ocr_is_present(invoke, monkeypatch):
     import json
 
-    from drexon.workspace import extract
+    from drexcules.workspace import extract
 
     monkeypatch.setattr(extract, "missing", lambda: ["pymupdf"])
     monkeypatch.setattr(extract, "ocr_available", lambda: True)
     _, out, _ = invoke("--doctor", "--json")
     details = {row["name"]: row["detail"] for row in json.loads(out)["checks"]}
     assert "optional" in details["Scanned PDFs"] and "[workspace,ocr]" in details["Scanned PDFs"]
-    assert "Drexon checkout" in details["Extras"]
+    assert "Drexcules checkout" in details["Extras"]
     assert "uv tool install --force '.[workspace,ocr" in details["Extras"]
-    assert "install 'drexon[" not in extract.INSTALL
-    assert "Drexon checkout" in extract.INSTALL and "'.[workspace,ocr]'" in extract.INSTALL
+    assert "install 'drexcules[" not in extract.INSTALL
+    assert "Drexcules checkout" in extract.INSTALL and "'.[workspace,ocr]'" in extract.INSTALL
 
 
 @pytest.mark.parametrize(
@@ -440,8 +450,8 @@ def test_doctor_needs_the_pdf_reader_even_when_ocr_is_present(invoke, monkeypatc
 def test_doctor_example_keeps_installed_extras(invoke, monkeypatch, documents, ocr, tree, request_walk, expected):
     import json
 
-    from drexon.abilities import search
-    from drexon.workspace import extract
+    from drexcules.abilities import search
+    from drexcules.workspace import extract
 
     monkeypatch.setattr(extract, "missing", lambda: [] if documents else ["pymupdf"])
     monkeypatch.setattr(extract, "ocr_available", lambda: ocr)

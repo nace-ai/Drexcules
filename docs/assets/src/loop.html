@@ -1,16 +1,16 @@
 <!doctype html>
-<!-- A high-level replay of drexon --demo. Timings are illustrative. Try ?theme=light&t=5.5. -->
+<!-- A high-level replay of drexcules --demo. Timings are illustrative. Try ?theme=light&t=5.5. -->
 <html lang="en">
 <meta charset="utf-8">
-<title>How Drexon runs a repair</title>
+<title>How Drexcules runs a repair</title>
 <style>
   :root {
     --paper: #0d1117; --ink: #f3f6ff; --muted: #b2c0d8; --line: #475674; --grid: #243147;
-    --s1: #a5b4fc; --s2: #eef4ff; --good: #66e1bb; --fail: #ff98a8; --chip: #151d30;
+    --s1: #f5c35c; --s2: #eef4ff; --good: #66e1bb; --fail: #ff98a8; --chip: #151d30;
   }
   .light {
     --paper: #fafbff; --ink: #192337; --muted: #455574; --line: #94a1be; --grid: #dfe4f5;
-    --s1: #4b53bd; --s2: #192337; --good: #007858; --fail: #ba3455; --chip: #edf0ff;
+    --s1: #8a5d00; --s2: #192337; --good: #007858; --fail: #ba3455; --chip: #edf0ff;
   }
   * { margin: 0; }
   body { width: 1200px; height: 474px; background: var(--paper); }
@@ -81,7 +81,7 @@
 
   <g id="controller" color="var(--s1)" transform="translate(485 153)" text-anchor="middle">
     <use href="#socket"/>
-    <image id="rex" x="-48" y="-40" width="96" height="77"/>
+    <image id="lion" x="-48" y="-40" width="96" height="77"/>
     <text class="name" y="137">SYSTEM 1 · DREX</text>
     <text class="role" y="177">Chooses each step</text>
   </g>
@@ -110,7 +110,7 @@
   const light = params.get("theme") === "light"
   document.documentElement.classList.toggle("light", light)
   const el = id => document.getElementById(id)
-  el("rex").setAttribute("href", light ? "../rex-light.svg" : "../rex-dark.svg")
+  el("lion").setAttribute("href", light ? "../lion-light.svg" : "../lion-dark.svg")
   // The failure points to the test file. Drex opens it before requesting the patch.
   const trips = [
     [.4, 2, "read", "s1"], [2.2, 4, "test", "fail"], [4.2, 5.7, "read", "s1"],

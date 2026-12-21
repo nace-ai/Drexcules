@@ -9,11 +9,11 @@ from pathlib import Path
 import pytest
 
 from conftest import bash, check_thread, cue, say
-from drexon.abilities.guard.shell import only_looks
-from drexon.abilities.look.engine import Looked, Seen, follow, look, orient, pointers
-from drexon.ids import new_id
-from drexon.llm.messages import AssistantMessage, ToolCall, ToolResultMessage
-from drexon.tools import CODE_SPECS, check_part
+from drexcules.abilities.guard.shell import only_looks
+from drexcules.abilities.look.engine import Looked, Seen, follow, look, orient, pointers
+from drexcules.ids import new_id
+from drexcules.llm.messages import AssistantMessage, ToolCall, ToolResultMessage
+from drexcules.tools import CODE_SPECS, check_part
 
 CART = '''"""The cart."""
 
@@ -423,7 +423,7 @@ def reports(tmp_path_factory) -> Path:
 async def test_look_opens_what_lies_outside_the_project(tmp_path, tmp_path_factory):
     """System 2 has no `ls` and no `cat`: what `look` cannot open, nothing can. A path outside the project is
     opened as one inside is, by its full path, however it is written."""
-    from drexon.abilities.look.engine import elsewhere
+    from drexcules.abilities.look.engine import elsewhere
 
     shop(tmp_path)
     folder = reports(tmp_path_factory)

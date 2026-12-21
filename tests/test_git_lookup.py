@@ -3,9 +3,9 @@
 import os
 from unittest.mock import patch
 
-from drexon.abilities.finish.gate import _at_head, _top
-from drexon.abilities.search.locate.index import _git_files
-from drexon.workspace.index import ignored
+from drexcules.abilities.finish.gate import _at_head, _top
+from drexcules.abilities.search.locate.index import _git_files
+from drexcules.workspace.index import ignored
 
 
 def test_git_probes_skip_relative_path_entries(tmp_path, monkeypatch):
