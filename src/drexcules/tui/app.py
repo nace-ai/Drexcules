@@ -47,6 +47,7 @@ from drexcules.system1.client import DEFAULT_MODEL as SYSTEM1_DEFAULT
 from drexcules.system1.client import System1Usage
 from drexcules.terminal import change_size, count, plain, price_label
 from drexcules.tools import summary
+from drexcules.tui import clipboard
 from drexcules.tui.lion import STEPS
 from drexcules.tui.masthead import Masthead
 from drexcules.tui.overview import STARTERS, TABS, Overview, hints, identity, redirect_reason
@@ -1261,6 +1262,12 @@ class DrexculesApp(App):
         limit = min(12, max(1, self.size.height - 10))
         start = min(max(0, prompt.picked - limit // 2), max(0, len(rows) - limit))
         menu.update(Content("\n").join(rows[start : start + limit]))
+
+    def copy_to_clipboard(self, text: str) -> None:
+        """Textual writes only an OSC 52 sequence, which some terminals (macOS Terminal) ignore: a native clipboard
+        tool gets the text as well, so "copied" is true there."""
+        super().copy_to_clipboard(text)
+        clipboard.copy(text)
 
     def on_text_selected(self, event: events.TextSelected) -> None:
         """A drag that selected text in a panel has ended: it is copied there and then, as a terminal's own
