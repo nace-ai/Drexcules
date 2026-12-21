@@ -186,7 +186,7 @@ wheels = [
 ]
 
 [[package]]
-name = "drexon"
+name = "drexcules"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
@@ -231,7 +231,7 @@ workspace = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "drexon", extra = ["ocr", "walk", "workspace"] },
+    { name = "drexcules", extra = ["ocr", "walk", "workspace"] },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
@@ -273,7 +273,7 @@ provides-extras = ["walk", "workspace", "ocr"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "drexon", extras = ["workspace", "ocr", "walk"] },
+    { name = "drexcules", extras = ["workspace", "ocr", "walk"] },
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-asyncio", specifier = ">=0.24" },
     { name = "ruff", specifier = ">=0.8" },

@@ -8,7 +8,7 @@ import openpyxl
 import pytest
 from openpyxl.styles import Font
 
-from drexon.tools import CODE_SPECS, SPECS
+from drexcules.tools import CODE_SPECS, SPECS
 from test_changes import execute
 
 
@@ -154,7 +154,7 @@ async def test_system_one_can_report_the_verified_cell_after_one_generation(make
 
 
 async def test_concurrent_workbook_save_between_validation_and_commit_is_preserved(tmp_path, monkeypatch):
-    from drexon.workspace import cells
+    from drexcules.workspace import cells
 
     path = book(tmp_path)
     with zipfile.ZipFile(path, "a") as z:

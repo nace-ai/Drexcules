@@ -1,5 +1,5 @@
 [project]
-name = "drexon"
+name = "drexcules"
 version = "0.1.0"
 description = "The decision-native coding harness. Drex owns the loop. Your LLM generates on demand."
 readme = "README.md"
@@ -11,7 +11,7 @@ dependencies = [
     "httpx>=0.27",
     "pydantic>=2.8",
     "textual>=8,<9",
-    # Images the agent is shown (src/drexon/images.py): scaled and re-encoded to fit what the providers accept.
+    # Images the agent is shown (src/drexcules/images.py): scaled and re-encoded to fit what the providers accept.
     "pillow>=10",
     # The grammars `locate/symbols.py` chunks code by; a language without its grammar is chunked by windows of lines.
     "tree-sitter>=0.25,<0.27",
@@ -31,9 +31,9 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/nace-ai/Drexon"
-Documentation = "https://github.com/nace-ai/Drexon#readme"
-Issues = "https://github.com/nace-ai/Drexon/issues"
+Repository = "https://github.com/nace-ai/Drexcules"
+Documentation = "https://github.com/nace-ai/Drexcules#readme"
+Issues = "https://github.com/nace-ai/Drexcules/issues"
 
 [project.optional-dependencies]
 # Only the opt-in tree index needs graph partitioning. Default source search uses local syntax and text.
@@ -42,7 +42,7 @@ walk = [
     "numpy>=1.26",
     "scipy>=1.11",
 ]
-# Folders of documents and data: PDFs, Word, workbooks, CSV and Parquet (see src/drexon/workspace/).
+# Folders of documents and data: PDFs, Word, workbooks, CSV and Parquet (see src/drexcules/workspace/).
 # PyMuPDF is AGPL-3.0: installing this extra brings that licence's terms with it.
 workspace = [
     "duckdb>=1.2.2",
@@ -60,18 +60,18 @@ ocr = [
 ]
 
 [project.scripts]
-drexon = "drexon.cli:main"
+drexcules = "drexcules.cli:main"
 
 [build-system]
 requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/drexon"]
+packages = ["src/drexcules"]
 
 [tool.hatch.build.targets.sdist]
 include = [
-    "/src/drexon",
+    "/src/drexcules",
     "/tests",
     "/pyproject.toml",
     "/uv.lock",
@@ -81,7 +81,7 @@ include = [
 
 [dependency-groups]
 dev = [
-    "drexon[workspace,ocr,walk]",
+    "drexcules[workspace,ocr,walk]",
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "ruff>=0.8",

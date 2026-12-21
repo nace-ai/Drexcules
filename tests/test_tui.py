@@ -11,26 +11,26 @@ from textual import events
 from textual.widgets import Markdown, OptionList
 
 from conftest import FakeProvider, FakeS1, bash, say
-from drexon.decisions import Decision
-from drexon.runtime import Runtime, Settings
-from drexon.system1.client import System1
-from drexon.system2 import System2
-from drexon.tui.app import (
+from drexcules.decisions import Decision
+from drexcules.runtime import Runtime, Settings
+from drexcules.system1.client import System1
+from drexcules.system2 import System2
+from drexcules.tui.app import (
     AgentMessage,
     CueView,
     DecisionView,
-    DrexonApp,
+    DrexculesApp,
     EntryView,
     ToolView,
     UserMessage,
     readout,
     spark,
 )
-from drexon.tui.masthead import layout
-from drexon.tui.overview import Overview
-from drexon.tui.prompt import Prompt
-from drexon.tui.rex import STEPS, mark
-from drexon.tui.wordmark import LARGE, SMALL, wordmark
+from drexcules.tui.lion import STEPS, mark
+from drexcules.tui.masthead import layout
+from drexcules.tui.overview import Overview
+from drexcules.tui.prompt import Prompt
+from drexcules.tui.wordmark import LARGE, SMALL, wordmark
 
 
 def rule(name: str, state: str) -> dict[str, float]:
@@ -39,15 +39,15 @@ def rule(name: str, state: str) -> dict[str, float]:
     return {"routine": 1.0, "yes": 0.0}
 
 
-def app_on(tmp_path: Path, script, *, inspect: bool = False) -> DrexonApp:
-    """The app on a scripted session it starts itself, as `drexon` does (the runtime's tasks in the app's context)."""
+def app_on(tmp_path: Path, script, *, inspect: bool = False) -> DrexculesApp:
+    """The app on a scripted session it starts itself, as `drexcules` does (the runtime's tasks in the app's context)."""
     runtime = Runtime(
         System1(FakeS1(rule), timeout_s=2, attempts=1),
         System2(provider=FakeProvider(script), ref="fake/s2", model="s2"),
         tmp_path,
         Settings(scout_budget=0, inspect=inspect),
     )
-    return DrexonApp(argparse.Namespace(prompt=None), runtime, lister=listed)
+    return DrexculesApp(argparse.Namespace(prompt=None), runtime, lister=listed)
 
 
 async def listed() -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
@@ -57,7 +57,7 @@ async def listed() -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     return system2, system1
 
 
-async def run(app: DrexonApp, pilot, seconds: float = 10) -> None:
+async def run(app: DrexculesApp, pilot, seconds: float = 10) -> None:
     await asyncio.wait_for(app.rt.wait_idle(), seconds)
     await pilot.pause(0.2)
 
@@ -136,7 +136,7 @@ async def test_visible_answer_stream_is_provisional_until_the_controller_accepts
 
 
 async def test_long_commands_expand_and_tool_only_actions_leave_no_empty_answer(tmp_path: Path):
-    from drexon.tui.progress import Operation
+    from drexcules.tui.progress import Operation
 
     app = app_on(tmp_path, lambda *_: say("ok"))
     async with app.run_test(size=(125, 38)) as pilot:
@@ -231,7 +231,7 @@ async def test_s1_caps_lists_system1s_capabilities_and_switches_code_search(tmp_
         assert "tree walk  off" in await switched()
         assert runtime.settings.walk is installed
         if not installed:
-            assert "drexon[walk]" in " ".join(str(n.render()) for n in app.query(".notice"))
+            assert "drexcules[walk]" in " ".join(str(n.render()) for n in app.query(".notice"))
         assert ("tree walk  on" if installed else "tree walk  off") in await switched()
         assert runtime.settings.walk is False
         app.command("/s1_caps", "tree walk on")
@@ -328,10 +328,10 @@ async def test_the_pickers_list_what_the_providers_serve_grouped_by_provider(tmp
 
 
 async def test_resume_alone_lists_the_sessions_and_goes_on_with_the_one_picked(tmp_path: Path, monkeypatch):
-    from drexon import cli
-    from drexon.llm.messages import UserMessage as Said
+    from drexcules import cli
+    from drexcules.llm.messages import UserMessage as Said
 
-    monkeypatch.setenv("DREXON_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("DREXCULES_HOME", str(tmp_path / "home"))
     (tmp_path / "home" / "sessions").mkdir(parents=True)
     journal = tmp_path / "home" / "sessions" / "20261118-120000-abc123.jsonl"
     project = tmp_path / "project"
@@ -355,7 +355,7 @@ async def test_resume_alone_lists_the_sessions_and_goes_on_with_the_one_picked(t
     later = FakeProvider(lambda m, c: say("Yes."))
     monkeypatch.setattr(cli, "build", lambda args, emit, journal=None: made(args.cwd, journal, later))
     args = argparse.Namespace(prompt=None, resume=True, cwd=tmp_path, model=None, system1=None)
-    app = DrexonApp(args, made(tmp_path, None, later), lister=listed)
+    app = DrexculesApp(args, made(tmp_path, None, later), lister=listed)
     async with app.run_test(size=(180, 50)) as pilot:
         await pilot.pause(0.3)
         assert app.screen.__class__.__name__ == "Picker"
@@ -381,7 +381,7 @@ async def test_resume_alone_lists_the_sessions_and_goes_on_with_the_one_picked(t
 
 
 async def test_the_session_picker_lists_this_folders_sessions_and_tab_every_folders(tmp_path: Path):
-    from drexon.tui.app import Picker
+    from drexcules.tui.app import Picker
 
     here = [("this folder", "a.jsonl", "fix the parser", "Nov 18 12:00 · 1 request")]
     every = [*here, ("~/elsewhere", "b.jsonl", "add a flag", "Nov 18 11:00 · 2 requests")]
@@ -473,7 +473,7 @@ async def test_clear_starts_a_new_session_and_reload_keeps_the_picks(tmp_path: P
             "threshold": 0.5,
             "walk": False,
             "web_search": False,
-            "theme": "drexon-dark",
+            "theme": "drexcules-dark",
         }
         assert not app.is_running
 
@@ -663,7 +663,7 @@ def look(rows) -> tuple:
 
 
 @pytest.mark.parametrize("width, height", [(14, 6), (26, 10), (48, 19)])
-def test_the_skull_and_jaw_light_independently(width, height):
+def test_the_mane_and_face_light_independently(width, height):
     idle = mark(width, height, True)
     assert len(idle) == height and all(line.cell_length == width for line in idle)
     assert look(idle) != look(mark(width, height, False))
@@ -687,7 +687,8 @@ def test_the_wordmark_fits_and_the_glint_never_moves_a_letter(width, height):
     assert look(name) == look(wordmark(width, glint=STEPS))
     mono = wordmark(width, monochrome=True)
     assert "█" in mono[0].plain and all(line.cell_length == width for line in mono)
-    assert wordmark(15)[0].plain == "D R E X O N"
+    assert wordmark(17)[0].plain == "D R E X C U L E S"
+    assert wordmark(11)[0].plain == "DREXCULES"
 
 
 @pytest.mark.parametrize("columns", [46, 60, 74, 100])
@@ -696,7 +697,7 @@ def test_the_offline_intro_fits_and_does_not_clear_the_terminal(columns, monkeyp
 
     from rich.console import Console
 
-    from drexon.tui.intro import introduction
+    from drexcules.tui.intro import introduction
 
     monkeypatch.setenv("TERM", "xterm-256color")
     output = StringIO()
@@ -750,7 +751,7 @@ async def test_quitting_says_what_it_stopped_in_the_background(tmp_path: Path):
         tmp_path,
         Settings(scout_budget=0, first_watch_s=0.3),
     )
-    app = DrexonApp(argparse.Namespace(prompt=None), runtime, lister=listed)
+    app = DrexculesApp(argparse.Namespace(prompt=None), runtime, lister=listed)
     async with app.run_test(size=(180, 50)) as pilot:
         app.rt.say("start the server and leave it running")
         await run(app, pilot)
@@ -758,14 +759,14 @@ async def test_quitting_says_what_it_stopped_in_the_background(tmp_path: Path):
 
 
 async def test_demo_cannot_switch_to_live_providers_or_open_a_journal():
-    from drexon import demo
+    from drexcules import demo
 
     async def forbidden():
         pytest.fail("the offline demo must not list models")
 
     with demo.project() as folder:
         runtime = demo.build(folder, None, interactive=False)
-        app = DrexonApp(argparse.Namespace(prompt=demo.TASK, demo=True), runtime, lister=forbidden)
+        app = DrexculesApp(argparse.Namespace(prompt=demo.TASK, demo=True), runtime, lister=forbidden)
         async with app.run_test(size=(90, 28)) as pilot:
             await asyncio.wait_for(runtime.wait_idle(), 5)
             app.command("/system2", "openai/test")
@@ -785,7 +786,7 @@ async def test_demo_cannot_switch_to_live_providers_or_open_a_journal():
 
 @pytest.mark.parametrize("columns, rows", [(44, 14), (80, 24), (124, 38)])
 async def test_welcome_and_starters_fill_the_draft_without_acting(tmp_path: Path, columns: int, rows: int):
-    from drexon.tui.overview import STARTERS
+    from drexcules.tui.overview import STARTERS
 
     app = app_on(tmp_path, lambda m, c: pytest.fail("a starter should not run"))
     async with app.run_test(size=(columns, rows)) as pilot:
@@ -802,7 +803,7 @@ async def test_welcome_and_starters_fill_the_draft_without_acting(tmp_path: Path
 
 
 async def test_welcome_pickers_and_keycaps_preserve_an_existing_draft(tmp_path: Path):
-    from drexon.tui.overview import STARTERS
+    from drexcules.tui.overview import STARTERS
 
     app = app_on(tmp_path, lambda *_: pytest.fail("picking and drafting should be free"))
     async with app.run_test(size=(80, 24)) as pilot:
@@ -904,12 +905,12 @@ async def test_a_small_command_list_keeps_the_last_selection_in_view(tmp_path: P
 
 
 async def test_live_demo_shows_the_change_and_both_check_outcomes(tmp_path: Path):
-    from drexon import demo
-    from drexon.tui.progress import Operation, Reading, ReceiptView
+    from drexcules import demo
+    from drexcules.tui.progress import Operation, Reading, ReceiptView
 
     with demo.project() as folder:
         runtime = demo.build(folder, None, interactive=False)
-        app = DrexonApp(argparse.Namespace(prompt=demo.TASK, demo=True), runtime)
+        app = DrexculesApp(argparse.Namespace(prompt=demo.TASK, demo=True), runtime)
         async with app.run_test(size=(126, 38)) as pilot:
             await run(app, pilot)
             assert runtime.display_error is None
@@ -932,7 +933,7 @@ async def test_live_demo_shows_the_change_and_both_check_outcomes(tmp_path: Path
 
 
 def test_receipts_never_collapse_a_failed_check_or_drop_a_note():
-    from drexon.tui.progress import ReceiptView
+    from drexcules.tui.progress import ReceiptView
 
     failed = "Changed file.\n\nChecks after the last change\n- ✗ 1 failed"
     assert "1 failed" in ReceiptView(failed).render().plain
@@ -941,7 +942,7 @@ def test_receipts_never_collapse_a_failed_check_or_drop_a_note():
 
 
 def test_diff_preview_tracks_line_numbers_and_respects_terminal_width():
-    from drexon.tui.progress import patch_lines
+    from drexcules.tui.progress import patch_lines
 
     rows = patch_lines(
         "@@ -8,3 +8,2 @@\n-old\n-wrong\n+new\n still here\n@@ -77 +76 @@\n-old\n+long line🎨" + "x" * 40, 28
@@ -959,7 +960,7 @@ def test_diff_preview_tracks_line_numbers_and_respects_terminal_width():
 
 
 async def test_older_trace_pages_are_available_from_the_keyboard(tmp_path: Path, monkeypatch):
-    from drexon.tui.app import TraceFeed
+    from drexcules.tui.app import TraceFeed
 
     monkeypatch.setattr(TraceFeed, "PAGE", 12)
     app = app_on(tmp_path, lambda m, c: say("ok"))
@@ -1027,22 +1028,22 @@ async def test_inspect_keeps_ui_and_actions_consistent(tmp_path: Path):
 
 
 async def test_missing_tree_walk_extra_preserves_bounded_search(tmp_path: Path, monkeypatch):
-    from drexon.abilities import search
+    from drexcules.abilities import search
 
     app = app_on(tmp_path, lambda m, c: say("ok"))
-    monkeypatch.setattr(search, "walk_issue", lambda: "Install drexon[walk]")
+    monkeypatch.setattr(search, "walk_issue", lambda: "Install drexcules[walk]")
     async with app.run_test(size=(86, 26)) as pilot:
         app.command("/s1_caps", "tree walk on")
         await pilot.pause()
         assert app.rt.settings.search and not app.rt.settings.walk
-        assert "drexon[walk]" in " ".join(str(n.render()) for n in app.query(".notice"))
+        assert "drexcules[walk]" in " ".join(str(n.render()) for n in app.query(".notice"))
 
 
 async def test_edit_review_preserves_draft_and_keeps_a_stable_snapshot(tmp_path: Path):
     from textual.containers import VerticalScroll
     from textual.widgets import Static
 
-    from drexon.tui.progress import EditReview, Operation
+    from drexcules.tui.progress import EditReview, Operation
 
     app = app_on(tmp_path, lambda m, c: pytest.fail("Opening a preview cannot call the generator"))
     async with app.run_test(size=(60, 18)) as pilot:
@@ -1112,7 +1113,7 @@ async def test_edit_review_preserves_draft_and_keeps_a_stable_snapshot(tmp_path:
 def test_wrapped_patch_preserves_spacing_and_words_that_fit(width):
     from textual.content import Content
 
-    from drexon.tui.progress import wrap_code
+    from drexcules.tui.progress import wrap_code
 
     text = " + " + " " * 18 + "a" * 107 + "   変更  END_OF_LINE  🎨"
     rows = wrap_code(Content(text), width)
@@ -1122,7 +1123,7 @@ def test_wrapped_patch_preserves_spacing_and_words_that_fit(width):
 
 
 def test_wrapped_patch_lines_keep_wide_text_and_line_numbers():
-    from drexon.tui.progress import patch_lines
+    from drexcules.tui.progress import patch_lines
 
     rows = patch_lines("@@ -11117 +11117 @@\n-之前🎨🎨🎨🎨🎨\n+新しい🎨🎨🎨🎨🎨🎨", 19, wrap=True)
     joined = "".join(row.plain for row in rows)
@@ -1185,7 +1186,7 @@ async def test_only_a_substantive_generated_summary_can_fold_an_answer_in_its_ow
 
 
 async def test_a_headless_pilot_ignores_the_physical_keyboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr("drexon.tui.prompt.shift_held", lambda: True)
+    monkeypatch.setattr("drexcules.tui.prompt.shift_held", lambda: True)
     app = app_on(tmp_path, lambda m, c: say("ok"))
     async with app.run_test() as pilot:
         await pilot.press("a", "shift+enter", "b", "enter")
@@ -1194,7 +1195,7 @@ async def test_a_headless_pilot_ignores_the_physical_keyboard(tmp_path: Path, mo
 
 
 def test_session_usage_counts_cached_input_once_and_marks_partial_prices(tmp_path):
-    from drexon.tui.usage import dollars, usage_view
+    from drexcules.tui.usage import dollars, usage_view
 
     rt = app_on(tmp_path, lambda *_: say("Unexpected")).rt
     s1, s2 = rt.s1.usage, rt.s2.usage
@@ -1223,7 +1224,7 @@ def test_session_usage_counts_cached_input_once_and_marks_partial_prices(tmp_pat
 async def test_usage_is_local_refreshes_and_keeps_an_unsubmitted_draft(tmp_path):
     from textual.widgets import Static
 
-    from drexon.tui.usage import SessionUsage
+    from drexcules.tui.usage import SessionUsage
 
     app = app_on(tmp_path, lambda *_: pytest.fail("opening usage must never start work"))
     async with app.run_test(size=(80, 24)) as pilot:
@@ -1301,7 +1302,7 @@ def test_first_run_protects_space_for_setup_instructions(width, height, reserve,
 
     from rich.console import Console
 
-    from drexon.tui.intro import introduction
+    from drexcules.tui.intro import introduction
 
     monkeypatch.setenv("TERM", "xterm-256color")
     output = StringIO()
@@ -1312,4 +1313,4 @@ def test_first_run_protects_space_for_setup_instructions(width, height, reserve,
     assert len(lines) + reserve <= height
     assert all(len(line) <= width for line in lines)
     if 2 <= height - reserve < 7:
-        assert lines[0] == "D R E X O N"
+        assert lines[0] == "DREXCULES"

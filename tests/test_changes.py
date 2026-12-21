@@ -6,7 +6,7 @@ import os
 import pytest
 
 from conftest import check_thread, cue, say
-from drexon.tools import Job, Toolbox
+from drexcules.tools import Job, Toolbox
 from test_loop import call
 
 
@@ -50,7 +50,7 @@ async def test_a_rename_failure_preserves_the_original_and_cleans_up(tmp_path, m
 
 
 def test_concurrent_same_size_edit_is_not_overwritten_even_when_dates_match(tmp_path, monkeypatch):
-    from drexon import changes
+    from drexcules import changes
 
     source = tmp_path / "notes.txt"
     source.write_bytes(b"before")
@@ -132,7 +132,7 @@ async def test_previews_and_hints_are_bounded_and_respect_secret_files(tmp_path)
 
 @pytest.mark.parametrize("fallback", [False, True])
 def test_new_files_are_allowed_but_looping_parents_are_not(tmp_path, monkeypatch, fallback):
-    from drexon import changes
+    from drexcules import changes
 
     if fallback:
         monkeypatch.setattr(changes, "_ALLOW_MISSING", None)

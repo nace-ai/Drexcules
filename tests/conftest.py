@@ -9,14 +9,14 @@ from pathlib import Path
 
 import pytest
 
-from drexon.decisions import MOVE_GROUPS, MOVES
-from drexon.ids import new_id
-from drexon.llm.base import Completed, ProviderRequest
-from drexon.llm.messages import AssistantMessage, Message, ToolCall, ToolResultMessage
-from drexon.runtime import Runtime, Settings
-from drexon.system1.client import System1
-from drexon.system1.protocol import Answers, ChoiceAnswer, NoulAnswer
-from drexon.system2 import System2
+from drexcules.decisions import MOVE_GROUPS, MOVES
+from drexcules.ids import new_id
+from drexcules.llm.base import Completed, ProviderRequest
+from drexcules.llm.messages import AssistantMessage, Message, ToolCall, ToolResultMessage
+from drexcules.runtime import Runtime, Settings
+from drexcules.system1.client import System1
+from drexcules.system1.protocol import Answers, ChoiceAnswer, NoulAnswer
+from drexcules.system2 import System2
 
 
 class FakeS1:

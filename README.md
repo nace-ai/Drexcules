@@ -1,18 +1,20 @@
 <a href="https://nace.ai">
   <picture>
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/drexon-dark.png">
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/drexon-light.png">
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/drexon-dark.gif">
-    <img src="docs/assets/drexon-light.gif" alt="Drexon, the full-duplex decision-native agent harness. Drex owns the loop. Your LLM writes on demand." width="100%">
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/drexcules-dark.png">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/drexcules-light.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/drexcules-dark.gif">
+    <img src="docs/assets/drexcules-light.gif" alt="Drexcules, the full-duplex decision-native agent harness. Drex owns the loop. Your LLM writes on demand." width="100%">
   </picture>
 </a>
 
-# Drexon
+# Drexcules
 
 **Drex owns the loop. Your LLM writes on demand.**
 
-Drexon is a **full-duplex agent harness** for coding and everyday tasks. Ask for an update or
-change the task while a command is running. Drexon can answer you and keep working.
+The name joins Drex and Heracles: a small decision model that carries the whole loop.
+
+Drexcules is a **full-duplex agent harness** for coding and everyday tasks. Ask for an update or
+change the task while a command is running. Drexcules can answer you and keep working.
 
 **System 1**, a decision model, finds and opens files, chooses checks, monitors commands and
 decides when to stop. It calls **System 2**, your LLM, for an edit, a custom command or an answer.
@@ -26,14 +28,14 @@ Use [uv](https://docs.astral.sh/uv/) and Python 3.12 or later. The demo runs rea
 temporary project using scripted models. It makes no API calls.
 
 ```bash
-git clone https://github.com/nace-ai/Drexon.git
-cd Drexon
+git clone https://github.com/nace-ai/Drexcules.git
+cd Drexcules
 uv tool install --python 3.12 .
-drexon --demo
+drexcules --demo
 ```
 
-If your shell cannot find `drexon`, run `uv tool update-shell` and open a new terminal. From the
-checkout you can also run `uv run --no-dev drexon --demo --verbose` to print every decision
+If your shell cannot find `drexcules`, run `uv tool update-shell` and open a new terminal. From the
+checkout you can also run `uv run --no-dev drexcules --demo --verbose` to print every decision
 or [inspect the JSON trace](docs/guide.md#read-a-trace) to see how batching affects the request count.
 
 ### Connect the models
@@ -43,10 +45,10 @@ or [inspect the JSON trace](docs/guide.md#read-a-trace) to see how batching affe
 2. Set `DREX_API_KEY` and a separate generator key in your environment. The default generator is
    `anthropic/claude-sonnet-5-5` and requires `ANTHROPIC_API_KEY` with model access.
    [Other providers](docs/guide.md#choose-the-two-models) include OpenAI, OpenRouter and Ollama.
-3. Run `drexon --doctor` to check local configuration. Then try a read-only question in the checkout.
+3. Run `drexcules --doctor` to check local configuration. Then try a read-only question in the checkout.
 
 ```bash
-drexon --inspect -p "Where does Drexon decide whether to run a check? Cite the files."
+drexcules --inspect -p "Where does Drexcules decide whether to run a check? Cite the files."
 ```
 
 **Data and permissions.** Both model providers can receive your request and file excerpts.
@@ -56,7 +58,7 @@ and run code with your permissions. Use an isolated environment for unfamiliar p
 
 ## How the loop works
 
-In `drexon --demo`, System 1 opens the code, runs the tests and follows the traceback to the
+In `drexcules --demo`, System 1 opens the code, runs the tests and follows the traceback to the
 failing assertion. It calls System 2 once to write a patch. System 1 applies the patch, runs
 the tests again and reports the result.
 
@@ -82,7 +84,7 @@ requests. It is off by default. [Follow a repair through the code](docs/design.m
 
 ## Work with the agent
 
-Run `drexon` in a project. On the [welcome screen](docs/guide.md#in-the-terminal), click a model to change it. With an empty prompt,
+Run `drexcules` in a project. On the [welcome screen](docs/guide.md#in-the-terminal), click a model to change it. With an empty prompt,
 **F4** drafts a project tour, **F5** a review of your changes and **F6** a test repair. Edit the draft
 and press **Enter** to send it.
 
@@ -93,21 +95,21 @@ to jump back without losing your draft. **Esc** closes a preview or stops work, 
 controls and **Ctrl+Q** quits.
 
 ```bash
-drexon "Run the tests and fix the first failure."
-drexon -c
-drexon -p "When did the latest stable version of uv ship on PyPI? Cite the source."
-git diff | drexon --inspect -p "Review this patch for regressions."
-drexon --max-requests 40 --budget-usd 0.25 -p "Fix the failing tests." --json
+drexcules "Run the tests and fix the first failure."
+drexcules -c
+drexcules -p "When did the latest stable version of uv ship on PyPI? Cite the source."
+git diff | drexcules --inspect -p "Review this patch for regressions."
+drexcules --max-requests 40 --budget-usd 0.25 -p "Fix the failing tests." --json
 ```
 
 `-c` continues the latest session in the current directory. `-p` runs without the terminal UI.
 The request limit counts both systems, including retries. The dollar limit uses reported usage.
 Missing prices and calls already in flight can cause overspend. See [limits and cost](docs/guide.md#limits-and-cost).
 
-In a regular session, Drexon can look up current public facts through a shell command.
+In a regular session, Drexcules can look up current public facts through a shell command.
 [Optional web search](docs/guide.md#optional-search) adds a separate search provider.
 
-Drexon can also search PDFs, read spreadsheets, run SQL on tables and edit workbooks.
+Drexcules can also search PDFs, read spreadsheets, run SQL on tables and edit workbooks.
 Install the [document and OCR extras](docs/guide.md#documents-and-data) for that workflow.
 
 ## Full duplex in action
@@ -115,40 +117,40 @@ Install the [document and OCR extras](docs/guide.md#documents-and-data) for that
 While the tests run, the user asks for progress and adds a requirement. System 1 reports
 what’s running. System 2 updates the parser and its test in one generation. All seven tests pass.
 
-[![Drexon answers a progress question during a test run and handles a new requirement for negative prices.](assets/duplex.gif)](assets/duplex.gif)
+[![Drexcules answers a progress question during a test run and handles a new requirement for negative prices.](assets/duplex.gif)](assets/duplex.gif)
 
 [Open the recording](assets/duplex.gif) · [How we recorded it with live models](docs/guide.md#in-the-terminal)
 
 ## Results
 
-**Everyday coding.** With Sonnet, Drexon and pi both passed 42/42 attempts on 14 tasks.
-Drexon made 75 generator requests versus pi’s 168. It also made 244 Drex requests.
-Total model cost was 32.7% lower with Drexon. When asked for progress during a running
-test, Drexon replied in a median 0.50 seconds versus 26.67 seconds for pi over three runs.
-In a [separate repeat](https://github.com/nace-ai/Drexon/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/README.md#starting-agents-together), both passed 14/14 with
-Sonnet. With DeepSeek, Drexon passed 13/14 and pi passed 14/14. Drexon added a timeout flag
+**Everyday coding.** With Sonnet, Drexcules and pi both passed 42/42 attempts on 14 tasks.
+Drexcules made 75 generator requests versus pi’s 168. It also made 244 Drex requests.
+Total model cost was 32.7% lower with Drexcules. When asked for progress during a running
+test, Drexcules replied in a median 0.50 seconds versus 26.67 seconds for pi over three runs.
+In a [separate repeat](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/README.md#starting-agents-together), both passed 14/14 with
+Sonnet. With DeepSeek, Drexcules passed 13/14 and pi passed 14/14. Drexcules added a timeout flag
 but left the client using its default.
 
-**SWE-bench Verified.** On 24 new issues reserved for evaluation, Drexon passed 20 and pi passed
-21 with Sonnet. Drexon cost less on average (3.017¢ vs 3.414¢) and took longer (30.6 s vs 16.8 s).
+**SWE-bench Verified.** On 24 new issues reserved for evaluation, Drexcules passed 20 and pi passed
+21 with Sonnet. Drexcules cost less on average (3.017¢ vs 3.414¢) and took longer (30.6 s vs 16.8 s).
 We used the original 36 issues and 13 harder searches during development. These small samples
-give [mixed results](https://github.com/nace-ai/Drexon/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/comparison.md#paired-differences) across generators.
+give [mixed results](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/comparison.md#paired-differences) across generators.
 
 We ran 752 attempts per agent on 14–15 December 2026 (UTC). Each started with a fresh
-session and workspace. Drexon and pi 1.5.2 used the same generator, initial reasoning
-effort and OpenRouter route within each comparison. Drexon generally ran later than pi.
-The [measured defaults](https://github.com/nace-ai/Drexon/commit/97559787bce8dd7f9219a82ede2d73442a3b6901)
-predate the package rename. The [release check](https://github.com/nace-ai/Drexon/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/reproduce.md#checking-the-rename)
+session and workspace. Drexcules and pi 1.5.2 used the same generator, initial reasoning
+effort and OpenRouter route within each comparison. Drexcules generally ran later than pi.
+The [measured defaults](https://github.com/nace-ai/Drexcules/commit/97559787bce8dd7f9219a82ede2d73442a3b6901)
+predate the package rename. The [release check](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/reproduce.md#checking-the-rename)
 compares the decision policy, prompts, settings and model inputs during an offline repair.
 The runs predate changes to public lookup instructions, project context, OpenRouter cost
-accounting and how Drexon locates Git. The results below describe the measured revision.
+accounting and how Drexcules locates Git. The results below describe the measured revision.
 
-Drexon’s cost includes both systems. Wall time includes startup, tools and retries, excluding
+Drexcules’s cost includes both systems. Wall time includes startup, tools and retries, excluding
 setup and grading. Other requests shared the Drex account during testing. Provider routing,
 cache hits, account load and machine load can all affect these times.
 
-The [reproduction guide](https://github.com/nace-ai/Drexon/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/reproduce.md) covers all 73 Verified issues and 77 of the
-102 [local cases](https://github.com/nace-ai/Drexon/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/cases.toml). You can [rebuild every table offline](docs/guide.md#auditing-the-results)
+The [reproduction guide](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/reproduce.md) covers all 73 Verified issues and 77 of the
+102 [local cases](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/cases.toml). You can [rebuild every table offline](docs/guide.md#auditing-the-results)
 from the recorded attempts.
 
 **Private inputs.** All 23 code location questions and two of the three prompt variants
@@ -161,7 +163,7 @@ Both averages include failures and timeouts. “Warm” starts with the paper in
 
 ### Claude Sonnet 5.5 · medium
 
-| Task set | Drexon | pi |
+| Task set | Drexcules | pi |
 | --- | --- | --- |
 | Everyday coding | **42/42** passed<br>0.964¢ · 12.9s | **42/42** passed<br>1.432¢ · 24.9s |
 | Code location | **69/69** passed<br>1.383¢ · 6.2s | **61/69** passed<br>1.763¢ · 8.1s |
@@ -178,7 +180,7 @@ Both averages include failures and timeouts. “Warm” starts with the paper in
 
 ### DeepSeek V4.1 Flash · high
 
-| Task set | Drexon | pi |
+| Task set | Drexcules | pi |
 | --- | --- | --- |
 | Everyday coding | **42/42** passed<br>0.085¢ · 12.7s | **41/42** passed<br>0.119¢ · 33.2s |
 | Code location | **68/69** passed<br>0.102¢ · 5.9s | **69/69** passed<br>0.225¢ · 8.2s |
@@ -196,7 +198,7 @@ These four everyday coding tasks include follow-up messages or a stuck process. 
 
 Progress measures time from the message to the next reply. Changing tasks measures time from the correction until the agent stops the command or starts its next generation. The last two scenarios measure the full task.
 
-| Scenario | Generator | Drexon | pi |
+| Scenario | Generator | Drexcules | pi |
 | --- | --- | --- | --- |
 | Ask for progress during a test | DeepSeek | 0.38 s (3/3) | 25.60 s (3/3) |
 | Ask for progress during a test | Sonnet | 0.50 s (3/3) | 26.67 s (3/3) |
@@ -216,50 +218,50 @@ Means include failed attempts and retries. S1 counts decision model requests and
 
 | Workload | Generator | Agent | S1 calls | S2 calls | S1 in | S1 out | S2 in | S2 out |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Everyday coding | Sonnet | Drexon | 5.8 | 1.8 | 8,469 | 1,869 | 6,211 | 414 |
+| Everyday coding | Sonnet | Drexcules | 5.8 | 1.8 | 8,469 | 1,869 | 6,211 | 414 |
 | Everyday coding | Sonnet | pi | 0.0 | 4.0 | 0 | 0 | 13,189 | 664 |
-| Everyday coding | DeepSeek | Drexon | 6.5 | 2.6 | 10,071 | 2,100 | 10,675 | 607 |
+| Everyday coding | DeepSeek | Drexcules | 6.5 | 2.6 | 10,071 | 2,100 | 10,675 | 607 |
 | Everyday coding | DeepSeek | pi | 0.0 | 6.2 | 0 | 0 | 37,710 | 1,396 |
-| Code location | Sonnet | Drexon | 5.8 | 1.4 | 9,645 | 2,771 | 7,953 | 345 |
+| Code location | Sonnet | Drexcules | 5.8 | 1.4 | 9,645 | 2,771 | 7,953 | 345 |
 | Code location | Sonnet | pi | 0.0 | 4.2 | 0 | 0 | 16,779 | 630 |
-| Code location | DeepSeek | Drexon | 6.8 | 2.1 | 12,093 | 3,179 | 9,801 | 421 |
+| Code location | DeepSeek | Drexcules | 6.8 | 2.1 | 12,093 | 3,179 | 9,801 | 421 |
 | Code location | DeepSeek | pi | 0.0 | 6.6 | 0 | 0 | 70,188 | 1,363 |
-| Prompt variants | Sonnet | Drexon | 5.3 | 1.3 | 8,297 | 2,559 | 6,327 | 448 |
+| Prompt variants | Sonnet | Drexcules | 5.3 | 1.3 | 8,297 | 2,559 | 6,327 | 448 |
 | Prompt variants | Sonnet | pi | 0.0 | 3.3 | 0 | 0 | 11,478 | 583 |
-| Prompt variants | DeepSeek | Drexon | 7.1 | 3.0 | 12,989 | 3,327 | 16,157 | 689 |
+| Prompt variants | DeepSeek | Drexcules | 7.1 | 3.0 | 12,989 | 3,327 | 16,157 | 689 |
 | Prompt variants | DeepSeek | pi | 0.0 | 5.9 | 0 | 0 | 52,153 | 1,422 |
-| Company drive | Sonnet | Drexon | 6.7 | 2.0 | 7,949 | 1,540 | 9,474 | 371 |
+| Company drive | Sonnet | Drexcules | 6.7 | 2.0 | 7,949 | 1,540 | 9,474 | 371 |
 | Company drive | Sonnet | pi | 0.0 | 5.0 | 0 | 0 | 29,580 | 902 |
-| Company drive | DeepSeek | Drexon | 7.1 | 3.1 | 9,119 | 1,633 | 12,695 | 643 |
+| Company drive | DeepSeek | Drexcules | 7.1 | 3.1 | 9,119 | 1,633 | 12,695 | 643 |
 | Company drive | DeepSeek | pi | 0.0 | 8.1 | 0 | 0 | 61,599 | 1,993 |
-| Doc edits | Sonnet | Drexon | 6.2 | 1.9 | 6,770 | 1,321 | 7,757 | 360 |
+| Doc edits | Sonnet | Drexcules | 6.2 | 1.9 | 6,770 | 1,321 | 7,757 | 360 |
 | Doc edits | Sonnet | pi | 0.0 | 5.1 | 0 | 0 | 18,984 | 800 |
-| Doc edits | DeepSeek | Drexon | 6.5 | 2.5 | 7,675 | 1,384 | 9,152 | 516 |
+| Doc edits | DeepSeek | Drexcules | 6.5 | 2.5 | 7,675 | 1,384 | 9,152 | 516 |
 | Doc edits | DeepSeek | pi | 0.0 | 7.5 | 0 | 0 | 42,329 | 1,674 |
-| Papers, cold | Sonnet | Drexon | 6.4 | 1.8 | 9,910 | 1,638 | 14,323 | 236 |
+| Papers, cold | Sonnet | Drexcules | 6.4 | 1.8 | 9,910 | 1,638 | 14,323 | 236 |
 | Papers, cold | Sonnet | pi | 0.0 | 3.9 | 0 | 0 | 30,731 | 522 |
-| Papers, cold | DeepSeek | Drexon | 6.3 | 1.9 | 9,709 | 1,625 | 11,966 | 203 |
+| Papers, cold | DeepSeek | Drexcules | 6.3 | 1.9 | 9,709 | 1,625 | 11,966 | 203 |
 | Papers, cold | DeepSeek | pi | 0.0 | 7.2 | 0 | 0 | 178,049 | 1,123 |
-| Papers, warm | Sonnet | Drexon | 4.0 | 1.1 | 5,834 | 1,071 | 8,486 | 202 |
+| Papers, warm | Sonnet | Drexcules | 4.0 | 1.1 | 5,834 | 1,071 | 8,486 | 202 |
 | Papers, warm | Sonnet | pi | 0.0 | 3.8 | 0 | 0 | 34,259 | 526 |
-| Papers, warm | DeepSeek | Drexon | 4.0 | 1.4 | 5,888 | 1,073 | 8,066 | 166 |
+| Papers, warm | DeepSeek | Drexcules | 4.0 | 1.4 | 5,888 | 1,073 | 8,066 | 166 |
 | Papers, warm | DeepSeek | pi | 0.0 | 7.2 | 0 | 0 | 171,233 | 1,048 |
-| Verified, original 36 | Sonnet | Drexon | 8.4 | 3.6 | 22,203 | 3,052 | 25,136 | 1,003 |
+| Verified, original 36 | Sonnet | Drexcules | 8.4 | 3.6 | 22,203 | 3,052 | 25,136 | 1,003 |
 | Verified, original 36 | Sonnet | pi | 0.0 | 5.1 | 0 | 0 | 28,109 | 1,395 |
-| ↳ 24 issues × 2 | Sonnet | Drexon | 7.6 | 3.1 | 20,151 | 2,985 | 19,881 | 790 |
+| ↳ 24 issues × 2 | Sonnet | Drexcules | 7.6 | 3.1 | 20,151 | 2,985 | 19,881 | 790 |
 | ↳ 24 issues × 2 | Sonnet | pi | 0.0 | 4.5 | 0 | 0 | 22,916 | 1,192 |
-| ↳ 12 issues × 4 | Sonnet | Drexon | 9.2 | 4.0 | 24,256 | 3,120 | 30,392 | 1,216 |
+| ↳ 12 issues × 4 | Sonnet | Drexcules | 9.2 | 4.0 | 24,256 | 3,120 | 30,392 | 1,216 |
 | ↳ 12 issues × 4 | Sonnet | pi | 0.0 | 5.7 | 0 | 0 | 33,302 | 1,598 |
-| Verified, 13 harder searches | Sonnet | Drexon | 10.0 | 5.3 | 27,070 | 3,799 | 39,798 | 1,074 |
+| Verified, 13 harder searches | Sonnet | Drexcules | 10.0 | 5.3 | 27,070 | 3,799 | 39,798 | 1,074 |
 | Verified, 13 harder searches | Sonnet | pi | 0.0 | 5.6 | 0 | 0 | 32,689 | 1,494 |
-| Verified, 13 harder searches | DeepSeek | Drexon | 22.5 | 17.9 | 66,671 | 6,782 | 326,546 | 8,276 |
+| Verified, 13 harder searches | DeepSeek | Drexcules | 22.5 | 17.9 | 66,671 | 6,782 | 326,546 | 8,276 |
 | Verified, 13 harder searches | DeepSeek | pi | 0.0 | 44.3 | 0 | 0 | 1,507,657 | 23,758 |
-| Verified, 24 new | Sonnet | Drexon | 8.9 | 3.8 | 23,075 | 3,271 | 28,394 | 1,180 |
+| Verified, 24 new | Sonnet | Drexcules | 8.9 | 3.8 | 23,075 | 3,271 | 28,394 | 1,180 |
 | Verified, 24 new | Sonnet | pi | 0.0 | 5.1 | 0 | 0 | 34,981 | 1,583 |
 
 </details>
 
-[Individual tasks, paired intervals and totals](https://github.com/nace-ai/Drexon/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/comparison.md) · [Offline viewer](https://github.com/nace-ai/Drexon/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/README.md#explore-individual-tasks) · [Request accounting](https://github.com/nace-ai/Drexon/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/routing.md) · [Verified diagnostics](https://github.com/nace-ai/Drexon/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/verified.md)
+[Individual tasks, paired intervals and totals](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/comparison.md) · [Offline viewer](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/README.md#explore-individual-tasks) · [Request accounting](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/routing.md) · [Verified diagnostics](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/verified.md)
 
 <!-- scores:end -->
 
@@ -274,7 +276,7 @@ uv run --frozen pytest -q
 ```
 
 See [adding a System 1 ability](docs/design.md#adding-a-system-1-ability) for extension points.
-The [evaluation archive](https://github.com/nace-ai/Drexon/tree/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks)
+The [evaluation archive](https://github.com/nace-ai/Drexcules/tree/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks)
 contains the graders, measurements and scripts used to produce the tables.
 [Check the results offline](docs/guide.md#auditing-the-results) without running any models.
 
@@ -288,11 +290,11 @@ generation and tool execution.
 
 ## License
 
-Drexon is licensed under the [Apache License 2.0](LICENSE). You can use, modify and distribute
-Drexon, including commercially, subject to the license terms.
+Drexcules is licensed under the [Apache License 2.0](LICENSE). You can use, modify and distribute
+Drexcules, including commercially, subject to the license terms.
 
-Drexon adapts code from two Apache-2.0 sources. The provider layer, System 1 protocol
-and document tools draw on Nace’s `nace-harness`. The [code search engine](src/drexon/abilities/search/locate/__init__.py)
+Drexcules adapts code from two Apache-2.0 sources. The provider layer, System 1 protocol
+and document tools draw on Nace’s `nace-harness`. The [code search engine](src/drexcules/abilities/search/locate/__init__.py)
 draws on Intern as it stood at revision `e6fce53`.
 
 The optional [`workspace` extra](docs/guide.md#documents-and-data) installs PyMuPDF.

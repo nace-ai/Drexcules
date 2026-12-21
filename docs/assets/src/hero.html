@@ -2,15 +2,15 @@
 <!-- Based on the Nace Drexbite hero. Set ?theme=light or ?t=1 for a still. -->
 <html lang="en">
 <meta charset="utf-8">
-<title>Drexon · The full-duplex decision-native agent harness</title>
+<title>Drexcules · The full-duplex decision-native agent harness</title>
 <style>
   :root {
-    --paper: #0d1117; --ink: #f8faff; --accent: #a5b4fc; --soft: #b3bfd2; --rule: #303946;
-    --nace: url(../nace-logo-white.svg); --rex: url(../rex-dark.svg);
+    --paper: #0d1117; --ink: #f8faff; --accent: #f5c35c; --soft: #b3bfd2; --rule: #303946;
+    --nace: url(../nace-logo-white.svg); --lion: url(../lion-dark.svg);
   }
   .light {
-    --paper: #fafbff; --ink: #192337; --accent: #4b53bd; --soft: #485a74; --rule: #c9d2e2;
-    --nace: url(../nace-logo-black.svg); --rex: url(../rex-light.svg);
+    --paper: #f9f7f2; --ink: #192337; --accent: #8a5d00; --soft: #485a74; --rule: #c9d2e2;
+    --nace: url(../nace-logo-black.svg); --lion: url(../lion-light.svg);
   }
   * { box-sizing: border-box; margin: 0; }
   html, body { width: 1200px; height: 486px; overflow: hidden; }
@@ -20,11 +20,12 @@
     font-size: 19px; font-weight: 600; letter-spacing: .21em; }
   .nace i { width: 31px; height: 33px; background: var(--nace) center / contain no-repeat; }
   main { display: flex; flex-direction: column; align-items: center; }
-  .rex { width: 204px; height: 163px; background: var(--rex) center / contain no-repeat; margin-top: 29px; }
-  .glint { width: 100%; height: 100%; mask: var(--rex) center / contain no-repeat;
+  .lion { width: 204px; height: 163px; background: var(--lion) center / contain no-repeat; margin-top: 29px; }
+  .glint { width: 100%; height: 100%; mask: var(--lion) center / contain no-repeat;
     background: linear-gradient(113deg, transparent 39%, #fff9 50%, transparent 61%) 100% 0 / 320% 100%; }
   h1 { margin-top: 30px; line-height: 0; }
-  .word { width: 636px; fill: var(--ink); fill-rule: evenodd; }
+  .word { width: 860px; fill: var(--ink); fill-rule: evenodd; }
+  .stroke { fill: none; stroke: var(--ink); stroke-width: 23; }
   .on { fill: var(--accent); }
   .tag { margin-top: 28px; font-size: 21px; letter-spacing: .145em; font-weight: 500; color: var(--accent); }
   footer { position: absolute; bottom: 0; width: 100%; height: 88px; border-top: 1px solid var(--rule); }
@@ -33,17 +34,22 @@
 </style>
 <div class="nace"><i></i>NACE</div>
 <main>
-  <div class="rex"><div class="glint"></div></div>
-  <h1 aria-label="Drexon">
-    <svg class="word" viewBox="0 0 655 100" aria-hidden="true">
-      <path d="M0 2H37C70 2 90 20 90 50S70 98 37 98H0Z M23 22V78H37C56 78 66 68 66 50S56 22 37 22Z"/>
-      <path d="M120 2H163C188 2 202 14 202 34C202 48 195 58 182 63L205 98H178L158 67H143V98H120Z M143 22V48H161C172 48 178 44 178 35S172 22 161 22Z"/>
-      <path d="M234 2H305V22H257V40H299V59H257V78H306V98H234Z"/>
-      <path d="M333 2H360L379 33L398 2H425L393 49L426 98H398L379 66L359 98H332L365 49Z"/>
+  <div class="lion"><div class="glint"></div></div>
+  <h1 aria-label="Drexcules">
+    <svg class="word" viewBox="0 0 980 100" aria-hidden="true">
       <g class="on">
-        <path d="M497 0C527 0 547 21 547 50S527 100 497 100S447 79 447 50S467 0 497 0Z M497 21C481 21 471 33 471 50S481 79 497 79S523 67 523 50S513 21 497 21Z"/>
-        <path d="M575 2H596L633 58V2H655V98H634L597 42V98H575Z"/>
+        <path d="M0 2H37C70 2 90 20 90 50S70 98 37 98H0Z M23 22V78H37C56 78 66 68 66 50S56 22 37 22Z"/>
+        <path d="M120 2H163C188 2 202 14 202 34C202 48 195 58 182 63L205 98H178L158 67H143V98H120Z M143 22V48H161C172 48 178 44 178 35S172 22 161 22Z"/>
+        <path d="M234 2H305V22H257V40H299V59H257V78H306V98H234Z"/>
+        <path d="M333 2H360L379 33L398 2H425L393 49L426 98H398L379 66L359 98H332L365 49Z"/>
       </g>
+      <g class="stroke">
+        <path d="M524.7 20.5A38.5 38.5 0 1 0 524.7 79.5"/>
+        <path d="M586.5 2V53A33.5 33.5 0 0 0 653.5 53V2"/>
+        <path d="M976 11.5H930A19.25 19.25 0 0 0 930 50H945A19.25 19.25 0 0 1 945 88.5H894"/>
+      </g>
+      <path d="M695 2H718V78H765V98H695Z"/>
+      <path d="M793 2H864V22H816V40H858V59H816V78H865V98H793Z"/>
     </svg>
   </h1>
   <p class="tag">THE FULL-DUPLEX DECISION-NATIVE AGENT HARNESS</p>

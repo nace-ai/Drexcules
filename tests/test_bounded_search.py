@@ -4,11 +4,11 @@ import asyncio
 from pathlib import Path
 
 from conftest import say
-from drexon.abilities.look.outline import Allowance
-from drexon.abilities.look.scout import scout
-from drexon.settings import Settings
-from drexon.system1.client import System1
-from drexon.system1.protocol import Answers, ChoiceAnswer, NoulAnswer
+from drexcules.abilities.look.outline import Allowance
+from drexcules.abilities.look.scout import scout
+from drexcules.settings import Settings
+from drexcules.system1.client import System1
+from drexcules.system1.protocol import Answers, ChoiceAnswer, NoulAnswer
 
 
 class Picks:
@@ -53,7 +53,7 @@ async def test_uncertain_default_search_has_one_shared_allowance_even_in_paralle
     search = runtime.search
     await search.open()
     await asyncio.gather(*(search.looked(f"Compute a discount in sales {i}", None, 1500) for i in range(12)))
-    assert not (tmp_path / ".drexon_code").exists() and search.building is None
+    assert not (tmp_path / ".drexcules_code").exists() and search.building is None
     assert 0 < runtime.s1.usage.asks <= Allowance().remaining
     assert search.allowance.remaining == 0
     assert not any(e["type"] == "search_trace" for e in events)
@@ -117,8 +117,8 @@ async def test_search_opens_the_remaining_modules_in_one_named_directory(make_ru
 
 
 def test_folder_shortcut_declines_large_ambiguous_or_external_scopes(tmp_path):
-    from drexon.abilities.look.engine import Seen
-    from drexon.abilities.search.folder import modules
+    from drexcules.abilities.look.engine import Seen
+    from drexcules.abilities.search.folder import modules
 
     project = tmp_path / "project"
     folder = project / "lib"
@@ -143,7 +143,7 @@ def test_folder_shortcut_declines_large_ambiguous_or_external_scopes(tmp_path):
 
 
 def test_search_focuses_on_a_wrapped_issue_and_leaves_ambiguous_inputs_alone():
-    from drexon.abilities.look.scout import subject
+    from drexcules.abilities.look.scout import subject
 
     details = "The list of pending invoices drops items when filtering again after paging."
     environment = "Use the local test runner in an isolated environment. " * 4
@@ -195,7 +195,7 @@ async def test_partial_search_budget_still_ranks_the_first_batch(tmp_path):
 
 
 async def test_strong_module_hits_and_explicit_followups_still_consider_the_second_batch(tmp_path):
-    from drexon.abilities.look.engine import ASKED
+    from drexcules.abilities.look.engine import ASKED
 
     many_functions(tmp_path)
     for kwargs in ({"question": ASKED}, {"use_outlines": False}, {}):
@@ -240,8 +240,8 @@ async def test_two_matches_never_buy_an_extra_search_batch(tmp_path):
 
 
 def test_symbol_choices_include_calls_but_ignore_comments_and_strings():
-    from drexon.abilities.look.outline import criteria
-    from drexon.abilities.look.scout import chunks_of
+    from drexcules.abilities.look.outline import criteria
+    from drexcules.abilities.look.scout import chunks_of
 
     file = chunks_of(
         "cart.py",
@@ -259,9 +259,9 @@ def test_symbol_choices_include_calls_but_ignore_comments_and_strings():
 
 
 def test_related_verifies_each_seen_file_once_per_candidate_batch(tmp_path, monkeypatch):
-    from drexon.abilities.look.engine import Seen
-    from drexon.abilities.look.matches import Matches
-    from drexon.abilities.related import candidates
+    from drexcules.abilities.look.engine import Seen
+    from drexcules.abilities.look.matches import Matches
+    from drexcules.abilities.related import candidates
 
     found = Matches()
     seen = Seen(tmp_path)
@@ -292,8 +292,8 @@ def test_related_verifies_each_seen_file_once_per_candidate_batch(tmp_path, monk
 
 
 def test_recheck_keeps_valid_ranges_in_rank_order_and_skips_redirected_paths(tmp_path, monkeypatch):
-    from drexon.abilities import related
-    from drexon.abilities.look.engine import Part
+    from drexcules.abilities import related
+    from drexcules.abilities.look.engine import Part
 
     root = tmp_path / "work"
     root.mkdir()
@@ -330,7 +330,7 @@ def test_long_requests_keep_the_best_distinct_search_terms_in_stable_order():
     from itertools import islice, product
     from string import ascii_lowercase
 
-    from drexon.abilities.look.scout import MAX_TERMS, terms
+    from drexcules.abilities.look.scout import MAX_TERMS, terms
 
     words = ["".join(letters) + "z" for letters in islice(product(ascii_lowercase, repeat=6), 4_000)]
     request = "routers router DeferredResult " + " ".join(words) + " TLS"
@@ -340,7 +340,7 @@ def test_long_requests_keep_the_best_distinct_search_terms_in_stable_order():
 
 
 def test_code_mentions_are_whole_identifiers():
-    from drexon.abilities.look.scout import terms
+    from drexcules.abilities.look.scout import terms
 
     selected = {t.text: t for t in terms("Change the plot but keep `matplotlib.button`.")}
     assert "but" not in selected
@@ -350,7 +350,7 @@ def test_code_mentions_are_whole_identifiers():
 
 
 def test_a_named_call_in_the_subject_survives_a_long_example():
-    from drexon.abilities.look.scout import terms
+    from drexcules.abilities.look.scout import terms
 
     text = "Why does app.rotate() reset the cache?\n" + " ".join(f"`example_{i}`" for i in range(45))
     assert terms(text)[0].text == "rotate"

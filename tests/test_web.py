@@ -7,9 +7,9 @@ import httpx
 import pytest
 
 from conftest import bash, cue, say
-from drexon import sessions
-from drexon.decisions import move_questions
-from drexon.llm.messages import ToolResult
+from drexcules import sessions
+from drexcules.decisions import move_questions
+from drexcules.llm.messages import ToolResult
 
 
 @pytest.mark.parametrize("held", [False, True])

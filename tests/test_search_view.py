@@ -2,8 +2,8 @@
 
 from rich.cells import cell_len
 
-from drexon.abilities.search.locate.trace import Ranked, SearchNode, SearchTrace, Vote
-from drexon.tui.search_view import SearchPanel, SearchState, card, compare, fit, header, leaderboard, stats, tree
+from drexcules.abilities.search.locate.trace import Ranked, SearchNode, SearchTrace, Vote
+from drexcules.tui.search_view import SearchPanel, SearchState, card, compare, fit, header, leaderboard, stats, tree
 from test_tui import app_on
 
 
@@ -121,7 +121,7 @@ def test_tree_can_expand_and_recover_from_a_failed_walk():
 
 async def test_panel_can_replay_after_background_completion(tmp_path, monkeypatch):
     app = app_on(tmp_path, None)
-    monkeypatch.setattr("drexon.tui.search_view.FOLD_S", 0.25)
+    monkeypatch.setattr("drexcules.tui.search_view.FOLD_S", 0.25)
     async with app.run_test(size=(128, 36)) as pilot:
         app.runtime_event({"type": "user", "text": "How is money parsed?"})
         for trace in traces():
@@ -152,7 +152,7 @@ async def test_panel_can_replay_after_background_completion(tmp_path, monkeypatc
 
 async def test_manual_replay_prevents_the_delayed_auto_fold(tmp_path, monkeypatch):
     app = app_on(tmp_path, None)
-    monkeypatch.setattr("drexon.tui.search_view.FOLD_S", 0.25)
+    monkeypatch.setattr("drexcules.tui.search_view.FOLD_S", 0.25)
     async with app.run_test(size=(88, 30)) as pilot:
         app.select_trace("system1")
         for trace in traces():

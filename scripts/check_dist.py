@@ -19,7 +19,7 @@ PACKAGE = f"{PROJECT['name']}-{PROJECT['version']}"
 def contents(folder: Path) -> Path:
     source = folder / f"{PACKAGE}.tar.gz"
     wheel = folder / f"{PACKAGE}-py3-none-any.whl"
-    required = {"drexon/llm/prices.toml", "drexon/tui/styles.tcss", "drexon/__main__.py"}
+    required = {"drexcules/llm/prices.toml", "drexcules/tui/styles.tcss", "drexcules/__main__.py"}
     license_text = (ROOT / "LICENSE").read_bytes()
     if not license_text.strip():
         raise ValueError("Empty project license")
@@ -51,7 +51,7 @@ def contents(folder: Path) -> Path:
         if code != packaged or not required.issubset(code):
             raise ValueError("Check package data in both distributions")
         for name in packaged:
-            if not name.startswith("drexon/") or (not name.endswith(".py") and name not in required):
+            if not name.startswith("drexcules/") or (not name.endswith(".py") and name not in required):
                 raise ValueError(f"Unexpected wheel entry {name}")
         metadata = BytesParser().parsebytes(archive.read(dist + "METADATA"))
         if metadata["Name"] != PROJECT["name"] or metadata["Version"] != PROJECT["version"]:
@@ -68,7 +68,7 @@ def smoke(wheel: Path, folder: Path):
     env = folder / "venv"
     subprocess.run(["uv", "venv", "--python", sys.executable, env], check=True)
     python = env / "bin/python"
-    cli = env / "bin/drexon"
+    cli = env / "bin/drexcules"
     subprocess.run(["uv", "pip", "install", "--python", python, wheel], check=True)
     work = folder / "empty"
     work.mkdir()
@@ -80,7 +80,7 @@ def smoke(wheel: Path, folder: Path):
             raise ValueError(f"Unexpected exit code {result.returncode} running {cmd[0]} {cmd[1]}")
         return result.stdout
 
-    if check(cli, "--version").strip() != f"drexon {PROJECT['version']}":
+    if check(cli, "--version").strip() != f"drexcules {PROJECT['version']}":
         raise ValueError("Version mismatch")
     status = json.loads(check(cli, "--doctor", "--json", expected=1))
     if not status["offline"] or status["ok"]:
@@ -92,14 +92,14 @@ def smoke(wheel: Path, folder: Path):
         "-I",
         "-c",
         "import asyncio, importlib.util, pathlib\n"
-        "from drexon.abilities.look.scout import scout\n"
+        "from drexcules.abilities.look.scout import scout\n"
         "assert not any(importlib.util.find_spec(m) for m in ('numpy','scipy','networkx'))\n"
         "pathlib.Path('demo.py').write_text('def silver_birch(): return 5')\n"
         "found = asyncio.run(scout(pathlib.Path.cwd(), 'Find silver_birch', None))\n"
         "assert any(c.path == 'demo.py' for c in found.chunks)\n"
         "pathlib.Path('demo.py').unlink()",
     )
-    stream = check(python, "-I", "-m", "drexon", "--demo", "--json")
+    stream = check(python, "-I", "-m", "drexcules", "--demo", "--json")
     events = [json.loads(line) for line in stream.splitlines()]
     ids = {e["id"] for e in events if e["type"] == "tool_start" and e.get("owner") == "check"}
     checks = [e["ok"] for e in events if e["type"] == "tool_done" and e["id"] in ids]

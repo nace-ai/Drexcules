@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 
 from conftest import bash, check_thread, cue, say
-from drexon.abilities.checks import Plan, project_check, repeatable
-from drexon.tools import Job
+from drexcules.abilities.checks import Plan, project_check, repeatable
+from drexcules.tools import Job
 from test_loop import call
 
 
@@ -340,7 +340,7 @@ async def test_focused_check_names_local_siblings_in_both_contexts(make_runtime,
 
 
 def test_test_inventory_never_claims_completeness_for_a_large_or_linked_tree(tmp_path):
-    from drexon.abilities.checks import inventory
+    from drexcules.abilities.checks import inventory
 
     folder = tmp_path / "tests"
     folder.mkdir()
@@ -361,7 +361,7 @@ def test_test_inventory_never_claims_completeness_for_a_large_or_linked_tree(tmp
     ],
 )
 def test_requested_package_and_post_edit_verification_use_the_same_folder(tmp_path, text):
-    from drexon.abilities.checks import requested_check
+    from drexcules.abilities.checks import requested_check
 
     folder = tmp_path / "packages/web"
     folder.mkdir(parents=True)
@@ -430,8 +430,8 @@ async def test_a_controller_check_executes_fixed_argv_in_the_package_and_reports
 
 
 def test_nested_checks_use_real_package_paths_and_revalidate_them_at_execution(tmp_path):
-    from drexon.abilities.checks import requested_check
-    from drexon.tools import LocalCheck
+    from drexcules.abilities.checks import requested_check
+    from drexcules.tools import LocalCheck
 
     package = tmp_path / "server"
     package.mkdir()
@@ -512,8 +512,8 @@ async def test_local_check_does_not_override_an_execution_environment(
     runtime.steps = 0
     assert await runtime.check.due() is None
     job = Job(call("edit", path="calc.py", old_text="a - b", new_text="a + b").tool_calls[0], 1)
-    from drexon.changes import Change
-    from drexon.llm.messages import ToolResult
+    from drexcules.changes import Change
+    from drexcules.llm.messages import ToolResult
 
     job.change = Change("calc.py", False)
     job.finish("done", ToolResult(call_id=job.call.id, tool_name="edit", status="ok", content="edited"))
@@ -550,8 +550,8 @@ def test_a_custom_test_runner_is_not_plain_pytest(tmp_path):
     ],
 )
 def test_only_an_executed_assertion_script_counts_as_a_check(command, recognized):
-    from drexon.abilities.checks import check_command
-    from drexon.llm.messages import ToolResult
+    from drexcules.abilities.checks import check_command
+    from drexcules.llm.messages import ToolResult
 
     job = Job(bash(command).tool_calls[0], 1)
     job.finish("done", ToolResult(call_id=job.call.id, tool_name="bash", status="ok", content=""))
@@ -586,7 +586,7 @@ async def test_inline_check_is_credited_without_replaying_the_script(make_runtim
 
 
 def test_focus_requires_a_related_module_an_edited_test_or_an_explicit_request():
-    from drexon.abilities.checks import focused_tests
+    from drexcules.abilities.checks import focused_tests
 
     observed = {"tests/test_storage.py", "parser_test.py"}
     assert not focused_tests(["src/main.py"], {"tests/test_storage.py"}, "Fix the command line.")
@@ -626,8 +626,8 @@ async def test_controller_sees_the_actual_patch_before_choosing_a_check(make_run
     ],
 )
 def test_only_an_isolated_declaration_warrants_a_wiring_hint(tmp_path, declaration, usage, prompt, hint):
-    from drexon.abilities.wiring import declaration_only
-    from drexon.changes import Change
+    from drexcules.abilities.wiring import declaration_only
+    from drexcules.changes import Change
 
     src = f"import argparse\np = argparse.ArgumentParser()\n{declaration}\na = p.parse_args()\n{usage}\n"
     (tmp_path / "pager.py").write_text(src)
@@ -742,8 +742,8 @@ async def test_an_actual_heredoc_change_still_needs_checking(make_runtime):
 
 @pytest.mark.parametrize("guide", ["Run tests in the devcontainer.", "Use `make test`.", "Never run pytest."])
 async def test_conventional_checks_respect_the_project_runner(tmp_path, monkeypatch, make_runtime, guide):
-    from drexon.changes import Change
-    from drexon.llm.messages import ToolResult
+    from drexcules.changes import Change
+    from drexcules.llm.messages import ToolResult
 
     example(tmp_path, monkeypatch)
     (tmp_path / "AGENTS.md").write_text(guide)
@@ -778,7 +778,7 @@ async def test_conventional_checks_respect_the_project_runner(tmp_path, monkeypa
     ],
 )
 def test_meaningful_check_is_preserved_inside_a_compound_command(command):
-    from drexon.abilities.guard.shell import orientation_only
+    from drexcules.abilities.guard.shell import orientation_only
 
     assert not orientation_only(command)
 
@@ -802,7 +802,7 @@ _REPRO = "```python\nfrom calc import add\nprint(add(2, 3))\n```"
     ],
 )
 def test_detect_requested_reproduction(request_text, expected):
-    from drexon.abilities.checks import requested_example
+    from drexcules.abilities.checks import requested_example
 
     assert requested_example(request_text) is expected
 

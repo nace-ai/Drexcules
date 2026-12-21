@@ -37,8 +37,9 @@ def record(page: Page, source: str, theme: str, directory: Path) -> None:
             (e instanceof HTMLElement && e.scrollWidth > e.clientWidth)
     })"""):
         raise ValueError("The illustration overflows. Check the installed fonts.")
-    name = "drexon" if source == "hero.html" else "loop"
+    name = "drexcules" if source == "hero.html" else "loop"
     still = HERE.parent / f"{name}-{theme}.png"
+    page.wait_for_timeout(300)  # let Chrome repaint at the new viewport size, or the still tiles
     page.screenshot(path=still)
     frames: list[tuple[Path, int]] = []
     previous = None

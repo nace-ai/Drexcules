@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from conftest import bash, check_thread, cue, say
-from drexon.llm.messages import AssistantMessage, InvalidToolCall, ToolResultMessage, UserMessage
+from drexcules.llm.messages import AssistantMessage, InvalidToolCall, ToolResultMessage, UserMessage
 
 
 def rule(name, state):
@@ -261,7 +261,7 @@ async def test_actual_progress_or_requested_repetition_is_not_interrupted(make_r
     ],
 )
 def test_redirect_tracks_only_an_explicit_missing_source_file(tmp_path, task, path):
-    from drexon.abilities.guard.progress import missing_output
+    from drexcules.abilities.guard.progress import missing_output
 
     assert missing_output(tmp_path, task) == path
     if path:

@@ -1,11 +1,11 @@
-"""System 2's cost counts what the provider bills, including generations Drexon cancels (steps stopped by the
+"""System 2's cost counts what the provider bills, including generations Drexcules cancels (steps stopped by the
 user): their input is billed even though no reply comes back."""
 
 import asyncio
 
-from drexon.llm.anthropic import mark_cache, wire_messages
-from drexon.llm.base import Billed, Completed
-from drexon.llm.messages import (
+from drexcules.llm.anthropic import mark_cache, wire_messages
+from drexcules.llm.base import Billed, Completed
+from drexcules.llm.messages import (
     AssistantMessage,
     SystemMessage,
     ToolCall,
@@ -14,7 +14,7 @@ from drexon.llm.messages import (
     Usage,
     UserMessage,
 )
-from drexon.system2 import System2
+from drexcules.system2 import System2
 
 
 class SlowProvider:
@@ -40,7 +40,7 @@ class IgnoresNone:
         self.calls = 0
 
     async def stream(self, request):
-        from drexon.llm.messages import ToolCall
+        from drexcules.llm.messages import ToolCall
 
         self.calls += 1
         yield Completed(
@@ -64,7 +64,7 @@ class BreaksOnce:
         self.calls = 0
 
     async def stream(self, request):
-        from drexon.llm.base import ProviderError, TextChunk
+        from drexcules.llm.base import ProviderError, TextChunk
 
         self.calls += 1
         yield TextChunk(text="Let me ")
@@ -75,7 +75,7 @@ class BreaksOnce:
 
 async def test_a_stream_that_breaks_mid_reply_is_asked_again(monkeypatch):
     """A broken stream is not System 2's step: the run ended on it; the same request goes again instead."""
-    monkeypatch.setattr("drexon.system2.RETRY_PAUSE_S", 0)
+    monkeypatch.setattr("drexcules.system2.RETRY_PAUSE_S", 0)
     provider = BreaksOnce()
     s2 = System2(provider=provider, ref="fake/s2", model="s2")
     message = await s2.generate([], [], "auto")
@@ -101,7 +101,7 @@ def test_sessions_share_the_cache_as_far_as_they_are_the_same(tmp_path):
     another's prefix, and a short Sonnet run cost a third more than pi's). A session's first request marks the rules,
     for sessions anywhere, and the end of the system prompt, for the next session in this folder: its facts and its
     AGENTS.md are then read, not written again. No request carries more than the four marks the API takes."""
-    from drexon import prompts
+    from drexcules import prompts
 
     (tmp_path / "AGENTS.md").write_text("Run the tests with uv.")
     here, there = prompts.system_prompt(tmp_path), prompts.system_prompt(tmp_path.parent)
@@ -124,8 +124,8 @@ def test_sessions_share_the_cache_as_far_as_they_are_the_same(tmp_path):
 
 
 def test_the_catalog_keeps_models_that_work_through_tools_and_drops_retired_decision_models():
-    from drexon.llm import catalog
-    from drexon.llm.registry import resolve_endpoint
+    from drexcules.llm import catalog
+    from drexcules.llm.registry import resolve_endpoint
 
     router = resolve_endpoint("openrouter/-", {"OPENROUTER_API_KEY": "k"})
     body = {
@@ -153,9 +153,9 @@ async def test_a_gemini_call_goes_back_with_its_thought_signature():
 
     import httpx
 
-    from drexon.llm.base import ProviderRequest
-    from drexon.llm.openai_compat import OpenAICompatProvider
-    from drexon.llm.registry import resolve_endpoint
+    from drexcules.llm.base import ProviderRequest
+    from drexcules.llm.openai_compat import OpenAICompatProvider
+    from drexcules.llm.registry import resolve_endpoint
 
     call = {
         "index": 0,
@@ -197,7 +197,7 @@ def test_gemini_thinking_is_billed_as_output():
     input alone (Terminal-Bench, 1 Dec 2026: 0 output tokens, $0.02 a step)."""
     import pytest
 
-    from drexon.llm.openai_compat import reply_usage
+    from drexcules.llm.openai_compat import reply_usage
 
     usage = reply_usage({"prompt_tokens": 49, "completion_tokens": 4, "total_tokens": 163}, "google/gemini-4-neon")
     assert (usage.output_tokens, usage.reasoning_tokens) == (114, 110)
@@ -226,7 +226,7 @@ async def test_a_step_that_thinks_itself_out_goes_again_with_less_thinking():
 
 
 async def test_a_failed_last_stream_keeps_already_billed_work():
-    from drexon.llm.base import ProviderError
+    from drexcules.llm.base import ProviderError
 
     class Incomplete:
         async def stream(self, request):
@@ -240,7 +240,7 @@ async def test_a_failed_last_stream_keeps_already_billed_work():
 
 
 def test_project_guidance_is_bounded_and_uses_local_aliases(tmp_path):
-    from drexon import prompts
+    from drexcules import prompts
 
     guide = tmp_path / "contributing.md"
     guide.write_text("ñ" * prompts.RULE_CHARS + "extra")
@@ -254,7 +254,7 @@ def test_project_guidance_is_bounded_and_uses_local_aliases(tmp_path):
 
 
 def test_rules_cannot_redirect_the_automatic_read_to_sensitive_or_external_files(tmp_path):
-    from drexon import prompts
+    from drexcules import prompts
 
     root = tmp_path / "project"
     root.mkdir()
