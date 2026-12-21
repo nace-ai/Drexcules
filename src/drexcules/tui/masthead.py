@@ -1,4 +1,4 @@
-"""The start screen. One Nemean lion, two systems."""
+"""The start screen. One hero in one lion's pelt, two systems."""
 
 from __future__ import annotations
 

@@ -26,11 +26,11 @@ Check the [provider registry](../src/drexcules/llm/registry.py) for routes and U
 
 ## In the terminal
 
-Start `drexcules` in a project, or use `drexcules --cwd /path/to/project`. The welcome screen shows both models and their roles. The Nemean lion has two parts. Its golden mane represents System 1, which runs the loop. Its face represents System 2, which writes on demand. Click a model or enter `/system1` or `/system2` to open its picker. Opening the picker can fetch the providers’ model lists. Cancelling preserves your draft.
+Start `drexcules` in a project, or use `drexcules --cwd /path/to/project`. The welcome screen shows both models and their roles. The mark is Heracles in the Nemean lion's pelt. The golden pelt represents System 1, which runs the loop. Heracles represents System 2, which writes on demand. Click a model or enter `/system1` or `/system2` to open its picker. Opening the picker can fetch the providers’ model lists. Cancelling preserves your draft.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/welcome-dark.png">
-  <img src="assets/welcome-light.png" alt="Drexcules welcome screen. A gold and white Nemean lion next to the selected decision and generation models, with shortcuts to explore, review or repair a project." width="100%">
+  <img src="assets/welcome-light.png" alt="Drexcules welcome screen. Heracles in a gold Nemean lion's pelt next to the selected decision and generation models, with shortcuts to explore, review or repair a project." width="100%">
 </picture>
 
 Click a starter or use **F4** to explore the project, **F5** to review uncommitted changes or **F6** to repair a failing test. These fill an empty draft for you to edit. **Enter** sends it. Inspection mode leaves out Repair. On a small terminal, the artwork shrinks to leave room for your prompt. Set `TEXTUAL_ANIMATIONS=none` to skip the opening sweep.
@@ -43,9 +43,8 @@ some charges are missing, **Known** shows the subtotal that Drexcules could acco
 
 ![A Drexcules session showing the separate model costs, a one-line fix, passing tests and a follow-up question about a PyPI release.](assets/session.png)
 
-This replay comes from a live session in a temporary bike rental project. Drexcules fixed a fare
+This screen comes from a live session in a temporary bike rental project. Drexcules fixed a fare
 calculation, explained the new behavior and then answered a question about a public release.
-The clock and usage resume with the saved session.
 
 While a task is running, you can ask for progress or redirect the work. System 1 can answer a status question from its record of changed files and running commands. A request for an explanation may need System 2.
 
@@ -56,8 +55,8 @@ requirements and edits the parser and its test in one generation. System 1 runs 
 All seven pass. The [recording script](../scripts/readme_assets/duplex_gif.py) checks the original test bodies, reruns the tests and verifies the
 requested example in a fresh process.
 
-At the end of the recording, **F3** shows both edits and `/usage` shows 24 decision questions
-across 10 System 1 requests and one System 2 call. The combined estimate was $0.011854 for
+At the end of the recording, **F3** shows both edits and `/usage` shows 18 decision questions
+across 8 System 1 requests and one System 2 call. The combined estimate was $0.014469 for
 this example. Model output, cached tokens and charges vary between runs.
 
 If you enable the optional tree walk, open **Decisions** to see the ranked files. Choose **details** on a narrow screen for the tree, comparison votes and search statistics. **Replay** redraws a completed search from memory without model calls. A batch may include several decisions and can hit the cache. The **Loop** tab counts model requests, including retries.
