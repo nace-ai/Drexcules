@@ -22,7 +22,12 @@ MAX_CHARS = 60_000  # about 15k tokens; drex reads 131k+, but less is faster and
 # replayed SWE-bench runs System 1's endings were the same with 4,000 characters as with 12,000, for a third fewer
 # tokens an ask.
 USER_CHARS = 4_000
-USER_SHORT = 300  # in the session's entries, where they stand a second time
+USER_SHORT = 300  # in the session's entries, where they stand a second time, and the earlier messages of a long session
+LATEST_USERS = 6  # the user's latest messages, shown at USER_CHARS
+# Earlier ones, at USER_SHORT: an instruction for the whole session ("after done open and merge the PR for me") was
+# message 2 of 18, gone from every state by the time the work it was about ended (21 Dec 2026).
+EARLIER_USERS = 18
+SAID_CHARS = 1_500  # the agent's last message before the user's latest, which that message answers
 USER_BRIEF = 2_000  # in a brief state (the watch, the guard)
 BRIEF = 8  # entries in the state of an ask about the moment (the watch, the guard, a failure just seen)
 
@@ -86,10 +91,13 @@ class Timeline:
     def render(self, now: str, recent: int | None = None, *, gathering: bool = False) -> str:
         """The state for an ask. `recent`: only that many latest entries and the start of the user's messages, for a
         question about the moment (a running command, a call about to run) rather than about the whole work."""
-        users = [e for e in self.entries if e.kind == "user"][-6:]
+        kept = LATEST_USERS + (EARLIER_USERS if recent is None else 0)
+        users = [e for e in self.entries if e.kind == "user"][-kept:]
+        earlier = len(users) - LATEST_USERS
         chars = USER_CHARS if recent is None else USER_BRIEF
         head = "THE USER'S MESSAGES (oldest first)\n" + (
-            "\n".join(f'- "{_clip(e.text, chars)}"' for e in users) or "- (none yet)"
+            "\n".join(f'- "{_clip(e.text, USER_SHORT if i < earlier else chars)}"' for i, e in enumerate(users))
+            or "- (none yet)"
         )
         lines: list[str] = []
         size = 0
@@ -112,7 +120,27 @@ class Timeline:
             size += len(text) + 1
             shown += 1
         cut = len(self.entries) - shown
+        if recent is None and (said := self._said_before()) is not None and said < cut:
+            # The user's latest message answers it: without it, "also in same PR fix one more thing" read as the whole
+            # request, and the agent's question ("Shall I get it approved through stamp, merge it and reinstall?")
+            # was not in the state, so the work ended on the fix as if nothing else were open (21 Dec 2026: done went
+            # from 0.96 to 0.31 on that state. Of 91 receipts that ended a later request of a session, 8 states
+            # changed, all in long sessions, and done fell most where the user's next message asked for more:
+            # "which PR link is it ?", "push to the same PR", "keep going").
+            text = _clip(self.entries[said].text, SAID_CHARS)
+            head += f"\n\nTHE AGENT'S LAST MESSAGE TO THE USER BEFORE THEIR LATEST ONE\n{text}"
         work = "\n".join(reversed(lines)) or "(nothing yet)"
         if cut:
             work = f"[... {cut} earlier entries not shown ...]\n{work}"
         return f"{head}\n\nTHE SESSION SO FAR (oldest first; mm:ss since it started)\n{work}\n\nNOW\n{now}"
+
+    def _said_before(self) -> int | None:
+        """Where the agent last wrote to the user before their latest message (System 1's statuses aside)."""
+        heard = False
+        for i in range(len(self.entries) - 1, -1, -1):
+            entry = self.entries[i]
+            if entry.kind == "user":
+                heard = True
+            elif heard and entry.kind == "say" and entry.label != "System 1's status":
+                return i
+        return None

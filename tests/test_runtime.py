@@ -827,7 +827,7 @@ async def test_system1_ends_a_change_with_a_receipt_and_no_system2_round(make_ru
                     )
                 ],
             ),
-            bash("python3 -c 'from calc import add; assert add(2, 3) == 5; print(\"1 passed\")'"),
+            bash("python3 -c 'from calc import add; assert add(2, 3) == 5; print(\"1 passed\")'", "Next I'll test it."),
         ]
     )
 
@@ -844,6 +844,7 @@ async def test_system1_ends_a_change_with_a_receipt_and_no_system2_round(make_ru
     final = [e for e in events if e["type"] == "agent"][-1]
     assert final["kind"] == "done" and "`calc.py` (M +1 -1)" in final["text"] and "1 passed" in final["text"]
     assert "pycache" not in final["text"]
+    assert "Next I'll" not in final["text"]  # written before the test ran: the work would end on a step to come
 
 
 async def test_a_receipt_names_files_changed_again_that_git_counts_the_same(make_runtime, tmp_path):

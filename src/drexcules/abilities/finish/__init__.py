@@ -388,8 +388,9 @@ class Finish(Ability):
             lines.append("\nNo command has run since the last change.")
         if self.reviewed[1] is not None:
             lines.append(f"\nSystem 1 read the change against the request: {self.reviewed[1]:.2f} that it resolves it.")
-        if text := self.rt.status.latest_text():
-            lines.append(f"\nThe agent's last note: {text[:400]}")
+        # Not System 2's latest note: it was written before the calls it came with ran, so the work ended on words of
+        # work to come ("Next I'll commit and push to PR 95.", 21 Dec 2026; 1,242 of the 1,530 receipts that quoted
+        # one said "I'll", "let me" or the like), and the user waited for a step that had already run.
         return "\n".join(lines)
 
     async def end(self, decision: Decision) -> None:
