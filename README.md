@@ -13,7 +13,8 @@
 
 The name joins Drex and Heracles: a small decision model that carries the whole loop.
 
-Drexcules is a **full-duplex agent harness** for coding and everyday tasks. Ask for an update or
+Drexcules is the **first coding agent harness where a decision model, not the LLM, owns the loop**.
+It is a full-duplex, dual-process harness for coding and everyday tasks. Ask for an update or
 change the task while a command is running. Drexcules can answer you and keep working.
 
 **System 1**, a decision model, finds and opens files, chooses checks, monitors commands and
