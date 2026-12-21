@@ -48,6 +48,24 @@ def unescape(raw: str) -> str:
     return raw.strip().strip("'\"`").replace("\\ ", " ")
 
 
+def _spaces(name: str) -> str:
+    return "".join(" " if c.isspace() else c for c in name)
+
+
+def on_disk(path: Path) -> Path:
+    """`path`, or the one file beside it whose name differs only in its kind of space. macOS names a screenshot
+    `Screenshot 2026-12-21 at 1.10.45\u202fAM.png`, with a narrow no-break space before AM, and a model retypes the
+    path with a plain one: the screenshot the user named was not found, and the model said it had been deleted."""
+    if path.exists() or not path.parent.is_dir():
+        return path
+    want = _spaces(path.name)
+    try:
+        found = [p for p in path.parent.iterdir() if _spaces(p.name) == want]
+    except OSError:
+        return path
+    return found[0] if len(found) == 1 else path
+
+
 def _fit(data: bytes, mime: str | None) -> tuple[bytes, str, int, int]:
     """The image scaled to MAX_SIDE and within MAX_SEND_BYTES: as it is where it already fits, else as PNG, else as
     JPEG at falling quality and size. Raises ValueError where it cannot be made to fit, ImportError without Pillow."""
@@ -111,8 +129,13 @@ def images_in(cwd: Path, what: str) -> Shown:
         if not raw:
             continue
         path = Path(os.path.expanduser(raw))
-        path = path if path.is_absolute() else cwd / path
-        if not is_image(path) or not path.is_file():
+        path = on_disk(path if path.is_absolute() else cwd / path)
+        if not is_image(path):
+            continue
+        if not path.is_file():
+            # said, or the model takes the code the same look found for the path as its answer
+            if path.parent.is_dir():
+                shown.notes.append(f"{raw}: no such file")
             continue
         part = image_part(path, raw)
         if isinstance(part, ImagePart):
