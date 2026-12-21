@@ -47,7 +47,7 @@ from drexcules.system1.client import DEFAULT_MODEL as SYSTEM1_DEFAULT
 from drexcules.system1.client import System1Usage
 from drexcules.terminal import change_size, count, plain, price_label
 from drexcules.tools import summary
-from drexcules.tui.lion import STEPS, mark
+from drexcules.tui.lion import STEPS
 from drexcules.tui.masthead import Masthead
 from drexcules.tui.overview import STARTERS, TABS, Overview, hints, identity, redirect_reason
 from drexcules.tui.progress import EditReview, Operation, Reading, ReceiptView, action, search_line
@@ -56,11 +56,13 @@ from drexcules.tui.search_view import SearchPanel, SearchState
 from drexcules.tui.theme import (
     AMBER,
     BRAND,
+    DARK,
     DARK_THEME,
     FAINT,
     GREEN,
     INK,
     INK_SOFT,
+    LIGHT,
     LIGHT_THEME,
     MUTED,
     RED,
@@ -71,6 +73,7 @@ from drexcules.tui.theme import (
     S_MUTED_ITALIC,
     S_S1,
     S_S2,
+    blend,
     tab_style,
 )
 from drexcules.tui.usage import SessionUsage
@@ -358,7 +361,7 @@ class UserMessage(Static):
 def user_turn(text: str, at: float | None) -> Horizontal:
     """Keep the role and time outside the user's selectable, multi-line message."""
     return Horizontal(
-        Static(Content.styled("You", S_S1), classes="speaker"),
+        Static(Content.styled("›", S_S1), classes="speaker"),
         UserMessage(text),
         Static(Content.styled(clock(at) if at is not None else "", MUTED), classes="time"),
         classes="request",
@@ -402,7 +405,7 @@ class AgentMessage(Vertical):
         elif self.kind in BY_SYSTEM1:
             parts = [("◆ ", S1), ("System 1", S_S1), (f"  {label}", MUTED)]
         else:
-            parts = [("◢", S1), ("◤ ", S2), ("Drexcules", S_HEAD), ("  S2", MUTED)]
+            parts = [("◇ ", S2), ("Drexcules", S_HEAD)]
             if self.kind != "answer":
                 parts.append((f"  {label}", INK_SOFT))
         if self.at is not None:
@@ -1623,8 +1626,7 @@ class DrexculesApp(App):
         width = max(1, self.size.width - 4)
         rt = self.rt
         running = rt.phase in ("working", "waiting")
-        portrait = not self.landing and self.size.height >= 32 and width >= 100
-        sweep = int(seconds / TICK_S) % STEPS if portrait and working else 0
+        sweep = int(seconds / TICK_S) % STEPS if working else 0
         placeholder = (
             "Type /clear to replay or /help for commands"
             if self.demo
@@ -1641,7 +1643,6 @@ class DrexculesApp(App):
             self.query_one("#prompt", Prompt).placeholder = placeholder
         header = (
             width,
-            portrait,
             sweep,
             working,
             self.theme,
@@ -1659,20 +1660,13 @@ class DrexculesApp(App):
         )
         if self.framed.get("top") != header:
             self.framed["top"] = header
-            bar = self.query_one("#top", Static)
-            bar.set_class(portrait, "-portrait")
+            colours = DARK if self.current_theme.dark else LIGHT
+            # While the loop works, the brand's diamond breathes from gold to ivory and back.
+            pulse = blend(colours["s1"], colours["ink"], 1 - abs(sweep / STEPS * 2 - 1)) if working else S1
             line = identity(
-                rt,
-                width - (11 if portrait else 0),
-                demo=self.demo,
-                phase=rt.phase,
-                duration=int(seconds),
-                active=not self.landing,
+                rt, width, demo=self.demo, phase=rt.phase, duration=int(seconds), active=not self.landing, pulse=pulse
             )
-            if portrait:
-                top, middle, bottom = mark(9, 3, self.current_theme.dark, sweep, working)
-                line = Content("\n").join([top, middle + Content("  ") + line, bottom])
-            bar.update(line)
+            self.query_one("#top", Static).update(line)
         footer = (width, self.trace_view, running, self.landing, bool(self.edits))
         if self.framed.get("hints") != footer:
             self.framed["hints"] = footer

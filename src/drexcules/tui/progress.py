@@ -15,7 +15,7 @@ from textual.widgets import Static
 
 from drexcules.terminal import count, plain, tool_detail
 from drexcules.tui.overview import aligned
-from drexcules.tui.theme import AMBER, GREEN, INK_SOFT, MUTED, RED, S_HEAD, S_S1, S_S2
+from drexcules.tui.theme import AMBER, FAINT, GREEN, INK_SOFT, MUTED, RED, S_HEAD, S_S1, S_S2
 
 HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 PREVIEW_LINES = 6
@@ -81,8 +81,8 @@ def change_status(change: dict) -> Content:
 
 
 def action(name: str, *, system1: bool) -> Content:
-    tag = ("◆ S1  ", S_S1) if system1 else ("◇ S2  ", S_S2)
-    return Content.assemble(tag, (name.ljust(8), S_HEAD))
+    tag = ("◆ ", S_S1) if system1 else ("◇ ", S_S2)
+    return Content.assemble(tag, (name.ljust(7), S_HEAD))
 
 
 class Reading(Static):
@@ -187,11 +187,11 @@ class Operation(Static):
             if self.expanded and (output := plain(result.get("content", "")).strip()):
                 # Keep the transcript bounded. The detailed trace holds the rest.
                 lines = output[:1500].splitlines()
-                tail.extend(Content.styled("      │ " + line, MUTED) for line in lines[:8])
+                tail.extend(Content.styled("    │ ", FAINT) + Content.styled(line, MUTED) for line in lines[:8])
                 if len(lines) > 8 or len(output) > 1500:
-                    tail.append(Content.styled("      └ … More in the trace", MUTED))
+                    tail.append(Content.styled("    └ ", FAINT) + Content.styled("… More in the trace", MUTED))
             elif detail := tool_detail(result, check=self.kind == "check"):
-                line = Content.styled("      " + detail, RED if not result["ok"] else MUTED)
+                line = Content.styled("    └ ", FAINT) + Content.styled(detail, RED if not result["ok"] else MUTED)
                 tail.append(line if self.expanded else line.truncate(width, ellipsis=True))
         top = head + Content("  ") + status if self.expanded else aligned(head, status, width)
         self.update(Content("\n").join([top, *tail]))
@@ -223,7 +223,7 @@ class ReceiptView(Static):
             else:
                 body = first + ("\n" + extra if extra else "")
                 status = Content.styled(f"  ✓ {count(len(lines), 'check')} passed  ▾", GREEN)
-        result = Content.assemble(("◆ System 1", S_S1), (" · Result", MUTED)) + status
+        result = Content.assemble(("◆ ", S_S1), ("Result", S_HEAD)) + status
         for line in body.splitlines():
             if line.strip():
                 parts = [(part, S_HEAD if i % 2 else INK_SOFT) for i, part in enumerate(line.split("`"))]

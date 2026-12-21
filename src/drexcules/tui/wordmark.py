@@ -1,4 +1,4 @@
-"""Hand-lettered DREXCULES: Drex and Heracles. One terminal cell holds two square pixels."""
+"""DREXCULES in block letters: Drex in burnished gold, Heracles in ivory, each shaded from the crown down."""
 
 from __future__ import annotations
 
@@ -8,18 +8,18 @@ from textual.content import Content
 
 from drexcules.tui.theme import DARK, LIGHT, blend
 
-# A condensed display face for nine letters. Square terminals on the E and L contrast with the
-# clipped corners of the round letters.
+# Solid faces with a bevel drawn in box lines, six rows to the letter.
 DISPLAY = {
-    "D": ("#####..", "######.", "##..###", "##...##", "##...##", "##...##", "##...##", "##..###", "######.", "#####.."),
-    "R": ("######.", "#######", "##...##", "##...##", "######.", "#####..", "##.##..", "##..##.", "##..###", "##...##"),
-    "E": ("######", "######", "##....", "##....", "#####.", "#####.", "##....", "##....", "######", "######"),
-    "X": ("##...##", "##...##", ".##.##.", ".#####.", "..###..", "..###..", ".#####.", ".##.##.", "##...##", "##...##"),
-    "C": ("..#####", ".######", "###....", "##.....", "##.....", "##.....", "##.....", "###....", ".######", "..#####"),
-    "U": ("##...##", "##...##", "##...##", "##...##", "##...##", "##...##", "##...##", "###.###", ".#####.", "..###.."),
-    "L": ("##....", "##....", "##....", "##....", "##....", "##....", "##....", "##....", "######", "######"),
-    "S": ("..#####", ".######", "###....", "###....", ".#####.", ".#####.", "....###", "....###", "######.", "#####.."),
+    "D": ("██████╗ ", "██╔══██╗", "██║  ██║", "██║  ██║", "██████╔╝", "╚═════╝ "),
+    "R": ("██████╗ ", "██╔══██╗", "██████╔╝", "██╔══██╗", "██║  ██║", "╚═╝  ╚═╝"),
+    "E": ("███████╗", "██╔════╝", "█████╗  ", "██╔══╝  ", "███████╗", "╚══════╝"),
+    "X": ("██╗  ██╗", "╚██╗██╔╝", " ╚███╔╝ ", " ██╔██╗ ", "██╔╝ ██╗", "╚═╝  ╚═╝"),
+    "C": (" ██████╗", "██╔════╝", "██║     ", "██║     ", "╚██████╗", " ╚═════╝"),
+    "U": ("██╗   ██╗", "██║   ██║", "██║   ██║", "██║   ██║", "╚██████╔╝", " ╚═════╝ "),
+    "L": ("██╗     ", "██║     ", "██║     ", "██║     ", "███████╗", "╚══════╝"),
+    "S": ("███████╗", "██╔════╝", "███████╗", "╚════██║", "███████║", "╚══════╝"),
 }
+# Half blocks, two pixel rows to a cell, for narrower screens.
 COMPACT = {
     "D": ("#####.", "##..##", "##..##", "##..##", "##..##", "#####."),
     "R": ("#####.", "##..##", "#####.", "####..", "##.##.", "##..##"),
@@ -31,20 +31,29 @@ COMPACT = {
     "S": (".####", "##...", ".###.", "...##", "...##", "####."),
 }
 NAME = "DREXCULES"
-DREX = 4  # the first four letters, Drex, light up in System 1's colour
+DREX = 4  # the first four letters, Drex, are in System 1's gold
+HEIGHT = len(DISPLAY["D"])
 
 
 def width(font: dict[str, tuple[str, ...]], gap: int) -> int:
     return sum(len(font[k][0]) for k in NAME) + (len(NAME) - 1) * gap
 
 
-LARGE = width(DISPLAY, 2)
+LARGE = width(DISPLAY, 0)
 SMALL = width(COMPACT, 1)
+
+
+def shades(c: dict[str, str], drex: bool, t: float) -> tuple[str, str]:
+    """A face and its bevel at height t: gold to bronze for Drex, ivory to stone for the rest."""
+    if drex:
+        face = blend(c["gilt"], c["s1"], t / 0.5) if t < 0.5 else blend(c["s1"], c["bronze"], (t - 0.5) / 0.5)
+        return face, blend(c["bronze"], c["paper"], 0.25)
+    return blend(c["ink"], c["muted"], t * 0.8), blend(c["muted"], c["paper"], 0.35)
 
 
 @functools.lru_cache(maxsize=80)
 def wordmark(size: int, dark: bool = True, glint: int = -1, monochrome: bool = False) -> tuple[Content, ...]:
-    """DREX lights up in System 1's colour. A diagonal pulse leaves the silhouette in place."""
+    """A diagonal glint crosses the letters without moving them."""
     c = DARK if dark else LIGHT
     if size < SMALL:
         gap = " " if size >= 2 * len(NAME) - 1 else ""
@@ -53,22 +62,30 @@ def wordmark(size: int, dark: bool = True, glint: int = -1, monochrome: bool = F
                 (gap.join(NAME[:DREX]), "bold " + c["s1"]), (gap + gap.join(NAME[DREX:]), "bold " + c["ink"])
             ).truncate(size),
         )
-    font, gap = (DISPLAY, 2) if size >= LARGE else (COMPACT, 1)
+    large = size >= LARGE
+    font, gap = (DISPLAY, 0) if large else (COMPACT, 1)
     rows = []
-    for y in range(0, len(font["D"]), 2):
-        cells = []
+    count = HEIGHT if large else HEIGHT // 2
+    for y in range(count):
+        t = y / max(1, count - 1)
+        cells: list[tuple[str, str]] = []
         for i, k in enumerate(NAME):
             if cells:
                 cells.extend([(" ", "")] * gap)
             drex = i < DREX
-            colour = c["s1" if drex else "ink"]
-            for a, b in zip(font[k][y], font[k][y + 1], strict=True):
-                glyph = " ▄▀█"[2 * (a == "#") + (b == "#")]
-                light = max(0, 1 - abs(len(cells) + y * 0.55 - glint * 5) / 7) if glint >= 0 else 0
-                target = c["ink" if drex else "s1"]
-                paint = blend(colour, target, light) if light else colour
-                # Cover line spacing as well as the glyph when a cell is fully lit.
-                if glyph == "█":
+            face, bevel = shades(c, drex, t)
+            if large:
+                glyphs = list(font[k][y])
+            else:
+                top, low = font[k][2 * y : 2 * y + 2]
+                glyphs = [" ▄▀█"[2 * (a == "#") + (b == "#")] for a, b in zip(top, low, strict=True)]
+            for glyph in glyphs:
+                solid = glyph in "█▄▀"
+                paint = face if solid else bevel
+                if glint >= 0 and solid:
+                    light = max(0, 1 - abs(len(cells) + y * 1.1 - glint * 5) / 6)
+                    paint = blend(paint, c["ink" if drex else "s1"], light) if light else paint
+                if glyph == "█":  # cover the line spacing too, so the faces are solid
                     paint = f"{paint} on {paint}"
                 cells.append((glyph, "" if monochrome or glyph == " " else paint))
         rows.append(Content.assemble(*cells))

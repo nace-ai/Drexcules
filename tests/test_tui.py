@@ -30,7 +30,7 @@ from drexcules.tui.lion import STEPS, mark
 from drexcules.tui.masthead import layout
 from drexcules.tui.overview import Overview
 from drexcules.tui.prompt import Prompt
-from drexcules.tui.wordmark import LARGE, SMALL, wordmark
+from drexcules.tui.wordmark import HEIGHT, LARGE, SMALL, wordmark
 
 
 def rule(name: str, state: str) -> dict[str, float]:
@@ -677,7 +677,7 @@ def test_the_mane_and_face_light_independently(width, height):
     assert mark(width, height, True, STEPS, "12") == mark(width, height, True, 0, "12")
 
 
-@pytest.mark.parametrize("width, height", [(LARGE, 5), (SMALL, 3)])
+@pytest.mark.parametrize("width, height", [(LARGE, HEIGHT), (SMALL, 3)])
 def test_the_wordmark_fits_and_the_glint_never_moves_a_letter(width, height):
     name = wordmark(width)
     assert len(name) == height and all(line.cell_length == width for line in name)
@@ -715,7 +715,7 @@ def test_start_screen_stays_inside_the_prompt_margins_across_layout_boundaries()
             assert design.icon % 2 == 0
             assert design.title <= width - 4
             assert design.body + design.icon + design.gap + 6 * design.boxed <= width - 4
-            frame = 4 * design.boxed + {LARGE: 7, SMALL: 5}.get(design.title, 0)
+            frame = 4 * design.boxed + {LARGE: HEIGHT + 1, SMALL: 5}.get(design.title, 0)
             assert frame + max(design.main_height, design.rows) <= height
 
 
@@ -844,7 +844,7 @@ async def test_the_welcome_fits_after_resizing_and_opening_a_menu(tmp_path: Path
             await pilot.pause(0.2)
             banner = app.query_one("#mast-banner")
             assert banner.region.y > app.query_one("#landing").region.y
-            assert ("FULL-DUPLEX DECISION-NATIVE" in str(banner.render())) == (height >= 26)
+            assert ("Drex owns the loop" in str(banner.render())) == (height >= 26)
         await pilot.press("slash")
         await pilot.pause(0.2)
         assert not app.query_one("#starters").display
@@ -919,9 +919,9 @@ async def test_live_demo_shows_the_change_and_both_check_outcomes(tmp_path: Path
             assert list(reads[0].paths) == ["checkout.py", "shipping.py"]
             assert list(reads[1].paths) == ["test_checkout.py"]
             failed, edit, passed = [op.render().plain for op in app.query(Operation)]
-            assert "S1" in failed and "✗ Failed" in failed and "AssertionError" in failed
-            assert "S2" in edit and "shipping.py" in edit and ">= FREE_SHIPPING" in edit and "+1" in edit
-            assert "S1" in passed and "✓ Passed" in passed and "Ran 3 tests" in passed
+            assert "◆" in failed and "✗ Failed" in failed and "AssertionError" in failed
+            assert "◇" in edit and "shipping.py" in edit and ">= FREE_SHIPPING" in edit and "+1" in edit
+            assert "◆" in passed and "✓ Passed" in passed and "Ran 3 tests" in passed
             receipt = app.query_one(ReceiptView)
             assert "1 check passed" in receipt.render().plain
             await pilot.click(ReceiptView)

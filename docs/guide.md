@@ -55,8 +55,8 @@ requirements and edits the parser and its test in one generation. System 1 runs 
 All seven pass. The [recording script](../scripts/readme_assets/duplex_gif.py) checks the original test bodies, reruns the tests and verifies the
 requested example in a fresh process.
 
-At the end of the recording, **F3** shows both edits and `/usage` shows 18 decision questions
-across 8 System 1 requests and one System 2 call. The combined estimate was $0.014469 for
+At the end of the recording, **F3** shows both edits and `/usage` shows 28 decision questions
+across 12 System 1 requests and two System 2 calls: a command and the edit. The combined estimate was $0.022125 for
 this example. Model output, cached tokens and charges vary between runs.
 
 If you enable the optional tree walk, open **Decisions** to see the ranked files. Choose **details** on a narrow screen for the tree, comparison votes and search statistics. **Replay** redraws a completed search from memory without model calls. A batch may include several decisions and can hit the cache. The **Loop** tab counts model requests, including retries.
