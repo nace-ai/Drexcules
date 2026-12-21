@@ -27,8 +27,9 @@ SCAN_SECONDS = 6.0
 MAX_PAIRS = 100_000
 
 
-async def output(*argv: str, cwd: Path) -> bytes:
-    """Keep subprocess output bounded, including when a task is cancelled."""
+async def output(*argv: str, cwd: Path, seconds: float = SCAN_SECONDS) -> bytes:
+    """Keep subprocess output bounded in size and time, including when a task is cancelled. A scan that runs out of
+    time gives what it found so far, as the scan without ripgrep does: a rare word over a home folder can take minutes."""
     try:
         if argv[0] == "git":
             argv = (git_executable(), *argv[1:])
@@ -45,12 +46,14 @@ async def output(*argv: str, cwd: Path) -> bytes:
     assert proc.stdout is not None
     data = bytearray()
     try:
-        while len(data) < OUTPUT_BYTES:
-            block = await proc.stdout.read(min(64 * 1024, OUTPUT_BYTES - len(data)))
-            if not block:
-                await proc.wait()
-                break
-            data.extend(block)
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(seconds):
+                while len(data) < OUTPUT_BYTES:
+                    block = await proc.stdout.read(min(64 * 1024, OUTPUT_BYTES - len(data)))
+                    if not block:
+                        await proc.wait()
+                        break
+                    data.extend(block)
     finally:
         if proc.returncode is None:
             with contextlib.suppress(ProcessLookupError):
