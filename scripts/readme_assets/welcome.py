@@ -42,7 +42,9 @@ for (const t of [...document.querySelectorAll('text')]) {
       g.appendChild(c);
     }
   });
-  t.replaceWith(g);
+  t.parentNode.insertBefore(g, t);
+  const rest = text.replace(/[\u2800-\u28ff]/g, ' ');
+  if (rest.trim()) t.textContent = rest; else t.remove();  // a spinner beside words keeps the words
 }
 """
 

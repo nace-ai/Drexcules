@@ -140,14 +140,6 @@ async def session(model: str, work: Path) -> list[tuple[str, float]]:
         await pilot.pause(1.0)
         await asyncio.wait_for(rt.wait_idle(), 300)
         await pilot.pause(1.5)
-        if app.edits:
-            await pilot.press("f3")
-            await pilot.pause(2.4)
-            if len(app.edits) > 1:
-                await pilot.press("left")
-                await pilot.pause(2.4)
-            await pilot.press("escape")
-            await pilot.pause(0.7)
         calls = rt.stats()["model_requests"]
         await write(app, pilot, "/usage")
         await pilot.pause(3.2)

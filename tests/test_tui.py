@@ -30,7 +30,7 @@ from drexcules.tui.lion import STEPS, mark
 from drexcules.tui.masthead import layout
 from drexcules.tui.overview import Overview
 from drexcules.tui.prompt import Prompt
-from drexcules.tui.wordmark import LARGE, SMALL, wordmark
+from drexcules.tui.wordmark import HEIGHT, LARGE, SMALL, wordmark
 
 
 def rule(name: str, state: str) -> dict[str, float]:
@@ -677,7 +677,7 @@ def test_the_mane_and_face_light_independently(width, height):
     assert mark(width, height, True, STEPS, "12") == mark(width, height, True, 0, "12")
 
 
-@pytest.mark.parametrize("width, height", [(LARGE, 5), (SMALL, 3)])
+@pytest.mark.parametrize("width, height", [(LARGE, HEIGHT), (SMALL, 3)])
 def test_the_wordmark_fits_and_the_glint_never_moves_a_letter(width, height):
     name = wordmark(width)
     assert len(name) == height and all(line.cell_length == width for line in name)
@@ -715,7 +715,7 @@ def test_start_screen_stays_inside_the_prompt_margins_across_layout_boundaries()
             assert design.icon % 2 == 0
             assert design.title <= width - 4
             assert design.body + design.icon + design.gap + 6 * design.boxed <= width - 4
-            frame = 4 * design.boxed + {LARGE: 7, SMALL: 5}.get(design.title, 0)
+            frame = 4 * design.boxed + {LARGE: HEIGHT + 1, SMALL: 5}.get(design.title, 0)
             assert frame + max(design.main_height, design.rows) <= height
 
 
@@ -844,7 +844,7 @@ async def test_the_welcome_fits_after_resizing_and_opening_a_menu(tmp_path: Path
             await pilot.pause(0.2)
             banner = app.query_one("#mast-banner")
             assert banner.region.y > app.query_one("#landing").region.y
-            assert ("FULL-DUPLEX DECISION-NATIVE" in str(banner.render())) == (height >= 26)
+            assert ("Drex owns the loop" in str(banner.render())) == (height >= 26)
         await pilot.press("slash")
         await pilot.pause(0.2)
         assert not app.query_one("#starters").display
@@ -919,9 +919,9 @@ async def test_live_demo_shows_the_change_and_both_check_outcomes(tmp_path: Path
             assert list(reads[0].paths) == ["checkout.py", "shipping.py"]
             assert list(reads[1].paths) == ["test_checkout.py"]
             failed, edit, passed = [op.render().plain for op in app.query(Operation)]
-            assert "S1" in failed and "✗ Failed" in failed and "AssertionError" in failed
-            assert "S2" in edit and "shipping.py" in edit and ">= FREE_SHIPPING" in edit and "+1" in edit
-            assert "S1" in passed and "✓ Passed" in passed and "Ran 3 tests" in passed
+            assert "◆" in failed and "✗ Failed" in failed and "AssertionError" in failed
+            assert "◇" in edit and "shipping.py" in edit and ">= FREE_SHIPPING" in edit and "+1" in edit
+            assert "◆" in passed and "✓ Passed" in passed and "Ran 3 tests" in passed
             receipt = app.query_one(ReceiptView)
             assert "1 check passed" in receipt.render().plain
             await pilot.click(ReceiptView)
@@ -1039,73 +1039,28 @@ async def test_missing_tree_walk_extra_preserves_bounded_search(tmp_path: Path, 
         assert "drexcules[walk]" in " ".join(str(n.render()) for n in app.query(".notice"))
 
 
-async def test_edit_review_preserves_draft_and_keeps_a_stable_snapshot(tmp_path: Path):
-    from textual.containers import VerticalScroll
-    from textual.widgets import Static
+async def test_a_long_edit_expands_in_place_and_calls_no_model(tmp_path: Path):
+    from drexcules.tui.progress import Operation
 
-    from drexcules.tui.progress import EditReview, Operation
-
-    app = app_on(tmp_path, lambda m, c: pytest.fail("Opening a preview cannot call the generator"))
+    app = app_on(tmp_path, lambda m, c: pytest.fail("Expanding an edit cannot call the generator"))
     async with app.run_test(size=(60, 18)) as pilot:
         prompt = app.query_one(Prompt)
-        await pilot.press("f3")
-        assert not isinstance(app.screen, EditReview)
         prompt.take_paste("Please wait for my review")
-
-        def edit(i, path, preview="", ok=True):
-            app.runtime_event(
-                dict(type="tool_start", name="edit", id=str(i), number=i, summary=path, own=False, held=False)
-            )
-            app.runtime_event(
-                dict(
-                    type="tool_done",
-                    id=str(i),
-                    ok=ok,
-                    status="done" if ok else "error",
-                    content="",
-                    elapsed=0.01,
-                    change=dict(path=path, preview=preview, added=None, removed=None),
-                )
-            )
-
-        edit(1, "first.py")
-        edit(2, "failed.py", ok=False)
-        edit(3, "nested/second.py", "@@ -2 +2 @@\n-old\n+" + "abcd" * 45 + " END_OF_LINE\n" + "+more\n" * 15)
+        app.runtime_event(
+            dict(type="tool_start", name="edit", id="1", number=1, summary="nested/second.py", own=False, held=False)
+        )
+        preview = "@@ -2 +2 @@\n-old\n+" + "abcd" * 45 + " END_OF_LINE\n" + "+more\n" * 15
+        change = dict(path="nested/second.py", preview=preview, added=None, removed=None)
+        app.runtime_event(
+            dict(type="tool_done", id="1", ok=True, status="done", content="", elapsed=0.01, change=change)
+        )
         await pilot.pause()
         last = list(app.query(Operation))[-1]
-        assert "F3" in last.render().plain and "END_OF_LINE" not in last.render().plain
+        assert "Click to expand" in last.render().plain and "END_OF_LINE" not in last.render().plain
         last.on_click()
         assert "END_OF_LINE" in last.render().plain
         await pilot.press("f3")
-        review = app.screen
-        assert isinstance(review, EditReview)
-        assert review.position == 1
-        body = review.query_one("#review-diff", Static)
-        assert "END_OF_LINE" in body.render().plain
-        assert "nested/second.py" in body.render().plain
-        await pilot.press("pagedown")
-        await pilot.pause(0.2)
-        assert review.query_one(VerticalScroll).scroll_y > 0
-        edit(4, "arrived.py", "@@ -1 +1 @@\n-a\n+b")
-        await pilot.pause()
-        assert len(review.edits) == 2
-        await pilot.press("left")
-        assert "first.py" in body.render().plain
-        assert "No text preview" in body.render().plain
-        await pilot.click("#review-later")
-        assert "nested/second.py" in body.render().plain
-        await pilot.resize_terminal(35, 12)
-        await pilot.pause()
-        assert review.query_one("#review-close").region.right <= 35
-        assert review.query_one("#review-close").region.bottom <= 12
-        await pilot.press("escape")
-        assert app.focused is prompt and prompt.text == "Please wait for my review"
-        assert app.rt.display_error is None
-        app.command("/edits", "")
-        await pilot.pause()
-        assert "arrived.py" in app.screen.query_one("#review-diff", Static).render().plain
-        await pilot.click("#review-close")
-        assert app.focused is prompt and prompt.text == "Please wait for my review"
+        assert app.screen is app.screen_stack[0] and prompt.text == "Please wait for my review"
         assert not await asyncio.to_thread(lambda: any(tmp_path.iterdir()))
 
 

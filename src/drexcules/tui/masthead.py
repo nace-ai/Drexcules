@@ -12,10 +12,11 @@ from textual.containers import Horizontal, Vertical
 from textual.content import Content
 from textual.widgets import Static
 
+from drexcules import __version__
 from drexcules.tui.lion import STEPS, mark
 from drexcules.tui.overview import STARTERS, aligned
-from drexcules.tui.theme import INK, INK_SOFT, MUTED, S_HEAD, S_KEY, S_S1, S_S2
-from drexcules.tui.wordmark import LARGE, SMALL, wordmark
+from drexcules.tui.theme import INK, INK_SOFT, MUTED, S1, S2, S_HEAD, S_KEY, S_S1, S_S2
+from drexcules.tui.wordmark import HEIGHT, LARGE, SMALL, wordmark
 
 if TYPE_CHECKING:
     from drexcules.runtime import Runtime
@@ -59,7 +60,7 @@ def layout(width: int, height: int) -> Layout:
     gap = 4 if room >= 82 else 2
     tagline = room >= LARGE and height >= 21
     if room >= LARGE and height >= 18:
-        title, banner = LARGE, 8 if tagline else 6
+        title, banner = LARGE, HEIGHT + (2 if tagline else 1)
     elif room >= SMALL and height >= 15:
         title, banner = SMALL, 4
     else:
@@ -125,7 +126,7 @@ def role(rt: Runtime, system: int, design: Layout) -> Content:
 
 
 def example(i: int, name: str, width: int) -> Content:
-    text = Content.assemble((f" F{i + 4} ", S_KEY), ("  " + name, S_HEAD))
+    text = Content.assemble((f"F{i + 4}", S_KEY), ("   " + name, S_HEAD))
     note = DESCRIPTIONS[name]
     if width >= 16 + max(map(len, DESCRIPTIONS.values())):
         text += Content.styled(" " * (10 - len(name)) + note, MUTED)
@@ -161,6 +162,8 @@ class Masthead(Vertical):
             self.shown["layout"] = design
             self.styles.width = max(design.title, design.icon + design.gap + design.body + (6 if design.boxed else 0))
             self.set_class(design.boxed, "-boxed")
+            box_title = Content.assemble((" ◆ ", S1), ("Drexcules ", S_HEAD), (f"v{__version__} ", MUTED))
+            self.query_one("#mast-content").border_title = box_title if design.boxed else None
             self.query_one("#mast-banner").display = design.stacked
             self.query_one("#mast-name").display = not design.stacked
             offset = design.rows - design.main_height
@@ -194,8 +197,9 @@ class Masthead(Vertical):
             self.shown["name"] = heading
             banner = Content("\n").join(wordmark(*title))
             if design.tagline:
-                tagline = "THE FULL-DUPLEX DECISION-NATIVE AGENT HARNESS"
-                banner += Content.styled("\n\n" + (" ".join(tagline) if design.boxed else tagline), S_S1)
+                banner += Content.assemble(
+                    ("\n◆ ", S1), ("Drex owns the loop", S_S1), ("   ◇ ", S2), ("Your LLM writes on demand", MUTED)
+                )
             self.query_one("#mast-banner" if design.stacked else "#mast-name", Static).update(banner)
         settings = (
             design,

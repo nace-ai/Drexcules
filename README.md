@@ -88,7 +88,7 @@ Run `drexcules` in a project. On the [welcome screen](docs/guide.md#in-the-termi
 **F4** drafts a project tour, **F5** a review of your changes and **F6** a test repair. Edit the draft
 and press **Enter** to send it.
 
-Press **F2** to see the loop, individual decisions and generated output. Press **F3** to review edits.
+Press **F2** to see the loop, individual decisions and generated output.
 The [session header](docs/guide.md#during-a-session) shows separate **S1** and **S2** costs.
 Click it or type `/usage` for the breakdown. On larger screens, click a recent turn in **Loop**
 to jump back without losing your draft. **Esc** closes a preview or stops work, `/help` lists

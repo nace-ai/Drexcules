@@ -55,8 +55,8 @@ requirements and edits the parser and its test in one generation. System 1 runs 
 All seven pass. The [recording script](../scripts/readme_assets/duplex_gif.py) checks the original test bodies, reruns the tests and verifies the
 requested example in a fresh process.
 
-At the end of the recording, **F3** shows both edits and `/usage` shows 18 decision questions
-across 8 System 1 requests and one System 2 call. The combined estimate was $0.014469 for
+At the end of the recording, `/usage` shows 24 decision questions
+across 10 System 1 requests and one System 2 call. The combined estimate was $0.015434 for
 this example. Model output, cached tokens and charges vary between runs.
 
 If you enable the optional tree walk, open **Decisions** to see the ranked files. Choose **details** on a narrow screen for the tree, comparison votes and search statistics. **Replay** redraws a completed search from memory without model calls. A batch may include several decisions and can hit the cache. The **Loop** tab counts model requests, including retries.
@@ -72,7 +72,6 @@ If you enable the optional tree walk, open **Decisions** to see the ranked files
 | See the loop, individual decisions and generated output | F2 cycles views. Ctrl+B shows or hides the trace. `/trace s1` opens Decisions directly. |
 | Reopen a long draft after a newer answer | Click **Earlier answer**, or focus it and press Enter or Space. Esc returns to the prompt. The full text stays in the session. |
 | Check session cost, limits, requests and tokens | `/usage` or click the top bar. Esc closes the panel and leaves running work alone. |
-| Review direct edits | F3 or `/edits` opens the most recent edit. ← and → move between edits. ↑, ↓ and PageUp or PageDown scroll. Esc closes the preview. |
 | Scroll | Alt+↑ or Alt+↓ in the conversation. Ctrl+PageUp or Ctrl+PageDown in Decisions or Generation. |
 | Stop work or close the active panel | Esc |
 | Switch models | `/system1` and `/system2` |
@@ -82,8 +81,6 @@ If you enable the optional tree walk, open **Decisions** to see the ranked files
 | Start over with the same settings | `/clear` |
 | Reload the installed code and resume | `/reload` |
 | See shortcuts or exit | `/help` and Ctrl+Q |
-
-F3 takes a snapshot of the conversation’s recorded edits. It works while the agent runs and keeps your draft intact. Reopen it to see later changes. Previews can omit lines and parts of long lines. Some edits have no text preview. Commands can change files outside this list. Review the working tree before committing.
 
 On narrow screens, F2 brings the trace into view without squeezing the conversation into a second column. The offline demo supports a smaller command set. Use `/clear` there to run the repair again.
 
@@ -262,7 +259,7 @@ drexcules --review back --max-requests 40 -p "Preserve the callback for forms th
 
 Review is experimental and off by default. On [four selected issues](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/review.md)
 it gained two passes in 16 attempts but reduced passes per dollar. A high score can
-still miss a bug. **F3** lets you review the recorded edits yourself without asking a model.
+still miss a bug. Review the working tree yourself before committing.
 
 ## Keep the tests unchanged
 

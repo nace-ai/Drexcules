@@ -9,50 +9,51 @@ from __future__ import annotations
 from textual.theme import Theme
 
 LIGHT = {
-    "paper": "#f9f7f2",
-    "card": "#fffefb",
-    "wash": "#efeadf",
-    "rule": "#ded6c5",
-    "faint": "#b1a78f",
-    "ink": "#192337",
-    "ink-soft": "#344561",
-    "muted": "#625c4f",
-    "green": "#177247",
-    "amber": "#c2410c",
-    "red": "#bc3146",
-    "select": "#f2e5c6",
+    "paper": "#faf9f6",
+    "card": "#f3f1eb",
+    "wash": "#ebe8df",
+    "rule": "#dfdbd0",
+    "faint": "#b4aea0",
+    "ink": "#1c1b19",
+    "ink-soft": "#3a3834",
+    "muted": "#6e6a61",
+    "green": "#1d7a4b",
+    "amber": "#b4540f",
+    "red": "#b8323f",
+    "select": "#efe2c2",
     "s1": "#8a5d00",
-    "s1-dim": "#dcc28a",
+    "s1-dim": "#d9c08a",
     "gilt": "#b07d0a",
     "bronze": "#6e3b12",
-    "hero": "#192337",
-    "s2": "#26354d",
-    "s2-dim": "#a6b5ca",
-    "added": "#e2f4eb",
-    "removed": "#ffe9ed",
+    "hero": "#1c1b19",
+    "s2": "#2e2c28",
+    "s2-dim": "#aaa497",
+    "added": "#e2f1e6",
+    "removed": "#fae5e2",
 }
+# Obsidian and stone, warm rather than blue, so nothing competes with the gold.
 DARK = {
-    "paper": "#0c0f17",
-    "card": "#141925",
-    "wash": "#1e263c",
-    "rule": "#29344b",
-    "faint": "#465673",
-    "ink": "#f3f6ff",
-    "ink-soft": "#c9d3e7",
-    "muted": "#92a2bf",
-    "green": "#70dfbd",
-    "amber": "#ff9f66",
-    "red": "#ff8fa3",
-    "select": "#2c3b53",
+    "paper": "#121211",
+    "card": "#1a1a18",
+    "wash": "#22221f",
+    "rule": "#2f2e2a",
+    "faint": "#4e4b45",
+    "ink": "#eeece6",
+    "ink-soft": "#c9c5bc",
+    "muted": "#8d897f",
+    "green": "#8fd19e",
+    "amber": "#f0a35e",
+    "red": "#f2867a",
+    "select": "#3a3226",
     "s1": "#f5c35c",
-    "s1-dim": "#7d6531",
+    "s1-dim": "#6e5a2c",
     "gilt": "#ffdd73",
     "bronze": "#c7772e",
     "hero": "#f6efdf",
-    "s2": "#deebff",
-    "s2-dim": "#616d82",
-    "added": "#162d2b",
-    "removed": "#351f2c",
+    "s2": "#ece4d2",
+    "s2-dim": "#6b675e",
+    "added": "#17271c",
+    "removed": "#2e1a18",
 }
 
 PAPER = "$background"
@@ -78,8 +79,8 @@ S_MUTED_ITALIC = f"italic {MUTED}"
 S_BRAND_BOLD = f"bold {BRAND}"
 S_S1 = f"bold {S1}"
 S_S2 = f"bold {S2}"
-S_KEY = f"bold {INK_SOFT} on {WASH}"
-"""A key's cap in the footer."""
+S_KEY = f"bold {INK_SOFT}"
+"""A key in the footer: bold, with no cap around it."""
 
 
 def tab_style(colour: str) -> str:

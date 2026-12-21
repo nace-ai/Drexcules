@@ -44,7 +44,9 @@ def dollars(value: float, partial: int = 0) -> str:
     return amount + ("*" if partial else "")
 
 
-def identity(rt: Runtime, width: int, *, demo: bool, phase: str, duration: int, active: bool) -> Content:
+def identity(
+    rt: Runtime, width: int, *, demo: bool, phase: str, duration: int, active: bool, pulse: str = S1
+) -> Content:
     """One line. Preserve both prices and status before spending space on the project path."""
     label, colour = {
         "idle": ("Ready", GREEN),
@@ -55,7 +57,7 @@ def identity(rt: Runtime, width: int, *, demo: bool, phase: str, duration: int, 
     status = Content.assemble(("● ", colour), (label, INK_SOFT))
     if active and width >= 58:
         status += Content.styled(f" {clock(duration)}", MUTED)
-    brand = Content.assemble(("DREX", S_S1), ("CULES", S_HEAD))
+    brand = Content.assemble(("◆ ", pulse), ("DREX", S_S1), ("CULES", S_HEAD))
     if demo:
         right = Content.styled("Scripted models   ", MUTED) + status if width >= 62 else status
         return aligned(brand + Content.styled("   Offline demo", S1), right, width)
@@ -73,8 +75,11 @@ def identity(rt: Runtime, width: int, *, demo: bool, phase: str, duration: int, 
         return price_label(cost, 0) + ("*" if missing else "")
 
     def meter(name: str, cost: float, missing: int, colour: str) -> Content:
-        tag = (f" {name} ", f"bold $background on {colour}") if width >= 94 else (name, f"bold {colour}")
-        return Content.assemble(tag, (" " + amount(cost, missing), AMBER if missing else INK_SOFT))
+        glyph = "◆ " if name == "S1" else "◇ "
+        tag = (
+            Content.assemble((glyph, colour), (name, MUTED)) if width >= 94 else Content.styled(name, f"bold {colour}")
+        )
+        return tag + Content.styled(" " + amount(cost, missing), AMBER if missing else INK_SOFT)
 
     meters = meter("S1", u1.cost_usd, u1.unreported, S1) + gap + meter("S2", u2.cost_usd, rt.s2.incomplete, S2)
     if (width >= 78 and (spent or not partial)) or cap is not None:
@@ -118,7 +123,7 @@ def identity(rt: Runtime, width: int, *, demo: bool, phase: str, duration: int, 
     return aligned(brand + Content("  ") + status, meters, width)
 
 
-def hints(width: int, *, running: bool, view: str, demo: bool, landing: bool, edits: bool = False) -> Content:
+def hints(width: int, *, running: bool, view: str, demo: bool, landing: bool) -> Content:
     main = ("esc", "stop") if running else ("enter", "send")
     keys = [main, ("/", "commands"), ("F2", "trace"), ("ctrl+q", "quit")]
     if demo:
@@ -129,14 +134,12 @@ def hints(width: int, *, running: bool, view: str, demo: bool, landing: bool, ed
         keys.insert(1, ("shift+enter", "new line"))
     if landing and width >= 122:
         keys.insert(2, ("shift+tab", "effort"))
-    if edits and width >= 58:
-        keys.insert(-1, ("F3", "edits"))
     visible = []
     for key, name in keys:
-        item = Content.assemble((f" {key} ", S_KEY), (f" {name}", MUTED))
+        item = Content.assemble((key, S_KEY), (f" {name}", MUTED))
         if sum(part.cell_length + 3 for part in visible) + item.cell_length <= width:
             visible.append(item)
-    return Content("   ").join(visible)
+    return Content.styled(" · ", FAINT).join(visible)
 
 
 def redirect_reason(event: dict) -> str:

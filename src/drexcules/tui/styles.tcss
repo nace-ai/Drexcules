@@ -12,11 +12,7 @@ Screen {
 }
 
 #top {
-    background: $surface;
-}
-
-#top.-portrait {
-    height: 3;
+    background: $background;
 }
 
 #hints {
@@ -70,6 +66,7 @@ Screen {
 #status.-boxed #mast-content {
     padding: 1 2;
     border: round $rule;
+    border-title-align: right;
 }
 
 #mast-mark, #mast-name, #mast-table, #mast-main,
@@ -125,9 +122,10 @@ Screen {
 #side {
     width: 46%;
     height: 1fr;
-    background: $surface;
-    margin-right: 2;
-    padding: 1 1;
+    background: $background;
+    border-left: solid $rule;
+    margin-right: 1;
+    padding: 0 1 0 2;
 }
 
 #side.-overview {
@@ -217,37 +215,15 @@ Screen {
     border-bottom: solid $rule;
 }
 
-/* The prompt: a frame in the accent while it has the keyboard, and in the colour of whose turn it is while the work
-runs, with what is happening now on it. It grows with what is written in it, up to a few lines, and scrolls past
-them. */
+/* The prompt: a band with what is happening now along its top, in the colour of whose turn it is. It grows with
+what is written in it, up to a few lines, and scrolls past them. */
 #prompt-box {
     margin: 0 2;
     height: auto;
     padding: 0 1;
     background: $surface;
-    border: solid $surface;
-    border-top: solid $surface;
-    border-bottom: solid $surface;
+    border: blank $surface;
     border-subtitle-align: right;
-}
-
-#prompt-box:focus-within {
-    border-left: wide $brand;
-}
-
-#prompt-box.-s1, #prompt-box.-you {
-    border-top: solid $s1-dim;
-    border-left: wide $brand;
-}
-
-#prompt-box.-s2 {
-    border-top: solid $s2-dim;
-    border-left: wide $s2;
-}
-
-#prompt-box.-tool, #prompt-box.-job {
-    border-top: solid $warning;
-    border-left: wide $warning;
 }
 
 #prompt-mark {
@@ -325,7 +301,6 @@ them. */
     margin: 1 0;
     padding: 1 2 1 1;
     background: $wash;
-    border-left: wide $brand;
 }
 
 .speaker, .time {
@@ -334,7 +309,7 @@ them. */
 }
 
 .speaker {
-    margin-right: 2;
+    margin-right: 1;
 }
 
 .time {
@@ -546,55 +521,6 @@ Picker {
     background: $surface;
     border: none;
     scrollbar-size-vertical: 1;
-}
-
-/* A read-only snapshot of the edits already present in the conversation. */
-EditReview {
-    align: center middle;
-    background: $background 70%;
-}
-
-#review {
-    width: 118;
-    max-width: 96%;
-    height: auto;
-    max-height: 94%;
-    border: round $s2;
-    background: $surface;
-    padding: 0 1;
-}
-
-#review-scroll {
-    height: auto;
-    max-height: 69vh;
-    background: $surface;
-    scrollbar-size-vertical: 1;
-    scrollbar-gutter: stable;
-}
-
-#review-diff {
-    height: auto;
-    padding: 1 0;
-}
-
-#review-controls {
-    height: 1;
-    align-horizontal: center;
-    background: $wash;
-}
-
-#review-controls Static {
-    width: auto;
-    padding: 0 1;
-    color: $brand;
-}
-
-#review-controls Static:disabled {
-    color: $muted;
-}
-
-#review-controls Static:enabled:hover {
-    text-style: bold underline;
 }
 
 SessionUsage {
