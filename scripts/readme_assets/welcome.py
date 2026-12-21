@@ -18,6 +18,33 @@ from drexcules.cli import build, parser
 from drexcules.tui.app import DrexculesApp
 
 OUT = Path(__file__).resolve().parents[2] / "docs" / "assets"
+# Browsers draw braille from a font with pinpoint dots. Terminals such as Ghostty, kitty and WezTerm draw each
+# dot as a disc filling its share of the cell, so the capture does the same.
+BRAILLE = """
+const NS = 'http://www.w3.org/2000/svg', BITS = [[0,0,1],[0,1,2],[0,2,4],[1,0,8],[1,1,16],[1,2,32],[0,3,64],[1,3,128]];
+for (const t of [...document.querySelectorAll('text')]) {
+  const text = t.textContent;
+  if (!/[\u2801-\u28ff]/.test(text)) continue;
+  const size = parseFloat(getComputedStyle(t).fontSize), line = size * 1.22;
+  const cw = parseFloat(t.getAttribute('textLength')) / text.length;
+  const x = parseFloat(t.getAttribute('x')), top = parseFloat(t.getAttribute('y')) - size;
+  const g = document.createElementNS(NS, 'g');
+  g.setAttribute('fill', getComputedStyle(t).fill);
+  g.setAttribute('clip-path', t.getAttribute('clip-path'));
+  [...text].forEach((ch, i) => {
+    const code = ch.codePointAt(0) - 0x2800;
+    if (code <= 0 || code > 255) return;
+    for (const [dx, dy, bit] of BITS) if (code & bit) {
+      const c = document.createElementNS(NS, 'circle');
+      c.setAttribute('cx', x + cw * (i + 0.27 + 0.46 * dx));
+      c.setAttribute('cy', top + line * (0.14 + 0.24 * dy));
+      c.setAttribute('r', cw * 0.25);
+      g.appendChild(c);
+    }
+  });
+  t.replaceWith(g);
+}
+"""
 
 
 async def capture(folder: Path) -> dict[str, str]:
@@ -67,6 +94,7 @@ async def render(folder: Path) -> None:
             await page.goto(path.as_uri())
             await page.evaluate("""for (const t of document.querySelectorAll('text'))
                 t.style.fontFamily = 'Menlo, Consolas, monospace'""")
+            await page.evaluate("() => {" + BRAILLE + "}")
             await page.screenshot(path=str(OUT / f"welcome-{mode}.png"))
             await page.close()
         await browser.close()

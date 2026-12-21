@@ -165,6 +165,7 @@ async def gif(frames: list[tuple[str, float]], folder: Path, out: Path) -> None:
     """Frames drawn by Chromium at twice the size and scaled to WIDTH, one palette for all, no dithering so text stays
     sharp."""
     from playwright.async_api import async_playwright
+    from welcome import BRAILLE  # beside this script, and it needs Playwright too
 
     images: list[Image.Image] = []
     async with async_playwright() as p:
@@ -186,6 +187,7 @@ async def gif(frames: list[tuple[str, float]], folder: Path, out: Path) -> None:
             await page.goto(path.as_uri())
             await page.evaluate("""for (const t of document.querySelectorAll('text'))
                 t.style.fontFamily = 'Menlo, Consolas, monospace'""")
+            await page.evaluate("() => {" + BRAILLE + "}")
             png = path.with_suffix(".png")
             await page.screenshot(path=str(png))
             image = Image.open(png).convert("RGB")
