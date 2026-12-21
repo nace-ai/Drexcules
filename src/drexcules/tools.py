@@ -34,6 +34,7 @@ from drexcules.workspace.tools import SQL_ROWS, SqlSession, is_document, read_do
 HEAD_CHARS = 8_000
 TAIL_CHARS = 12_000
 HARD_LIMIT_S = 30 * 60  # shortcut: a job nobody kills still ends here; make it a setting if anyone needs longer
+READ_LIMIT_S = 120  # a read cannot go to the background, so it must not hold the turn for long: a walk ends well before
 
 SPECS = [
     ToolSpec(
@@ -424,6 +425,16 @@ class Toolbox:
         return p if p.is_absolute() else self.cwd / p
 
     async def _run(self, job: Job) -> ToolResult:
+        if job.call.name not in READ_ONLY:
+            return await self._dispatch(job)
+        try:
+            async with asyncio.timeout(READ_LIMIT_S):
+                return await self._dispatch(job)
+        except TimeoutError:
+            why = f"[stopped after {READ_LIMIT_S}s: this read took too long. Name a file or a folder to narrow it.]"
+            return _result(job.call, "error", why, job.started)
+
+    async def _dispatch(self, job: Job) -> ToolResult:
         call, a = job.call, job.call.arguments
         if call.name == "bash":
             return await self._bash(job, str(a.get("command", "")))

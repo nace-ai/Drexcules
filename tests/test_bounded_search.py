@@ -356,3 +356,35 @@ def test_a_named_call_in_the_subject_survives_a_long_example():
     assert terms(text)[0].text == "rotate"
     assert terms("`before_call`\nExample: rotate()")[0].text == "before_call"
     assert not {t.text for t in terms("See https://example.com/rotate() for details")} & {"rotate"}
+
+
+def test_a_scan_that_outlasts_its_deadline_returns_what_it_read(tmp_path: Path):
+    """A rare word over a home folder kept ripgrep, and the turn, running for minutes (21 Dec 2026)."""
+    import time
+
+    from drexcules.abilities.look.lexical import output
+
+    started = time.monotonic()
+    out = asyncio.run(output("sh", "-c", "echo found; exec sleep 30", cwd=tmp_path, seconds=0.5))
+    assert out == b"found\n" and time.monotonic() - started < 5
+
+
+def test_a_read_that_hangs_ends_as_an_error_the_model_can_act_on(tmp_path: Path, monkeypatch):
+    import drexcules.tools as tools
+    from drexcules.llm.messages import ToolCall
+
+    monkeypatch.setattr(tools, "READ_LIMIT_S", 0.2)
+    box = tools.Toolbox(tmp_path)
+
+    async def look(what: str) -> tuple[bool, str]:
+        await asyncio.sleep(30)
+        return True, "never"
+
+    box.look = look
+
+    class Job:
+        call = ToolCall(id="1", name="look", arguments={"what": "drexcules"})
+        started = 0.0
+
+    result = asyncio.run(asyncio.wait_for(box._run(Job()), 5))
+    assert result.status == "error" and "Name a file or a folder" in result.content
