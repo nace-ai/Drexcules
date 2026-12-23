@@ -2,7 +2,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["playwright==1.66.0"]
 # ///
-"""Record both README illustrations with Chromium and ImageMagick 7.
+"""Record both README illustrations with Chromium and ffmpeg.
 
 Run `uv run docs/assets/src/record_hero.py`. Set CHROME to your Chrome/Chromium
 executable, or install Playwright Chromium. Every GIF starts on the same complete
@@ -41,36 +41,31 @@ def record(page: Page, source: str, theme: str, directory: Path) -> None:
     still = HERE.parent / f"{name}-{theme}.png"
     page.wait_for_timeout(300)  # let Chrome repaint at the new viewport size, or the still tiles
     page.screenshot(path=still)
-    frames: list[tuple[Path, int]] = []
-    previous = None
-    for frame in range(round(FPS * end)):
-        tick = (frame - round(FPS * poster)) % round(FPS * end)
+    previous = last = None
+    count = round(FPS * end)
+    for frame in range(count):
+        tick = (frame - round(FPS * poster)) % count
         state = page.evaluate("t => { render(t); return document.body.innerHTML }", tick / FPS)
+        path = directory / f"{frame:04d}.png"
         if state == previous:
-            path, delay = frames.pop()
+            path.hardlink_to(last)
         else:
-            path, delay = directory / f"{frame:03d}.png", 0
             page.screenshot(path=path)
-            previous = state
-        frames.append((path, delay + 100 // FPS))
+        previous, last = state, path
     output = HERE.parent / f"{name}-{theme}.gif"
-    # Quantize against a single reference. A new palette per frame changes
-    # antialiasing even on static labels and defeats GIF delta compression.
-    palette = directory / "palette.png"
-    subprocess.run(["magick", str(still), "+dither", "-colors", "224", "-unique-colors", str(palette)], check=True)
-    args = ["magick", "-limit", "thread", "2", "-loop", "0"]
-    for path, delay in frames:
-        args.extend(["-delay", str(delay), str(path)])
-    subprocess.run([*args, "+dither", "-remap", str(palette), "-layers", "Optimize", str(output)], check=True)
-    print(output.name, len(frames), "frames,", output.stat().st_size, "bytes", flush=True)
+    # One palette for every frame. ImageMagick's -layers Optimize requantizes after remapping and bands the lion.
+    palette = "split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=none:diff_mode=rectangle"
+    source_frames = ["-framerate", str(FPS), "-i", str(directory / "%04d.png")]
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *source_frames, "-vf", palette, str(output)], check=True)
+    print(output.name, count, "frames,", output.stat().st_size, "bytes", flush=True)
 
 
 def main():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=CHROME)
         try:
-            for source, scale in (("hero.html", 1.25), ("loop.html", 1)):
-                page = browser.new_page(device_scale_factor=scale, offline=True)
+            for source in ("hero.html", "loop.html"):
+                page = browser.new_page(device_scale_factor=1.25, offline=True)
                 for theme in ("dark", "light"):
                     with tempfile.TemporaryDirectory() as directory:
                         record(page, source, theme, Path(directory))

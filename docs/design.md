@@ -11,7 +11,7 @@ The `[callosum]` delimiters still identify controller notes in saved conversatio
 
 ## Follow one repair
 
-Run `drexcules --demo --verbose`. This offline example uses scripted model responses, a temporary project and real commands. The [README animation](../README.md#how-the-loop-works) follows these events. Its timing is illustrative. To rebuild both themes, use the [recording script](assets/src/record_hero.py).
+Run `drexcules --demo --verbose`. This offline example uses scripted model responses, a temporary project and real commands.
 
 | Event | Controller action | Information carried forward |
 |---|---|---|
@@ -23,6 +23,17 @@ Run `drexcules --demo --verbose`. This offline example uses scripted model respo
 | A factual result is enough | Format a receipt from the changed file and check | What changed and what passed |
 
 There is one generation in this demonstration. Real tasks can require several edits, fresh searches or a custom verification command.
+
+## The README animation
+
+It replays one live session of `drex-latest` and `anthropic/claude-sonnet-5-5` on a small shop project whose test suite sleeps for eight seconds:
+
+```bash
+drexcules --json -p "Customers say cart totals are a cent off. Find out why and fix it." \
+  --say "9:how is it going?" --say "14:also show the tax on the receipt"
+```
+
+The decisions, probabilities, model calls, commands and their times come from that trace. The animation shows up to three options per decision, shortens long text and slows down around decisions. Another run can take different steps. The data is in [loop.html](assets/src/loop.html), and the [recording script](assets/src/record_hero.py) rebuilds both themes.
 
 ## Events and decisions
 

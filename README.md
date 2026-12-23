@@ -17,6 +17,16 @@ Drexcules is the **first coding agent harness where a decision model, not the LL
 It is a full-duplex, dual-process harness for coding and everyday tasks. Ask for an update or
 change the task while a command is running. Drexcules can answer you and keep working.
 
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/loop-dark.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/loop-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/loop-dark.gif">
+  <img src="docs/assets/loop-light.gif" alt="Replay of a live session. Drex makes 14 decisions, each with its probabilities, and calls the LLM three times. Two user messages arrive while the tests run. Drex answers one, folds the other into the next edit, and the tests keep running." width="100%">
+</picture>
+
+*A live session, replayed. The decisions, probabilities and timings on the lanes are from its trace.
+Playback speed varies. [How it was recorded](docs/design.md#the-readme-animation).*
+
 **System 1**, a decision model, finds and opens files, chooses checks, monitors commands and
 decides when to stop. It calls **System 2**, your LLM, for an edit, a custom command or an answer.
 Both work from the same session. Drex Max v2 ranks #5 of 41 models on the
@@ -63,13 +73,6 @@ and run code with your permissions. Use an isolated environment for unfamiliar p
 In `drexcules --demo`, System 1 opens the code, runs the tests and follows the traceback to the
 failing assertion. It calls System 2 once to write a patch. System 1 applies the patch, runs
 the tests again and reports the result.
-
-<picture>
-  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/loop-dark.png">
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/loop-light.png">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/loop-dark.gif">
-  <img src="docs/assets/loop-light.gif" alt="System 1 chooses each step. When a test fails, it asks System 2 for an edit. The proposal returns to System 1 for verification. The shared session grows from the request and files to the failure, patch and passing tests." width="100%">
-</picture>
 
 | Situation | What System 1 does |
 |---|---|

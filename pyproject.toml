@@ -1,7 +1,7 @@
 [project]
 name = "drexcules"
 version = "0.1.0"
-description = "The decision-native coding harness. Drex owns the loop. Your LLM generates on demand."
+description = "The first coding agent harness where a decision model, not the LLM, owns the loop."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
