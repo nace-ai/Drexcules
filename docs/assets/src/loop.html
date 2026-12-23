@@ -114,7 +114,8 @@
     [10.45, 9.3], [13.5, 10.6], [14, 11.3], [14.53, 12.1], [16.66, 13.1], [17.05, 13.7], [17.65, 14.7], [20.24, 15.9],
     [20.69, 16.5], [23.03, 17.5], [25.98, 18.4], [29.06, 19.2], [29.61, 19.8], [29.7, 20.2]]
   const LAST = 29.7
-  window.END = 24.2
+  const SPEED = 1.25 // over PACE and every other animation second below
+  window.END = 24 / SPEED
   window.POSTER = 1.6 // the GIF opens this long before the end, on the finished picture
 
   const params = new URLSearchParams(location.search)
@@ -157,7 +158,8 @@
       <text class="name" x="44" y="${y + 7}" style="font-size:17px">${name}</text>
       <path d="M${X0} ${y}H${X1}" stroke="var(--faint)" stroke-width="2"/></g>`).join("")
 
-  window.render = p => {
+  window.render = seconds => {
+    const p = seconds * SPEED
     const s = warp(p, 1, 0), over = p >= shown(LAST)
     const writing = WRITES.find(w => s >= w[0] && s < w[1]), running = RUNS.find(r => s >= r[0] && s < r[1])
     const made = DECISIONS.filter(d => p >= shown(d[0]))
