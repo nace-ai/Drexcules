@@ -33,6 +33,21 @@ def test_an_image_with_spaces_in_its_name_is_stored_for_the_providers(tmp_path: 
     assert isinstance(image_part(tmp_path / "missing.png", "x"), str)
 
 
+def test_a_screenshot_named_with_a_plain_space_for_macos_narrow_one_is_found(tmp_path: Path):
+    shot = tmp_path / "Screenshot 2026-12-21 at 1.10.45\u202fAM.png"  # as macOS names it
+    shot.write_bytes(PNG)
+    retyped = str(shot).replace("\u202f", " ").replace(" ", "\\ ")  # a model writes a plain space, shell-escaped
+    assert len(images_in(tmp_path, retyped).images) == 1
+    box = Toolbox(tmp_path)
+    read = asyncio.run(box._run(_Job(ToolCall(id="1", name="read", arguments={"path": retyped}))))
+    assert read.status == "ok" and len(read.images) == 1
+
+
+def test_an_image_that_is_not_on_disk_is_said(tmp_path: Path):
+    shown = images_in(tmp_path, "gone.png\nno/such/folder/x.png")
+    assert shown.images == [] and shown.notes == ["gone.png: no such file"]
+
+
 def test_a_large_screenshot_is_scaled_and_reencoded_under_the_providers_limit(tmp_path: Path):
     import os
 

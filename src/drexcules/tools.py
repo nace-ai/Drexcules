@@ -24,7 +24,7 @@ from typing import Literal
 
 from drexcules import changes
 from drexcules.environment import process_env, scratch_hint
-from drexcules.images import image_part, images_in, is_image, unescape
+from drexcules.images import image_part, images_in, is_image, on_disk, unescape
 from drexcules.llm.base import ToolSpec
 from drexcules.llm.messages import ToolCall, ToolResult
 from drexcules.secret_files import secret
@@ -453,7 +453,7 @@ class Toolbox:
         if call.name == "web_search" and self.web_search is not None:
             return _result(call, "ok", bounded(await self.web_search(str(a.get("question", "")))), job.started)
         if call.name == "read":
-            path = self.path(unescape(str(a.get("path", ""))))
+            path = on_disk(self.path(unescape(str(a.get("path", "")))))
             if is_image(path) and path.is_file():
                 image = await asyncio.to_thread(image_part, path, str(a.get("path", "")))
                 if isinstance(image, str):
