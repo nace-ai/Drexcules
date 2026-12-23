@@ -176,7 +176,7 @@ class Finish(Ability):
     def counted(self, changed: dict[str, str]) -> dict[str, str]:
         """`changed` as the receipt says it: a file git does not track "new", not "??", where the request made it, and
         the lines of a file already changed (or untracked) when the request came counted from then. git counts from the last commit: the second request on a
-        file read "M +47 -0" for the 21 lines it added (22 Nov 2026)."""
+        file read "M +47 -0" for the 21 lines it added."""
         out = {path: "new" if how == "??" else how for path, how in changed.items()}
         for path, how in changed.items():
             if path in self.kept and (body := worktree.safe_text(self.cwd, path)) is not None:
@@ -389,8 +389,7 @@ class Finish(Ability):
         if self.reviewed[1] is not None:
             lines.append(f"\nSystem 1 read the change against the request: {self.reviewed[1]:.2f} that it resolves it.")
         # Not System 2's latest note: it was written before the calls it came with ran, so the work ended on words of
-        # work to come ("Next I'll commit and push to PR 95.", 21 Dec 2026; 1,242 of the 1,530 receipts that quoted
-        # one said "I'll", "let me" or the like), and the user waited for a step that had already run.
+        # work to come ("Next I'll commit and push."), and the user waited for a step that had already run.
         return "\n".join(lines)
 
     async def end(self, decision: Decision) -> None:

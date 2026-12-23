@@ -49,8 +49,7 @@ class System2:
     ref: str
     model: str
     api: str = "openai"
-    # Claude Code's default. At 16k, DeepSeek at high effort ran out while still thinking (Terminal-Bench, 14 Nov
-    # 2026: 7 of 16 runs, 52-73k characters of reasoning and no step).
+    # Claude Code's default. At 16k, a model at high effort can run out while still thinking, with no step.
     max_output_tokens: int = 32_000
     effort: str | None = None
     thinking: bool = True  # False: no hidden reasoning; System 2 reasons in its visible text when it needs to
@@ -117,8 +116,8 @@ class System2:
     ) -> AssistantMessage:
         effort = self.effort
         for _ in range(self.thought_out):
-            # The thinking is not kept, so the same request at the same effort thinks itself out again (Gemini 4
-            # Neon, Terminal-Bench, 1 Dec 2026: 14 steps in a row of 32,000 tokens and 4 minutes each, to the limit).
+            # The thinking is not kept, so the same request at the same effort would think itself out again, step after
+            # step, to the limit.
             effort = LOWER.get(effort or "", effort)
         request = ProviderRequest(
             model=self.model,

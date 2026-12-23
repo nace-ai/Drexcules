@@ -736,10 +736,10 @@ class Runtime:
         allowed = [*mine, "speak", "ask", "done"] if self.settings.user_present else [*mine, "done"]
         # the index is worth a wait while its next search is seconds away: before a big folder's first pages are in
         soon = (job := self.documents.indexing()) is not None and not job.glimpsed
-        if soon:  # not for a command System 1 moved to the background: a server never ends (Terminal-Bench, 5 stalls)
+        if soon:  # not for a command System 1 moved to the background: a server never ends
             allowed.insert(allowed.index("done"), "wait")
         if (self.nothing_new or self.unseen or self.floor.sides) and "speak" in allowed:
-            # a reply on the side is on its way to the user: a status beside it says the same twice (21 Nov 2026)
+            # a reply on the side is on its way to the user: a status beside it says the same twice
             allowed.remove("speak")
         if self.unseen or news or not self.steps:
             # Before System 2's first step there is nothing to end: an answer from what System 1 found is one round
@@ -749,8 +749,7 @@ class Runtime:
             # Before System 2's first step nothing has been looked at, so a question is premature: with its tools on
             # System 2 looks first, and a real ambiguity left after that still reaches the user in its answer. Right
             # after System 2 has written to the user, its words are in front of them: a second message to ask only
-            # repeats them. (18 Nov 2026, from the home folder: "which folder do you mean?" for a subfolder, which
-            # exists, and "Which of these do you want?" right after an answer that had offered the same.)
+            # repeats them.
             allowed.remove("ask")
         fallback = "done" if self.text_only else self._default(check)
         reads = self.settings.review in ("gate", "sure") and "done" in allowed and self.wrote and self.check.last_ok
@@ -775,8 +774,7 @@ class Runtime:
             allowed = list(mine)
         elif quiet and not (self.wrote and self.check.last_ok and not self.check.unchecked) and "done" in allowed:
             # Nobody to speak to, System 2 still working, and nothing written yet or the change not checked: the
-            # work is not over (on 245 replayed SWE-bench runs System 1 said done at 1 of 979 moments before the
-            # first write).
+            # work is not over.
             allowed.remove("done")
         allowed = [a for a in allowed if a not in without]
         now = (
@@ -841,8 +839,7 @@ class Runtime:
 
         if kind == "answer" and self.text_only and why == JUST_SAID:
             # Its answer is in front of the user and nothing has come in since: asked again, System 2 writes the same
-            # answer twice (21 Nov 2026, live: "I can't tell you what fails..." and "I still can't say what fails..."
-            # 3 s apart). The answer stands, unless `unfinished` says it falls short: then System 2 is told so.
+            # answer twice. The answer stands, unless `unfinished` says it falls short: then System 2 is told so.
             kind = "done"
         sure = p >= self.settings.threshold or decision.fallback
         if self.text_only and not sure:
@@ -872,7 +869,7 @@ class Runtime:
         unmade = decision.extra.get("unmade")
         if kind == "done" and isinstance(unmade, float) and unmade >= self.settings.threshold:
             # a change was asked for and none is there: the work does not end on System 1's word
-            # (DeepSeek, 14 Nov 2026: an edit whose script failed, and a hunt for a source, ended with nothing changed)
+            # (as after an edit whose script failed)
             kind = carry_on()
             self.timeline.add("note", "The work looked done, but the change asked for has not been made")
             self.emit(Decision("unmade", moment, kind, probabilities={"unmade": unmade, "made": 1 - unmade}).event())
@@ -880,8 +877,7 @@ class Runtime:
         if kind == "done" and isinstance(unfinished, float) and unfinished >= self.settings.threshold:
             # System 2's answer says it has not found or done what was asked: with no looking of its own it can
             # only say so, so the answer does not end the work. It is asked again and told to say what it needs to
-            # see. (Haiku, 17 Nov 2026: asked where a function is, it answered "I can't name it from what I've been
-            # shown; the next step is to read..." and the run ended there.)
+            # see, rather than ending on "I can't name it from what I've been shown".
             self.short += 1
             kind = self.text_only  # the same thing again (an answer, most often), now with the note on what to do
             self.text_only, self.text_only_streak = None, 0
@@ -912,8 +908,7 @@ class Runtime:
         if kind == "done" and self.settings.end == "next" and not self.settings.user_present and not self.text_only:
             # Nobody is there to ask for more, so before the work ends System 2 is asked once whether anything is
             # left: if it answers, its answer ends the work; if it calls tools, System 1 judges whether they find out
-            # something new (Terminal-Bench, 14 Nov 2026: Drexcules stopped at half a plain loop's steps, and the
-            # plain loop's later steps, such as a fuzz test after its own tests passed, won the hidden tests).
+            # something new, such as a fuzz test after its own tests passed.
             self.launch("last")
             assert self.gen is not None
             self.ending = (self.gen[0], decision)
@@ -960,8 +955,8 @@ class Runtime:
     def _default(self, check: Plan | None) -> str:
         """The step when System 1 does not answer, from the facts: a known check after a change, else a command where
         the change has none, else what System 2 was last asked for. Before it was asked for anything: an answer to a
-        question, a change otherwise. Never "carry on": System 2 is not handed the loop. (18 Nov 2026: the console
-        refused an ask with 429, and "what is the revenue number in ...?" got the cue to make the change now.)"""
+        question, a change otherwise. Never "carry on": System 2 is not handed the loop, and a question must not
+        get the cue to make a change."""
         if self.settings.inspect:
             return "answer"
         if check is not None and check.previous is not None:
@@ -987,7 +982,7 @@ class Runtime:
         # A cue for a step of the work rides in the latest tool result, with the notes: the thread then grows as a
         # plain agent's, so a provider that drops earlier reasoning after each user turn (Anthropic, DeepSeek) keeps
         # its cache. A cue for words alone (speak, ask, done) is a user turn of its own: inside a tool result, Claude
-        # sometimes ended the turn without a word (14 Nov 2026).
+        # sometimes ended the turn without a word.
         self.thread = (
             with_note(self.thread, content)
             if kind in STEPS
@@ -1064,8 +1059,8 @@ class Runtime:
         if ending is not None and not news:
             failed = bool(msg.error) or msg.stop == "error"
             empty = not msg.tool_calls and not msg.text.strip() and msg.stop != "length"
-            # a write or an edit is new work whatever System 1 would make of it: it sees only the path (Terminal-Bench,
-            # 14 Nov 2026: DeepSeek's fix to submitLead.ts was taken for a re-check and dropped, and the task failed)
+            # a write or an edit is new work whatever System 1 would make of it: it sees only the path, and could take a
+            # fix for a re-check and drop it
             changes = any(c.name in ("write", "edit") for c in msg.tool_calls)
             if failed or empty or (msg.tool_calls and not changes and not await self.finish.more_work(msg)):
                 await self.finish.end(ending)  # this step is dropped, as when System 1 ends the work at once
@@ -1074,8 +1069,7 @@ class Runtime:
                 self.timeline.add("note", "The work looked done, but the agent's next step finds out more: it goes on")
         if (msg.error or "").startswith(REFUSED) and self.refused < REFUSALS:
             # A refusal is the provider's judgment of one reply, not of the request: the same request is sent again
-            # before the session fails. (Terminal-Bench, 19 Nov 2026: Sonnet's tenth step on a task about breaking a
-            # Vigenere cipher came back refused, the run ended there with 2 of 6 tests, and its second run passed.)
+            # before the session fails: a second try of the same request usually goes through.
             self.refused += 1
             self.timeline.add("note", "System 2's provider refused its reply: it is asked for the same thing again")
             self.emit(Decision("refused", f"step {self.steps}: {kind}", kind, extra={"again": self.refused}).event())
@@ -1114,7 +1108,7 @@ class Runtime:
         if kind in WORK and msg.tool_calls:
             # What System 2 wrote against what System 1 asked for. Its calls run all the same; the count shows how
             # often System 1 composed it wrong. A step that holds what was asked for is on cue whatever comes with it
-            # (a change and its check in one step: 13 of the 18 steps counted before this, 17 Nov 2026).
+            # (a change and its check in one step).
             wanted = {"edit": {"edit", "write"}, "run": {"bash", "py", "sql"}, "answer": set()}[kind]
             wrote = {c.name for c in msg.tool_calls} - {"look", "read"}
             if other := sorted(wrote) if wrote and not wrote & wanted else []:
@@ -1134,10 +1128,8 @@ class Runtime:
         bare = kind in STEPS and msg.text.strip().lower().strip(".!`* ") == "done"
         if bare and failed and self.settings.fail_rule and not self.pushed:
             # The fail rule, for a step answered with "done" alone: the call before it failed, so the work goes on.
-            # Once a request, so that a System 2 that means it cannot wedge the session. (Terminal-Bench, 19 Nov
-            # 2026: Sonnet's edit script exited 1, it answered the run cue with "done", System 1 was not sure more
-            # was needed, and the work ended on a receipt that said no command had run since the change: 0 of 37
-            # tests.)
+            # Once a request, so that a System 2 that means it cannot wedge the session. Without it, a failed edit
+            # script answered with "done" would end the work on a change no command has checked.
             self.pushed = True
             self.inbox.append(prompts.FAILED_NOT_DONE)
             self.timeline.add("note", "The agent says nothing is left to do, but its latest call failed: it goes on")
@@ -1167,7 +1159,7 @@ class Runtime:
             return
         if kind == "ask" and not await self.floor.asks():
             # asked for a question, System 2 wrote none ("the request was clear, so I'll just run it now"): waiting
-            # for an answer no one needs to give would stall the work (DeepSeek, 3 of 45 runs of one task)
+            # for an answer no one needs to give would stall the work
             self.timeline.add("note", "The agent asked the user nothing: the work goes on")
             self.text_only = None
             await self.step("the agent was to ask the user a question and asked nothing", without=("ask", "speak"))
@@ -1182,9 +1174,8 @@ class Runtime:
         if kind == "done":
             if not self.reopened and await self.finish.unfinished():
                 # The answer that was to end the work says it is not done ("let me fix it before finalizing"), and it
-                # was written with tools off: System 2 gets them back. (DeepSeek on Terminal-Bench, 14 Nov 2026: it
-                # found a bug in its answer file while writing the answer, and the run ended; earlier runs ended on
-                # "I haven't computed this yet" and on a query written out instead of run.)
+                # was written with tools off: System 2 gets them back, as when it finds a bug while writing the answer
+                # or writes out a query instead of running it.
                 self.reopened, self.text_only, self.text_only_streak = True, None, 0
                 self.inbox.append(prompts.REOPEN)
                 self.timeline.add("note", "The agent's answer says the work is not done: it goes on")

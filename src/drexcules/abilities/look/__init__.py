@@ -134,7 +134,7 @@ class Look(Ability):
             return
         found = None
         # Where a walk can run, finding the code is System 1's move. A home folder is never read whole: ripgrep took
-        # minutes there, and was left running after the scout's time ran out (18 Nov 2026).
+        # minutes there, and was left running after the scout's time ran out.
         if not self.rt.search.walks(where):
             asked = text
             for form in (f"{named}/", str(named), f"{named}/".lstrip("/"), str(named).lstrip("/")) if named else ():

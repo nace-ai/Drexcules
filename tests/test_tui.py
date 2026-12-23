@@ -731,7 +731,7 @@ async def test_esc_says_in_the_conversation_that_the_work_stopped(tmp_path: Path
 
 
 async def test_quitting_says_what_it_stopped_in_the_background(tmp_path: Path):
-    """ "Start a server and leave it running": quitting stopped it without a word (22 Nov 2026)."""
+    """ "Start a server and leave it running": quitting stopped it without a word."""
 
     def script(messages, choice):
         if "still running, in the background" in str(messages[-2:]):

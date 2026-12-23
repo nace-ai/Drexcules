@@ -7,9 +7,8 @@ not by a rule. The first time it is chosen the folder is indexed by a process of
 System 1 watches, and the search runs on what is read so far; as more is read, the move is offered again. What it
 finds goes into System 2's next request, with how to read the rest (`read`, `sql`, `look` with `docs:`).
 
-Until 21 Nov 2026 a rule decided instead: a working directory whose files were half documents was a folder of
-documents, so its index was built at the first request and every request was searched, whatever it asked. A repository
-with 1,838 eval PDFs under a git-ignored `dev/` searched arXiv papers for "which branch are you on".
+A rule by file counts would search documents for every request, whatever it asked: a repository with many PDFs in a
+git-ignored folder would search them for "which branch are you on".
 """
 
 from __future__ import annotations
@@ -174,7 +173,7 @@ class Documents(Ability):
         and System 1 decides whether to search once more. A wait on the index ends here."""
         if job is not self.index_job or self.request is None or self.rt.phase not in ("working", "waiting"):
             return
-        if not job.killed and job.reads:  # an index that read nothing has nothing new to search (21 Nov 2026, live)
+        if not job.killed and job.reads:  # an index that read nothing has nothing new to search
             self.fresh = why
         if self.rt.phase == "waiting" and not self.rt.busy:
             await self.rt.step(f"more of the documents are read: {why}")

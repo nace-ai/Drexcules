@@ -84,7 +84,7 @@ async def test_a_stream_that_breaks_mid_reply_is_asked_again(monkeypatch):
 
 def test_no_cache_mark_lands_on_a_thinking_block():
     """A reply of thinking alone (cut off mid-call, or ending without a word) last in a request: Anthropic refused the
-    whole request (HTTP 400, 14 Nov 2026), and the run died."""
+    whole request, and the run died."""
     thinking = {"type": "thinking", "thinking": "Let me write the whole file.", "signature": "sig"}
     messages = [
         UserMessage(content="write the report"),
@@ -147,8 +147,8 @@ def test_the_catalog_keeps_models_that_work_through_tools_and_drops_retired_deci
 
 
 async def test_a_gemini_call_goes_back_with_its_thought_signature():
-    """Google refuses a request whose earlier tool call has lost its thought signature (HTTP 400, "Function call is
-    missing a thought_signature", 1 Dec 2026), so the run could not take a second step."""
+    """Google refuses a request whose earlier tool call has lost its thought signature,
+    so the run could not take a second step."""
     import json
 
     import httpx
@@ -194,7 +194,7 @@ async def test_a_gemini_call_goes_back_with_its_thought_signature():
 
 def test_gemini_thinking_is_billed_as_output():
     """Google's usage leaves the thinking out of completion_tokens, so a step that thought for 4 minutes read as its
-    input alone (Terminal-Bench, 1 Dec 2026: 0 output tokens, $0.02 a step)."""
+    input alone."""
     import pytest
 
     from drexcules.llm.openai_compat import reply_usage

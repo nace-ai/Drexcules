@@ -177,9 +177,8 @@ FINISH = {
     'what a command prints ("run it on ...", "show me the output"), or the outcome needs explaining: it could not '
     "be met, a check failed or was not run, or a trade-off was made",
 }
-# The output clause: "write wc_url.py ... print the 5 most common words. run it on https://example.com" ended on a
-# receipt (compose 0.09) whose check line showed the last of the 5 words; now 0.80. 30 receipts sampled from the
-# journals stay receipts (compose 0.13 or under before and after), as do edit-and-run-the-tests requests (22 Nov 2026).
+# The output clause: a request to run something and show what it prints ends in words that show it, not on a receipt
+# whose check line holds only the end of the output.
 FINISH_INSTRUCTIONS = (
     "The state is an agent's session (its work: code, documents or data), whose work is about to end. How should it end: with a receipt of the "
     "changed files and the checks that ran, or with a final answer the agent writes?"
@@ -209,14 +208,9 @@ UNFINISHED = (
     "waits for their answer. A question whether to do a step of what they asked still counts. Giving up on a "
     "current public fact without trying an available lookup counts. A genuine access or user restriction does not."
 )
-# The offer clause: "committed and pushed, but I haven't opened the PR yet... or I can run gh pr create next" got 0.75,
-# and "There isn't one yet... tell me to and I'll create it" 0.50 (the user had asked for the PR); now 0.90 and 0.70,
-# and "I didn't push the branch or open the PR... Tell me to and I'll" 0.55. Complete answers with an offer of more
-# stay at 0.11 or under (21 Nov 2026).
-# The question clause: asked "rename it to something clearer", the agent asked which "it" (0.45 to 0.57), and "should I
-# change the test or the code?" got 0.62; sent back, the agent asked again, and the user read the question twice. Now
-# 0.01 and 0.02; "Should I also search config/?" for a search the user asked for 0.90, the PR cases above 0.89 to 0.99
-# (22 Nov 2026).
+# The offer clause: an offer to do a step the user asked for ("I can open the PR next") means the work is not done; an
+# offer of extra work after a complete answer does not. The question clause: a question only the user can answer
+# waits for them, so sending it back only makes the agent ask it again.
 
 UNMADE = (
     "Did the user ask for a change (to code, a document, a spreadsheet or other files) that the work has not made yet?"

@@ -175,7 +175,7 @@ def put_away(thread: list[Message], cards: list[Card], sure: float = SURE) -> tu
 
 def without_old_reasoning(thread: list[Message]) -> tuple[list[Message], int]:
     """The thread without System 2's reasoning from before its latest steps, and how many steps lost theirs. Anthropic
-    and DeepSeek both take a tool loop whose earlier steps carry none (checked 15 Nov 2026), as after a user's turn."""
+    and DeepSeek both take a tool loop whose earlier steps carry none, as after a user's turn."""
     steps = [i for i, m in enumerate(thread) if isinstance(m, AssistantMessage)]
     out, dropped = list(thread), 0
     for i in steps[:-KEEP_STEPS]:

@@ -22,7 +22,7 @@ Run `drexcules --demo --verbose`. This offline example uses scripted model respo
 | The change succeeds | Repeat the check | Three passing tests after the edit |
 | A factual result is enough | Format a receipt from the changed file and check | What changed and what passed |
 
-There is one generation in this demonstration. Real tasks can require several edits, fresh searches or a custom verification command. The [measurements](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/README.md) use live models.
+There is one generation in this demonstration. Real tasks can require several edits, fresh searches or a custom verification command.
 
 ## Events and decisions
 
@@ -84,7 +84,7 @@ The [check planner](../src/drexcules/abilities/checks.py) recognizes supported p
 
 A check can fail even if a shell wrapper exits successfully. System 1 [looks for a test runner](../src/drexcules/verification.py) and a recognizable failure or empty suite summary. A command that only displays a log should leave the evidence unchanged. A successful run tells us which command passed. It can still exercise the wrong input or miss other callers.
 
-An explicit instruction such as “keep the tests unchanged” also affects [which edits are available](../src/drexcules/abilities/guard/scope.py). System 1 checks proposed paths before dispatch, including recognizable literal writes in a command. It can hold one edit while allowing independent work in the same batch. After a failing test, a reminder travels with the next generation. This costs no separate inference. The [scope experiment](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/constraints.md) counts official grades and passes with no test-file changes separately.
+An explicit instruction such as “keep the tests unchanged” also affects [which edits are available](../src/drexcules/abilities/guard/scope.py). System 1 checks proposed paths before dispatch, including recognizable literal writes in a command. It can hold one edit while allowing independent work in the same batch. After a failing test, a reminder travels with the next generation. This costs no separate inference.
 
 The [message handler](../src/drexcules/abilities/floor.py) decides how to incorporate new user input while work is running. For a question that needs an answer in words, System 2 can write a reply while work continues. If the work finishes first, the controller keeps processing events until it delivers the remaining replies. The final usage totals include those replies. A user can still interrupt them.
 
@@ -156,8 +156,6 @@ uv run --frozen pytest -q tests/test_evidence.py \
 * Use [typed questions](../src/drexcules/decisions.py) only where the answer changes an action.
   Consume candidates even when the controller declines them. Bound retries and handle a
   missing answer, cancellation and stale evidence.
-* Test what both systems actually see. Then [measure](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/README.md#why-these-defaults)
+* Test what both systems actually see. Then measure
   task success, total spend, requests and elapsed time on the same tasks with and without
   the change. Fewer decision requests can still cost more if the writer has to recover missing context.
-
-[Historical notes](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/docs/history.md) preserve older experiments and the reasoning behind previous defaults.

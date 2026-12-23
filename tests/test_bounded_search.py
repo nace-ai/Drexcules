@@ -359,7 +359,7 @@ def test_a_named_call_in_the_subject_survives_a_long_example():
 
 
 def test_a_scan_that_outlasts_its_deadline_returns_what_it_read(tmp_path: Path):
-    """A rare word over a home folder kept ripgrep, and the turn, running for minutes (21 Dec 2026)."""
+    """A rare word over a home folder kept ripgrep, and the turn, running for minutes."""
     import time
 
     from drexcules.abilities.look.lexical import output
