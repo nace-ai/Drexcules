@@ -1,163 +1,245 @@
 <!doctype html>
-<!-- A high-level replay of drexcules --demo. Timings are illustrative. Try ?theme=light&t=5.5. -->
+<!-- A replay of one live session: its decisions, probabilities, spans and messages come from the --json trace.
+     Only the pace is edited (see PACE), and long text is cut to fit. Try ?theme=light&t=9. -->
 <html lang="en">
 <meta charset="utf-8">
-<title>How Drexcules runs a repair</title>
+<title>Drex owns the loop</title>
 <style>
   :root {
-    --paper: #0d1117; --ink: #f3f6ff; --muted: #b2c0d8; --line: #475674; --grid: #243147;
-    --s1: #f5c35c; --s2: #eef4ff; --good: #66e1bb; --fail: #ff98a8; --chip: #151d30;
+    --paper: #0d1117; --ink: #f3f6ff; --muted: #93a1ba; --line: #2b364b; --faint: #1a2231; --card: #121926;
+    --s1: #f5c35c; --s2: #eef4ff; --you: #86b0ff; --good: #66e1bb; --fail: #ff98a8; --bed: #f5c35c1f;
   }
   .light {
-    --paper: #fafbff; --ink: #192337; --muted: #455574; --line: #94a1be; --grid: #dfe4f5;
-    --s1: #8a5d00; --s2: #192337; --good: #007858; --fail: #ba3455; --chip: #edf0ff;
+    --paper: #fafbff; --ink: #192337; --muted: #5b6983; --line: #c3ccdf; --faint: #e6eaf5; --card: #fff;
+    --s1: #a06c00; --s2: #192337; --you: #2a5fd0; --good: #007858; --fail: #ba3455; --bed: #a06c001c;
   }
   * { margin: 0; }
-  body { width: 1200px; height: 474px; background: var(--paper); }
+  body { width: 1200px; height: 652px; background: var(--paper); }
   svg { display: block; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-  text { fill: var(--ink); font: 500 25px "Helvetica Neue", Arial, sans-serif; letter-spacing: -.4px; }
-  .role { font-size: 31px; font-weight: 600; letter-spacing: -.8px; }
-  .name { fill: currentColor; font-size: 18px; letter-spacing: 2.9px; font-weight: 700; }
-  .signal { fill: var(--muted); font-size: 22px; }
+  text { fill: var(--ink); font: 500 19px "Helvetica Neue", Arial, sans-serif; letter-spacing: -.1px; }
+  .name { font-size: 19px; font-weight: 700; letter-spacing: 2.6px; fill: currentColor; }
+  .sub { fill: var(--muted); font-size: 18px; }
+  .code { font: 500 15.5px "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0; white-space: pre; }
+  .tint { fill: currentColor; }
   .rail { stroke: var(--line); stroke-width: 2; }
-  .port { fill: var(--paper); stroke: currentColor; stroke-width: 2; }
-  .node { color: var(--s1); }
-  .node.live { color: var(--pulse); }
-  .live text, .entry text { fill: currentColor; }
-  .entry text { font-size: 22px; }
+  .flow { stroke-width: 2.5; stroke-dasharray: 3 11; stroke: currentColor; }
+  .count { font-size: 27px; font-weight: 700; fill: currentColor; letter-spacing: -.6px; }
+  .big { font-size: 27px; font-weight: 700; letter-spacing: -.6px; }
 </style>
-<svg viewBox="0 0 1200 474" width="1200" height="474" aria-label="Drex chooses each step and calls the LLM for an edit. Both use the shared session.">
-  <defs>
-    <pattern id="dots" patternUnits="userSpaceOnUse" width="19" height="19">
-      <circle cx="1.5" cy="1.5" r="1.2" fill="var(--grid)"/>
-    </pattern>
-    <path id="chip" d="M-45 -74H45L74 -45V45L45 74H-45L-74 45V-45Z"/>
-    <g id="socket" stroke="currentColor">
-      <use href="#chip" transform="scale(1.14)" opacity=".22"/>
-      <use href="#chip" fill="var(--chip)" stroke-width="2"/>
-      <path d="M-78 -48L-48 -78H-26M26 78H48L78 48" stroke-width="3"/>
-      <path d="M-12 -62H12M-12 62H12" stroke-width="2" opacity=".42"/>
-    </g>
-    <path id="arrow" d="M-8 -7L0 0L-8 7" stroke-width="2.5" stroke="currentColor"/>
-    <g id="open" stroke="currentColor" stroke-width="2.6">
-      <path d="M-14 -15H0L11 -4V1M-14 -15V15H-4M0 -15V-4H11"/>
-      <circle cx="6" cy="10" r="7"/><path d="M11 15L17 21"/>
-    </g>
-    <g id="run" stroke="currentColor" stroke-width="2.6">
-      <rect x="-18" y="-14" width="36" height="28" rx="5"/>
-      <path d="M-10 -5L-4 0L-10 5M2 5H10"/>
-    </g>
-    <g id="check" stroke="currentColor" stroke-width="2.6">
-      <path d="M-9 0L-2 7L11 -7"/><circle r="17"/>
-    </g>
-    <path id="code" d="M-18 -20L-39 0L-18 20M7 -29L-7 29M18 -20L39 0L18 20" stroke="currentColor" stroke-width="5"/>
-  </defs>
-
-  <rect x="299" y="12" width="846" height="246" fill="url(#dots)"/>
+<svg viewBox="0 0 1200 652" width="1200" height="652" aria-label="Drex makes 14 decisions, calls the LLM three times and takes two user messages while tests run.">
   <g class="rail">
-    <path id="read" d="M411 118H374Q360 118 350 108L319 77Q309 67 295 67H260"/>
-    <path id="test" d="M411 153H260"/>
-    <path id="finish" d="M411 188H374Q360 188 350 198L319 229Q309 239 295 239H260"/>
-    <path id="ask" d="M559 121H599Q615 121 626 110L647 89Q658 78 674 78H785Q801 78 812 89L833 110Q844 121 860 121H900"/>
-    <path id="return" d="M900 185H860Q844 185 833 196L812 217Q801 228 785 228H674Q658 228 647 217L626 196Q615 185 599 185H559"/>
+    <path id="hear" d="M354 172H486"/>
+    <path id="tell" d="M486 208H354"/>
+    <path id="ask" d="M714 160H764Q778 160 786 150L796 138Q804 128 818 128H844"/>
+    <path id="draft" d="M844 160H826Q812 160 804 170L796 180Q788 190 774 190H716"/>
+    <path id="exec" d="M711 226H760Q774 226 780 239L796 279Q802 292 816 292H844"/>
+    <path id="result" d="M844 324H800Q786 324 780 311L762 271Q756 258 742 258H697"/>
   </g>
-  <g color="var(--s1)">
-    <use href="#arrow" transform="translate(740 78)"/>
-    <use href="#arrow" transform="translate(719 228) rotate(180)" color="var(--s2)"/>
+  <g id="flows"></g>
+
+  <g color="var(--you)"><text class="name" x="44" y="42">YOU</text><text class="sub" x="106" y="42">talk while it works</text></g>
+  <g color="var(--s1)"><text class="name" x="600" y="42" text-anchor="middle">DREX<tspan class="sub" dx="8" style="font-weight:500;letter-spacing:-.1px">owns the loop</tspan></text></g>
+  <g color="var(--s2)"><text class="name" x="848" y="42">LLM</text><text class="sub" x="908" y="42">writes on demand</text></g>
+  <g color="var(--good)"><text class="name" x="848" y="244">SHELL</text><text class="sub" x="938" y="244">runs alongside</text></g>
+
+  <g id="chat"></g>
+
+  <g transform="translate(600 190)">
+    <circle r="91" fill="var(--bed)"/>
+    <circle id="ripple" stroke="var(--s1)" stroke-width="2.5"/>
+    <g id="segments" stroke-width="9" stroke-linecap="butt"></g>
+    <g id="comet" stroke="var(--s1)" stroke-width="3.5"></g>
+    <image id="lion" x="-74" y="-60" width="148" height="118"/>
   </g>
-  <g text-anchor="middle">
-    <text class="signal" x="730" y="53">Ask for an edit</text>
-    <text class="signal" x="730" y="266">Proposed edit</text>
-  </g>
-  <g class="node" id="read-label" transform="translate(75 67)">
-    <use href="#open"/><text x="40" y="9">Open files</text><circle class="port" cx="185" r="4"/>
-  </g>
-  <g class="node" id="test-label" transform="translate(75 153)">
-    <use href="#run"/><text x="40" y="9">Run tests</text><circle class="port" cx="185" r="4"/>
-  </g>
-  <g class="node" id="finish-label" transform="translate(75 239)">
-    <use href="#check"/><text x="40" y="9">Finish</text><circle class="port" cx="185" r="4"/>
+  <g id="decision"></g>
+  <g id="summary" text-anchor="middle">
+    <text class="big" x="600" y="358"><tspan fill="var(--s1)">14 decisions.</tspan> 3 LLM calls.</text>
+    <text class="sub" x="600" y="390">Full duplex: you spoke twice</text>
+    <text class="sub" x="600" y="414">mid-run and nothing stopped.</text>
   </g>
 
-  <g id="controller" color="var(--s1)" transform="translate(485 153)" text-anchor="middle">
-    <use href="#socket"/>
-    <image id="lion" x="-48" y="-40" width="96" height="77"/>
-    <text class="name" y="137">SYSTEM 1 · DREX</text>
-    <text class="role" y="177">Chooses each step</text>
+  <g id="llm" transform="translate(848 62)">
+    <rect width="308" height="142" rx="14" fill="var(--card)" stroke="currentColor" stroke-width="2"/>
+    <text id="llm-state" class="sub" x="292" y="29" text-anchor="end"></text>
+    <g id="drafts"></g>
   </g>
-  <g id="writer" color="var(--s2)" transform="translate(974 153)" text-anchor="middle">
-    <use href="#socket"/>
-    <use href="#code" opacity=".55"/>
-    <use id="pen" href="#code" stroke-dasharray="64 100"/>
-    <text class="name" y="137">SYSTEM 2 · LLM</text>
-    <text class="role" y="177">Writes on demand</text>
-  </g>
-  <use id="halo" href="#chip" stroke-width="5" stroke="currentColor"/>
-  <path id="trail" stroke-width="4" stroke="currentColor"/>
-  <g id="pulse" fill="currentColor">
-    <circle r="15" opacity=".13"/><circle r="9" opacity=".25"/><circle r="5"/>
+  <g id="shell" transform="translate(848 264)">
+    <rect width="308" height="142" rx="14" fill="var(--card)" stroke="currentColor" stroke-width="2"/>
+    <g id="runs"></g>
   </g>
 
-  <path d="M48 369H1152" stroke="var(--line)" opacity=".55"/>
-  <g transform="translate(0 422)">
-    <text x="54" y="8" style="font-size:23px;font-weight:600">Shared session</text>
-    <path d="M250 -16V16" stroke="var(--line)"/>
-    <g id="entries"></g>
-  </g>
+  <path d="M44 440H1156" stroke="var(--line)"/>
+  <g id="lanes"></g>
+  <g id="marks"></g>
+  <g id="head"><path d="M0 -14V146" stroke="var(--ink)" stroke-width="2" opacity=".75"/></g>
+  <text id="clock" class="sub" x="1156" y="640" text-anchor="end"></text>
 </svg>
 <script>
+  // The session, in seconds since the request. `drexcules -p "..." --say "9:..." --say "14:..." --json`, 23 Dec 2026.
+  const DECISIONS = [
+    [0.77, "What comes next?", { edit: .09, run: .80, search: .10 }, "run", "ask"],
+    [4.42, "Safe to run?", { routine: 1, risky: 0 }, "routine", "exec"],
+    [5.07, "What comes next?", { edit: .88, run: .06, search: .06 }, "edit", "ask"],
+    [8.24, "What comes next?", { check: 1, edit: 0, done: 0 }, "check", "exec"],
+    [9.41, "You spoke. How to take it?", { steer: 0, "fold in": .08, reply: .92 }, "reply", "tell"],
+    [10.45, "Tests still running. And now?", { wait: .99, background: 0, kill: .01 }, "wait"],
+    [13.50, "Tests still running. And now?", { wait: .58, background: .01, kill: .41 }, "wait"],
+    [14.53, "You spoke. How to take it?", { steer: .09, "fold in": .91, reply: 0 }, "fold in"],
+    [17.05, "What comes next?", { edit: .34, search: .47, answer: .13 }, "search"],
+    [17.65, "What comes next?", { edit: .80, run: .09, answer: .08 }, "edit", "ask"],
+    [20.69, "What comes next?", { check: .98, run: .01, speak: .01 }, "check", "exec"],
+    [23.03, "Tests still running. And now?", { wait: 1, background: 0, kill: 0 }, "wait"],
+    [25.98, "Tests still running. And now?", { wait: .96, background: 0, kill: .04 }, "wait"],
+    [29.61, "What comes next?", { edit: 0, done: .98, speak: .01 }, "done", "tell"]
+  ]
+  const WRITES = [
+    [0.77, 4.06, ["python3 -c \"", "c.add('tee', 19.99, 3)", "print(c.total())\""]],
+    [5.07, 7.71, ["money.py", "- return int(amount * 100)", "+ return round(amount * 100)"]],
+    [17.65, 20.24, ["receipt.py", "+ tax = cart.total()", "+       - cart.subtotal()"]]
+  ]
+  const RUNS = [
+    [4.42, 4.58, "python3 -c \"...\"", ["5994", "1998 1998.9999999999998"], "ink"],
+    [8.24, 16.66, "pytest -q", ["5 passed in 8.01s"], "good"],
+    [20.69, 29.06, "pytest -q", ["5 passed in 8.01s"], "good"]
+  ]
+  const CHAT = [ // [time, y, who, lines]
+    [0, 62, "you", ["Customers say cart totals are", "a cent off. Find out why and fix it."]],
+    [9.00, 140, "you", ["how is it going?"]],
+    [9.41, 194, "s1", ["Working on it: step 2, 9s since", "your request. Running pytest."]],
+    [14.00, 272, "you", ["also show the tax on the receipt"]],
+    [29.70, 326, "s1", ["Changed money.py, receipt.py", "✓ 5 passed in 8.01s"]]
+  ]
+  // [session second, animation second]: slower around decisions, faster while nothing changes.
+  const PACE = [[0, 0], [.77, 1.3], [4.06, 2.7], [4.42, 3.3], [5.07, 4.3], [7.71, 5.5], [8.24, 6.1], [9, 7], [9.41, 7.8],
+    [10.45, 9.3], [13.5, 10.6], [14, 11.3], [14.53, 12.1], [16.66, 13.1], [17.05, 13.7], [17.65, 14.7], [20.24, 15.9],
+    [20.69, 16.5], [23.03, 17.5], [25.98, 18.4], [29.06, 19.2], [29.61, 19.8], [29.7, 20.2]]
+  const LAST = 29.7
+  const SPEED = 1.25 // over PACE and every other animation second below
+  window.END = 24 / SPEED
+  window.POSTER = 1.6 // the GIF opens this long before the end, on the finished picture
+
   const params = new URLSearchParams(location.search)
   const light = params.get("theme") === "light"
   document.documentElement.classList.toggle("light", light)
   const el = id => document.getElementById(id)
   el("lion").setAttribute("href", light ? "../lion-light.svg" : "../lion-dark.svg")
-  // The failure points to the test file. Drex opens it before requesting the patch.
-  const trips = [
-    [.4, 2, "read", "s1"], [2.2, 4, "test", "fail"], [4.2, 5.7, "read", "s1"],
-    [5.9, 7, "ask", "s1"], [8, 9.1, "return", "s2"],
-    [9.3, 11.1, "test", "good"], [11.3, 12.2, "finish", "good"]
-  ]
-  const log = [
-    [0, 302, "Request", "muted"], [trips[0][1], 465, "Files", "s1"], [trips[1][1], 598, "Test failed", "fail"],
-    [trips[4][1], 798, "Patch", "s2"], [trips[5][1], 951, "Tests passed", "good"]
-  ]
-  el("entries").innerHTML = log.map(([, x, label, colour]) =>
-    `<g class="entry" color="var(--${colour})" transform="translate(${x} 0)">
-       <path fill="currentColor" d="M-7 0L0 -7L7 0L0 7Z"/><text x="18" y="8">${label}</text>
-     </g>`).join("")
-
-  window.END = 15
-  window.POSTER = 1.5
   const clamp = n => Math.max(0, Math.min(1, n))
-  window.render = t => {
-    const [start, end, id, result] = trips.find(([, end]) => t <= end) || trips.at(-1)
-    const progress = clamp((t - start) / (end - start))
-    const roundTrip = id === "test" || id === "read"
-    const position = roundTrip ? clamp(Math.min(progress, 1 - progress) * 2.6) : progress
-    const path = el(id), length = path.getTotalLength()
-    const at = length * position
-    const point = path.getPointAtLength(at)
-    const colour = "var(--" + (roundTrip && progress < .5 ? "s1" : result) + ")"
-    document.body.style.setProperty("--pulse", colour)
-    for (const node of document.querySelectorAll(".node"))
-      node.classList.toggle("live", node.id === id + "-label" && position > .42)
-    const moving = progress > 0 && progress < 1
-    el("pulse").style.color = el("trail").style.color = colour
-    el("pulse").style.visibility = el("trail").style.visibility = moving ? "visible" : "hidden"
-    el("pulse").setAttribute("transform", `translate(${point.x} ${point.y})`)
-    el("trail").setAttribute("d", path.getAttribute("d"))
-    el("trail").setAttribute("stroke-dasharray", `38 ${length + 40}`)
-    el("trail").setAttribute("stroke-dashoffset", (roundTrip && progress > .5 ? 0 : 38) - at)
-    const writing = t >= trips[3][1] && t < trips[4][0]
-    el("pen").setAttribute("stroke-dashoffset", 64 * (1 - clamp((t - trips[3][1]) * 1.3)))
-    const halo = el("halo")
-    halo.setAttribute("transform", `translate(${writing ? 974 : 485} 153) scale(1.12)`)
-    halo.style.color = writing ? "var(--s2)" : t >= trips.at(-1)[1] ? "var(--good)" : "var(--s1)"
-    halo.style.opacity = writing ? .64 : moving ? .12 : .42
-    for (const [i, [when]] of log.entries()) {
-      const item = el("entries").children[i]
-      item.style.opacity = when === 0 ? 1 : clamp((t - when) * 5)
-    }
+  const ease = n => 1 - (1 - clamp(n)) ** 3
+  const warp = (x, from, to) => {
+    const i = PACE.findIndex(row => x < row[from])
+    if (i < 0) return PACE.at(-1)[to]
+    if (i === 0) return PACE[0][to]
+    const [a, b] = [PACE[i - 1], PACE[i]]
+    return a[to] + (b[to] - a[to]) * (x - a[from]) / (b[from] - a[from])
+  }
+  const shown = s => warp(s, 0, 1) // the animation second of a session second
+  const arc = (r, from, to) => {
+    const at = a => `${(r * Math.sin(a)).toFixed(2)} ${(-r * Math.cos(a)).toFixed(2)}`
+    return `M${at(from)}A${r} ${r} 0 ${to - from > Math.PI ? 1 : 0} 1 ${at(to)}`
+  }
+  const escape = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+
+  // A pulse leaves when a decision acts, a message arrives or a result returns: [animation second, rail, colour].
+  const pulses = [
+    ...DECISIONS.filter(d => d[4]).map(d => [shown(d[0]) + .12, d[4], "s1"]),
+    ...CHAT.filter(c => c[2] === "you").map(c => [shown(c[0]) + .1, "hear", "you"]),
+    ...WRITES.map(w => [shown(w[1]) - .1, "draft", "s2"]),
+    ...RUNS.map(r => [shown(r[1]), "result", "good"])
+  ]
+  const TURN = 2 * Math.PI / DECISIONS.length
+  el("segments").innerHTML = DECISIONS.map((_, i) => `<path d="${arc(97, i * TURN + .035, (i + 1) * TURN - .035)}"/>`).join("")
+  el("chat").innerHTML = CHAT.map(([, y, who, lines]) => `<g color="var(--${who})">
+      <rect x="44" y="${y}" width="308" height="${lines.length * 24 + 20}" rx="13" fill="var(--card)" stroke="currentColor" stroke-width="1.6"/>
+      ${lines.map((s, i) => `<text x="58" y="${y + 28 + i * 24}" style="font-size:17.5px">${escape(s)}</text>`).join("")}</g>`).join("")
+
+  const LANES = [["YOU", "you", "messages", 478], ["DREX", "s1", "decisions", 518], ["LLM", "s2", "calls", 558], ["SHELL", "good", "runs", 598]]
+  const X0 = 136, X1 = 990, x = s => X0 + (X1 - X0) * s / LAST
+  el("lanes").innerHTML = LANES.map(([name, colour, , y]) => `<g color="var(--${colour})">
+      <text class="name" x="44" y="${y + 7}" style="font-size:17px">${name}</text>
+      <path d="M${X0} ${y}H${X1}" stroke="var(--faint)" stroke-width="2"/></g>`).join("")
+
+  window.render = seconds => {
+    const p = seconds * SPEED
+    const s = warp(p, 1, 0), over = p >= shown(LAST)
+    const writing = WRITES.find(w => s >= w[0] && s < w[1]), running = RUNS.find(r => s >= r[0] && s < r[1])
+    const made = DECISIONS.filter(d => p >= shown(d[0]))
+
+    // The ring: one segment per decision. It never stops turning until Drex says done.
+    ;[...el("segments").children].forEach((path, i) => {
+      const lit = i < made.length
+      path.setAttribute("stroke", lit ? "var(--s1)" : "var(--line)")
+      path.setAttribute("opacity", lit ? 1 : .8)
+    })
+    const turn = p * 3.6
+    el("comet").innerHTML = over ? "" : [0, 1, 2, 3, 4].map(i =>
+      `<path d="${arc(110, turn - (i + 1) * .24, turn - i * .24)}" opacity="${1 - i * .2}"/>`).join("")
+    const since = made.length ? p - shown(made.at(-1)[0]) : 9
+    el("ripple").setAttribute("r", 100 + 34 * ease(since / .5))
+    el("ripple").setAttribute("opacity", (.9 * clamp(1 - since / .5)).toFixed(2))
+
+    // The question on the table, then its probabilities.
+    const coming = DECISIONS.find(d => p < shown(d[0]) && p >= shown(d[0]) - .4)
+    const [when, asked, options, choice] = coming || made.at(-1) || []
+    el("summary").setAttribute("opacity", ease((p - shown(LAST) - .5) * 3))
+    el("decision").setAttribute("opacity", clamp(1 - (p - shown(LAST) - .3) * 5))
+    el("decision").innerHTML = !asked ? "" : `<text class="sub" x="600" y="338" text-anchor="middle">${asked}</text>` +
+      Object.entries(options).map(([name, share], i) => {
+        const y = 364 + i * 26, grown = coming ? 0 : ease((p - shown(when)) / .3), won = !coming && name === choice
+        const colour = won ? "var(--s1)" : "var(--muted)"
+        return `<text x="560" y="${y + 6}" text-anchor="end" style="fill:${colour};font-weight:${won ? 700 : 500}">${name}</text>
+          <rect x="572" y="${y - 5}" width="100" height="10" rx="5" fill="var(--faint)"/>
+          <rect x="572" y="${y - 5}" width="${Math.max(share * grown * 100, 0)}" height="10" rx="5" fill="${colour}"/>
+          <text x="736" y="${y + 6}" text-anchor="end" style="fill:${colour};font-weight:${won ? 700 : 500}">${coming ? "" : Math.round(share * 100) + "%"}</text>`
+      }).join("")
+
+    CHAT.forEach(([at], i) => {
+      const age = p - shown(at), bubble = el("chat").children[i]
+      bubble.setAttribute("opacity", at === 0 ? 1 : clamp(age * 6).toFixed(2))
+      bubble.setAttribute("transform", `translate(0 ${at === 0 ? 0 : (10 * (1 - ease(age * 4))).toFixed(1)})`)
+    })
+
+    // The LLM is dark unless Drex has called it.
+    const draft = writing || WRITES.filter(w => s >= w[1]).at(-1)
+    el("llm").setAttribute("color", writing ? "var(--s2)" : "var(--line)")
+    el("llm-state").textContent = writing ? "writing" : "idle"
+    el("llm-state").style.fill = writing ? "var(--s2)" : ""
+    if (draft) {
+      const all = draft[2].join("\n"), done = writing ? Math.ceil(all.length * clamp((p - shown(draft[0]) - .4) / (shown(draft[1]) - shown(draft[0]) - .5))) : all.length
+      const lines = all.slice(0, done).split("\n")
+      el("drafts").innerHTML = `<g opacity="${writing ? 1 : .45}">` + lines.map((line, i) =>
+        `<text class="code" x="17" y="${58 + i * 28}" style="fill:var(--${line[0] === "+" ? "good" : line[0] === "-" ? "fail" : "ink"})">${escape(line)}${writing && i === lines.length - 1 ? "▍" : ""}</text>`).join("") + "</g>"
+    } else el("drafts").innerHTML = ""
+
+    const run = running || RUNS.filter(r => s >= r[1]).at(-1)
+    el("shell").setAttribute("color", running ? "var(--good)" : "var(--line)")
+    el("runs").innerHTML = !run ? "" : `<g opacity="${running || over ? 1 : .6}">
+      <text class="code" x="17" y="38">$ ${escape(run[2])}</text>` + (running
+        ? `<text class="sub" x="17" y="72">running ${(s - run[0]).toFixed(1)} s</text>
+           <rect x="17" y="98" width="274" height="8" rx="4" fill="var(--faint)"/>
+           <rect x="${17 + 214 * (.5 - .5 * Math.cos(p * 3.2))}" y="98" width="60" height="8" rx="4" fill="var(--good)"/>`
+        : run[3].map((line, i) => `<text class="code" x="17" y="${72 + i * 28}" style="fill:var(--${run[4]})">${line}</text>`).join("")) + "</g>"
+
+    // Rails: dashes while something is under way, a pulse for each thing sent.
+    const dash = (id, colour) => `<path class="flow" d="${el(id).getAttribute("d")}" color="var(--${colour})" stroke-dashoffset="${(-p * 46).toFixed(1)}"/>`
+    el("flows").innerHTML = (writing ? dash("draft", "s2") : "") + (running ? dash("result", "good") : "") +
+      pulses.filter(([at]) => p >= at && p < at + .55).map(([at, id, colour]) => {
+        const path = el(id), length = path.getTotalLength(), to = length * ease((p - at) / .5), point = path.getPointAtLength(to)
+        return `<g color="var(--${colour})"><path d="${path.getAttribute("d")}" stroke="currentColor" stroke-width="4" stroke-dasharray="46 999" stroke-dashoffset="${46 - to}"/>
+          <circle cx="${point.x}" cy="${point.y}" r="13" fill="currentColor" opacity=".22"/><circle cx="${point.x}" cy="${point.y}" r="6" fill="currentColor"/></g>`
+      }).join("")
+
+    // The session so far, one lane each.
+    const span = (from, to, y, colour) => `<rect x="${x(from)}" y="${y - 8}" width="${Math.max(x(Math.min(s, to)) - x(from), 5)}" height="16" rx="5" fill="var(--${colour})"/>`
+    const said = CHAT.filter(c => c[2] === "you" && s >= c[0]), wrote = WRITES.filter(w => s >= w[0]), ran = RUNS.filter(r => s >= r[0])
+    el("marks").innerHTML = `<path d="M${X0} 518H${x(s)}" stroke="var(--s1)" stroke-width="3"/>` +
+      said.map(c => `<path d="M${x(c[0])} 478V598" stroke="var(--you)" stroke-width="1.6" stroke-dasharray="2 6" opacity=".8"/>`).join("") +
+      wrote.map(w => span(w[0], w[1], 558, "s2")).join("") + ran.map(r => span(r[0], r[1], 598, "good")).join("") +
+      said.map(c => `<circle cx="${x(c[0])}" cy="478" r="8" fill="var(--you)"/>`).join("") +
+      made.map(d => `<path d="M${x(d[0])} 508l10 10l-10 10l-10 -10z" fill="var(--s1)" stroke="var(--paper)" stroke-width="2"/>`).join("") +
+      LANES.map(([, colour, unit, y], i) => [colour, unit, y, [said, made, wrote, ran][i].length]).map(([colour, unit, y, n]) => `<text class="count" x="1046" y="${y + 9}" text-anchor="end" color="var(--${colour})">${n}</text>
+        <text class="sub" x="1058" y="${y + 7}">${n === 1 ? unit.slice(0, -1) : unit}</text>`).join("")
+    el("head").setAttribute("transform", `translate(${x(s)} 466)`)
+    el("clock").textContent = `Replay of a live session · ${s.toFixed(1)} s`
   }
   if (params.has("t")) render(Number(params.get("t")))
   else if (matchMedia("(prefers-reduced-motion: reduce)").matches) render(window.END)
