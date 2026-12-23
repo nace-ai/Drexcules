@@ -6,7 +6,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
-# https://console.nace.ai/docs/drex/reference/pricing, checked 14 Dec 2026.
+# https://console.nace.ai/docs/drex/reference/pricing
 # The console bills input only. Never apply this estimate to other providers.
 DREX_USD_PER_MILLION = 0.04
 

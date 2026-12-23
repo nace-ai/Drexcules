@@ -680,7 +680,7 @@ async def _one(
     for token in rest.replace(",", " ").split():
         bare = token.strip("`'\"()[]:;")
         # a file named without a dot (Makefile, Dockerfile) is a file too: it was searched for as a word, and found
-        # nothing (Terminal-Bench 4.1, 21 Nov 2026)
+        # nothing
         if ("/" in bare or "." in bare or _is_file(root / bare)) and (path := resolve(root, bare)):
             files.append(path)
         elif (("/" in bare) or bare in (".", "..") or _is_dir(root / bare)) and (folder := resolve(root, bare, True)):
@@ -691,9 +691,8 @@ async def _one(
             pass  # a path that is not there: no meaning to search for (below: "no such file here")
         elif bare and bare.lower() not in NOISE:
             words.append(bare.removesuffix("()"))
-    # A walk costs 60 to 300 asks of System 1. Looks of a missing path, a parent folder, a command or a name no file
-    # holds walked the whole project and found nothing System 2 used: a third of what its looks' walks cost
-    # (SWE-bench with DeepSeek, 2 Dec 2026).
+    # A walk costs 60 to 300 asks of System 1. A look of a missing path, a parent folder, a command or a name no file
+    # holds would walk the whole project and find nothing System 2 can use.
     if command := bool(COMMAND.search(line)):
         out.notes.append(f'"{line[:200]}" is a command: run it with bash. A look opens files and finds code.')
         words = []

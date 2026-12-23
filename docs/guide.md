@@ -22,7 +22,7 @@ Some other System 2 configurations are shown below. Replace `MODEL` with an iden
 | `drexcules -m fireworks/MODEL` | `FIREWORKS_API_KEY` |
 | `drexcules -m ollama/MODEL` | Local endpoint at `http://localhost:11434/v1` by default. System 1 still uses the console. |
 
-Check the [provider registry](../src/drexcules/llm/registry.py) for routes and URL overrides. `--system1 decisions:MODEL` selects the OpenRouter Decisions API and needs `OPENROUTER_API_KEY`. The benchmark [measurement guide](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/README.md) identifies the exact models and providers evaluated. Protocol support alone says little about a model's ability to follow a specific cue.
+Check the [provider registry](../src/drexcules/llm/registry.py) for routes and URL overrides. `--system1 decisions:MODEL` selects the OpenRouter Decisions API and needs `OPENROUTER_API_KEY`. Protocol support alone says little about a model's ability to follow a specific cue.
 
 ## In the terminal
 
@@ -95,7 +95,7 @@ edit, before System 2 has answered. Under the default settings the controller re
 0.90 to accept that early stop. It can keep working even though 0.70 clears the displayed
 threshold. **Loop** shows the resulting move alongside `done 0.70 < 0.90`.
 Open **Decisions** with `/trace s1` and look for `sure` to see when the controller
-changed course. [The stopping experiment](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/stopping.md) compares the two cutoffs.
+changed course.
 
 Changing the general threshold leaves the command guard’s separate checks in place. To limit
 spending, use [request and cost limits](#limits-and-cost). A higher threshold can lead to more work.
@@ -151,17 +151,6 @@ drexcules --session SESSION_ID -p "Run the focused test again."
 
 Journals live under `~/.drexcules/sessions/`. Use `DREXCULES_HOME` to change the parent. The `.jsonl` file records events and the neighboring `.state.json` holds the thread, decisions, usage, limits and context needed to continue. State is saved when the session waits for you and on clean shutdown. After an interruption, inspect the worktree before continuing. Files can have changed since the last saved state. Treat both files like private source code. `--no-session` skips these files.
 
-### Upgrading from Callosum
-
-The command and Python package are now `drexcules`. Use the [installation steps](../README.md#quick-start)
-and replace `callosum` with `drexcules` in scripts. Rename `CALLOSUM_*` settings to `DREXCULES_*`.
-Each new setting takes precedence, including an empty allow list. Provider keys keep their names.
-
-New sessions go to `~/.drexcules/sessions/`. With the default home, `-r`, `-c` and `--session` can
-also find sessions in `~/.callosum/sessions/`. Continuing appends to the original journal. An
-explicit `DREXCULES_HOME` or `CALLOSUM_HOME` limits the picker to that home. Project indexes are
-rebuilt on demand under the new names. The old indexes are left in place and skipped during search.
-
 ## Limits and cost
 
 ```bash
@@ -196,7 +185,7 @@ endpoints still receive context in inspection mode.
 
 Default code search uses local candidate generation, exact locations and bounded ranking. Installing `rg` (ripgrep) speeds up text search. There is a Python fallback. Two additional capabilities are off by default.
 
-- **Tree walk** requires `drexcules[walk]`. From the Drexcules checkout run `uv tool install --force '.[walk]'`. Include any other extras you want to keep in the same brackets. Enable with `--walk` or `/s1_caps tree walk on`. A weak match can trigger a project-wide index in `.drexcules_code/` and hundreds of extra decisions. Check the [trade-offs](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/README.md#single-setting-comparisons) before using it across many tasks.
+- **Tree walk** requires `drexcules[walk]`. From the Drexcules checkout run `uv tool install --force '.[walk]'`. Include any other extras you want to keep in the same brackets. Enable with `--walk` or `/s1_caps tree walk on`. A weak match can trigger a project-wide index in `.drexcules_code/` and hundreds of extra decisions. It adds System 1 requests, so try it on a few tasks before using it across many.
 - **Web search** requires `TAVILY_API_KEY` and `--web-search` or `/s1_caps web search on`. If System 1 selects it, the current request, including any piped text, goes to Tavily. The built-in search accepts at most 2,000 characters, runs once per request and returns up to five excerpts with URLs. Check the underlying sources. The `web_search` event reports credits separately. Leave it off for confidential requests.
 
 ## Documents and data
@@ -229,7 +218,6 @@ uv run --frozen --no-dev --with pytest --with pytest-asyncio pytest -q \
 
 Keep `--no-dev` on subsequent `uv run` commands in this environment. The final command
 adds the test runner for that invocation. It leaves out tests that require the optional extras.
-You can still [audit the measurements](#auditing-the-results) with Python alone.
 
 ## Choose how to verify a fix
 
@@ -257,8 +245,7 @@ usable diff there is no review. Inspection mode disables it.
 drexcules --review back --max-requests 40 -p "Preserve the callback for forms that inherit their metadata."
 ```
 
-Review is experimental and off by default. On [four selected issues](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/review.md)
-it gained two passes in 16 attempts but reduced passes per dollar. A high score can
+Review is experimental and off by default. It adds model calls, and a high score can
 still miss a bug. Review the working tree yourself before committing.
 
 ## Keep the tests unchanged
@@ -276,33 +263,3 @@ Regular sessions can **write files and run shell commands, tests and project cod
 Drexcules removes known model and web API keys from the environment it passes to project commands. `DREXCULES_PASS_ENV` explicitly shares named variables as a comma-separated list. This filter cannot protect secrets stored elsewhere. Inspect logs, traces, session files and indexes before sharing anything. Skipping journals with `--no-session` still allows indexes, project changes and output you redirect yourself.
 
 For questions or support, reach out in the Nace Discord: https://discord.com/invite/nace-ai
-
-## Auditing the results
-
-The [evaluation snapshot](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/README.md) keeps the graders, inputs, ledgers
-and reporting code together at the revision used to prepare the results. From a Git checkout
-of Drexcules, fetch the snapshot once using your usual GitHub access. The audit runs offline
-with Python 3.12 or later and needs no model keys.
-
-```sh
-snapshot=6529a4971dec9a0a8c94347419df27ac0b5d3c0f
-git fetch --no-tags origin "$snapshot"
-git worktree add --detach ../drexcules-eval "$snapshot"
-python3 ../drexcules-eval/benchmarks/audit.py
-```
-
-The audit rebuilds 13 reports, including the tables in the archived README.
-The archive also shows passes per dollar. The command below omits that extra figure and
-matches the current layout before comparing all table rows. Run it in Bash or Zsh.
-An empty diff means the published figures match.
-
-```bash
-results() {
-  sed -n '/<!-- scores:start -->/,/<!-- scores:end -->/p' "$1" | grep '^|'
-}
-diff -u <(results ../drexcules-eval/README.md | sed -E 's|&ensp;[0-9.,]+/&#36;<br>| passed<br>|g; s|¢&ensp;|¢ · |g') <(results README.md)
-```
-
-When finished, run `git worktree remove ../drexcules-eval`. To repeat the live experiments,
-follow the [reproduction guide](https://github.com/nace-ai/Drexcules/blob/6529a4971dec9a0a8c94347419df27ac0b5d3c0f/benchmarks/reproduce.md). It lists the private inputs,
-services, model access and isolated workers needed for a rerun.

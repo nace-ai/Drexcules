@@ -7,10 +7,9 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-# On 245 replayed SWE-bench runs System 1 ended the work at the same moments with 12 entries in full and 500
-# characters of each as with 24 and 900.
+# Twelve entries in full, 500 characters of each: more did not change when System 1 ended the work.
 FULL_ENTRIES = 12
-SHOWN_ENTRIES = 30  # older ones are not shown: the same endings on the replayed runs, a quarter fewer tokens an ask
+SHOWN_ENTRIES = 30  # older ones are not shown: more changed no ending, and costs tokens on every ask
 # Until finishing is an option, the move needs the request and the latest evidence.
 # Preserve the complete log so the completion decision gets its usual longer view.
 GATHER_FULL = 3
@@ -18,14 +17,13 @@ GATHER_SHOWN = 16
 FULL_PREVIEW = 500
 SHORT_PREVIEW = 160
 MAX_CHARS = 60_000  # about 15k tokens; drex reads 131k+, but less is faster and as accurate for these choices
-# The user's words are what every decision is judged against; a long message is shown by its start and end. On 245
-# replayed SWE-bench runs System 1's endings were the same with 4,000 characters as with 12,000, for a third fewer
-# tokens an ask.
+# The user's words are what every decision is judged against; a long message is shown by its start and end. More than
+# 4,000 characters did not change System 1's endings, and costs tokens on every ask.
 USER_CHARS = 4_000
 USER_SHORT = 300  # in the session's entries, where they stand a second time, and the earlier messages of a long session
 LATEST_USERS = 6  # the user's latest messages, shown at USER_CHARS
 # Earlier ones, at USER_SHORT: an instruction for the whole session ("after done open and merge the PR for me") was
-# message 2 of 18, gone from every state by the time the work it was about ended (21 Dec 2026).
+# message 2 of 18, gone from every state by the time the work it was about ended.
 EARLIER_USERS = 18
 SAID_CHARS = 1_500  # the agent's last message before the user's latest, which that message answers
 USER_BRIEF = 2_000  # in a brief state (the watch, the guard)
@@ -123,10 +121,7 @@ class Timeline:
         if recent is None and (said := self._said_before()) is not None and said < cut:
             # The user's latest message answers it: without it, "also in same PR fix one more thing" read as the whole
             # request, and the agent's question ("Shall I get it approved through stamp, merge it and reinstall?")
-            # was not in the state, so the work ended on the fix as if nothing else were open (21 Dec 2026: done went
-            # from 0.96 to 0.31 on that state. Of 91 receipts that ended a later request of a session, 8 states
-            # changed, all in long sessions, and done fell most where the user's next message asked for more:
-            # "which PR link is it ?", "push to the same PR", "keep going").
+            # was not in the state, so the work ended on the fix as if nothing else were open.
             text = _clip(self.entries[said].text, SAID_CHARS)
             head += f"\n\nTHE AGENT'S LAST MESSAGE TO THE USER BEFORE THEIR LATEST ONE\n{text}"
         work = "\n".join(reversed(lines)) or "(nothing yet)"

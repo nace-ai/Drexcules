@@ -2,7 +2,7 @@
 `processors`, `symbols`, `cards`, `grouping`, `tree`), searched by System 1 one card per state (`search`, steered by
 `lexical`), kept fresh (`store`). Install the `walk` extra for NumPy, SciPy and NetworkX.
 
-This is intern's `locate` package, the engine of its `decision_code` tool, copied at intern e6fce53 (18 Nov 2026) so
+This is intern's `locate` package, the engine of its `decision_code` tool, copied at intern e6fce53 so
 that the search is the same one: the tree, the cards, the questions' order, the budgets and the survivor rule are
 untouched. What differs from intern's files, so a later copy can be checked against this list:
 

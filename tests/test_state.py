@@ -14,7 +14,7 @@ def steps(n: int) -> list[tuple[str, str, str]]:
 
 
 def test_the_state_keeps_the_agents_question_that_the_users_latest_message_answers():
-    """21 Dec 2026: the agent asked "Shall I merge it?", the user asked for one more fix in the same PR, and once the
+    """The agent asked "Shall I merge it?", the user asked for one more fix in the same PR, and once the
     question was out of the window the work ended on the fix."""
     timeline = session(
         ("user", "make the theme gold", ""),

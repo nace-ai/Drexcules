@@ -58,8 +58,8 @@ class Watch(Ability):
         blind = bool(FILTERED.search(summary(job.call)))
         if blind:
             seen += "\n(A head or tail filter may hide output while the command runs.)"
-        # Silence alone does not tell a hang from a long computation: processor time does (Terminal-Bench, 14 Nov
-        # 2026: System 1 stopped silent searches after 6-54 s, at kill 0.50-0.64; a real hang waits, using none).
+        # Silence alone does not tell a hang from a long computation: processor time does. A silent search is busy; a
+        # real hang waits, using none.
         busy = False
         if (cpu := await asyncio.to_thread(cpu_seconds, job.proc.pid)) is not None:
             elapsed, (then, used) = job.elapsed, job.cpu_mark or (0.0, 0.0)
@@ -121,7 +121,7 @@ class Watch(Ability):
                 await self.rt.flush(step=True)
             case "kill":
                 why = "System 1 stopped it: it looked stuck or wrong"
-                if blind:  # else System 2 runs it the same way again, and it is stopped again (21 Nov 2026, live)
+                if blind:  # else System 2 runs it the same way again, and it is stopped again
                     why += "; its output went through tail or head, so none showed while it ran: run it so it prints as it goes"
                 await job.kill(why)
                 self.rt.tool_done_event(job)

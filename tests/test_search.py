@@ -182,8 +182,7 @@ async def test_a_look_in_words_walks_the_tree_and_one_by_name_does_not(make_walk
 
 async def test_the_whole_tree_is_walked_once_a_request(make_walking, tmp_path: Path):
     """System 1 walked the project for the request. A look in words that names no folder walks it no more: the
-    keyword search answers it. One that names a folder walks that folder.
-    (SWE-bench with DeepSeek, 2 Dec 2026: looks walking the whole project again were 30% of what walks cost.)"""
+    keyword search answers it. One that names a folder walks that folder."""
     shop(tmp_path)
     looks = ["where the discount is taken off", "where the discount is taken off in shop"]
     replies = iter([call("look", what=w) for w in looks])
@@ -528,8 +527,7 @@ async def test_a_walk_is_reported_as_it_goes_for_the_terminal_ui_and_not_journal
 async def test_from_a_folder_of_repositories_the_walk_runs_in_the_one_a_request_names(make_walking, tmp_path: Path):
     """A folder of repositories (or a home folder) is not walked whole: a request that names one of them, by path or
     by name, has its walk run there, from that repository's own index, and what it finds named from the working
-    directory (18 Nov 2026: asked from the home folder how code in one of them works, System 1 had no search to
-    choose)."""
+    directory."""
     for name in ("shoprepo", "other"):
         git_init(tmp_path / name)
     shop(tmp_path / "shoprepo")

@@ -52,7 +52,7 @@ IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".
 #: The tools after which files may differ from the index.
 CHANGING = frozenset({"write", "edit", "bash", "py"})
 #: After a walk System 1 did not answer, no walk is tried for this long: its asks are refused together (the console
-#: limits an account's requests, 18 Nov 2026), and a second walk a step later cost another 19 s for nothing.
+#: limits an account's requests), and a second walk a step later would wait as long for nothing.
 REST_S = 60.0
 #: Repositories a reason names before it counts the rest.
 LISTED = 12
@@ -165,9 +165,8 @@ class Search(Ability):
         self.unsure = False  # and System 1 was not sure of it, or it found none
         self.resting = 0.0  # until when no walk is tried, after one System 1 did not answer
         self.client: DecisionClient | None = None  # one a session: its cache answers an ask it has answered before
-        # The trees walked whole (no scope named) for the request in progress, as (root, scope): once a request. On
-        # SWE-bench with DeepSeek (2 Dec 2026), System 2's looks walking the whole project again were 30% of what
-        # walks cost, 57 walks in 52 runs.
+        # The trees walked whole (no scope named) for the request in progress, as (root, scope): once a request, since
+        # System 2's looks would otherwise walk the whole project again and again.
         self.wide: set[tuple[Path, str | None]] = set()
         self.allowance = Allowance()
 
@@ -211,8 +210,8 @@ class Search(Ability):
         the request names (`work/shop/`, `~/notes`, an absolute path), else a repository right here it names by
         name ("in shop"), else the only one here; each searched in its own git work tree, or on its own outside git
         (`Store.place`). Its index is built now, in the background. Naming none, the last one stays: a follow-up seldom
-        names it again. (18 Nov 2026: asked from the home folder how code in a subfolder works, System 1 had no
-        search to choose, and the keyword search read the whole home folder.)"""
+        names it again. Without it, a question asked from the home folder about code in a subfolder has no search to
+        choose, and the keyword search reads the whole home folder."""
         if not self.settings.search or not self.home:
             return
         cwd = self.cwd.resolve()
@@ -298,8 +297,8 @@ class Search(Ability):
 
     @property
     def ready(self) -> bool:
-        """A walk can run here. While the first index is still being built a search waits for it: seconds (5 s for
-        Django's 4,400 files, 18 Nov 2026), and the walk's time limit bounds it."""
+        """A walk can run here. While the first index is still being built a search waits for it: seconds for a
+        project of a few thousand files, and the walk's time limit bounds it."""
         return not self.why
 
     @property

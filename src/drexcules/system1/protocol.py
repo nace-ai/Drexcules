@@ -80,11 +80,10 @@ RATE_LIMIT_RETRY_S = 1.5
 RETRY_STATUSES = (429, 529)
 MAX_RETRIES = 2
 # Asks in flight at once by default. A code search sends about 140 asks in a few waves, 70 at once at its peak
-# (median of a 24-question SWE-bench sample), which queued behind 16 slots; 64 drew no 429s there.
+# at a time, which queued behind 16 slots; 64 draw no 429s.
 MAX_CONCURRENCY = 64
-# The console refuses requests that arrive together, however few it had that minute: of 10 sent at once it answered
-# 8, of 60, 21; sent 70 ms apart, all 210, and 50 ms apart, 194 of 200 (intern, 2026-11-17). A code search sends its
-# asks in waves, and the loop's own asks then drew 429s too (drexcules, 18 Nov 2026: 9 failed asks in 11 runs). Once
+# The console refuses requests that arrive together, however few it had that minute, and accepts them a few tens of
+# milliseconds apart. A code search sends its asks in waves, and the loop's own asks then draw 429s too. Once
 # an endpoint has refused a request, requests leave PACE_S apart until it has refused none for PACED_S; an endpoint
 # that refuses nothing is sent whole waves, as before.
 PACE_S = 1 / 15

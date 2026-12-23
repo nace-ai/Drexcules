@@ -217,8 +217,7 @@ async def test_system1_answers_how_it_is_going_itself(make_runtime):
 
 async def test_system1_is_told_the_user_asks_again_after_a_status(make_runtime):
     """Writing again after System 1's status is a sign it was not enough: System 1 is told so, and its judgment sends
-    the question to the agent. (1 Dec 2026: "why is it taking so long? i want agent to answer me" got System 1's
-    status five times running.)"""
+    the question to the agent."""
 
     def script(messages, choice):
         text = cue(messages)
@@ -251,8 +250,7 @@ async def test_system1_is_told_the_user_asks_again_after_a_status(make_runtime):
 
 async def test_no_status_beside_a_reply_on_its_way(make_runtime):
     """The user asks mid-work and the answer is written on the side: neither the work's next move nor the watch of
-    the running command tells them where things stand as well. (21 Nov 2026: "any idea on the docs yet?" got a reply
-    and a speak; live, a side question got a reply and an update.)"""
+    the running command tells them where things stand as well."""
 
     def script(messages, choice):
         text = cue(messages)
@@ -443,8 +441,7 @@ async def test_watch_moves_a_server_to_the_background(make_runtime):
     [("python3 -c 'while True: pass' | head -1", "busy"), ("sleep 30", "idle: waiting, not computing")],
 )
 async def test_system1_sees_whether_a_silent_command_computes_or_waits(make_runtime, command, how):
-    """A command that prints nothing may be a long search or a hang: its processor time tells which (Terminal-Bench,
-    14 Nov 2026: System 1 stopped silent searches after 6-54 s at kill 0.50-0.64)."""
+    """A command that prints nothing may be a long search or a hang: its processor time tells which."""
     watched: list[str] = []
 
     def rule(name, state):
@@ -462,7 +459,7 @@ async def test_system1_sees_whether_a_silent_command_computes_or_waits(make_runt
 
 async def test_system1_does_not_wait_on_a_command_it_moved_to_the_background(make_runtime):
     """System 1 moved a server to the background, so the agent goes on without it: waiting for it to end is not a
-    move then (Terminal-Bench, 14 Nov 2026: a server never ends, and such waits held runs until the 30-minute limit).
+    move then.
     Locally, every wait was for the document index."""
 
     def script(messages, choice):
@@ -665,7 +662,7 @@ async def test_system1_sees_what_the_request_has_changed_before_it_ends_the_work
 @pytest.mark.parametrize("threshold", [0.5, 1.1])
 async def test_a_step_cut_off_at_the_output_limit_is_not_the_answer(make_runtime, threshold):
     """A file written whole in one call ran past the output limit: the call was dropped and the empty step taken for
-    the answer (Terminal-Bench, 14 Nov 2026: 10 of 24 runs). System 2 is told, and carries on, whether System 1
+    the answer. System 2 is told, and carries on, whether System 1
     decides or is never sure."""
     replies = iter([AssistantMessage(stop="length"), bash("echo part one"), say("Done: wrote it in parts.")])
     runtime, provider, _, events = make_runtime(
@@ -682,7 +679,7 @@ async def test_a_step_cut_off_at_the_output_limit_is_not_the_answer(make_runtime
 
 async def test_after_telling_the_user_where_things_stand_the_agent_goes_back_to_work(make_runtime):
     """A request ending on the agent's own words (its status for the user) left DeepSeek writing to the user again,
-    as the speak cue had said, until the run ended without the work (14 Nov 2026)."""
+    as the speak cue had said, until the run ended without the work."""
     moves = iter(["run", "speak", "run"])  # the first move comes before System 2 has seen the request
 
     def script(messages, choice):
@@ -728,7 +725,7 @@ async def test_an_unsure_system1_still_decides_the_step(make_runtime):
 
 async def test_system1_is_not_offered_ask_before_the_first_step_nor_right_after_an_answer(make_runtime):
     """Nothing looked at yet, a question is premature; and right after System 2 wrote to the user, a second message to
-    ask again only repeats it (18 Nov 2026: "which folder do you mean?" for a folder that exists)."""
+    ask again only repeats it."""
 
     def rule(name, state):
         return {"ask": 0.9, "answer": 0.1} if name == "move" else {"compose": 0.9}
@@ -744,7 +741,7 @@ async def test_system1_is_not_offered_ask_before_the_first_step_nor_right_after_
 @pytest.mark.parametrize("short", [False, True])
 async def test_an_answer_is_not_asked_for_again_right_after_one(make_runtime, short):
     """Right after System 2's answer, with nothing new since, System 1's answer move stands for the end: asked again,
-    System 2 wrote the same answer twice (21 Nov 2026, live: two near-identical answers 3 s apart). After a command,
+    System 2 wrote the same answer twice. After a command,
     it answers again; an answer that falls short goes back to it through `unfinished`, told so."""
     replies = iter([say("I could not run them."), bash("echo 3 passed")])
     judged: list[str] = []
@@ -849,8 +846,7 @@ async def test_system1_ends_a_change_with_a_receipt_and_no_system2_round(make_ru
 
 async def test_a_receipt_names_files_changed_again_that_git_counts_the_same(make_runtime, tmp_path):
     """A file already changed before the request, changed again with the same counts (0.05 to 0.10 is +1 -1 either
-    way), and an untracked file changed again: the receipt left both out, and System 1 read that nothing had changed
-    (21 Nov 2026, live: "actually make it 10%" got "Changed: test_cart.py" alone)."""
+    way), and an untracked file changed again: the receipt left both out, and System 1 read that nothing had changed."""
     (tmp_path / "cart.py").write_text("RATE = 0.05\n")
     git = "git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm cart"
     subprocess.run(git, shell=True, cwd=tmp_path, check=True)  # noqa: ASYNC221 - setup, before the loop runs
@@ -873,7 +869,7 @@ async def test_a_receipt_names_files_changed_again_that_git_counts_the_same(make
 
 async def test_a_receipt_lists_only_checks_that_ran_after_a_commands_change(make_runtime, tmp_path):
     """A change made by a command (a script, `sed -i`), not by edit: the receipt said "checks after the last change"
-    over a look at the file taken before it (14 Nov 2026)."""
+    over a look at the file taken before it."""
     (tmp_path / "vendors.csv").write_text("vendor,terms\nAcme,net 30\n")
     steps = iter(
         [bash("wc -l vendors.csv"), bash("sed -i.orig 's/net 30/net 45/' vendors.csv"), bash("wc -c vendors.csv")]
@@ -892,7 +888,7 @@ async def test_a_receipt_lists_only_checks_that_ran_after_a_commands_change(make
 
 async def test_a_receipt_lists_the_check_a_command_runs_after_its_own_change(make_runtime, tmp_path):
     """A test appended with a heredoc and the tests run in the same command: the receipt said "No command has run
-    since the last change" (25 of 30 receipts that said so, 15-21 Nov 2026)."""
+    since the last change"."""
     (tmp_path / "vendors.csv").write_text("vendor,terms\nAcme,net 30\n")
     command = "cat >> vendors.csv <<'EOF'\nTern,card > cash\nEOF\ngrep -c Tern vendors.csv"
 
@@ -910,7 +906,7 @@ async def test_a_receipt_lists_the_check_a_command_runs_after_its_own_change(mak
 
 async def test_a_receipt_lists_no_check_from_before_a_file_was_changed_again(make_runtime, tmp_path):
     """Off git, a file changed a second time still reads "M": the receipt listed a check from before the second change
-    as one after the last change (Terminal-Bench in the task container, 14 Nov 2026)."""
+    as one after the last change."""
     (tmp_path / "vendors.csv").write_text("vendor,terms\nAcme,net 30\n")
     steps = iter(
         [
@@ -966,8 +962,7 @@ async def test_a_step_that_says_what_comes_next_is_not_cut_off(make_runtime):
 
 
 async def test_a_change_request_does_not_end_while_nothing_has_changed(make_runtime, tmp_path):
-    """System 1 finds the work done after a look at the file, but the edit asked for is not there: System 2 makes it.
-    (DeepSeek, 14 Nov 2026: a budget line still there after its script failed, and the work ended.)"""
+    """System 1 finds the work done after a look at the file, but the edit asked for is not there: System 2 makes it."""
     steps = iter(
         [bash("cat budget.csv"), bash("cat budget.csv"), bash("sed -i.orig 1d budget.csv"), say("Dropped it.")]
     )
@@ -986,8 +981,7 @@ async def test_a_change_request_does_not_end_while_nothing_has_changed(make_runt
 
 async def test_an_answer_that_says_the_work_is_not_done_does_not_end_it(make_runtime, tmp_path):
     """System 1 ends the work, and System 2's answer, written with tools off, says it is not done: System 2 gets its
-    tools back, and the work ends on its next answer. (DeepSeek on Terminal-Bench, 14 Nov 2026: it found a bug in its
-    answer file while writing the answer, said it would fix it, and the run ended.)"""
+    tools back, and the work ends on its next answer."""
     (tmp_path / "answer.txt").write_text("red\n")
     steps = iter(
         [
@@ -1015,9 +1009,7 @@ async def test_an_answer_that_says_the_work_is_not_done_does_not_end_it(make_run
 
 async def test_headless_system1_ends_the_work_only_past_a_next_step_that_finds_nothing_new(make_runtime):
     """end=next, with nobody there to ask for more: before System 1's done ends the work, System 2 is asked once
-    whether anything is left. A new check (a fuzz run) would go ahead; a repeat of a passed check does not.
-    (Terminal-Bench, 14 Nov 2026: Drexcules stopped at half a plain loop's steps; the plain loop's fuzz test after its
-    own tests passed won the hidden tests.)"""
+    whether anything is left. A new check (a fuzz run) would go ahead; a repeat of a passed check does not."""
 
     def script(messages, choice):
         if choice == "none":
@@ -1083,7 +1075,7 @@ async def test_a_clarification_can_arrive_before_an_earlier_reply(make_runtime):
 
 async def test_a_question_that_asks_nothing_does_not_stall_the_work(make_runtime):
     """System 1 has the agent ask, and System 2 asks nothing ("the request was clear, so I'll just run it now"): the
-    work goes on instead of waiting for an answer no one needs to give (DeepSeek, 14 Nov 2026: 3 of 45 runs)."""
+    work goes on instead of waiting for an answer no one needs to give."""
     steps = iter(
         [bash("cat slow_tests.sh"), say("The request was already clear, so I'll just run it now."), bash("echo ran")]
     )
@@ -1107,7 +1099,7 @@ async def test_a_question_that_asks_nothing_does_not_stall_the_work(make_runtime
 
 async def test_headless_a_next_step_that_changes_a_file_is_not_dropped(make_runtime, tmp_path):
     """After System 1's done, System 2's next step edits a file: that is new work, not a re-check, whatever System 1
-    would make of a bare path (Terminal-Bench, 14 Nov 2026: a fix to submitLead.ts was dropped, and the task failed)."""
+    would make of a bare path."""
 
     def script(messages, choice):
         if choice == "none":
@@ -1226,8 +1218,8 @@ async def test_a_call_that_just_failed_is_not_run_again_unchanged(make_runtime, 
 
 async def test_a_headless_run_stops_when_nobody_reads_its_output(tmp_path, monkeypatch):
     """`drexcules --json -p ... | head -1`: the reader takes a line and closes the pipe. The next event could not be
-    printed, the error rose inside the runtime's loop and ended it, and the run waited for good (15 Nov 2026: a 1.3 s
-    task was still there at 45 s). Nobody reads the run any more, so it stops, and its command with it."""
+    printed, the error rose inside the runtime's loop and ended it, and the run waited for good.
+    Nobody reads the run any more, so it stops, and its command with it."""
     import argparse
     import os
     import sys
@@ -1283,8 +1275,7 @@ async def test_a_headless_run_exits_1_when_system2_fails(tmp_path, monkeypatch, 
 
 
 async def test_a_reply_the_provider_refused_is_asked_for_again(make_runtime):
-    """A refusal is the provider's judgment of one reply: the same request goes out again, and the work goes on.
-    (Terminal-Bench, 19 Nov 2026: Sonnet's tenth step on a cipher task came back refused and the run ended there.)"""
+    """A refusal is the provider's judgment of one reply: the same request goes out again, and the work goes on."""
     replies = iter([AssistantMessage(stop="error", error=REFUSED), bash("echo ran")])
 
     def script(messages, choice):
@@ -1321,8 +1312,7 @@ async def test_a_provider_that_keeps_refusing_ends_the_session(make_runtime):
 @pytest.mark.parametrize("fail_rule", [True, False])
 async def test_done_alone_after_a_failed_call_does_not_end_the_work(make_runtime, tmp_path, fail_rule):
     """System 2's command fails and its next reply is the word done. System 1, not sure that more is needed, would
-    let that stand: the fail rule does not, once. (Terminal-Bench, 19 Nov 2026: an edit script exited 1, "done", and
-    the work ended on a receipt saying no command had run since the change.) Without the rule the work ends there."""
+    let that stand: the fail rule does not, once. Without the rule the work ends there."""
     steps = iter([bash("echo broken > a.txt; exit 1"), say("done"), bash("echo fixed > a.txt"), say("done")])
 
     def script(messages, choice):
@@ -1348,7 +1338,7 @@ async def test_done_alone_after_a_failed_call_does_not_end_the_work(make_runtime
 
 async def test_a_receipt_counts_the_lines_this_request_changed(make_runtime, tmp_path):
     """git counts from the last commit: a second request on a file left uncommitted read "M +47 -0" in its receipt for
-    the 21 lines it added (22 Nov 2026)."""
+    the 21 lines it added."""
     (tmp_path / "notes.txt").write_text("a\n")
     git = "git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm notes"
     subprocess.run(git, shell=True, cwd=tmp_path, check=True)  # noqa: ASYNC221 - setup, before the loop runs

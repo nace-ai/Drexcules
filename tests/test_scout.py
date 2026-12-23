@@ -77,7 +77,7 @@ async def test_a_headless_run_searches_the_project_not_its_stdin(tmp_path):
 
 
 async def test_without_ripgrep_or_git_the_scout_still_reads_the_project(tmp_path, monkeypatch):
-    """A task container may have neither ripgrep nor git (Terminal-Bench's have neither): plain grep finds the code."""
+    """A task container may have neither ripgrep nor git: plain grep finds the code."""
     import os
     import shutil
 

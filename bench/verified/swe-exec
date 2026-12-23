@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""swe-exec '<bash command>': run a command in the issue's SWE-bench image, on the agent's current changes.
+
+What the Verified prompt promises the agent: before every call /testbed is reset to the base commit and the changes
+in the current directory are applied to it; changes made inside the container are discarded. The command runs in the
+image's `testbed` conda environment, with no network. Its output, input and exit code are the agent's.
+
+Set SWE_EXEC_IMAGE (the issue's evaluation image) and SWE_EXEC_BASE (its base commit); bench/verified/run.py does.
+"""
+
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from task import patch  # noqa: E402
+
+SCRIPT = """set -e
+cd /testbed
+git reset -q --hard
+git clean -fdq
+if [ -s /tmp/agent.patch ]; then git apply --binary /tmp/agent.patch; fi
+set +e
+source /opt/miniconda3/bin/activate testbed
+cd /testbed
+exec bash -c "$SWE_COMMAND"
+"""
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("usage: swe-exec '<bash command>'", file=sys.stderr)
+        return 2
+    image, base = os.environ.get("SWE_EXEC_IMAGE"), os.environ.get("SWE_EXEC_BASE")
+    if not image or not base:
+        print("swe-exec: set SWE_EXEC_IMAGE and SWE_EXEC_BASE", file=sys.stderr)
+        return 2
+    with tempfile.TemporaryDirectory() as tmp:
+        diff = Path(tmp) / "agent.patch"
+        diff.write_text(patch(Path.cwd(), base))
+        diff.chmod(0o644)
+        command = ["docker", "run", "--rm", "-i", "--network", "none", "--platform", "linux/amd64"]
+        command += ["-v", f"{diff}:/tmp/agent.patch:ro", "-e", f"SWE_COMMAND={sys.argv[1]}", image, "bash", "-c", SCRIPT]
+        return subprocess.run(command).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

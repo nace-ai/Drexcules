@@ -144,8 +144,7 @@ async def test_look_opens_places_names_files_and_folders(tmp_path):
 
 async def test_a_look_walks_the_project_only_for_words(tmp_path):
     """A walk is 60 to 300 asks of System 1. Looks of a missing path, a parent folder, a command or a name no file
-    holds walked the whole project for nothing: a third of what System 2's looks cost in walks (SWE-bench, 2 Dec
-    2026)."""
+    holds would walk the whole project for nothing."""
     shop(tmp_path)
     walked = []
 
@@ -343,8 +342,7 @@ async def test_an_answer_that_says_it_has_not_found_it_does_not_end_the_work(mak
 
 async def test_a_request_that_names_a_env_shows_its_names_not_its_values(make_runtime, tmp_path):
     """System 1 opens what a request names, and a .env is not shown as it is: the names it sets reach System 2, no
-    value reaches a model, the journal or the screen. (1 Dec 2026: "i added the openrouter key at .../.env" put
-    every key of the file in System 2's cue.)"""
+    value reaches a model, the journal or the screen."""
     (tmp_path / ".env").write_text("# the old key: sk-old-123\nOPENROUTER_API_KEY=sk-or-456\nHF_TOKEN=hf_789\n")
     rule = lambda name, state: {"move": {"answer": 0.9}}.get(name, {"routine": 1.0, "yes": 0.0})  # noqa: E731
     runtime, provider, s1, events = make_runtime(rule, lambda m, c: say("It is there."), scout_budget=3000)

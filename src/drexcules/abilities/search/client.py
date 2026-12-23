@@ -11,9 +11,8 @@ Asks are not hedged, unlike the loop's own (`system1/client.py`): a walk sends a
 copy of each slow one is what the console refuses. They share the session's usage, so a search's cost is counted.
 
 An ask already answered is answered from a cache, as in intern's client: a walk judges some cards twice (a group its
-words steered it to, reached again by the tree), and the second judgment must be the first. Without the cache the
-same 60 searches, with a scripted System 1, gave the same places as intern's engine in 7,483 requests against
-intern's 7,215 (18 Nov 2026); with it, the same count.
+words steered it to, reached again by the tree), and the second judgment must be the first, as it is in intern's
+engine.
 """
 
 from __future__ import annotations

@@ -20,7 +20,7 @@ from drexcules.secret_files import secret
 # rest are Drexcules's. The first two are the loop's: System 2 does not look (System 1 does, abilities/look) and each step
 # asks it for one thing. Ending on the word done leaves the ending to the harness's receipt, with no
 # summary written to be replaced. Without the line on mid-work messages, Haiku ignored a change of course and an extra
-# requirement in 5 of 6 runs (14 Nov 2026). The foreground keeps commands where the watch sees them: a `timeout` of
+# requirement in 5 of 6 runs. The foreground keeps commands where the watch sees them: a `timeout` of
 # System 2's own can kill a long test the watch would let run, and `&` with a sleep-and-poll loop costs steps. None
 # names System 1: System 2 is told what reaches it and what to do, not what runs it.
 SYSTEM = """\

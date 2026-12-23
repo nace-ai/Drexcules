@@ -1,4 +1,4 @@
-"""Experiments of 15 Nov 2026: code mode (the `py` tool) and who ends the work."""
+"""Code mode (the `py` tool) and who ends the work."""
 
 from __future__ import annotations
 

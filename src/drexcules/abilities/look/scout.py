@@ -85,10 +85,8 @@ MAX_TERMS = 24
 MAX_FILES = 24
 # Two batches of twelve at most. The short preview is only for ranking.
 JUDGED = 24
-# BM25's rank counts half the keywords' in the fusion. The right part among the first 24, for a question in plain
-# words: 58% with the keywords alone, 69% with BM25 at this weight or at 1. For a SWE-bench issue: 75% alone, 75% at
-# this weight, 65% at 1 (an issue is long, and BM25 takes every word of it for a vote). On 40 issues never tuned on,
-# 70% with and without. Measured 17 Nov 2026.
+# BM25's rank counts half the keywords' in the fusion: it helps a question in plain words, and at full weight a long
+# issue text, every word of which BM25 takes for a vote, would drown the keywords.
 BM25_WEIGHT = 0.5
 RRF = 60
 PER_STATE = 12
@@ -397,8 +395,8 @@ def bm25(query: list[str], docs: list[list[str]], k1: float = 1.2, b: float = 0.
 def _widened(root: Path, chunks: list[Chunk], pad: int) -> list[Chunk]:
     """The parts with the lines around them: the best part with `pad` lines before and after, and parts of one file
     that lie within `pad` lines of each other as one stretch. With the right file in front of it, System 2 spent its
-    first step reading exactly those lines in 19 of 40 runs (Sonnet, 15 Nov 2026: the method between two that
-    matched, the helper just above); a step costs more than the lines do."""
+    first step reading exactly those lines (the method between two that matched, the helper just above); a step
+    costs more than the lines do."""
     if not chunks:
         return chunks
     best = max(chunks, key=lambda c: c.score)
