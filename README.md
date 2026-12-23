@@ -22,7 +22,7 @@ decides when to stop. It calls **System 2**, your LLM, for an edit, a custom com
 Both work from the same session. Drex Max v2 ranks #5 of 41 models on the
 [Artificial Analysis Decision Index](https://artificialanalysis.ai/evaluations/artificial-analysis-decision-index).
 
-[Quick start](#quick-start) · [How it works](#how-the-loop-works) · [Usage](docs/guide.md) · [Watch the demo](#full-duplex-in-action) · [Results](#results)
+[Quick start](#quick-start) · [How it works](#how-the-loop-works) · [Usage](docs/guide.md) · [Watch the demo](#full-duplex-in-action) · [Results](#results) · [Reproduce](bench/AGENTS.md)
 
 ## Quick start
 
@@ -126,15 +126,23 @@ what’s running. System 2 updates the parser and its test in one generation. Al
 ## Results
 
 **Everyday coding.** With Sonnet, Drexcules and pi both passed 42/42 attempts on 14 tasks.
-Drexcules made 75 generator requests versus pi’s 168, plus 244 Drex requests, and total model
-cost was 32.7% lower. Asked for progress during a running test, Drexcules replied in a median
-0.50 seconds versus 26.67 seconds for pi.
+Drexcules made 75 generator requests versus pi’s 168. It also made 244 Drex requests.
+Total model cost was 32.7% lower with Drexcules. When asked for progress during a running
+test, Drexcules replied in a median 0.50 seconds versus 26.67 seconds for pi. With DeepSeek,
+Drexcules passed 42/42 and pi 41/42, and total cost was 28.5% lower with Drexcules.
 
-**SWE-bench Verified.** On 24 issues held out for evaluation, Drexcules passed 20 and pi passed 21
-with Sonnet. Drexcules cost less on average (3.017¢ vs 3.414¢) and took longer (30.6 s vs 16.8 s).
+**SWE-bench Verified.** On 24 issues held out for evaluation, Drexcules passed 20 and pi passed
+21 with Sonnet. Drexcules cost less on average (3.017¢ vs 3.414¢) and took longer (30.6 s vs 16.8 s).
 
-Both agents used the same generator, reasoning effort and route in each comparison. Drexcules’s
-cost includes both systems. These are small samples, measured on an earlier revision.
+Both agents used the same generator, reasoning effort and OpenRouter route in each comparison,
+and every model request went through the same meter. Drexcules’s cost includes both systems.
+The runs measured Drexcules at revision `97559787` and pi 1.5.2, on 14–15 December 2026. These
+are small samples, and model output, routing and caching vary between runs.
+
+**Reproduce them.** [`bench/`](bench/README.md) holds the tasks, graders, meter, runners and the
+reference attempts these figures come from. [`bench/AGENTS.md`](bench/AGENTS.md) walks a coding agent,
+or you, through a rerun on the same tasks, or on your own. `python bench/score.py` prints the
+figures above from the reference attempts.
 
 ## Development
 

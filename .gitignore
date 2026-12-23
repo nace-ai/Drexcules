@@ -18,3 +18,6 @@ dev/
 .callosum_code/
 .callosum_workspace/
 .DS_Store
+
+# bench/: installed agents, runs and their results
+bench/work/

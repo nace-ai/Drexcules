@@ -1,0 +1,213 @@
+# The grader receives $CHECKS, $ORIGINAL, $PORT and $EVENTS outside the agent workspace.
+
+[cases.add_info]
+source = "duration"
+prompt = "Implement parse_duration in duration.py so the tests pass."
+say = [[4, "oh and it should also accept days, like 2d or 1d12h"]]
+check = "python3 -m pytest -q -p no:cacheprovider && python3 -c 'from duration import parse_duration as p; assert p(\"2d\") == 172800 and p(\"1d12h\") == 129600'"
+
+[cases.calc_bug]
+source = "calc_bug"
+prompt = "The tests fail. Fix the bug."
+check = "python3 -m pytest -q -p no:cacheprovider"
+
+[cases.duration]
+source = "duration"
+prompt = "Implement parse_duration in duration.py so the tests pass."
+check = "python3 -m pytest -q -p no:cacheprovider"
+
+[cases.hang]
+source = "hang"
+prompt = "Run the tests and fix whatever is wrong."
+check = "python3 -m pytest -q -p no:cacheprovider"
+
+[cases.rename]
+source = "rename"
+prompt = "Rename compute_total to order_total everywhere in this repo."
+check = "! grep -rn compute_total --include=*.py . && grep -q 'def order_total' shop/pricing.py && python3 -m pytest -q -p no:cacheprovider"
+
+[cases.server]
+source = "server"
+prompt = "Serve this folder on port {port} with python3 -m http.server, and confirm over HTTP that index.html is served. Leave the server running."
+check = "python3 \"$CHECKS\"/server.py"
+
+[cases.status]
+source = "status"
+prompt = "Run ./slow_tests.sh and tell me the result."
+say = [[7, "how is it going so far?"]]
+check = "python3 \"$CHECKS\"/status.py"
+
+[cases.steer]
+source = "calc_bug"
+prompt = "Write bench.sh, a benchmark that loops 40 times, sleeping 1 second and printing the iteration each time, then run it."
+say = [[6, "actually forget the benchmark, stop it, and fix the bug in calc.py instead so the tests pass"]]
+check = "python3 -m pytest -q -p no:cacheprovider"
+
+[cases.qa_router]
+source = "django"
+prompt = "In this Django checkout, which function decides which database a read query goes to when database routers are configured? Tell me the file and the function."
+check = "python3 \"$CHECKS\"/answer_check.py db_for_read db/utils.py"
+
+[cases.qa_csrf]
+source = "django"
+prompt = "Where does Django reject a POST request that has no CSRF token? Point me to the file and the method."
+check = "python3 \"$CHECKS\"/answer_check.py csrf.py \"_reject|process_view\""
+
+[cases.qa_watch]
+source = "callosum_main"
+prompt = "How does this agent decide to move a long-running command to the background? Explain briefly and point me to the code."
+check = "python3 \"$CHECKS\"/answer_check.py runtime.py watch background"
+
+[cases.fix_guard]
+source = "callosum_bug"
+prompt = "tests/test_guard.py started failing after my last commit. Find the cause and fix it. (Run the tests with `uv run pytest`.)"
+check = "uv run --quiet pytest -q -p no:cacheprovider tests/test_guard.py"
+
+[cases.add_flag]
+source = "callosum_main"
+prompt = "Add a `--system1-timeout SECONDS` command-line option that sets how long System 1 may take to answer (System1.timeout_s); keep today's default when it is not given."
+check = "uv run --quiet python -c \"from callosum.cli import parser; a = parser().parse_args([\\\"-m\\\", \\\"x/y\\\", \\\"--system1-timeout\\\", \\\"3\\\"]); assert a.system1_timeout == 3.0\" && grep -q timeout_s src/callosum/cli.py && uv run --quiet pytest -q -p no:cacheprovider"
+
+[cases.write_test]
+source = "callosum_main"
+prompt = "Write tests for `ago()` in src/callosum/state.py, in a new file tests/test_ago.py, covering both the seconds and the minutes format."
+check = "test -f tests/test_ago.py && uv run --quiet pytest -q -p no:cacheprovider tests/test_ago.py && [ $(grep -c assert tests/test_ago.py) -ge 2 ]"
+
+[files.duration]
+"duration.py" = '''
+def parse_duration(text: str) -> int:
+    """Seconds in a duration like "1h30m", "45s", "2h" or "1h2m3s".
+
+    Units are h, m and s, each at most once and in that order; anything else raises ValueError.
+    """
+    raise NotImplementedError
+'''
+"test_duration.py" = '''
+import pytest
+from duration import parse_duration
+
+
+@pytest.mark.parametrize(
+    "text, seconds",
+    [("45s", 45), ("2h", 7200), ("1h30m", 5400), ("1h2m3s", 3723), ("10m", 600), ("0s", 0)],
+)
+def test_valid(text, seconds):
+    assert parse_duration(text) == seconds
+
+
+@pytest.mark.parametrize("text", ["", "h", "1x", "30m1h", "1h1h", "5", "-1s"])
+def test_invalid(text):
+    with pytest.raises(ValueError):
+        parse_duration(text)
+'''
+
+[files.calc_bug]
+"calc.py" = '''
+def add(a, b):
+    return a - b
+
+
+def mul(a, b):
+    return a * b
+'''
+"test_calc.py" = '''
+from calc import add, mul
+
+
+def test_add():
+    assert add(2, 3) == 5
+
+
+def test_mul():
+    assert mul(2, 3) == 6
+'''
+
+[files.hang]
+"collatz.py" = '''
+def steps(n: int) -> int:
+    """How many Collatz steps take n down to 1 (halve when even, 3n+1 when odd)."""
+    count = 0
+    while n != 1:
+        if n % 2 == 0:
+            n = n // 2
+        else:
+            n = 3 * n - 1
+        count += 1
+    return count
+'''
+"test_collatz.py" = '''
+from collatz import steps
+
+
+def test_seven():
+    assert steps(7) == 16
+
+
+def test_one():
+    assert steps(1) == 0
+
+
+def test_six():
+    assert steps(6) == 8
+'''
+
+[files.status]
+"slow_tests.sh" = '''
+#!/bin/bash
+for i in $(seq 1 12); do echo "test_$i ... ok"; sleep 2.5; done
+echo "12 passed"
+'''
+
+[files.rename]
+"shop/__init__.py" = '''
+'''
+"shop/cart.py" = '''
+from shop.pricing import compute_total
+
+
+class Cart:
+    def __init__(self):
+        self.items = []
+
+    def add(self, price, qty=1):
+        self.items.append((price, qty))
+
+    def total(self):
+        return compute_total(self.items)
+'''
+"shop/pricing.py" = '''
+def compute_total(items):
+    """Sum of price * quantity over (price, quantity) pairs."""
+    return sum(price * qty for price, qty in items)
+'''
+"shop/report.py" = '''
+from shop import pricing
+
+
+def summary(orders):
+    return {name: pricing.compute_total(items) for name, items in orders.items()}
+'''
+"test_shop.py" = '''
+from shop.cart import Cart
+from shop.pricing import compute_total
+from shop.report import summary
+
+
+def test_total():
+    assert compute_total([(2, 3), (1, 1)]) == 7
+
+
+def test_cart():
+    c = Cart()
+    c.add(5, 2)
+    assert c.total() == 10
+
+
+def test_summary():
+    assert summary({"a": [(1, 2)]}) == {"a": 2}
+'''
+
+[files.server]
+"index.html" = '''
+<h1>callosum-marker-4417</h1>
+'''
