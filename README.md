@@ -29,7 +29,7 @@ Playback speed varies. [How it was recorded](docs/design.md#the-readme-animation
 
 **System 1**, a decision model, finds and opens files, chooses checks, monitors commands and
 decides when to stop. It calls **System 2**, your LLM, for an edit, a custom command or an answer.
-Both work from the same session. Drex Max v2 ranks #5 of 41 models on the
+Both work from the same session. Drex Max v2.5 is the #1 decision model in the world: it ranks first of 42 models on the
 [Artificial Analysis Decision Index](https://artificialanalysis.ai/evaluations/artificial-analysis-decision-index).
 
 [Quick start](#quick-start) · [How it works](#how-the-loop-works) · [Usage](docs/guide.md) · [Watch the demo](#full-duplex-in-action) · [Results](#results) · [Reproduce](bench/AGENTS.md)
