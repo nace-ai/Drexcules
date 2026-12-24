@@ -14,8 +14,9 @@ and works for a person too.
 - **Passed.** For an everyday task, its check (`check` in tasks.toml, with the graders in [checks/](checks/)) exits
   zero in the workspace the agent left. For a Verified issue, the official harness (`swebench==4.1.0`) resolves the
   agent's patch.
-- **Cost.** What both systems cost for the attempt: the generator's charge as OpenRouter reports it, plus Drex's
-  input tokens at the console's rate ($0.04 a million; Drex bills no output). Failed attempts count.
+- **Cost.** Each attempt includes the generator charge reported by OpenRouter and the cost of Drex input tokens.
+  New runs use the [console rate](https://console.nace.ai/docs/drex/reference/pricing) of $0.035 per million
+  input tokens. The reference run used $0.04 per million. Drex output tokens are free. Failed attempts count.
 - **Requests.** Model requests the attempt sent: generator requests and Drex requests, retries included.
 - **Seconds.** Wall time from the agent's launch to its exit, including the time a scheduled follow-up waits for.
 - **Progress reply.** On the `status` task the user asks "how is it going so far?" seven seconds into a slow test

@@ -302,7 +302,7 @@ async def test_server_backoff_applies_to_other_batches_using_the_same_endpoint()
 @pytest.mark.parametrize(
     ("model", "price", "charge", "partial"),
     [
-        ("drex-latest", "", 0.04, 0),
+        ("drex-latest", "", 0.035, 0),
         ("drex-latest", "0.065", 0.065, 0),
         ("drex-latest", "0", 0, 0),
         ("decisions:other", "", 0, 1),
