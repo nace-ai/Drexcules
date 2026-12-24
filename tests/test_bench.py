@@ -47,14 +47,14 @@ def test_a_task_with_its_own_files_prepares_offline(task, tmp_path: Path):
     assert (tmp_path / task / "work").is_dir() and (tmp_path / task / "check.sh").read_text().startswith("#!/bin/sh")
 
 
-def test_the_meter_prices_each_route_as_the_reference_did():
+def test_the_meter_prices_new_requests_at_current_rates():
     from accounting import Request, usage_of
 
     def request(route, **usage):
         return Request(1, 1, 0, 1, 200, route, "", "", 0, **usage_of(route, usage))
 
     drex = request("drex", input_tokens=1_000_000, output_tokens=500)
-    assert drex.usd == pytest.approx(0.04)
+    assert drex.usd == pytest.approx(0.035)
     sonnet = request(
         "sonnet", input_tokens=100, cache_read_input_tokens=1000, cache_creation_input_tokens=200, output_tokens=10
     )

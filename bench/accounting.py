@@ -4,7 +4,7 @@ import math
 import re
 from dataclasses import dataclass
 
-DREX_USD_PER_MILLION = 0.04  # input only; the console bills no output
+DREX_USD_PER_MILLION = 0.035  # input only; the console bills no output
 USAGE_FIELDS = {
     "input_tokens",
     "output_tokens",

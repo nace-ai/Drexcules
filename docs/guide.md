@@ -168,7 +168,7 @@ drexcules --max-requests 40 --budget-usd 0.25 -p "Fix the failing tests."
 
 Dollar and request limits are optional and apply to the entire session. Saved sessions retain each limit unless you specify a replacement. For example, `drexcules -c --max-requests 60` adds room for 20 more requests to a session that has used 40. The existing dollar limit still applies. `/clear` starts a new session and resets usage.
 
-Use `/usage` to see both systems side by side, including batched decision questions and generator cache reads and writes. Cache tokens are already included in input. This view reads session counters locally. Charges can arrive after a call finishes. Use provider billing records for the final bill. Set `DREXCULES_S1_PRICE` to override the System 1 estimate in USD per million input tokens. Model totals exclude third-party tools, compute and storage.
+Use `/usage` to see both systems side by side, including batched decision questions and generator cache reads and writes. Cache tokens are already included in input. This view reads session counters locally. Charges can arrive after a call finishes. Use provider billing records for the final bill. When the Nace console omits the charge, Drexcules estimates [$0.035 per million input tokens](https://console.nace.ai/docs/drex/reference/pricing). Set `DREXCULES_S1_PRICE` to override the System 1 estimate in USD per million input tokens. Model totals exclude third-party tools, compute and storage.
 
 For [OpenRouter](https://openrouter.ai/docs/cookbook/administration/usage-accounting), Drexcules uses the
 reported charge. When OpenRouter flags a request as using your own provider key, Drexcules adds
